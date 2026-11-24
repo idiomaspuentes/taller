@@ -92,7 +92,7 @@ async function main() {
   await waitUp(`http://127.0.0.1:${mockPort}/api/v1/version`);
   await waitUp(`${front}/api/v1/version`);
   const shortPort = await freePort();
-  start("scripts/mock-door43/oauth-front.mjs", { MOCK_OAUTH_PORT: String(shortPort), MOCK_TARGET: `http://127.0.0.1:${mockPort}`, MOCK_OAUTH_TTL_S: "1" });
+  start("scripts/mock-door43/oauth-front.mjs", { MOCK_OAUTH_PORT: String(shortPort), MOCK_TARGET: `http://127.0.0.1:${mockPort}`, MOCK_OAUTH_TTL_S: "3" });
   await waitUp(`http://127.0.0.1:${shortPort}/api/v1/version`);
 
   const tests: Array<[string, () => Promise<void>]> = [
@@ -232,16 +232,16 @@ async function main() {
       },
     ],
     [
-      "natural expiry: past its exp (a front with a 1 s ttl), the token is 401 and renewing works",
+      "natural expiry: past its exp (a front with a 3 s ttl), the token is 401 and renewing works",
       async () => {
         const shortFront = `http://127.0.0.1:${shortPort}`;
         const saved = front;
         front = shortFront;
         try {
           const t = await signIn("ana");
-          assert.equal(t.expires_in, 1);
+          assert.equal(t.expires_in, 3);
           assert.equal((await asUser(t.access_token)).status, 200);
-          await new Promise((r) => setTimeout(r, 2100));
+          await new Promise((r) => setTimeout(r, 4200));
           assert.equal((await asUser(t.access_token)).status, 401);
           const next = (await (await refresh(t.refresh_token)).json()) as Tokens;
           assert.equal((await asUser(next.access_token)).status, 200);
