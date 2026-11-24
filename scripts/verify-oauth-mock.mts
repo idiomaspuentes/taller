@@ -91,6 +91,9 @@ async function main() {
   start("scripts/mock-door43/oauth-front.mjs", { MOCK_OAUTH_PORT: String(frontPort), MOCK_TARGET: `http://127.0.0.1:${mockPort}`, MOCK_OAUTH_TTL_S: "3600" });
   await waitUp(`http://127.0.0.1:${mockPort}/api/v1/version`);
   await waitUp(`${front}/api/v1/version`);
+  const shortPort = await freePort();
+  start("scripts/mock-door43/oauth-front.mjs", { MOCK_OAUTH_PORT: String(shortPort), MOCK_TARGET: `http://127.0.0.1:${mockPort}`, MOCK_OAUTH_TTL_S: "1" });
+  await waitUp(`http://127.0.0.1:${shortPort}/api/v1/version`);
 
   const tests: Array<[string, () => Promise<void>]> = [
     [
@@ -100,6 +103,12 @@ async function main() {
         assert.equal(t.token_type, "bearer");
         assert.equal(t.expires_in, 3600);
         assert.ok(t.refresh_token);
+        const claims = JSON.parse(Buffer.from(t.access_token.split(".")[1], "base64url").toString());
+        assert.ok(Number.isInteger(claims.gnt) && claims.gnt > 0);
+        assert.equal(claims.tt, 0);
+        assert.ok(Number.isInteger(claims.n));
+        assert.equal(claims.login, "ana");
+        assert.ok(Math.abs(claims.exp - (Math.floor(Date.now() / 1000) + 3600)) <= 5, "exp is in seconds, about the ttl away");
         const user = await asUser(t.access_token);
         assert.equal(user.status, 200);
         assert.equal(((await user.json()) as { login: string }).login, "ana");
@@ -126,7 +135,9 @@ async function main() {
         const { verifier, challenge } = newPkce();
         const code = (await authorize("carla", challenge)).searchParams.get("code")!;
         assert.equal((await exchange(code, verifier)).status, 200);
-        assert.equal((await exchange(code, verifier)).status, 400);
+        const again = await exchange(code, verifier);
+        assert.equal(again.status, 400);
+        assert.equal(((await again.json()) as { error: string }).error, "invalid_grant");
       },
     ],
     [
@@ -145,8 +156,18 @@ async function main() {
       async () => {
         const res = await fetch(`${front}/login/oauth/authorize?client_id=${CLIENT}&redirect_uri=${encodeURIComponent(REDIRECT)}`);
         assert.equal(res.status, 400);
+        const shape = (await res.json()) as { error: string; error_description: string };
+        assert.ok(shape.error && shape.error_description);
+        const badScheme = await fetch(`${front}/login/oauth/authorize?${new URLSearchParams({ client_id: CLIENT, redirect_uri: "javascript:alert(1)", code_challenge: "x", code_challenge_method: "S256" })}`);
+        assert.equal(badScheme.status, 400);
+        assert.equal(((await badScheme.json()) as { error: string }).error, "invalid_request");
         const json = await fetch(`${front}/login/oauth/access_token`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ grant_type: "refresh_token" }) });
         assert.equal(json.status, 400);
+        const jsonBody = (await json.json()) as { error: string; error_description: string };
+        assert.ok(jsonBody.error && jsonBody.error_description);
+        const noClient = await fetch(`${front}/login/oauth/access_token`, form({ grant_type: "refresh_token", refresh_token: "x" }));
+        assert.equal(noClient.status, 400);
+        assert.equal((await fetch(`${front}/__oauth/fail?status=abc`, { method: "POST" })).status, 400);
       },
     ],
     [
@@ -208,6 +229,25 @@ async function main() {
         assert.equal(res.status, 400);
         assert.equal(((await res.json()) as { error: string }).error, "invalid_grant");
         assert.equal((await asUser(t.access_token)).status, 401);
+      },
+    ],
+    [
+      "natural expiry: past its exp (a front with a 1 s ttl), the token is 401 and renewing works",
+      async () => {
+        const shortFront = `http://127.0.0.1:${shortPort}`;
+        const saved = front;
+        front = shortFront;
+        try {
+          const t = await signIn("ana");
+          assert.equal(t.expires_in, 1);
+          assert.equal((await asUser(t.access_token)).status, 200);
+          await new Promise((r) => setTimeout(r, 2100));
+          assert.equal((await asUser(t.access_token)).status, 401);
+          const next = (await (await refresh(t.refresh_token)).json()) as Tokens;
+          assert.equal((await asUser(next.access_token)).status, 200);
+        } finally {
+          front = saved;
+        }
       },
     ],
     [

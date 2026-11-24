@@ -101,6 +101,13 @@ function authorizePage(res, url) {
   if (!q.get("client_id") || !q.get("redirect_uri") || q.get("code_challenge_method") !== "S256" || !q.get("code_challenge")) {
     return oauthError(res, "invalid_request", "client_id, redirect_uri and code_challenge with code_challenge_method=S256 are required");
   }
+  let redirect;
+  try {
+    redirect = new URL(q.get("redirect_uri"));
+  } catch {
+    redirect = null;
+  }
+  if (!redirect || !/^https?:$/.test(redirect.protocol)) return oauthError(res, "invalid_request", "redirect_uri must be an absolute http(s) URL");
   const keep = (extra) => new URLSearchParams({ client_id: q.get("client_id"), redirect_uri: q.get("redirect_uri"), code_challenge: q.get("code_challenge"), state: q.get("state") ?? "", ...extra }).toString();
   const rows = PEOPLE.map((login) => `<a class="b" href="${esc(`/__oauth/pick?${keep({ login })}`)}">${login}</a>`).join("");
   const html = `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -115,7 +122,13 @@ function authorizePage(res, url) {
 
 function pick(res, url) {
   const q = url.searchParams;
-  const back = new URL(q.get("redirect_uri"));
+  let back;
+  try {
+    back = new URL(q.get("redirect_uri"));
+  } catch {
+    back = null;
+  }
+  if (!back || !/^https?:$/.test(back.protocol)) return oauthError(res, "invalid_request", "redirect_uri must be an absolute http(s) URL");
   if (q.get("state")) back.searchParams.set("state", q.get("state"));
   if (q.get("cancel")) {
     back.searchParams.set("error", "access_denied");
@@ -150,6 +163,7 @@ async function tokenEndpoint(req, res) {
   }
 
   if (grantType === "refresh_token") {
+    if (!p.get("client_id")) return oauthError(res, "invalid_request", "client_id is required");
     if (failing.left > 0) {
       failing.left -= 1;
       return oauthError(res, "server_error", "mock: forced failure", failing.status);
@@ -183,7 +197,12 @@ function control(req, res, url) {
       invalidate = { on: q.get("on") === "1", mode: q.get("mode") === "counter" ? "counter" : "used" };
       break;
     case "/__oauth/fail":
-      failing = { status: Number(q.get("status") || 503), left: Number(q.get("n") || 1) };
+      {
+        const status = Number(q.get("status") || 503);
+        const left = Number(q.get("n") || 1);
+        if (!Number.isInteger(status) || status < 400 || status > 599 || !Number.isInteger(left) || left < 0) return send(res, 400, { message: "status must be 400-599 and n a whole number" });
+        failing = { status, left };
+      }
       break;
     default:
       return send(res, 404, { message: "unknown control" });
