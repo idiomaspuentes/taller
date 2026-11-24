@@ -157,6 +157,13 @@ export type TallerConfig = {
    * should finish alone in a subtarea, and the most people who should wait for one person. Default: 40 and 2.
    */
   workLoad?: { soloItems?: number; waiting?: number };
+  /**
+   * Signing in with Door43 (OAuth). `appName` is the name the application is registered with at Door43; `clients`
+   * maps a Door43 server to the client id registered there; `origins` lists the page addresses registered as
+   * redirects (the button appears only on those; `http://localhost/` stands for any local port while developing).
+   * Without it, or for a server with no client, only the password/token sign-in is offered. See docs/CONFIGURACION.md.
+   */
+  oauth?: { appName: string; clients: Record<string, string>; origins: string[] };
   /** The words the branches start with. Default: `borrador`, `trabajo`, `archivo`, `fase`, `validacion`. */
   branchNames?: Partial<BranchNames>;
   welcome: Record<UiLanguage, WelcomeCopy>;
