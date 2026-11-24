@@ -6,9 +6,11 @@
 import assert from "node:assert/strict";
 import { createGate, door43Writes, fetchBeforeGate, gatedFetch, installDoor43Gate, isDoor43Url } from "../src/dcs/door43Gate";
 import { Door43UnreachableError, SessionExpiredError, installSessionExpiryGuard, isSessionExpiredError, notifySessionExpired, onSessionExpired } from "../src/dcs/sessionExpiry";
-import { TOKEN_SCOPES } from "../src/dcs/auth";
+import { TOKEN_SCOPES, sessionNeedsReauth } from "../src/dcs/auth";
+import { beginSignInReturn, takeEnteredAs, takeSignInNotice, type ReturnDeps } from "../src/signInReturn";
+import { forceHost, forcedHost } from "../src/serverChoice";
 import { PRODUCTION_HOST, QA_HOST } from "../src/dcs/config";
-import { FLOW_TTL_MS, authorizeUrl, challengeFor, door43Done, door43SignIn, loadOAuthFlow, markDoor43Done, saveOAuthFlow, startDoor43SignIn, type SignInEnv } from "../src/dcs/door43OAuth";
+import { FLOW_TTL_MS, completeDoor43SignIn, readReturn, type OAuthFlow, authorizeUrl, challengeFor, door43Done, door43SignIn, loadOAuthFlow, markDoor43Done, saveOAuthFlow, startDoor43SignIn, type SignInEnv } from "../src/dcs/door43OAuth";
 import { tNow } from "../src/i18n/messages";
 import {
   clearSessionIfSeal,
@@ -1569,6 +1571,274 @@ await test("«ya entró con Door43» se marca y se lee sin lanzar", () => {
   assert.equal(door43Done(store), true);
   assert.equal(door43Done(throwingStore), false);
   markDoor43Done(throwingStore);
+});
+
+// ── Task 9: the return, before anything is drawn ──
+const R_FLOW = { verifier: "ver", state: "st1", host: QA_HOST, clientId: "cid-qa", redirectUri: "https://taller.idiomaspuentes.org/", route: "#/tarea/3", at: 10_000 };
+const R_NOW = 20_000;
+await test("readReturn: una prueba por fila de la tabla", () => {
+  const old = { ...R_FLOW, at: 0 };
+  assert.deepEqual(readReturn("", null, false, R_NOW), { kind: "none" });
+  assert.deepEqual(readReturn("", old, false, FLOW_TTL_MS + 5), { kind: "none" });
+  assert.deepEqual(readReturn("", R_FLOW, true, R_NOW), { kind: "none" });
+  assert.deepEqual(readReturn("", R_FLOW, false, R_NOW), { kind: "unfinished" });
+  assert.deepEqual(readReturn("?code=c&state=st1", R_FLOW, false, R_NOW), { kind: "exchange", code: "c", flow: R_FLOW });
+  assert.deepEqual(readReturn("?code=c&state=st1", null, false, R_NOW), { kind: "lost" });
+  assert.deepEqual(readReturn("?code=c&state=st1", old, false, FLOW_TTL_MS + 5), { kind: "lost" });
+  assert.deepEqual(readReturn("?code=c&state=otro", R_FLOW, false, R_NOW), { kind: "lost" });
+  assert.deepEqual(readReturn("?code=c", R_FLOW, false, R_NOW), { kind: "lost" });
+  assert.deepEqual(readReturn("?error=access_denied&state=st1", R_FLOW, false, R_NOW), { kind: "cancelled", flow: R_FLOW });
+  assert.deepEqual(readReturn("?error=server_error&state=st1", R_FLOW, false, R_NOW), { kind: "failed", flow: R_FLOW });
+  assert.deepEqual(readReturn("?error=access_denied&state=otro", R_FLOW, false, R_NOW), { kind: "cancelled", flow: null });
+  assert.deepEqual(readReturn("?error=server_error&state=otro", R_FLOW, false, R_NOW), { kind: "failed", flow: null });
+  assert.deepEqual(readReturn("?error=server_error", null, false, R_NOW), { kind: "failed", flow: null });
+});
+
+type ReturnCall = { url: string; method: string; headers: Record<string, string>; body: string };
+function fakeReturnDoor43(opts: { login?: string; access?: string; userStatus?: number; delay?: Promise<void>; throws?: boolean } = {}) {
+  const calls: ReturnCall[] = [];
+  const f = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, method: init?.method ?? "GET", headers: (init?.headers ?? {}) as Record<string, string>, body: String(init?.body ?? "") });
+    if (opts.throws) throw new Error("red caída");
+    if (opts.delay) await opts.delay;
+    if (url.endsWith("/login/oauth/access_token")) {
+      return new Response(JSON.stringify({ access_token: opts.access ?? jwt(7, 1), refresh_token: "rt-1", expires_in: 3600, token_type: "bearer" }), { status: 200 });
+    }
+    if (url.endsWith("/api/v1/user")) {
+      return opts.userStatus && opts.userStatus !== 200
+        ? new Response("{}", { status: opts.userStatus })
+        : new Response(JSON.stringify({ login: opts.login ?? "ana", avatar_url: "https://a/x.png" }), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  return { f, calls };
+}
+const resetBrowser = () => {
+  (globalThis.localStorage as Storage).clear();
+};
+const rdeps = (over: Partial<ReturnDeps> = {}) => {
+  const flowStore = memStore();
+  const replaced: string[] = [];
+  const order: string[] = [];
+  return { flowStore, replaced, order, deps: { search: "?code=c1&state=st1", pathname: "/", replaceUrl: (u: string) => { replaced.push(u); order.push("replace"); }, store: flowStore, root: null, now: () => R_NOW, timeoutMs: 15_000, ...over } as Partial<ReturnDeps> };
+};
+
+await test("limpia la dirección antes de todo y pone la ruta guardada", async () => {
+  resetBrowser();
+  const d = rdeps();
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  const { f, calls } = fakeReturnDoor43();
+  let firstFetchAt = -1;
+  const wrapped = ((i: RequestInfo | URL, n?: RequestInit) => { if (firstFetchAt < 0) firstFetchAt = d.order.length; return f(i, n); }) as typeof fetch;
+  await beginSignInReturn({ ...d.deps, fetch: wrapped });
+  assert.equal(d.replaced[0], "/#/tarea/3");
+  assert.ok(firstFetchAt >= 1, "la dirección se limpió antes del primer fetch");
+  assert.ok(calls.length >= 2);
+  takeSignInNotice();
+});
+await test("a applyServerFromUrl no le queda nada que cambiar", async () => {
+  resetBrowser();
+  const d = rdeps({ search: "?code=c1&state=st1&server=production" });
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  await beginSignInReturn({ ...d.deps, fetch: fakeReturnDoor43().f });
+  assert.equal(new URL(d.replaced[0], "http://x").search, "");
+  assert.equal(new URL(d.replaced[0], "http://x").hash, "#/tarea/3");
+  assert.equal(forcedHost(), QA_HOST);
+});
+await test("el cambio va en formulario, con el verificador, y /user con la llave explícita", async () => {
+  resetBrowser();
+  const d = rdeps();
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  const { f, calls } = fakeReturnDoor43();
+  await beginSignInReturn({ ...d.deps, fetch: f });
+  const ex = calls[0];
+  assert.equal(ex.url, `${QA_HOST}/login/oauth/access_token`);
+  assert.equal(ex.method, "POST");
+  assert.match(ex.headers["Content-Type"] ?? ex.headers["content-type"], /x-www-form-urlencoded/);
+  const q = new URLSearchParams(ex.body);
+  assert.equal(q.get("grant_type"), "authorization_code");
+  assert.equal(q.get("code"), "c1");
+  assert.equal(q.get("code_verifier"), "ver");
+  assert.equal(q.get("client_id"), "cid-qa");
+  assert.equal(q.get("redirect_uri"), R_FLOW.redirectUri);
+  const u = calls[1];
+  assert.equal(u.url, `${QA_HOST}/api/v1/user`);
+  assert.equal(u.headers["Authorization"] ?? u.headers["authorization"], `token ${loadSession()!.token}`);
+});
+await test("no crea tokens ni cierra otras sesiones", async () => {
+  resetBrowser();
+  const d = rdeps();
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  const { f, calls } = fakeReturnDoor43();
+  await beginSignInReturn({ ...d.deps, fetch: f });
+  assert.ok(calls.every((c) => !/\/users\/[^/]+\/tokens/.test(c.url) && c.method !== "DELETE"));
+  assert.equal(calls.length, 2);
+});
+await test("un token sin permiso legible no abre sesión", async () => {
+  resetBrowser();
+  const d = rdeps();
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  await beginSignInReturn({ ...d.deps, fetch: fakeReturnDoor43({ access: "abc" }).f });
+  assert.equal(takeSignInNotice(), "failed");
+  assert.equal(loadSession(), undefined);
+  assert.equal(loadOAuthRecord(), null);
+});
+await test("un fallo del cambio no rechaza y deja el aviso", async () => {
+  resetBrowser();
+  const d = rdeps();
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  await beginSignInReturn({ ...d.deps, fetch: fakeReturnDoor43({ throws: true }).f });
+  assert.equal(takeSignInNotice(), "failed");
+  assert.equal(takeSignInNotice(), null);
+  assert.equal(loadSession(), undefined);
+});
+await test("un 401 de /user es un fallo, sin anunciar caducidad", async () => {
+  resetBrowser();
+  const d = rdeps();
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  let announced = 0;
+  const off = onSessionExpired(() => void announced++);
+  await beginSignInReturn({ ...d.deps, fetch: fakeReturnDoor43({ userStatus: 401 }).f });
+  off();
+  assert.equal(takeSignInNotice(), "failed");
+  assert.equal(announced, 0);
+  assert.equal(loadSession(), undefined);
+});
+await test("cancelar abre la entrada sin mensaje", () => {
+  resetBrowser();
+  const d = rdeps({ search: "?error=access_denied&state=st1" });
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  assert.equal(beginSignInReturn(d.deps), null);
+  assert.equal(takeSignInNotice(), "cancelled");
+  assert.equal(loadOAuthFlow(d.flowStore, R_NOW), null);
+  assert.equal(d.replaced[0], "/#/tarea/3");
+});
+await test("otro error de Door43 deja el aviso «failed»", () => {
+  resetBrowser();
+  const d = rdeps({ search: "?error=server_error&state=st1" });
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  assert.equal(beginSignInReturn(d.deps), null);
+  assert.equal(takeSignInNotice(), "failed");
+});
+await test("un código sin flujo avisa «lost»", () => {
+  resetBrowser();
+  const d = rdeps();
+  assert.equal(beginSignInReturn(d.deps), null);
+  assert.equal(takeSignInNotice(), "lost");
+  assert.equal(d.replaced[0], "/");
+});
+await test("el flujo se borra antes del cambio, y solo si era suyo", async () => {
+  resetBrowser();
+  const d = rdeps();
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  let during: OAuthFlow | null | undefined;
+  const { f } = fakeReturnDoor43();
+  const spy = ((i: RequestInfo | URL, n?: RequestInit) => { if (during === undefined) during = loadOAuthFlow(d.flowStore, R_NOW); return f(i, n); }) as typeof fetch;
+  await beginSignInReturn({ ...d.deps, fetch: spy });
+  assert.equal(during, null);
+  // Another tab's flow (different state) must stay, and its code is not exchanged.
+  resetBrowser();
+  const other = rdeps({ search: "?code=c1&state=zzz" });
+  saveOAuthFlow(R_FLOW, other.flowStore);
+  const { f: f2, calls } = fakeReturnDoor43();
+  assert.equal(beginSignInReturn({ ...other.deps, fetch: f2 }), null);
+  assert.equal(calls.length, 0);
+  assert.equal(takeSignInNotice(), "lost");
+  assert.deepEqual(loadOAuthFlow(other.flowStore, R_NOW), R_FLOW);
+});
+await test("guarda la sesión con scopes actuales y la seña fija", async () => {
+  resetBrowser();
+  const s = await completeDoor43SignIn(R_FLOW, "c", { signal: new AbortController().signal, fetch: fakeReturnDoor43({ access: jwt(7, 2) }).f, now: () => 5_000 });
+  assert.equal(s.method, "oauth");
+  assert.equal(sessionNeedsReauth(s), false);
+  assert.equal(s.host, QA_HOST);
+  assert.equal(s.username, "ana");
+  assert.equal(loadSession()?.token, s.token);
+  assert.equal(loadSession()?.method, "oauth");
+  assert.equal(loadOAuthRecord()?.seal, s.token);
+  assert.equal(loadOAuthRecord()?.grantId, 7);
+  assert.equal(loadOAuthRecord()?.expiresAt, 5_000 + 3600_000);
+  assert.equal(loadOAuthRecord()?.refreshToken, "rt-1");
+  assert.equal(door43Done(), true);
+});
+await test("el servidor del flujo gana sobre el que parezca activo", async () => {
+  resetBrowser();
+  forceHost(PRODUCTION_HOST);
+  const ctx = { lang: "es-419", contentOrg: "es-419_gl", pmOrg: "BSOJ", book: "NEH", host: PRODUCTION_HOST };
+  localStorage.setItem("gt-context", JSON.stringify(ctx));
+  await completeDoor43SignIn(R_FLOW, "c", { signal: new AbortController().signal, fetch: fakeReturnDoor43().f });
+  assert.equal(forcedHost(), QA_HOST);
+  assert.equal(JSON.parse(localStorage.getItem("gt-context")!).host, QA_HOST);
+});
+await test("a los 15 s cancela y una respuesta tardía no guarda nada", async () => {
+  resetBrowser();
+  const d = rdeps({ timeoutMs: 20 });
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  let release!: () => void;
+  const delay = new Promise<void>((r) => (release = r));
+  const { f } = fakeReturnDoor43({ delay });
+  await beginSignInReturn({ ...d.deps, fetch: f });
+  assert.equal(takeSignInNotice(), "failed");
+  release();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(loadSession(), undefined);
+  assert.equal(loadOAuthRecord(), null);
+  // And directly: an already-aborted signal saves nothing.
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(completeDoor43SignIn(R_FLOW, "c", { signal: ac.signal, fetch: fakeReturnDoor43().f }));
+  assert.equal(loadSession(), undefined);
+});
+await test("otra cuenta sale en «Entró como», la misma no", async () => {
+  const run = async (last: string | null, login: string) => {
+    resetBrowser();
+    if (last) markEntered(last);
+    const d = rdeps();
+    saveOAuthFlow(R_FLOW, d.flowStore);
+    await beginSignInReturn({ ...d.deps, fetch: fakeReturnDoor43({ login }).f });
+    return takeEnteredAs();
+  };
+  assert.equal(await run("ana", "bea"), "bea");
+  assert.equal(await run("ana", "ANA"), null);
+  assert.equal(await run(null, "ana"), "ana");
+  assert.equal(takeEnteredAs(), null);
+});
+await test("un flujo pendiente sin código avisa sin borrarlo", () => {
+  resetBrowser();
+  const d = rdeps({ search: "" });
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  assert.equal(beginSignInReturn(d.deps), null);
+  assert.equal(takeSignInNotice(), "unfinished");
+  assert.deepEqual(loadOAuthFlow(d.flowStore, R_NOW), R_FLOW);
+  assert.equal(d.replaced.length, 0);
+});
+await test("sin regreso no hace nada", () => {
+  resetBrowser();
+  const d = rdeps({ search: "?x=1" });
+  assert.equal(beginSignInReturn(d.deps), null);
+  assert.equal(takeSignInNotice(), null);
+  assert.equal(d.replaced.length, 0);
+});
+await test("solo «exchange» dibuja la pantalla de carga", async () => {
+  resetBrowser();
+  const root = { replaceChildren(...n: unknown[]) { (this as { kids?: unknown[] }).kids = n; } } as unknown as HTMLElement;
+  const els: { className: string; textContent: string }[] = [];
+  (globalThis as { document?: unknown }).document = { createElement: () => { const e = { className: "", textContent: "" }; els.push(e); return e; } };
+  try {
+    const d = rdeps({ root });
+    saveOAuthFlow(R_FLOW, d.flowStore);
+    await beginSignInReturn({ ...d.deps, fetch: fakeReturnDoor43().f });
+    assert.equal(els.length, 1);
+    assert.equal(els[0].textContent, tNow("signIn.busy"));
+    const d2 = rdeps({ root, search: "?error=access_denied&state=st1" });
+    saveOAuthFlow(R_FLOW, d2.flowStore);
+    beginSignInReturn(d2.deps);
+    takeSignInNotice();
+    assert.equal(els.length, 1);
+  } finally {
+    delete (globalThis as { document?: unknown }).document;
+  }
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

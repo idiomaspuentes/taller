@@ -52,6 +52,11 @@ export function forcedHost(): string | undefined {
   return forced ?? undefined;
 }
 
+/** Fixes the server for this page load: the one a Door43 sign-in was made against wins over `?server=` or a saved one. */
+export function forceHost(host: string): void {
+  forced = host;
+}
+
 /** Show the server choice only to people who opted in (this device asked for it) or to developers. */
 export function serverChoiceVisible(isProduction: boolean, dev: boolean, store?: Store): boolean {
   if (dev || !isProduction) return true;

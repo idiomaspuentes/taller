@@ -5,8 +5,11 @@
 
 import { tallerConfig } from "../config";
 import type { TallerConfig } from "../config/types";
-import { TOKEN_SCOPES } from "./auth";
-import type { TokenStore } from "./door43Tokens";
+import { loadContext, saveContext } from "../domain/store";
+import { forceHost } from "../serverChoice";
+import { SCOPES_VERSION, TOKEN_SCOPES, lastUser, markEntered, storeOAuthSession, type GtSession } from "./auth";
+import { fetchBeforeGate } from "./door43Gate";
+import { grantOf, type OAuthRecord, type TokenStore } from "./door43Tokens";
 
 export type SignInEnv = { origin: string; baseUrl: string; secure: boolean; dev: boolean };
 export type OAuthFlow = {
@@ -235,4 +238,123 @@ export async function startDoor43SignIn(
     if (saved) clearOAuthFlow(deps.store);
     return false;
   }
+}
+
+// ---- The return from Door43 ----
+
+export type ReturnAction =
+  | { kind: "none" }
+  | { kind: "exchange"; code: string; flow: OAuthFlow }
+  | { kind: "cancelled"; flow: OAuthFlow | null }
+  | { kind: "failed"; flow: OAuthFlow | null }
+  | { kind: "lost" }
+  | { kind: "unfinished" };
+
+const flowLive = (flow: OAuthFlow | null, now: number): flow is OAuthFlow =>
+  !!flow && now - flow.at <= FLOW_TTL_MS && flow.at <= now + FLOW_SKEW_MS;
+
+/** What the page address says about a sign-in, given the pending flow. Pure: it changes nothing. */
+export function readReturn(search: string, flow: OAuthFlow | null, hasSession: boolean, now: number): ReturnAction {
+  const q = new URLSearchParams(search);
+  const code = q.get("code");
+  const error = q.get("error");
+  const state = q.get("state");
+  const live = flowLive(flow, now) ? flow : null;
+  const own = live && !!state && live.state === state ? live : null;
+  if (error) return { kind: error === "access_denied" ? "cancelled" : "failed", flow: own };
+  if (code) return own ? { kind: "exchange", code, flow: own } : { kind: "lost" };
+  if (live && !hasSession) return { kind: "unfinished" };
+  return { kind: "none" };
+}
+
+let enteredAs: string | null = null;
+/** The login the last return left to announce: the first account here or a different one; read once. */
+export function takeEnteredAs(): string | null {
+  const v = enteredAs;
+  enteredAs = null;
+  return v;
+}
+
+type TokenResponse = { access_token?: unknown; refresh_token?: unknown; expires_in?: unknown };
+
+/**
+ * Everything after Door43 handed back a code: swaps it for tokens, reads who it is, and saves the session. Nothing is
+ * saved if the signal aborted. Throws on any failure (the caller turns that into a notice); never logs a token.
+ * The /user call is made here with the new token, not through the client: that one belongs to the session guard.
+ */
+export async function completeDoor43SignIn(
+  flow: OAuthFlow,
+  code: string,
+  deps: { signal: AbortSignal; fetch?: typeof fetch; store?: TokenStore; now?: () => number },
+): Promise<GtSession> {
+  const f = deps.fetch ?? fetchBeforeGate();
+  const { signal } = deps;
+  const stop = () => {
+    if (signal.aborted) throw new Error("aborted");
+  };
+  const res = await f(`${flow.host}/login/oauth/access_token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: flow.redirectUri,
+      client_id: flow.clientId,
+      code_verifier: flow.verifier,
+    }).toString(),
+    signal,
+  });
+  stop();
+  if (!res.ok) throw new Error(`token exchange ${res.status}`);
+  const body = (await res.json()) as TokenResponse | null;
+  stop();
+  const access = body?.access_token;
+  const refresh = body?.refresh_token;
+  const expiresIn = body?.expires_in;
+  if (typeof access !== "string" || !access || typeof refresh !== "string" || !refresh || typeof expiresIn !== "number" || !(expiresIn > 0)) {
+    throw new Error("token exchange: unexpected answer");
+  }
+  const grantId = grantOf(access);
+  if (grantId === null) throw new Error("token without a readable grant");
+  const receivedAt = (deps.now ?? Date.now)();
+  const ures = await f(`${flow.host}/api/v1/user`, { headers: { Authorization: `token ${access}`, Accept: "application/json" }, signal });
+  stop();
+  if (!ures.ok) throw new Error(`user ${ures.status}`);
+  const user = (await ures.json()) as { login?: unknown; avatar_url?: unknown } | null;
+  stop();
+  if (typeof user?.login !== "string" || !user.login) throw new Error("user: unexpected answer");
+  const session: GtSession = {
+    host: flow.host,
+    username: user.login,
+    token: access,
+    avatarUrl: typeof user.avatar_url === "string" ? user.avatar_url : undefined,
+    scopes: [...TOKEN_SCOPES],
+    scopesVersion: SCOPES_VERSION,
+    method: "oauth",
+  };
+  const record: OAuthRecord = {
+    host: flow.host,
+    username: user.login,
+    seal: access,
+    grantId,
+    clientId: flow.clientId,
+    accessToken: access,
+    refreshToken: refresh,
+    expiresAt: receivedAt + expiresIn * 1000,
+  };
+  // Read before markEntered overwrites it.
+  const before = lastUser();
+  storeOAuthSession(session, record);
+  markEntered(user.login);
+  markDoor43Done(deps.store);
+  enteredAs = before && before.toLowerCase() === user.login.toLowerCase() ? null : user.login;
+  // The server this sign-in was made against wins over any other that looked active.
+  forceHost(flow.host);
+  try {
+    const ctx = loadContext();
+    if (ctx) saveContext({ ...ctx, host: flow.host });
+  } catch {
+    /* the app writes its context on its own from the forced host */
+  }
+  return session;
 }

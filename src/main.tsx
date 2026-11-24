@@ -1,7 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import { applyMockSessionFromUrl } from "./devMockSession";
+import { applyMockServerFromUrl, applyMockSessionFromUrl } from "./devMockSession";
+import { beginSignInReturn } from "./signInReturn";
 import { startManifest } from "./manifest";
 import { applyServerFromUrl } from "./serverChoice";
 import { installTypingMode } from "./typingMode";
@@ -21,16 +22,24 @@ installSessionExpiryGuard({ getSessionToken: () => loadSession()?.token, onExpir
 // The size of the texts the person chose on this device, before anything is drawn.
 applyTextSize();
 
-applyMockSessionFromUrl();
-applyServerFromUrl();
-startManifest();
-installTypingMode();
+// A return from Door43's sign-in is handled before the first render: the address is cleaned, the code exchanged.
+const returning = beginSignInReturn();
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+const start = () => {
+  applyMockSessionFromUrl();
+  applyMockServerFromUrl();
+  applyServerFromUrl();
+  startManifest();
+  installTypingMode();
+
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
+};
+if (returning) void returning.finally(start);
+else start();
 
 // Installable app: the worker only keeps the shell; it is off in dev so HMR is untouched.
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
