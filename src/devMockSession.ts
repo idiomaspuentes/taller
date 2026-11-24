@@ -6,7 +6,7 @@
  */
 import { forceHost } from "./serverChoice";
 
-const MOCK_USERS =["ana", "bea", "carla", "dina", "eva"];
+const MOCK_USERS = ["ana", "bea", "carla", "dina", "eva"];
 const SCOPES = ["read:user", "read:organization", "write:repository", "write:issue", "write:organization", "read:notification", "write:notification"];
 
 export function applyMockSessionFromUrl(): void {

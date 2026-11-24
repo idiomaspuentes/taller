@@ -10,7 +10,7 @@ import { TOKEN_SCOPES, sessionNeedsReauth } from "../src/dcs/auth";
 import { beginSignInReturn, takeEnteredAs, takeSignInNotice, type ReturnDeps } from "../src/signInReturn";
 import { forceHost, forcedHost } from "../src/serverChoice";
 import { PRODUCTION_HOST, QA_HOST } from "../src/dcs/config";
-import { FLOW_TTL_MS, completeDoor43SignIn, readReturn, type OAuthFlow, authorizeUrl, challengeFor, door43Done, door43SignIn, loadOAuthFlow, markDoor43Done, saveOAuthFlow, startDoor43SignIn, type SignInEnv } from "../src/dcs/door43OAuth";
+import { FLOW_TTL_MS, clearOAuthFlowIf, completeDoor43SignIn, readReturn, type OAuthFlow, authorizeUrl, challengeFor, door43Done, door43SignIn, loadOAuthFlow, markDoor43Done, saveOAuthFlow, startDoor43SignIn, type SignInEnv } from "../src/dcs/door43OAuth";
 import { tNow } from "../src/i18n/messages";
 import {
   clearSessionIfSeal,
@@ -1592,6 +1592,11 @@ await test("readReturn: una prueba por fila de la tabla", () => {
   assert.deepEqual(readReturn("?error=access_denied&state=otro", R_FLOW, false, R_NOW), { kind: "cancelled", flow: null });
   assert.deepEqual(readReturn("?error=server_error&state=otro", R_FLOW, false, R_NOW), { kind: "failed", flow: null });
   assert.deepEqual(readReturn("?error=server_error", null, false, R_NOW), { kind: "failed", flow: null });
+  // An expired flow does not count as own, even with the same state; nor one dated beyond the clock skew.
+  assert.deepEqual(readReturn("?error=access_denied&state=st1", old, false, FLOW_TTL_MS + 5), { kind: "cancelled", flow: null });
+  const future = { ...R_FLOW, at: R_NOW + 61_000 };
+  assert.deepEqual(readReturn("?code=c&state=st1", future, false, R_NOW), { kind: "lost" });
+  assert.deepEqual(readReturn("?error=server_error&state=st1", future, false, R_NOW), { kind: "failed", flow: null });
 });
 
 type ReturnCall = { url: string; method: string; headers: Record<string, string>; body: string };
@@ -1639,6 +1644,7 @@ await test("limpia la dirección antes de todo y pone la ruta guardada", async (
 });
 await test("a applyServerFromUrl no le queda nada que cambiar", async () => {
   resetBrowser();
+  forceHost(PRODUCTION_HOST);
   const d = rdeps({ search: "?code=c1&state=st1&server=production" });
   saveOAuthFlow(R_FLOW, d.flowStore);
   await beginSignInReturn({ ...d.deps, fetch: fakeReturnDoor43().f });
@@ -1699,9 +1705,20 @@ await test("un 401 de /user es un fallo, sin anunciar caducidad", async () => {
   saveOAuthFlow(R_FLOW, d.flowStore);
   let announced = 0;
   const off = onSessionExpired(() => void announced++);
-  await beginSignInReturn({ ...d.deps, fetch: fakeReturnDoor43({ userStatus: 401 }).f });
-  off();
+  // The real guard over a global fetch that answers 401: if the call went through it, an expiry would be announced.
+  const realFetch = globalThis.fetch;
+  let globalCalls = 0;
+  globalThis.fetch = (async () => { globalCalls++; return new Response("{}", { status: 401 }); }) as typeof fetch;
+  const uninstall = installSessionExpiryGuard({ getSessionToken: () => undefined, onExpired: () => void announced++ });
+  try {
+    await beginSignInReturn({ ...d.deps, fetch: fakeReturnDoor43({ userStatus: 401 }).f });
+  } finally {
+    uninstall();
+    globalThis.fetch = realFetch;
+    off();
+  }
   assert.equal(takeSignInNotice(), "failed");
+  assert.equal(globalCalls, 0);
   assert.equal(announced, 0);
   assert.equal(loadSession(), undefined);
 });
@@ -1746,6 +1763,23 @@ await test("el flujo se borra antes del cambio, y solo si era suyo", async () =>
   assert.equal(calls.length, 0);
   assert.equal(takeSignInNotice(), "lost");
   assert.deepEqual(loadOAuthFlow(other.flowStore, R_NOW), R_FLOW);
+  // Deleting re-reads the store: a flow another tab saved in the meantime (other state) stays.
+  const mine = memStore();
+  saveOAuthFlow({ ...R_FLOW, state: "st2" }, mine);
+  clearOAuthFlowIf("st1", mine);
+  assert.equal(loadOAuthFlow(mine, R_NOW)?.state, "st2");
+  clearOAuthFlowIf("st2", mine);
+  assert.equal(loadOAuthFlow(mine, R_NOW), null);
+  clearOAuthFlowIf("st1", throwingStore);
+});
+await test("un fallo inesperado deja el aviso «failed» y no lanza", () => {
+  resetBrowser();
+  const d = rdeps();
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  let n = 0;
+  const r = beginSignInReturn({ ...d.deps, replaceUrl: () => { if (n++ === 0) throw new Error("boom"); } });
+  assert.equal(r, null);
+  assert.equal(takeSignInNotice(), "failed");
 });
 await test("guarda la sesión con scopes actuales y la seña fija", async () => {
   resetBrowser();

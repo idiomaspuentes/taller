@@ -181,6 +181,18 @@ export function clearOAuthFlow(store?: TokenStore): void {
   }
 }
 
+/** Deletes the pending flow only if it is still the one with `state`: a flow another tab just saved stays. */
+export function clearOAuthFlowIf(state: string, store?: TokenStore): void {
+  try {
+    const s = store ?? defaultStore();
+    const raw = s.getItem(FLOW_KEY);
+    if (!raw) return;
+    if ((JSON.parse(raw) as { state?: unknown } | null)?.state === state) s.removeItem(FLOW_KEY);
+  } catch {
+    /* blocked storage or a broken value: nothing of ours to clear */
+  }
+}
+
 /** Remembers that this browser has signed in with Door43 at least once. */
 export function markDoor43Done(store?: TokenStore): void {
   try {

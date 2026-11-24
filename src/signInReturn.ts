@@ -5,7 +5,7 @@
  */
 
 import { loadSession } from "./dcs/auth";
-import { clearOAuthFlow, completeDoor43SignIn, loadOAuthFlow, readReturn, takeEnteredAs } from "./dcs/door43OAuth";
+import { clearOAuthFlowIf, completeDoor43SignIn, loadOAuthFlow, readReturn, takeEnteredAs } from "./dcs/door43OAuth";
 import type { TokenStore } from "./dcs/door43Tokens";
 import { tNow } from "./i18n/messages";
 
@@ -62,25 +62,28 @@ export function beginSignInReturn(given: Partial<ReturnDeps> = {}): Promise<void
   let action: ReturnType<typeof readReturn>;
   try {
     action = readReturn(search, loadOAuthFlow(store, now()), loadSession() !== undefined, now());
-  } catch {
-    return null;
-  }
-  if (action.kind === "none") return null;
-  if (action.kind === "unfinished") {
-    notice = "unfinished";
-    return null;
-  }
-  // The code, state and error leave the address before anything else; the page the person was on comes back.
-  const route = action.kind === "lost" ? "" : (action.flow?.route ?? "");
-  try {
+    if (action.kind === "none") return null;
+    if (action.kind === "unfinished") {
+      notice = "unfinished";
+      return null;
+    }
+    // The code, state and error leave the address before anything else; the page the person was on comes back.
+    const route = action.kind === "lost" ? "" : (action.flow?.route ?? "");
     replaceUrl(`${pathname}${route.startsWith("#/") ? route : ""}`);
+    // The flow goes before the exchange, and only when it is still this return's own (re-read at delete time).
+    if (action.kind !== "lost" && action.flow) clearOAuthFlowIf(action.flow.state, store);
+    if (action.kind !== "exchange") {
+      notice = action.kind;
+      return null;
+    }
   } catch {
-    /* nothing more to do about the address */
-  }
-  // The flow goes before the exchange, and only when it is this return's own.
-  if (action.kind !== "lost" && action.flow) clearOAuthFlow(store);
-  if (action.kind !== "exchange") {
-    notice = action.kind;
+    // Whatever went wrong, the app still starts; the address is cleaned if it can be.
+    try {
+      replaceUrl(pathname);
+    } catch {
+      /* nothing more to do about the address */
+    }
+    notice = "failed";
     return null;
   }
   showBusy(given.root !== undefined ? given.root : (safe(() => document.getElementById("root")) ?? null));
