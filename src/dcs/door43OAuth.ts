@@ -23,6 +23,8 @@ const FLOW_KEY = "gt-dcs-oauth-flow";
 const DONE_KEY = "gt-dcs-oauth-done";
 /** A flow left pending longer than this is stale: the person never came back. */
 export const FLOW_TTL_MS = 10 * 60 * 1000;
+/** How far in the future a flow's time may be before it counts as expired (small clock differences). */
+const FLOW_SKEW_MS = 60 * 1000;
 /** The client the mock OAuth front (scripts/mock-door43/oauth-front.mjs) accepts. */
 const MOCK_CLIENT_ID = "taller-mock";
 
@@ -42,7 +44,7 @@ function defaultStore(): TokenStore {
   return localStorage;
 }
 
-const trimHost = (h: string) => h.replace(/\/+$/, "");
+const trimHost = (h: string) => h.replace(/\/+$/, "").toLowerCase();
 const withSlash = (u: string) => (u.endsWith("/") ? u : `${u}/`);
 
 function parse(u: string): URL | null {
@@ -72,16 +74,19 @@ export function door43SignIn(
   const page = parse(env.origin);
   const server = parse(host);
   if (!page || !server) return null;
-  const redirectUri = withSlash(env.origin.replace(/\/+$/, "") + (env.baseUrl.startsWith("/") ? env.baseUrl : `/${env.baseUrl}`));
+  const redirect = parse(env.origin.replace(/\/+$/, "") + (env.baseUrl.startsWith("/") ? env.baseUrl : `/${env.baseUrl}`));
+  if (!redirect) return null;
+  const redirectUri = withSlash(redirect.href);
   if (env.dev && isLocalhost(page) && isLocalhost(server)) return { clientId: MOCK_CLIENT_ID, redirectUri };
   if (!config) return null;
-  const clientId = config.clients[trimHost(host)];
+  const clientId = Object.entries(config.clients).find(([h]) => trimHost(h) === trimHost(host))?.[1];
   if (!clientId) return null;
   const registered = config.origins.some((o) => {
     const r = parse(o);
     if (!r) return false;
-    if (isLocalhost(r)) return env.dev && isLocalhost(page);
-    return withSlash(o) === redirectUri;
+    // `http://localhost/` without a port stands for any local port, only while developing; with a port, just that one.
+    if (isLocalhost(r) && r.port === "") return env.dev && isLocalhost(page);
+    return withSlash(r.href) === redirectUri;
   });
   return registered ? { clientId, redirectUri } : null;
 }
@@ -128,9 +133,23 @@ export function saveOAuthFlow(flow: OAuthFlow, store?: TokenStore): boolean {
 /** The pending flow, or null when there is none, it is malformed or older than `FLOW_TTL_MS`. Never throws. */
 export function loadOAuthFlow(store?: TokenStore, now: number = Date.now()): OAuthFlow | null {
   try {
-    const raw = (store ?? defaultStore()).getItem(FLOW_KEY);
+    const s = store ?? defaultStore();
+    const raw = s.getItem(FLOW_KEY);
     if (!raw) return null;
-    const p = JSON.parse(raw) as Partial<OAuthFlow> | null;
+    const drop = () => {
+      try {
+        s.removeItem(FLOW_KEY);
+      } catch {
+        /* blocked storage */
+      }
+      return null;
+    };
+    let p: Partial<OAuthFlow> | null;
+    try {
+      p = JSON.parse(raw) as Partial<OAuthFlow> | null;
+    } catch {
+      return drop();
+    }
     if (
       !p ||
       typeof p.verifier !== "string" ||
@@ -141,9 +160,10 @@ export function loadOAuthFlow(store?: TokenStore, now: number = Date.now()): OAu
       typeof p.route !== "string" ||
       typeof p.at !== "number"
     ) {
-      return null;
+      return drop();
     }
-    if (now - p.at > FLOW_TTL_MS) return null;
+    // Expired, or dated in the future (the clock moved): either way it is not a flow we started a moment ago.
+    if (now - p.at > FLOW_TTL_MS || p.at > now + FLOW_SKEW_MS) return drop();
     return { verifier: p.verifier, state: p.state, host: p.host, clientId: p.clientId, redirectUri: p.redirectUri, route: p.route, at: p.at };
   } catch {
     return null;
@@ -182,10 +202,17 @@ export function door43Done(store?: TokenStore): boolean {
 export async function startDoor43SignIn(
   host: string,
   route: string,
-  deps: { store?: TokenStore; go?: (url: string) => void; env?: SignInEnv; now?: () => number } = {},
+  deps: {
+    store?: TokenStore;
+    go?: (url: string) => void;
+    env?: SignInEnv;
+    now?: () => number;
+    config?: TallerConfig["oauth"];
+  } = {},
 ): Promise<boolean> {
+  let saved = false;
   try {
-    const offer = door43SignIn(host, deps.env);
+    const offer = door43SignIn(host, deps.env, deps.config);
     if (!offer) return false;
     const verifier = randomToken();
     const state = randomToken();
@@ -200,9 +227,12 @@ export async function startDoor43SignIn(
     };
     const url = authorizeUrl(host, offer.clientId, offer.redirectUri, state, await challengeFor(verifier));
     if (!saveOAuthFlow(flow, deps.store)) return false;
+    saved = true;
     (deps.go ?? ((u: string) => location.assign(u)))(url);
     return true;
   } catch {
+    // Could not leave: do not keep a verifier for a sign-in that never started.
+    if (saved) clearOAuthFlow(deps.store);
     return false;
   }
 }

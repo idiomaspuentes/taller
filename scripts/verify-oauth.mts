@@ -1449,7 +1449,7 @@ await test("guarda el flujo antes de salir, con servidor y ruta", async () => {
   let storedWhenLeaving: string | null = null;
   const go = (u: string) => { storedWhenLeaving = store.getItem("gt-dcs-oauth-flow"); urls.push(u); };
   // Uses the real tallerConfig for the registered QA client: the production origin is registered there.
-  const ok = await startDoor43SignIn(QA_HOST, "#/mis-tareas", { store, go, env: prodEnv, now: () => 1000 });
+  const ok = await startDoor43SignIn(QA_HOST, "#/mis-tareas", { store, go, env: prodEnv, config: cfg, now: () => 1000 });
   assert.equal(ok, true);
   assert.equal(urls.length, 1);
   assert.ok(storedWhenLeaving, "el flujo ya estaba guardado cuando se salió");
@@ -1464,7 +1464,7 @@ await test("guarda el flujo antes de salir, con servidor y ruta", async () => {
   assert.equal(flow.at, 1000);
   assert.ok(flow.verifier.length >= 43);
   // A second start replaces the pending flow.
-  await startDoor43SignIn(QA_HOST, "#/otra", { store, go, env: prodEnv, now: () => 2000 });
+  await startDoor43SignIn(QA_HOST, "#/otra", { store, go, env: prodEnv, config: cfg, now: () => 2000 });
   const second = loadOAuthFlow(store, 2000)!;
   assert.equal(second.route, "#/otra");
   assert.notEqual(second.state, flow.state);
@@ -1473,16 +1473,80 @@ await test("guarda el flujo antes de salir, con servidor y ruta", async () => {
 await test("con localStorage bloqueado no navega", async () => {
   let went = 0;
   const go = () => { went++; };
-  assert.equal(await startDoor43SignIn(QA_HOST, "#/x", { store: throwingStore, go, env: prodEnv }), false);
+  assert.equal(await startDoor43SignIn(QA_HOST, "#/x", { store: throwingStore, go, env: prodEnv, config: cfg }), false);
   assert.equal(went, 0);
 });
 await test("sin dirección registrada no guarda ni navega", async () => {
   const store = memStore();
   let went = 0;
   const env: SignInEnv = { origin: "https://abc.taller-b2h.pages.dev", baseUrl: "/", secure: true, dev: false };
-  assert.equal(await startDoor43SignIn(QA_HOST, "#/x", { store, go: () => void went++, env }), false);
+  assert.equal(await startDoor43SignIn(QA_HOST, "#/x", { store, go: () => void went++, env, config: cfg }), false);
   assert.equal(went, 0);
   assert.equal(store.data.size, 0);
+});
+await test("direcciones parecidas a las registradas no ofrecen el botón", () => {
+  const e = (origin: string, secure = true, dev = false): SignInEnv => ({ origin, baseUrl: "/", secure, dev });
+  assert.equal(door43SignIn(QA_HOST, e("https://taller.idiomaspuentes.org.evil.com"), cfg), null);
+  assert.equal(door43SignIn(QA_HOST, e("http://taller.idiomaspuentes.org"), cfg), null);
+  assert.equal(door43SignIn(QA_HOST, e("https://taller.idiomaspuentes.org:8443"), cfg), null);
+  assert.equal(door43SignIn(QA_HOST, e("https://evil.com"), cfg), null);
+});
+await test("una entrada registrada con puerto vale solo para ese puerto; sin puerto, para cualquiera (en desarrollo)", () => {
+  const e = (origin: string, dev = true): SignInEnv => ({ origin, baseUrl: "/", secure: true, dev });
+  const withPort = { ...cfg, origins: ["http://localhost:5183/"] };
+  assert.equal(door43SignIn(QA_HOST, e("http://localhost:5183"), withPort)?.redirectUri, "http://localhost:5183/");
+  assert.equal(door43SignIn(QA_HOST, e("http://localhost:5184"), withPort), null);
+  assert.ok(door43SignIn(QA_HOST, e("http://localhost:5184"), cfg));
+});
+await test("la configuración se compara normalizada (mayúsculas, barra final)", () => {
+  const e: SignInEnv = { origin: "https://taller.idiomaspuentes.org", baseUrl: "/", secure: true, dev: false };
+  const odd = { appName: "T", clients: { "https://QA.door43.org/": "cid" }, origins: ["HTTPS://Taller.IdiomasPuentes.org"] };
+  assert.equal(door43SignIn(QA_HOST, e, odd)?.clientId, "cid");
+});
+await test("con una base que no es la raíz, la dirección de vuelta la incluye", () => {
+  const env: SignInEnv = { origin: "https://taller.idiomaspuentes.org", baseUrl: "/taller/", secure: true, dev: false };
+  const c = { ...cfg, origins: ["https://taller.idiomaspuentes.org/taller/"] };
+  assert.equal(door43SignIn(QA_HOST, env, c)?.redirectUri, "https://taller.idiomaspuentes.org/taller/");
+  assert.equal(door43SignIn(QA_HOST, { ...env, baseUrl: "/" }, c), null);
+});
+await test("el cliente del mock guarda su flujo con la dirección de la página", async () => {
+  const store = memStore();
+  const env: SignInEnv = { origin: "http://localhost:5183", baseUrl: "/", secure: true, dev: true };
+  const urls: string[] = [];
+  assert.equal(await startDoor43SignIn("http://localhost:8788", "#/x", { store, go: (u) => void urls.push(u), env, config: cfg, now: () => 7 }), true);
+  const flow = loadOAuthFlow(store, 7)!;
+  assert.equal(flow.clientId, "taller-mock");
+  assert.equal(flow.redirectUri, "http://localhost:5183/");
+  assert.equal(flow.host, "http://localhost:8788");
+  assert.ok(urls[0].startsWith("http://localhost:8788/login/oauth/authorize?"));
+});
+await test("el cliente del mock no vale si la página no es localhost", async () => {
+  const store = memStore();
+  let went = 0;
+  const env: SignInEnv = { origin: "https://taller.idiomaspuentes.org", baseUrl: "/", secure: true, dev: true };
+  assert.equal(await startDoor43SignIn("http://localhost:8788", "#/x", { store, go: () => void went++, env, config: cfg }), false);
+  assert.equal(went, 0);
+  assert.equal(store.data.size, 0);
+});
+await test("si salir falla, devuelve false y no deja el flujo guardado", async () => {
+  const store = memStore();
+  const go = () => { throw new Error("no navigation"); };
+  assert.equal(await startDoor43SignIn(QA_HOST, "#/x", { store, go, env: prodEnv, config: cfg }), false);
+  assert.equal(store.getItem("gt-dcs-oauth-flow"), null);
+});
+await test("un flujo con hora del futuro caduca y se borra; uno vencido también", () => {
+  const store = memStore();
+  const flow = { verifier: "v", state: "s", host: QA_HOST, clientId: "c", redirectUri: "https://a/", route: "#/", at: 100_000 };
+  saveOAuthFlow(flow, store);
+  assert.ok(loadOAuthFlow(store, 100_000 - 30_000), "unos segundos de diferencia de reloj se toleran");
+  assert.equal(loadOAuthFlow(store, 100_000 - 61_000), null);
+  assert.equal(store.getItem("gt-dcs-oauth-flow"), null, "se borró con su verifier");
+  saveOAuthFlow(flow, store);
+  assert.equal(loadOAuthFlow(store, 100_000 + FLOW_TTL_MS + 1), null);
+  assert.equal(store.getItem("gt-dcs-oauth-flow"), null);
+  store.setItem("gt-dcs-oauth-flow", "{no json");
+  assert.equal(loadOAuthFlow(store), null);
+  assert.equal(store.getItem("gt-dcs-oauth-flow"), null);
 });
 await test("el flujo caduca a los diez minutos y un JSON roto no lanza", () => {
   const store = memStore();
