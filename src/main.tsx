@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { applyMockServerFromUrl, applyMockSessionFromUrl } from "./devMockSession";
+import { watchFirstInteraction } from "./firstInteraction";
 import { beginSignInReturn } from "./signInReturn";
 import { startManifest } from "./manifest";
 import { applyServerFromUrl } from "./serverChoice";
@@ -18,6 +19,10 @@ installDoor43Gate();
 // Right after the gate and before the first render: React runs children's effects before App's, so a guard
 // installed from App would let the first requests leave unwatched. Outside the gate, so a renewal can't starve behind it.
 installSessionExpiryGuard({ getSessionToken: () => loadSession()?.token, onExpired: notifySessionExpired });
+
+// From here on, whether the person touched or typed anything is known: a session that ends after that must not
+// pull them away from what they were writing (the sign-in then opens over the screen).
+watchFirstInteraction();
 
 // The size of the texts the person chose on this device, before anything is drawn.
 applyTextSize();

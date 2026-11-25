@@ -72,7 +72,9 @@ import { generateInventory } from "./worker/client";
 import { draftBook, loadNextBookHint, loadTeamOptions, setTaskTeams, startBook, type StartStage, type StartedBook } from "./dcs/startBook";
 import { SignInModal } from "./components/SignIn";
 import { createNoticeOnce } from "./domain/signInView";
-import { takeSignInNotice, type SignInNotice } from "./signInReturn";
+import { takeEnteredAs, takeSignInNotice, type SignInNotice } from "./signInReturn";
+import { interactedThisLoad } from "./firstInteraction";
+import { SignedInAs } from "./components/SignedInAs";
 import { SetupGate } from "./components/SetupGate";
 import { WorkspaceDialog } from "./components/WorkspaceDialog";
 import { BookStepView } from "./components/BookStepView";
@@ -168,6 +170,8 @@ function landingStep(hasTasks: boolean, hasInventory: boolean, issues: number, s
 
 // Module scope: one read for the whole page load, however many times React renders or initializes.
 const takeSignInNoticeOnce = createNoticeOnce(takeSignInNotice);
+// Same for who Door43 just signed in, when it is not who was here before.
+const takeEnteredAsOnce = createNoticeOnce(takeEnteredAs);
 
 export function App() {
   const t = useT();
@@ -261,6 +265,9 @@ export function App() {
   const [signInNotice, setSignInNotice] = useState<SignInNotice | null>(() => takeSignInNoticeOnce());
   // Any notice, "cancelled" included, opens the entry. An existing session is never touched here.
   const [signInOpen, setSignInOpen] = useState(() => takeSignInNoticeOnce() !== null);
+  const [enteredAs, setEnteredAs] = useState<string | null>(() => takeEnteredAsOnce());
+  // «¿No es usted?» opens the entry with the password way already unfolded.
+  const [startWithPassword, setStartWithPassword] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>(() => loadViewMode());
   const [hydrating, setHydrating] = useState(false);
@@ -1072,9 +1079,11 @@ export function App() {
     <SignInModal
       open={signInOpen}
       notice={signInNotice}
+      startWithPassword={startWithPassword}
       onClose={() => {
         setSignInOpen(false);
         setSignInNotice(null);
+        setStartWithPassword(false);
       }}
       host={host}
       onHostChange={setHost}
@@ -1223,7 +1232,10 @@ export function App() {
   // First screen for someone who is signed out: what Taller is, which team space, and the way in.
   // Someone already signed in but not yet in any space (their saved organization matches none) is asked to choose.
   const needsSpace = Boolean(session) && !workspace && tallerConfig.workspaces.length > 0;
-  if ((!session || needsSpace) && tallerConfig.workspaces.length > 0 && route.name !== "solver-lab" && route.name !== "conflicto-prueba") {
+  // A session that ends after the person already touched or typed something keeps the screen they are on: the entry
+  // opens over it (below) and what they wrote is still there when they come back in. Before any touch, the welcome.
+  const keepScreen = sessionExpired && !session && interactedThisLoad();
+  if ((!session || needsSpace) && !keepScreen && tallerConfig.workspaces.length > 0 && route.name !== "solver-lab" && route.name !== "conflicto-prueba") {
     return (
       <>
         <Welcome
@@ -1411,6 +1423,19 @@ export function App() {
             </div>
           ) : null}
       </header>
+
+      {enteredAs && session ? (
+        <SignedInAs
+          username={enteredAs}
+          onNotYou={() => {
+            signOut();
+            setSession(null);
+            setEnteredAs(null);
+            setStartWithPassword(true);
+            setSignInOpen(true);
+          }}
+        />
+      ) : null}
 
       <main
         className={

@@ -12092,3 +12092,29 @@ html[data-text] .ab-over .hs-quote, html[data-text] .hs-verse p { font-size: cal
 /* A story example of a word, and what is proposed for it. */
 html[data-text] .ab-result__text.scripture-editor__help-md { font-size: calc(1rem * var(--ts)); }
 html[data-text] .mde-box h1 { font-size: calc(1.1875rem * var(--ts)); }
+
+/* "Entró como …": one quiet line between the header and the work; the link is a plain 44px target, never filled. */
+.signed-in-as {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.75rem;
+  padding: 0 max(0.75rem, calc((100% - 62.5rem) / 2));
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+.signed-in-as__link {
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+html[data-text] .signed-in-as {
+  font-size: calc(0.8125rem * var(--ts));
+}

@@ -6,6 +6,7 @@ import { door43Done, door43SignIn, startDoor43SignIn } from "../dcs/door43OAuth"
 import { signedOutHere, signInWithPassword, signInWithToken, type GtSession } from "../dcs/auth";
 import { isSessionExpiredError } from "../dcs/sessionExpiry";
 import { appName } from "../brand";
+import { interactedThisLoad } from "../firstInteraction";
 import { tallerConfig } from "../config";
 import { clearBusyOnRestore, signInView } from "../domain/signInView";
 import { useUiLanguage } from "../i18n/language";
@@ -46,6 +47,8 @@ type Props = {
   onSignOut?: () => void;
   /** What came back from Door43 (read once by the app); shapes the message and the buttons. */
   notice?: SignInNotice | null;
+  /** Opens with «Otra forma de entrar» already unfolded (the person said this is not their account). */
+  startWithPassword?: boolean;
 };
 
 function hostShort(host: string): string {
@@ -69,6 +72,7 @@ export function SignInModal({
   sessionExpired = false,
   onSignOut,
   notice: returnNotice = null,
+  startWithPassword = false,
 }: Props) {
   const t = useT();
   const language = useUiLanguage();
@@ -92,12 +96,12 @@ export function SignInModal({
   const view = signInView({
     available: showDoor43,
     sessionExpired,
-    interacted: false, // Task 11 wires interactedThisLoad()
+    interacted: interactedThisLoad(),
     notice: returnNotice,
     door43Done: door43Done(),
     signedOut: signedOutHere(),
   });
-  const passwordShown = view.passwordOpen || otherWay || startFailed;
+  const passwordShown = view.passwordOpen || otherWay || startFailed || startWithPassword;
   const messageKey = startFailed ? "signIn.door43Failed" : view.message;
   const notice = messageKey
     ? t(messageKey).replace("{app}", appName(language))

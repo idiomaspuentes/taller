@@ -12,6 +12,7 @@ import { forceHost, forcedHost } from "../src/serverChoice";
 import { PRODUCTION_HOST, QA_HOST } from "../src/dcs/config";
 import { FLOW_TTL_MS, clearOAuthFlowIf, completeDoor43SignIn, readReturn, type OAuthFlow, authorizeUrl, challengeFor, door43Done, door43SignIn, loadOAuthFlow, markDoor43Done, saveOAuthFlow, startDoor43SignIn, type SignInEnv } from "../src/dcs/door43OAuth";
 import { tNow } from "../src/i18n/messages";
+import { interactedThisLoad, resetFirstInteractionForTests, signedInLineStays, watchFirstInteraction } from "../src/firstInteraction";
 import { clearBusyOnRestore, createNoticeOnce, signInView, type SignInViewInput, type SignInViewResult } from "../src/domain/signInView";
 import type { SignInNotice } from "../src/signInReturn";
 import {
@@ -1937,6 +1938,85 @@ await test("el aviso se toma una sola vez aunque se pida dos veces", () => {
   assert.equal(taken, 1);
   const none = createNoticeOnce(() => null);
   assert.equal(none(), null);
+});
+
+// ---- Who came back, and what a session ending does to a person who already started typing ----
+await test("cualquiera de los cuatro eventos cuenta como interacción", () => {
+  for (const name of ["pointerdown", "keydown", "beforeinput", "input"]) {
+    resetFirstInteractionForTests();
+    const target = new EventTarget();
+    watchFirstInteraction(target);
+    assert.equal(interactedThisLoad(), false, `${name}: nada todavía`);
+    target.dispatchEvent(new Event(name));
+    assert.equal(interactedThisLoad(), true, name);
+  }
+  resetFirstInteractionForTests();
+  const quiet = new EventTarget();
+  watchFirstInteraction(quiet);
+  quiet.dispatchEvent(new Event("pointermove"));
+  quiet.dispatchEvent(new Event("keyup"));
+  assert.equal(interactedThisLoad(), false, "un movimiento o soltar una tecla no es tocar");
+});
+await test("vigilar dos veces el mismo destino no registra dos veces, y escucha en captura", () => {
+  const calls: Array<[string, unknown]> = [];
+  const fake = {
+    addEventListener: (type: string, _l: unknown, opts: unknown) => void calls.push([type, opts]),
+    removeEventListener: () => {},
+    dispatchEvent: () => true,
+  } as unknown as EventTarget;
+  watchFirstInteraction(fake);
+  watchFirstInteraction(fake);
+  assert.deepEqual(calls.map((c) => c[0]).sort(), ["beforeinput", "input", "keydown", "pointerdown"]);
+  for (const [, o] of calls) assert.equal((o as { capture?: boolean }).capture, true);
+});
+await test("sin ventana y sin destino, vigilar no falla", () => {
+  assert.doesNotThrow(() => watchFirstInteraction());
+});
+await test("la línea queda hasta el primer toque o 15 s, lo que tarde más", () => {
+  assert.equal(signedInLineStays(false, 60_000), true);
+  assert.equal(signedInLineStays(true, 14_999), true);
+  assert.equal(signedInLineStays(true, 15_000), false);
+  assert.equal(signedInLineStays(false, 0), true);
+});
+await test("«¿No es usted?»: cerrar la sesión deja la entrada sin cuenta ni registro de Door43", () => {
+  reset();
+  storeOAuthSession(sess(), rec());
+  assert.ok(loadSession(), "control: hay sesión");
+  assert.ok(loadOAuthRecord(), "control: hay registro");
+  signOut();
+  assert.equal(loadSession(), undefined);
+  assert.equal(loadOAuthRecord(), null);
+  assert.equal(signedOutHere(), true);
+});
+await test("el 401 del intercambio por la ruta normal no pasa por la guarda real ni anuncia caducidad", async () => {
+  resetBrowser();
+  const realFetch = globalThis.fetch;
+  let announced = 0;
+  let reachedNetwork = 0;
+  let throughGlobal = 0;
+  underGate = (async () => {
+    reachedNetwork++;
+    return new Response("{}", { status: 401 });
+  }) as typeof fetch;
+  // The gate is already in place (its stored fetch is the dispatcher above); the real guard goes over it with a
+  // session token, and a spy over the guard counts what reaches global fetch, which is where the guard lives.
+  const uninstall = installSessionExpiryGuard({ getSessionToken: () => "gto_session", onExpired: () => void announced++ });
+  const guarded = globalThis.fetch;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    throughGlobal++;
+    return guarded(input, init);
+  }) as typeof fetch;
+  const ac = new AbortController();
+  try {
+    await assert.rejects(completeDoor43SignIn(R_FLOW, "code", { signal: ac.signal }), /token exchange 401/);
+  } finally {
+    globalThis.fetch = realFetch;
+    uninstall();
+  }
+  assert.equal(reachedNetwork, 1, "la llamada salió");
+  assert.equal(throughGlobal, 0, "pero no por el fetch global, donde está la guarda");
+  assert.equal(announced, 0);
+  assert.equal(loadSession(), undefined);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
