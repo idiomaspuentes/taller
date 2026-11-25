@@ -12,6 +12,7 @@ import { forceHost, forcedHost } from "../src/serverChoice";
 import { PRODUCTION_HOST, QA_HOST } from "../src/dcs/config";
 import { FLOW_TTL_MS, clearOAuthFlowIf, completeDoor43SignIn, readReturn, type OAuthFlow, authorizeUrl, challengeFor, door43Done, door43SignIn, loadOAuthFlow, markDoor43Done, saveOAuthFlow, startDoor43SignIn, type SignInEnv } from "../src/dcs/door43OAuth";
 import { tNow } from "../src/i18n/messages";
+import { notYou } from "../src/notYou";
 import { interactedThisLoad, resetFirstInteractionForTests, signedInLineStays, watchFirstInteraction } from "../src/firstInteraction";
 import { clearBusyOnRestore, createNoticeOnce, signInView, type SignInViewInput, type SignInViewResult } from "../src/domain/signInView";
 import type { SignInNotice } from "../src/signInReturn";
@@ -1969,6 +1970,17 @@ await test("vigilar dos veces el mismo destino no registra dos veces, y escucha 
   assert.deepEqual(calls.map((c) => c[0]).sort(), ["beforeinput", "input", "keydown", "pointerdown"]);
   for (const [, o] of calls) assert.equal((o as { capture?: boolean }).capture, true);
 });
+await test("«¿No es usted?» cierra la sesión, olvida la línea y abre la entrada con la contraseña", () => {
+  const order: string[] = [];
+  notYou({
+    signOut: () => void order.push("signOut"),
+    setSession: (s) => void order.push(`session:${s}`),
+    setEnteredAs: (u) => void order.push(`entered:${u}`),
+    setStartWithPassword: (v) => void order.push(`password:${v}`),
+    openSignIn: () => void order.push("open"),
+  });
+  assert.deepEqual(order, ["signOut", "session:null", "entered:null", "password:true", "open"]);
+});
 await test("sin ventana y sin destino, vigilar no falla", () => {
   assert.doesNotThrow(() => watchFirstInteraction());
 });
@@ -1991,6 +2003,7 @@ await test("«¿No es usted?»: cerrar la sesión deja la entrada sin cuenta ni 
 await test("el 401 del intercambio por la ruta normal no pasa por la guarda real ni anuncia caducidad", async () => {
   resetBrowser();
   const realFetch = globalThis.fetch;
+  const realUnderGate = underGate;
   let announced = 0;
   let reachedNetwork = 0;
   let throughGlobal = 0;
@@ -2009,14 +2022,20 @@ await test("el 401 del intercambio por la ruta normal no pasa por la guarda real
   const ac = new AbortController();
   try {
     await assert.rejects(completeDoor43SignIn(R_FLOW, "code", { signal: ac.signal }), /token exchange 401/);
+    assert.equal(reachedNetwork, 1, "la llamada salió");
+    assert.equal(throughGlobal, 0, "pero no por el fetch global, donde está la guarda");
+    assert.equal(announced, 0);
+    assert.equal(loadSession(), undefined);
+    // Control: the same 401, sent signed with the session token through the guarded global fetch, does announce.
+    await assert.rejects(
+      globalThis.fetch(`${QA_HOST}/api/v1/user`, { headers: { Authorization: "token gto_session" } }),
+    );
+    assert.equal(announced, 1, "control: por la guarda sí se anuncia");
   } finally {
     globalThis.fetch = realFetch;
+    underGate = realUnderGate;
     uninstall();
   }
-  assert.equal(reachedNetwork, 1, "la llamada salió");
-  assert.equal(throughGlobal, 0, "pero no por el fetch global, donde está la guarda");
-  assert.equal(announced, 0);
-  assert.equal(loadSession(), undefined);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

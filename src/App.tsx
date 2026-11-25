@@ -74,6 +74,7 @@ import { SignInModal } from "./components/SignIn";
 import { createNoticeOnce } from "./domain/signInView";
 import { takeEnteredAs, takeSignInNotice, type SignInNotice } from "./signInReturn";
 import { interactedThisLoad } from "./firstInteraction";
+import { notYou } from "./notYou";
 import { SignedInAs } from "./components/SignedInAs";
 import { SetupGate } from "./components/SetupGate";
 import { WorkspaceDialog } from "./components/WorkspaceDialog";
@@ -268,6 +269,13 @@ export function App() {
   const [enteredAs, setEnteredAs] = useState<string | null>(() => takeEnteredAsOnce());
   // «¿No es usted?» opens the entry with the password way already unfolded.
   const [startWithPassword, setStartWithPassword] = useState(false);
+  // The line belongs to the return that produced it: once that session ends or another one starts, it goes.
+  const enteredToken = useRef<string | null>(null);
+  useEffect(() => {
+    const token = session?.token ?? null;
+    if (enteredToken.current === null) enteredToken.current = token;
+    else if (token !== enteredToken.current) setEnteredAs(null);
+  }, [session?.token]);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>(() => loadViewMode());
   const [hydrating, setHydrating] = useState(false);
@@ -1427,13 +1435,15 @@ export function App() {
       {enteredAs && session ? (
         <SignedInAs
           username={enteredAs}
-          onNotYou={() => {
-            signOut();
-            setSession(null);
-            setEnteredAs(null);
-            setStartWithPassword(true);
-            setSignInOpen(true);
-          }}
+          onNotYou={() =>
+            notYou({
+              signOut,
+              setSession,
+              setEnteredAs,
+              setStartWithPassword,
+              openSignIn: () => setSignInOpen(true),
+            })
+          }
         />
       ) : null}
 

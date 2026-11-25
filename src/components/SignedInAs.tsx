@@ -10,16 +10,19 @@ export function SignedInAs({ username, onNotYou }: { username: string; onNotYou:
   const t = useT();
   const [shown, setShown] = useState(true);
   useEffect(() => {
-    const born = Date.now();
-    const check = () => {
-      if (!signedInLineStays(interactedThisLoad(), Date.now() - born)) setShown(false);
+    const born = performance.now();
+    // `force` at the timer: a timer that fires a few ms early must not strand the line until the next touch.
+    const check = (force = false) => {
+      const elapsed = force ? Math.max(performance.now() - born, SIGNED_IN_LINE_MS) : performance.now() - born;
+      if (!signedInLineStays(interactedThisLoad(), elapsed)) setShown(false);
     };
-    // Re-evaluated when something is touched and when the 15 s are up; capture, so it runs after the page's own handlers.
+    // Re-evaluated on every touch (capture, so it runs before the page can stop the event) and when the 15 s are up.
+    const onEvent = () => check();
     const events = ["pointerdown", "keydown", "input"] as const;
-    for (const e of events) window.addEventListener(e, check, { capture: true });
-    const timer = window.setTimeout(check, SIGNED_IN_LINE_MS);
+    for (const e of events) window.addEventListener(e, onEvent, { capture: true });
+    const timer = window.setTimeout(() => check(true), SIGNED_IN_LINE_MS);
     return () => {
-      for (const e of events) window.removeEventListener(e, check, { capture: true });
+      for (const e of events) window.removeEventListener(e, onEvent, { capture: true });
       window.clearTimeout(timer);
     };
   }, []);
