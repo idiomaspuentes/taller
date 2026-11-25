@@ -71,6 +71,8 @@ import { useConversationActivity } from "./useConversationActivity";
 import { generateInventory } from "./worker/client";
 import { draftBook, loadNextBookHint, loadTeamOptions, setTaskTeams, startBook, type StartStage, type StartedBook } from "./dcs/startBook";
 import { SignInModal } from "./components/SignIn";
+import { createNoticeOnce } from "./domain/signInView";
+import { takeSignInNotice, type SignInNotice } from "./signInReturn";
 import { SetupGate } from "./components/SetupGate";
 import { WorkspaceDialog } from "./components/WorkspaceDialog";
 import { BookStepView } from "./components/BookStepView";
@@ -164,6 +166,9 @@ function landingStep(hasTasks: boolean, hasInventory: boolean, issues: number, s
   return issues > 0 ? "avance" : "subtareas";
 }
 
+// Module scope: one read for the whole page load, however many times React renders or initializes.
+const takeSignInNoticeOnce = createNoticeOnce(takeSignInNotice);
+
 export function App() {
   const t = useT();
   const uiLanguage = useUiLanguage();
@@ -251,7 +256,11 @@ export function App() {
   const [generating, setGenerating] = useState(false);
   const [jobMessage, setJobMessage] = useState("");
   const [live, setLive] = useState("");
-  const [signInOpen, setSignInOpen] = useState(false);
+  // The notice from a return from Door43 is consumed once (a second read would see nothing): `takeSignInNoticeOnce`
+  // keeps the first answer, so StrictMode running this initializer twice still agrees with itself.
+  const [signInNotice, setSignInNotice] = useState<SignInNotice | null>(() => takeSignInNoticeOnce());
+  // Any notice, "cancelled" included, opens the entry. An existing session is never touched here.
+  const [signInOpen, setSignInOpen] = useState(() => takeSignInNoticeOnce() !== null);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>(() => loadViewMode());
   const [hydrating, setHydrating] = useState(false);
@@ -1062,7 +1071,11 @@ export function App() {
   const signInModal = (
     <SignInModal
       open={signInOpen}
-      onClose={() => setSignInOpen(false)}
+      notice={signInNotice}
+      onClose={() => {
+        setSignInOpen(false);
+        setSignInNotice(null);
+      }}
       host={host}
       onHostChange={setHost}
       session={session}

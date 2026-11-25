@@ -12,6 +12,8 @@ import { forceHost, forcedHost } from "../src/serverChoice";
 import { PRODUCTION_HOST, QA_HOST } from "../src/dcs/config";
 import { FLOW_TTL_MS, clearOAuthFlowIf, completeDoor43SignIn, readReturn, type OAuthFlow, authorizeUrl, challengeFor, door43Done, door43SignIn, loadOAuthFlow, markDoor43Done, saveOAuthFlow, startDoor43SignIn, type SignInEnv } from "../src/dcs/door43OAuth";
 import { tNow } from "../src/i18n/messages";
+import { clearBusyOnRestore, createNoticeOnce, signInView, type SignInViewInput, type SignInViewResult } from "../src/domain/signInView";
+import type { SignInNotice } from "../src/signInReturn";
 import {
   clearSessionIfSeal,
   enrichSessionRoles,
@@ -1873,6 +1875,54 @@ await test("solo «exchange» dibuja la pantalla de carga", async () => {
   } finally {
     delete (globalThis as { document?: unknown }).document;
   }
+});
+
+// ---- The sign-in screen: one test per row of the table ----
+const V_BASE = { available: true, sessionExpired: false, interacted: false, notice: null, door43Done: false, signedOut: false } as const;
+const V_OFF = { primary: "door43", passwordOpen: false, message: null, authorizeHint: false, otherPerson: false, door43Link: false } as const;
+const view = (over: Partial<SignInViewInput>, expected: SignInViewResult) =>
+  assert.deepEqual(signInView({ ...V_BASE, ...over }), expected);
+await test("vista fila 1: sin Door43 y sesión caducada", () =>
+  view({ available: false, sessionExpired: true }, { ...V_OFF, primary: "password", passwordOpen: true, message: "signIn.expired" }));
+await test("vista fila 2: sin Door43", () =>
+  view({ available: false }, { ...V_OFF, primary: "password", passwordOpen: true }));
+await test("vista fila 2 gana a un aviso cuando no hay Door43", () =>
+  view({ available: false, notice: "failed" }, { ...V_OFF, primary: "password", passwordOpen: true }));
+await test("vista fila 3: aviso failed", () =>
+  view({ notice: "failed" }, { ...V_OFF, passwordOpen: true, message: "signIn.door43Failed", authorizeHint: true }));
+await test("vista fila 4: aviso unfinished", () =>
+  view({ notice: "unfinished", door43Done: true }, { ...V_OFF, passwordOpen: true, message: "signIn.unfinished" }));
+await test("vista fila 5: aviso lost", () =>
+  view({ notice: "lost" }, { ...V_OFF, message: "signIn.otherBrowser", authorizeHint: true }));
+await test("vista fila 6: caducada y la persona ya tocó algo", () =>
+  view({ sessionExpired: true, interacted: true }, { ...V_OFF, primary: "password", passwordOpen: true, message: "signIn.expired", door43Link: true }));
+await test("vista fila 7: caducada sin haber tocado nada", () =>
+  view({ sessionExpired: true, door43Done: true }, { ...V_OFF, message: "signIn.expired" }));
+await test("vista fila 8: salió a propósito", () =>
+  view({ signedOut: true }, { ...V_OFF, otherPerson: true, authorizeHint: true }));
+await test("vista fila 9: normal", () => view({}, { ...V_OFF, authorizeHint: true }));
+await test("vista fila 9: normal con Door43 ya usado no repite la pista", () => view({ door43Done: true }, V_OFF));
+await test("vista fila 9: cancelled entra sin mensaje", () => view({ notice: "cancelled" }, { ...V_OFF, authorizeHint: true }));
+
+// ---- Going back from Door43 restores the page from the cache: the busy state must clear ----
+await test("pageshow con persisted quita el estado «Entrando…»; sin persisted no", () => {
+  const calls: string[] = [];
+  const h = clearBusyOnRestore(() => calls.push("clear"));
+  h({ persisted: false });
+  assert.deepEqual(calls, []);
+  h({ persisted: true });
+  assert.deepEqual(calls, ["clear"]);
+});
+
+// ---- Notices are consumed once, even when React runs an initializer twice ----
+await test("el aviso se toma una sola vez aunque se pida dos veces", () => {
+  let taken = 0;
+  const first = createNoticeOnce(() => { taken++; return "failed" as SignInNotice | null; });
+  assert.equal(first(), "failed");
+  assert.equal(first(), "failed");
+  assert.equal(taken, 1);
+  const none = createNoticeOnce(() => null);
+  assert.equal(none(), null);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

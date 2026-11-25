@@ -6403,6 +6403,36 @@ dl.rv-sources dt { font-size: 0.75rem; line-height: 2.2; }
   text-underline-offset: 2px;
   cursor: pointer;
 }
+/* Door43 first: the button and what it will ask sit together (8-12px); the groups around them breathe (24-32px). */
+.signin {
+  gap: 1.5rem;
+}
+.signin__door43 {
+  display: grid;
+  gap: 0.625rem;
+}
+.signin__otherway {
+  min-height: 2.75rem;
+  font-size: 0.9375rem;
+  justify-self: start;
+  align-self: start;
+}
+.signin__door43 .signin__link {
+  min-height: 2.75rem;
+  justify-self: start;
+  font-size: 0.9375rem;
+}
+.signin__more:empty {
+  display: none;
+}
+html[data-text] .signin__hint,
+html[data-text] .signin__link {
+  font-size: calc(0.8125rem * var(--ts));
+}
+html[data-text] .signin__otherway,
+html[data-text] .signin__door43 .signin__link {
+  font-size: calc(0.9375rem * var(--ts));
+}
 .signin__hint {
   margin: 0;
   font-size: 0.8125rem;
