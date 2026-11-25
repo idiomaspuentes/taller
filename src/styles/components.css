@@ -6407,6 +6407,14 @@ dl.rv-sources dt { font-size: 0.75rem; line-height: 2.2; }
 .signin {
   gap: 1.5rem;
 }
+.signin__intro,
+.signin__group {
+  display: grid;
+  gap: 0.75rem;
+}
+.signin__group .signin__fields {
+  gap: 0.75rem;
+}
 .signin__door43 {
   display: grid;
   gap: 0.625rem;

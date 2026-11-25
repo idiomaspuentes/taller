@@ -111,16 +111,14 @@ export function SignInModal({
   useEffect(() => {
     const clear = () => setDoor43Busy(false);
     const onShow = clearBusyOnRestore(clear);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") clear();
-    };
     window.addEventListener("pageshow", onShow);
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      window.removeEventListener("pageshow", onShow);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
+    return () => window.removeEventListener("pageshow", onShow);
   }, []);
+
+  // The "other way" button disappears when tapped: focus goes to the first field instead of being lost.
+  useEffect(() => {
+    if (otherWay) document.getElementById(mode === "password" ? "user" : "token")?.focus();
+  }, [otherWay, mode]);
 
   async function goDoor43() {
     if (door43Busy) return;
@@ -189,11 +187,12 @@ export function SignInModal({
         if (!next) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-md dialog--signin" aria-busy={busy || undefined}>
+      <DialogContent className="sm:max-w-md dialog--signin" aria-busy={busy || door43Busy || undefined}>
         {signedIn && session ? (
           <SignedInBody session={session} onClose={onClose} onSignOut={onSignOut} />
         ) : (
           <form className="signin" onSubmit={submit} noValidate>
+            <div className="signin__intro">
             <img className="signin__logo" src="/taller-isotipo.svg" alt="" width={36} height={29} />
             <DialogHeader className="signin__header">
               <DialogTitle>{needsReauth || sessionExpired ? t("signIn.again") : t("signIn.heading")}</DialogTitle>
@@ -209,6 +208,7 @@ export function SignInModal({
                 {t("signIn.testServer")} · {hostShort(host)}
               </p>
             ) : null}
+            </div>
 
             {showDoor43 && door43Filled ? (
               <div className="signin__door43">
@@ -216,7 +216,7 @@ export function SignInModal({
                   {door43Busy ? t("signIn.busy") : retrying ? t("signIn.tryAgain") : t("signIn.door43")}
                 </Button>
                 {view.authorizeHint ? (
-                  <p className="signin__hint">{t("signIn.authorizeHint").replace("{app}", tallerConfig.oauth?.appName ?? "")}</p>
+                  <p className="signin__hint">{t("signIn.authorizeHint").replace("{app}", tallerConfig.oauth?.appName ?? appName(language))}</p>
                 ) : null}
                 {view.otherPerson ? <p className="signin__hint">{t("signIn.otherPerson")}</p> : null}
               </div>
@@ -232,12 +232,14 @@ export function SignInModal({
             ) : null}
 
             {showDoor43 && !passwordShown ? (
-              <button type="button" className="signin__link signin__otherway" aria-expanded={false} onClick={() => setOtherWay(true)}>
+              <button type="button" className="signin__link signin__otherway" onClick={() => setOtherWay(true)}>
                 {t("signIn.otherWay")}
               </button>
             ) : null}
 
-            {!passwordShown ? null : mode === "password" ? (
+            {passwordShown ? (
+            <div className="signin__group">
+            {mode === "password" ? (
               <div className="signin__fields">
                 <div className="signin__field">
                   <Label htmlFor="user">{t("signIn.user")}</Label>
@@ -311,8 +313,6 @@ export function SignInModal({
             ) : null}
 
             {/* Always there: a button that appears only when the fields are full hides what to do next. */}
-            {passwordShown ? (
-              <>
                 <Button
                   type="submit"
                   size="lg"
@@ -333,7 +333,7 @@ export function SignInModal({
                     {t("signIn.createAccount")}
                   </a>
                 </div>
-              </>
+            </div>
             ) : null}
 
             <p className="signin__trust">{t("signIn.trust")}</p>

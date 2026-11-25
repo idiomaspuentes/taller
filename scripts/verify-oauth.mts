@@ -1900,6 +1900,20 @@ await test("vista fila 7: caducada sin haber tocado nada", () =>
   view({ sessionExpired: true, door43Done: true }, { ...V_OFF, message: "signIn.expired" }));
 await test("vista fila 8: salió a propósito", () =>
   view({ signedOut: true }, { ...V_OFF, otherPerson: true, authorizeHint: true }));
+await test("vista: un aviso gana a la sesión caducada (fila 3 antes que 7), con o sin haber tocado algo", () => {
+  const row3 = { ...V_OFF, passwordOpen: true, message: "signIn.door43Failed", authorizeHint: true } as const;
+  view({ notice: "failed", sessionExpired: true }, row3);
+  view({ notice: "failed", sessionExpired: true, interacted: true }, row3);
+  view({ notice: "lost", sessionExpired: true, interacted: true }, { ...V_OFF, message: "signIn.otherBrowser", authorizeHint: true });
+});
+await test("vista: lost gana a «salió a propósito»", () =>
+  view({ notice: "lost", signedOut: true }, { ...V_OFF, message: "signIn.otherBrowser", authorizeHint: true }));
+await test("vista fila 7 con Door43 sin usar sí lleva la pista; la fila 6 la deja", () => {
+  view({ sessionExpired: true }, { ...V_OFF, message: "signIn.expired", authorizeHint: true });
+  view({ sessionExpired: true, interacted: true }, { ...V_OFF, primary: "password", passwordOpen: true, message: "signIn.expired", door43Link: true });
+  // Expired beats «signed out on purpose»: no «other person» line.
+  view({ sessionExpired: true, signedOut: true }, { ...V_OFF, message: "signIn.expired", authorizeHint: true });
+});
 await test("vista fila 9: normal", () => view({}, { ...V_OFF, authorizeHint: true }));
 await test("vista fila 9: normal con Door43 ya usado no repite la pista", () => view({ door43Done: true }, V_OFF));
 await test("vista fila 9: cancelled entra sin mensaje", () => view({ notice: "cancelled" }, { ...V_OFF, authorizeHint: true }));
