@@ -32,3 +32,11 @@ export function signedInLineStays(hasTouched: boolean, elapsedMs: number): boole
 export function resetFirstInteractionForTests(): void {
   touched = false;
 }
+
+/**
+ * Whether a touch or key should take the «Entró como» line away. A touch ON the line (the «¿No es usted?» link, or
+ * keyboard focus reaching it) never does: hiding it on pointerdown would swallow the click that follows.
+ */
+export function signedInLineHides(a: { touched: boolean; elapsedMs: number; onTheLine: boolean }): boolean {
+  return !a.onTheLine && !signedInLineStays(a.touched, a.elapsedMs);
+}

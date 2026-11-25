@@ -12,8 +12,9 @@ import { forceHost, forcedHost } from "../src/serverChoice";
 import { PRODUCTION_HOST, QA_HOST } from "../src/dcs/config";
 import { FLOW_TTL_MS, clearOAuthFlowIf, completeDoor43SignIn, readReturn, type OAuthFlow, authorizeUrl, challengeFor, door43Done, door43SignIn, loadOAuthFlow, markDoor43Done, saveOAuthFlow, startDoor43SignIn, type SignInEnv } from "../src/dcs/door43OAuth";
 import { tNow } from "../src/i18n/messages";
+import { keyedUsername } from "../src/domain/viewKey";
 import { notYou } from "../src/notYou";
-import { interactedThisLoad, resetFirstInteractionForTests, signedInLineStays, watchFirstInteraction } from "../src/firstInteraction";
+import { interactedThisLoad, resetFirstInteractionForTests, signedInLineHides, signedInLineStays, watchFirstInteraction } from "../src/firstInteraction";
 import { clearBusyOnRestore, createNoticeOnce, signInView, type SignInViewInput, type SignInViewResult } from "../src/domain/signInView";
 import type { SignInNotice } from "../src/signInReturn";
 import {
@@ -1980,6 +1981,19 @@ await test("«¿No es usted?» cierra la sesión, olvida la línea y abre la ent
     openSignIn: () => void order.push("open"),
   });
   assert.deepEqual(order, ["signOut", "session:null", "entered:null", "password:true", "open"]);
+});
+await test("un toque sobre la línea, o el foco en ella, no la quita aunque ya pasaron 15 s", () => {
+  assert.equal(signedInLineHides({ touched: true, elapsedMs: 20_000, onTheLine: true }), false);
+  assert.equal(signedInLineHides({ touched: true, elapsedMs: 20_000, onTheLine: false }), true);
+  assert.equal(signedInLineHides({ touched: true, elapsedMs: 5_000, onTheLine: false }), false);
+  assert.equal(signedInLineHides({ touched: false, elapsedMs: 60_000, onTheLine: false }), false);
+});
+await test("la pantalla de propuestas conserva su clave si la sesión caduca y entra la misma persona", () => {
+  assert.equal(keyedUsername("ana", "ana", false), "ana");
+  assert.equal(keyedUsername(undefined, "ana", true), "ana", "caducada y se mantiene la pantalla");
+  assert.equal(keyedUsername(undefined, "ana", false), "", "sin mantenerla, no se arrastra a nadie");
+  assert.equal(keyedUsername("ana", "ana", true), keyedUsername(undefined, "ana", true));
+  assert.notEqual(keyedUsername("bea", "ana", false), keyedUsername(undefined, "ana", true), "otra persona: pantalla nueva");
 });
 await test("sin ventana y sin destino, vigilar no falla", () => {
   assert.doesNotThrow(() => watchFirstInteraction());

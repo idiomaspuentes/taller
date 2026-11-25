@@ -74,6 +74,7 @@ import { SignInModal } from "./components/SignIn";
 import { createNoticeOnce } from "./domain/signInView";
 import { takeEnteredAs, takeSignInNotice, type SignInNotice } from "./signInReturn";
 import { interactedThisLoad } from "./firstInteraction";
+import { keyedUsername } from "./domain/viewKey";
 import { notYou } from "./notYou";
 import { SignedInAs } from "./components/SignedInAs";
 import { SetupGate } from "./components/SetupGate";
@@ -270,6 +271,7 @@ export function App() {
   // «¿No es usted?» opens the entry with the password way already unfolded.
   const [startWithPassword, setStartWithPassword] = useState(false);
   // The line belongs to the return that produced it: once that session ends or another one starts, it goes.
+  const lastUsername = useRef<string | undefined>(undefined);
   const enteredToken = useRef<string | null>(null);
   useEffect(() => {
     const token = session?.token ?? null;
@@ -1243,6 +1245,7 @@ export function App() {
   // A session that ends after the person already touched or typed something keeps the screen they are on: the entry
   // opens over it (below) and what they wrote is still there when they come back in. Before any touch, the welcome.
   const keepScreen = sessionExpired && !session && interactedThisLoad();
+  if (session) lastUsername.current = session.username;
   if ((!session || needsSpace) && !keepScreen && tallerConfig.workspaces.length > 0 && route.name !== "solver-lab" && route.name !== "conflicto-prueba") {
     return (
       <>
@@ -1550,7 +1553,7 @@ export function App() {
         ) : null}
         {route.name === "propuestas" ? (
           <ProposalListView
-            key={`${route.issue}:${session?.username ?? ""}`}
+            key={`${route.issue}:${keyedUsername(session?.username, lastUsername.current, keepScreen)}`}
             session={session}
             pmOrg={pmOrg}
             lang={lang}
