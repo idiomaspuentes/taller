@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { articleItems, changedSince, diffWords, lastPieceToSee, secondRoundFor, introItems, parseRefComment, pendingParts, refComment, reviewItems, wordsKnownFrom } from "../src/domain/reviewItems";
+import { articleItems, changedSince, diffWords, lastPieceToSee, secondRoundFor, introItems, parseRefComment, pendingParts, refComment, reviewItems, reviewedFilename, wordsKnownFrom } from "../src/domain/reviewItems";
 import { introPieceRef, pieceRef } from "../src/domain/articleBlocks";
 import { commentPlace, commentsOnVerses, helpRowRef, placedMessage, plainLine } from "../src/domain/commentPlace";
 import { commentNotice, placedLine } from "../src/domain/noticeText";
@@ -319,6 +319,17 @@ test("sin cambios, se lee hasta el final", () => {
   assert.equal(lastPieceToSee(["a", "b", "c"], null), "c");
   assert.equal(lastPieceToSee(["a", "b", "c"], ["b", "a"]), "a", "la última de lo cambiado");
   assert.equal(lastPieceToSee([], []), undefined);
+});
+
+test("un borrador de notas o preguntas entregado sin cambios se revisa en su archivo, no en el USFM del libro (#66)", () => {
+  assert.equal(reviewedFilename([], "notas", "neh"), "tn_NEH.tsv");
+  assert.equal(reviewedFilename([], "preguntas", "NEH"), "tq_NEH.tsv");
+  assert.equal(reviewedFilename([], "tpl", "NEH"), "16-NEH.usfm", "el texto sigue en su USFM");
+  assert.equal(reviewedFilename(["tn_NEH.tsv"], "notas", "NEH"), "tn_NEH.tsv", "con cambios, el archivo cambiado");
+  const tsv = ["Reference\tID\tTags\tSupportReference\tQuote\tOccurrence\tNote", "1:2\tab12\t\t\tq\t1\tUna nota del equipo", ""].join("\n");
+  const items = reviewItems({ filename: reviewedFilename([], "notas", "NEH"), now: tsv, before: tsv, range });
+  assert.equal(items.length, 1, "las filas del pasaje, para leer y aprobar");
+  assert.equal(items[0]!.state, "same");
 });
 
 console.log(`\nverify-review-items: ${passed} checks passed.`);

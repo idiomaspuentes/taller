@@ -7,6 +7,8 @@ import { noteFromTsv } from "./helpMarkup";
 import { helpRowRef } from "./commentPlace";
 import type { StepRuntime } from "./taskProgress";
 import { listVerseSpans, verseLinesText, type RefRange } from "./usfmEdit";
+import { helpsTsvFilename } from "./helpsTarget";
+import { bookUsfmName } from "../prep/discover";
 
 export type ReviewItem = {
   key: string;
@@ -214,6 +216,17 @@ export function introItems(now: string, before: string, chapter: number, mine: (
 }
 
 /** The pieces of the passage to review, in a file of the text (`.usfm`) or of a help (`.tsv`). Other files: none. */
+/**
+ * The file a review of a passage reads: the one the draft changed, or, when it changed none (the author handed in
+ * the team's text as it was), the file of the task's resource. Taken for the book's USFM, a draft of notes left as
+ * it was came up as «no text of this passage» (#66).
+ */
+export function reviewedFilename(changed: string[], resource: string | undefined, book: string): string {
+  const found = changed.find((name) => /\.(usfm|sfm|tsv)$/i.test(name));
+  if (found) return found;
+  return resource === "notas" || resource === "preguntas" ? helpsTsvFilename(resource, book) : bookUsfmName(book);
+}
+
 export function reviewItems(params: { filename: string; now: string; before: string; range: RefRange }): ReviewItem[] {
   const name = params.filename.toLowerCase();
   if (name.endsWith(".usfm") || name.endsWith(".sfm")) return verseItems(params.now, params.before, params.range);
