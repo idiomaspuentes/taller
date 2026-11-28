@@ -8308,7 +8308,8 @@ input.pf-name { font-size: 1.625rem; }
 @media (max-width: 48rem) {
   /* «Guía» on the same line as «Se guarda solo»: on a line of its own it pushed the verse down. */
   .scripture-editor--split .scripture-editor__save-state.se-draft-state { display: inline-flex; flex: 1 1 calc(100% - 7rem); }
-  .scripture-editor--split .scripture-editor__draft-head { flex-wrap: wrap; row-gap: 0.25rem; }
+  /* Not squeezed by the verses under it: a longer state (a failed save) wraps «Guía» to a line of its own. */
+  .scripture-editor--split .scripture-editor__draft-head { flex-wrap: wrap; row-gap: 0.25rem; flex-shrink: 0; }
   .scripture-editor--split .se-head-state { display: none; }
   .se-finish-label { display: none; }
   .se-finish-short { display: inline; }
@@ -9304,6 +9305,9 @@ body:has(.th-notes .snd-button) .snd-panel { top: 3.75rem; bottom: auto; max-hei
 .tool-foot { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--border-strong); box-shadow: 0 -4px 12px rgb(0 0 0 / 0.06); }
 .tool-foot p { flex: 1 1 10rem; min-width: 0; margin: 0; font-size: 0.8125rem; line-height: 1.35; color: var(--text-muted); }
 .tool-foot > button, .tool-foot__actions > button { min-height: 2.5rem; }
+/* The foot of a tool grows with the letter the person chose, as what it is about does (#93). */
+html[data-text] .tool-foot p { font-size: calc(0.8125rem * var(--ts)); }
+html[data-text] .tool-foot > button, html[data-text] .tool-foot__actions > button { font-size: calc(0.9375rem * var(--ts)); }
 /* No wider than the foot: two long buttons on a phone go one under the other instead of past its edge. */
 .tool-foot__actions { flex: 0 1 auto; max-width: 100%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-left: auto; }
 .fam:has(> .tool-foot) .fam__body { padding-bottom: 1rem; }

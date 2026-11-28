@@ -284,7 +284,7 @@ await test("los votos solo registran: al llegar al consenso se avisa, pero nada 
   assert.equal(options[0]!.id, "confirmar", "lo primero que se ofrece es confirmar");
   assert.match(options[0]!.confirm ?? "", /@carla/);
   assert.match(options[0]!.confirm ?? "", /Se aplicará la alineación propuesta/);
-  assert.match(options[0]!.confirm ?? "", /¿Confirmas/);
+  assert.match(options[0]!.confirm ?? "", /¿Confirma que/);
 
   actor = "ana";
   const closed = await cardType().run!("confirmar", event, envFor("ana", n));

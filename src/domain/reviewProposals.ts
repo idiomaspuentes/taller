@@ -43,8 +43,14 @@ export function formatProposal(book: string, ref: string, proposal: Proposal, vi
   const why = proposal.why?.trim();
   const data = { schema: PROPOSAL_SCHEMA, ref, over: proposal.over, words: proposal.words, ...(why ? { why } : {}) };
   const marker = `<!-- taller-proposal ${encodeBase64Url(JSON.stringify(data))} -->`;
-  return `${refComment(book, ref, visible)}${why ? `\n${why}` : ""}\n\n${marker}`;
+  return `${refComment(book, ref, openNoComment(visible))}${why ? `\n${openNoComment(why)}` : ""}\n\n${marker}`;
 }
+
+/**
+ * A person's words that hold «<!--» would open an HTML comment where Door43 shows them, and hide the rest of the
+ * line (#70). A zero-width space after «<» keeps them as typed to the eye; the marker carries them as they were.
+ */
+const openNoComment = (text: string) => text.replace(/<!--/g, "<\u200b!--");
 
 /** The proposal a comment body carries, with the place it is about; `null` when it carries none (or it is unreadable). */
 export function parseProposal(body: string): (Proposal & { ref: string }) | null {

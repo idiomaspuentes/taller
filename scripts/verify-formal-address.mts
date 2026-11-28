@@ -40,6 +40,17 @@ test("«revisa», «usa», «decide» tutean solo al empezar la frase: dichos de
   assert.deepEqual(words("* Decide una forma coherente de traducir estos nombres."), ["Decide→Decida"]);
 });
 
+test("«dices» y las otras formas comunes del presente y del subjuntivo de «tú» se ven (#76)", () => {
+  assert.equal(fixed("Como dices, gobernó 127 provincias."), "Como dice, gobernó 127 provincias.");
+  assert.equal(fixed("Si lo ves así, sigues la forma del texto."), "Si lo ve así, sigue la forma del texto.");
+  assert.equal(fixed("Cuando escribes o lees la nota, pones lo que das por entendido."), "Cuando escribe o lee la nota, pone lo que da por entendido.");
+  assert.equal(fixed("Si vas a cambiarlo, conoces el sentido y entiendes por qué."), "Si va a cambiarlo, conoce el sentido y entiende por qué.");
+  assert.equal(fixed("Es mejor que no lo escribas así y que sigas el original, aunque no lo entiendas."), "Es mejor que no lo escriba así y que siga el original, aunque no lo entienda.");
+  assert.equal(fixed("Cuando vayas a traducir, que no cambies el orden ni dejes fuera nada."), "Cuando vaya a traducir, que no cambie el orden ni deje fuera nada.");
+  // The same letters as a noun or another person: not «tú».
+  assert.deepEqual(words("Esta vez las muestras y las ayudas de las notas del rey dan sentido a los haces de trigo."), []);
+});
+
 test("lo que ya dice «usted» no se toca", () => {
   const formal = "Si fuera útil en su idioma, puede decir esto explícitamente. Asegúrese de que esto quede claro en su traducción.";
   assert.deepEqual(words(formal), []);

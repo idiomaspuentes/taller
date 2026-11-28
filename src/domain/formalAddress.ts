@@ -33,12 +33,20 @@ const ANYWHERE: Record<string, string> = {
   tienes: "tiene", sabes: "sabe", usas: "usa", utilizas: "utiliza", traduces: "traduce", decides: "decide",
   consideras: "considera", piensas: "piensa", eliges: "elige", encuentras: "encuentra", intentas: "intenta",
   "estás": "está", eres: "es", has: "ha",
+  // More of the present (#76). Not «haces», «muestras», «ayudas», «notas», «llamas»: nouns too, and common in the helps.
+  dices: "dice", vas: "va", ves: "ve", escribes: "escribe", lees: "lee", sigues: "sigue", pones: "pone",
+  das: "da", conoces: "conoce", entiendes: "entiende", comprendes: "comprende", buscas: "busca", cambias: "cambia",
+  revisas: "revisa", repites: "repite", incluyes: "incluye", explicas: "explica", expresas: "expresa",
+  mantienes: "mantiene", escoges: "escoge",
   // Subjunctive.
   puedas: "pueda", repitas: "repita", uses: "use", utilices: "utilice", traduzcas: "traduzca", pongas: "ponga",
   hagas: "haga", digas: "diga", elijas: "elija", tengas: "tenga", quieras: "quiera", prefieras: "prefiera",
   decidas: "decida", consideres: "considere", incluyas: "incluya", "añadas": "añada", expliques: "explique",
   sepas: "sepa", creas: "crea", veas: "vea", necesites: "necesite", encuentres: "encuentre", combines: "combine",
   omitas: "omita", agregues: "agregue", mantengas: "mantenga", quisieras: "quisiera",
+  vayas: "vaya", sigas: "siga", escribas: "escriba", leas: "lea", entiendas: "entienda", conozcas: "conozca",
+  cambies: "cambie", dejes: "deje", busques: "busque", escojas: "escoja", expreses: "exprese", indiques: "indique",
+  revises: "revise",
   // Conditional and future.
   "podrías": "podría", "deberías": "debería", "querrías": "querría", "preferirías": "preferiría", "tendrías": "tendría",
   "podrás": "podrá", "deberás": "deberá", "tendrás": "tendrá", "verás": "verá", "encontrarás": "encontrará", "necesitarás": "necesitará",

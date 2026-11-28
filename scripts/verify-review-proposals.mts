@@ -195,4 +195,13 @@ test("usar una pregunta cambia la pregunta y la respuesta, cada una en su caja",
   assert.equal(proposalInto({ text: "¿Qué?" }, q), null);
 });
 
+test("unas palabras con «<!--» no abren un comentario en Door43, y la propuesta se lee entera (#70)", () => {
+  const p = { over: { text: "a" }, words: { text: "a <!-- b" }, why: "por <!-- eso" };
+  const body = formatProposal("EST", "1:3", p, "Propongo: «a <!-- b»");
+  const shown = body.slice(0, body.lastIndexOf("<!-- taller-proposal"));
+  assert.ok(!shown.includes("<!--"), shown);
+  assert.equal(parseProposal(body)?.words.text, "a <!-- b", "los datos siguen como se escribieron");
+  assert.equal(parseProposal(body)?.why, "por <!-- eso");
+});
+
 console.log(`\n${passed} pruebas pasaron`);

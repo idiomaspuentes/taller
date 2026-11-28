@@ -68,7 +68,7 @@ export function ConflictSandboxView({ session, lang, canManage, cursor, onBack, 
   const status = state.choice
     ? state.choice.option === "desplazado"
       ? `Decidido: volvió la versión de @${SANDBOX_OTHER_LOGIN}.`
-      : "Decidido: se quedó tu versión."
+      : "Decidido: se quedó su versión."
     : state.edited
       ? "Pendiente, pero 1:10 cambió después: los botones se bloquean."
       : "Pendiente de decidir.";

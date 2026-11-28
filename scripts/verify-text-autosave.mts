@@ -5,7 +5,7 @@
  *   npm run verify:text-autosave
  */
 import assert from "node:assert/strict";
-import { AUTOSAVE_DELAY_MS, failedWithNothingTyped, textAutosaveDue, type TextAutosaveState } from "../src/domain/textAutosave";
+import { AUTOSAVE_DELAY_MS, failedSaveOffers, failedWithNothingTyped, textAutosaveDue, type TextAutosaveState } from "../src/domain/textAutosave";
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -55,6 +55,18 @@ test("un guardado fallido sin teclas desde que empezó deja de intentar; con una
   assert.equal(failedWithNothingTyped({ ok: false, hasSession: true, editsAtStart: 4, editsNow: 5 }), false, "la tecla en medio vuelve a intentar sola");
   assert.equal(failedWithNothingTyped({ ok: true, hasSession: true, editsAtStart: 4, editsNow: 4 }), false, "un guardado que llegó no es un fallo");
   assert.equal(failedWithNothingTyped({ ok: false, hasSession: false, editsAtStart: 4, editsNow: 4 }), false, "sin sesión no hay a dónde guardar: no es un fallo");
+});
+
+test("tras un guardado fallido: lo que se dice y se ofrece depende de cómo falló (#97, #98)", () => {
+  const after = (failure: Parameters<typeof failedSaveOffers>[0]["failure"], over: Partial<Parameters<typeof failedSaveOffers>[0]> = {}) =>
+    failedSaveOffers({ failure, failedSinceEdit: true, dirty: true, hasSession: true, canRecreate: true, ...over });
+  assert.deepEqual(after("network"), { saidFailed: true, retry: true, recreate: false }, "sin red: reintentar, no rehacer el borrador");
+  assert.deepEqual(after("other"), { saidFailed: true, retry: true, recreate: true });
+  assert.deepEqual(after("conflict"), { saidFailed: true, retry: false, recreate: true }, "tras un conflicto, reintentar no cambia nada");
+  assert.deepEqual(after("refused"), { saidFailed: false, retry: false, recreate: true }, "no se envió: ni «quedó en este teléfono» ni reintentar");
+  assert.deepEqual(after("network", { failedSinceEdit: false }), { saidFailed: false, retry: false, recreate: true }, "otra tecla o la red de vuelta: el guardado sigue solo");
+  assert.deepEqual(after("network", { dirty: false }).retry, false, "nada por guardar");
+  assert.equal(after("other", { canRecreate: false }).recreate, false);
 });
 
 console.log(`verify-text-autosave: ${passed} ok`);

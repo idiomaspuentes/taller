@@ -67,12 +67,12 @@ function conflictSentence(data: VerseConflictData, at: boolean): string {
   const ref = `${data.book} ${rangeLabel(data.range)}`.trim();
   if (data.side === "entrante") {
     return data.range.kept === "ultimo"
-      ? `El versículo ${ref} también lo escribió ${otherName(data, at)}. Quedó tu versión.`
+      ? `El versículo ${ref} también lo escribió ${otherName(data, at)}. Quedó su versión.`
       : `El versículo ${ref} ya tenía la versión de ${otherName(data, at)} y quedó esa.`;
   }
   return data.range.kept === "ultimo"
-    ? `${otherName(data, at)} cerró ${ref} y su versión reemplazó la tuya.`
-    : `${otherName(data, at)} cerró ${ref} con otra versión; quedó la tuya.`;
+    ? `${otherName(data, at)} cerró ${ref} y su versión reemplazó la suya.`
+    : `${otherName(data, at)} cerró ${ref} con otra versión; quedó la suya.`;
 }
 
 /** True when the thread's own text is the one in the trunk (`data.range.kept` as it stands now). */
@@ -88,7 +88,7 @@ export function withKept(data: VerseConflictData, kept: VerseConflictData["range
 /** Line under a decided card; names the version the trunk kept. */
 export function decidedConflictSentence(data: VerseConflictData): string {
   const ref = `${data.book} ${rangeLabel(data.range)}`.trim();
-  if (ownInTrunk(data)) return `En ${ref} quedó tu versión.`;
+  if (ownInTrunk(data)) return `En ${ref} quedó su versión.`;
   const login = data.side === "entrante" ? data.otherLogin : data.closer;
   return `En ${ref} quedó ${login ? `la versión de ${otherName(data, true)}` : "la otra versión"}.`;
 }
@@ -100,7 +100,7 @@ export function verseConflictPanels(data: VerseConflictData): Array<{ label: str
   const theirsLabel =
     data.side === "entrante" && !data.otherLogin ? "Borrador grupal anterior" : `Versión de ${otherShort(data, true)}`;
   return [
-    { label: "Tu versión", text: mineText, ...(inTrunk ? { tag: "grupal" } : {}) },
+    { label: "Su versión", text: mineText, ...(inTrunk ? { tag: "grupal" } : {}) },
     { label: theirsLabel, text: theirsText, ...(!inTrunk ? { tag: "grupal" } : {}) },
   ];
 }

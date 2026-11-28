@@ -224,9 +224,28 @@ test("quien propuso no ve botones para votar su propuesta: el aviso dice cuánto
   assert.ok(own.length > 0, "la propuesta se lee y tiene opciones");
   const shown = own.filter((option) => !option.hidden).map((option) => option.id);
   assert.ok(!shown.includes("aceptar") && !shown.includes("rechazar"), `botones de quien propuso: ${shown.join(", ")}`);
-  assert.equal(own.find((option) => option.id === "aceptar")?.blockReason, "Es tuya: ya cuenta a favor. Van 1 de 2 votos para aceptarla.");
+  assert.equal(own.find((option) => option.id === "aceptar")?.blockReason, "Es suya: ya cuenta a favor. Van 1 de 2 votos para aceptarla.");
   const other = alineacionDecisionType.options!(event, { viewer: viewer("carla"), prepared });
   assert.deepEqual(other.filter((option) => !option.hidden && !option.blockReason).map((option) => option.id).slice(0, 2), ["aceptar", "rechazar"], "quien no la propuso vota");
+});
+
+test("confirmar una propuesta del texto dice que se aplica el texto, no una alineación, y trata de «usted» (#112)", () => {
+  const data = {
+    id: "x3", kind: "proposal", book: "EST", chapter: 1, verse: 2, by: "bea", aligners: [], tell: [], deadline, oldText: "en aquellos días", newText: "en esos días",
+    thresholds: { minAgree: 2, minIndependent: 1 }, baseHash: "h", path: "checkings/proposals/EST.1-2.x3.proposal.json",
+    draft: { owner: "es-419_gl", repo: "es-419_glt", branch: "borrador/est/tpl", filepath: "17-EST.usfm" }, source: { id: "uhb" },
+  } as unknown as DecisionEventData;
+  const confirmOf = (d: DecisionEventData) => {
+    const event = { schema: "tas-chat-event-1", ...buildDecisionEvent(d, 9) } as never;
+    const prepared = { votes: [vote("carla", "aceptar"), vote("ana", "aceptar")], levels, now: now.toISOString() };
+    const options = alineacionDecisionType.options!(event, { viewer: { username: "ana", canManage: false, assignees: [] }, prepared });
+    return options.find((option) => option.id === "confirmar")?.confirm ?? "";
+  };
+  const text = confirmOf(data);
+  assert.match(text, /Se aplicará el texto propuesto\./);
+  assert.doesNotMatch(text, /alineación/);
+  assert.match(text, /¿Confirma que el equipo está de acuerdo y se cierra\?/);
+  assert.match(confirmOf({ ...data, newText: "en aquellos días" }), /Se aplicará la alineación propuesta\./, "una propuesta de la alineación sigue diciéndolo");
 });
 
 test("los votos, el acuerdo y el cierre se dicen como los diría una persona, y lo que solo pedía confirmar se calla al cerrarse", () => {

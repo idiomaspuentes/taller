@@ -27,7 +27,7 @@ import {
   resolveVisiblePortionPr,
 } from "../dcs/portionPr";
 import { saveOwnText } from "../dcs/ownTextSave";
-import { AUTOSAVE_DELAY_MS, failedWithNothingTyped, textAutosaveDue } from "../domain/textAutosave";
+import { AUTOSAVE_DELAY_MS, failedSaveOffers, failedWithNothingTyped, textAutosaveDue, type SaveFailure } from "../domain/textAutosave";
 import { recordOwnSave } from "../domain/pendingEvents";
 import {
   ensureBookUsfm,
@@ -37,7 +37,7 @@ import {
   tryReadExistingBookUsfm,
   type RecreateBookWorkspacePlan,
 } from "../dcs/bookBootstrap";
-import { BootstrapError, explainRepoFileError } from "../dcs/repoFile";
+import { BootstrapError, explainRepoFileError, writeRefusedStatus } from "../dcs/repoFile";
 import { loadAssignmentsFromDcs } from "../dcs/persist";
 import { resolveScriptureTarget, type ScriptureTarget } from "../domain/scriptureTarget";
 import { tallerConfig, workspaceOfOrg } from "../config";
@@ -151,7 +151,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { useUiLanguage } from "../i18n/language";
 import { localizeThread } from "../domain/threadNames";
 import { localizeName } from "../domain/templateNames";
-import { explainError } from "../dcs/userError";
+import { explainError, isNetworkError } from "../dcs/userError";
 
 const EMPTY_PANE: ScripturePane = { usfm: "", verses: {}, meta: null };
 
@@ -1130,6 +1130,8 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [dirty, setDirty] = useState(false);
   /** The last save failed, and since then nothing was typed nor did the connection come back (see `textAutosaveDue`). */
   const [failedSinceEdit, setFailedSinceEdit] = useState(false);
+  /** How the last save failed (`SaveFailure`): what the editor offers after it depends on it. */
+  const [saveFailure, setSaveFailure] = useState<SaveFailure>("");
   const [savedOnce, setSavedOnce] = useState(false);
   const [loadStuck, setLoadStuck] = useState(false);
   const [recreateOpen, setRecreateOpen] = useState(false);
@@ -1659,6 +1661,8 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const canRecreate = Boolean(
     session?.token && ctx && (!lab || write?.mode === "dcs"),
   );
+  const offers = failedSaveOffers({ failure: saveFailure, failedSinceEdit, dirty, hasSession: Boolean(session), canRecreate });
+  const retrying = offers.retry;
   // What the editor does besides the draft, in «Más»: the glossary and the study tool open in another tab, so the
   // draft in hand stays as it is. On a wide screen they were two more buttons in the header.
   const editorMore: MoreItem[] = [
@@ -1678,6 +1682,9 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         ? { tone: "busy", text: t("se.loadingDraft") }
         : saving
           ? { tone: "busy", text: t("se.saving") }
+          : // The saving stopped by itself after a failure: said, so that «Reintentar» is looked for (#98).
+            offers.saidFailed
+            ? { tone: "dirty", text: t("se.saveFailed") }
           : dirty
             ? { tone: "dirty", text: t("se.unsaved") }
             : !session
@@ -1824,7 +1831,11 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
 
   /** What was written while the save was on its way (`editsAtStart`) is neither called saved nor kept over. */
   async function saveNow(quiet: boolean, editsAtStart: number): Promise<boolean> {
-    if (!ctx || !range) return false;
+    if (!ctx || !range) {
+      // Nothing was sent, nor kept here: neither «quedó en este teléfono» nor «Reintentar».
+      setSaveFailure("refused");
+      return false;
+    }
     persistLocal(drafts, branch);
     if (!session) {
       if (!quiet) announce(t("se.savedLocalAnnounce"));
@@ -1839,6 +1850,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         return true;
       }
       if (decision.mode === "blocked") {
+        setSaveFailure("refused");
         setError(decision.reason);
         return false;
       }
@@ -1848,10 +1860,12 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       : DEFAULT_PM_CONFIG;
     const target = resolveScriptureTarget(ctx, pmConfig);
     if ("error" in target) {
+      setSaveFailure("refused");
       setError(target.error);
       return false;
     }
     const head = branch || portionPrBranchFromCtx(ctx);
+    setSaveFailure("");
     setSaving(true);
     setError("");
     try {
@@ -1908,9 +1922,12 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         rebaseDraftCache(keptDraftOf(ctx, session), { branch: saved.branch || head, typedOver: typedOver.current });
       }
       setSavedOnce(true);
+      setSaveFailure("");
       if (!quiet) announce(t("se.savedIn"));
       return true;
     } catch (err) {
+      const refused = writeRefusedStatus(err);
+      setSaveFailure(refused === 409 || refused === 422 ? "conflict" : isNetworkError(err) ? "network" : "other");
       setError(
         explainRepoFileError(err, {
           owner: target.owner,
@@ -2299,12 +2316,21 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         <Alert variant="destructive" className="scripture-editor__alert">
           <AlertDescription>
             <p>{loc(error)}</p>
-            {canRecreate ? (
+            {/* After a failed save the saving stopped by itself: trying again is offered where it says why (#98). Without
+                a connection, making the draft again would not help: what was written waits on this device (#97). */}
+            {retrying || offers.recreate ? (
               <div className="scripture-editor__alert-actions">
-                <RecreateActionButton
-                  disabled={recreating}
-                  onClick={() => void openRecreateDialog()}
-                />
+                {retrying ? (
+                  <Button type="button" size="sm" variant="outline" disabled={recreating || saving} onClick={() => void save()}>
+                    {saving ? t("se.saving") : t("se.retry")}
+                  </Button>
+                ) : null}
+                {offers.recreate ? (
+                  <RecreateActionButton
+                    disabled={recreating}
+                    onClick={() => void openRecreateDialog()}
+                  />
+                ) : null}
               </div>
             ) : null}
           </AlertDescription>

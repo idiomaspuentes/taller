@@ -540,14 +540,14 @@ export const alineacionDecisionType: ChatEventType<DecisionPrepared> = {
         : prepared.closed
           ? "Esta decisión ya se cerró."
           : me === d.by.trim().toLowerCase()
-            ? "Es tuya: ya cuenta a favor."
+            ? "Es suya: ya cuenta a favor."
             : null;
     const winner = prepared && !prepared.closed ? tally?.winner : undefined;
     // Whoever proposed it cannot vote on it: the two greyed buttons only repeated the reason, so the reason says the
     // count and the buttons are not drawn.
     const own = Boolean(prepared && !prepared.closed && !ctx.prepareError && me === d.by.trim().toLowerCase());
     const ownReason = own && d.kind === "proposal" && tally
-      ? `Es tuya: ya cuenta a favor. Van ${tally.counts[yes].people.length} de ${Number(d.thresholds?.minAgree) || 2} votos para aceptarla.`
+      ? `Es suya: ya cuenta a favor. Van ${tally.counts[yes].people.length} de ${Number(d.thresholds?.minAgree) || 2} votos para aceptarla.`
       : reason;
     const make = (id: DecisionOptionId): DecisionOption => {
       const n = tally?.counts[id].people.length ?? 0;
@@ -558,9 +558,9 @@ export const alineacionDecisionType: ChatEventType<DecisionPrepared> = {
         primary: id === yes && !winner && !mine && me !== d.by.trim().toLowerCase(),
         blockReason: ownReason,
         ...(own ? { hidden: true as const } : {}),
-        busyLabel: "Guardando tu voto…",
+        busyLabel: "Guardando su voto…",
         // A no to a proposal says why, so that whoever proposed knows what to word again.
-        ...(id === no && d.kind === "proposal" ? { input: { label: "¿Por qué no? Di qué cambiarías" } } : {}),
+        ...(id === no && d.kind === "proposal" ? { input: { label: "¿Por qué no? Diga qué cambiaría" } } : {}),
       };
     };
     const out: DecisionOption[] = [];
@@ -568,13 +568,14 @@ export const alineacionDecisionType: ChatEventType<DecisionPrepared> = {
     const enabled = prepared ? prepared.levels[me] === "habilitada" : false;
     if (winner && prepared && enabled) {
       // Nothing is applied by the votes alone: a person confirms the consensus first, seeing who backs what.
-      const applies = d.kind === "proposal" && winner === "aceptar" ? " Se aplicará la alineación propuesta." : d.kind === "objection" && winner === "cambiar" ? " Se le pedirá a quien alineó que la ajuste." : "";
+      // A proposal of the text changes the text: what is applied is that, not an alignment (#112).
+      const applies = d.kind === "proposal" && winner === "aceptar" ? (editsText(d) ? " Se aplicará el texto propuesto." : " Se aplicará la alineación propuesta.") : d.kind === "objection" && winner === "cambiar" ? " Se le pedirá a quien alineó que la ajuste." : "";
       out.push({
         id: "confirmar",
         label: "Confirmar el consenso y cerrar",
         primary: true,
         blockReason: null,
-        confirm: `Hay consenso en «${OPTION_LABEL[winner]}». ${voteSummary(d, prepared)}${applies} ¿Confirmas que el equipo está de acuerdo y se cierra?`,
+        confirm: `Hay consenso en «${OPTION_LABEL[winner]}». ${voteSummary(d, prepared)}${applies} ¿Confirma que el equipo está de acuerdo y se cierra?`,
         busyLabel: "Cerrando la decisión…",
       });
     }
@@ -588,8 +589,8 @@ export const alineacionDecisionType: ChatEventType<DecisionPrepared> = {
           label: `Retirar el voto en contra de @${vote.by}`,
           blockReason: null,
           busyLabel: "Retirando el voto…",
-          input: { label: `¿Por qué lo retiras? Por ejemplo, @${vote.by} no está disponible` },
-          confirm: `El voto en contra de @${vote.by} dejará de contar, y se le avisará. Hazlo solo si no está para retirarlo.`,
+          input: { label: `¿Por qué lo retira? Por ejemplo, @${vote.by} no está disponible` },
+          confirm: `El voto en contra de @${vote.by} dejará de contar, y se le avisará. Hágalo solo si no está para retirarlo.`,
         });
       }
     }
