@@ -45,6 +45,27 @@ export function textAutosaveDue(s: TextAutosaveState): boolean {
  * while it was on its way tries again by itself: it is not «nothing typed since». Without a session nothing is sent
  * anywhere, so nothing failed.
  */
+/**
+ * How the last save failed. `conflict`: the text changed in Door43 (the message says to open the task again).
+ * `network`: no answer. `refused`: it was never sent (a write the lab blocks, a draft with no place to go), so trying
+ * again says the same. `other`: Door43 answered with something else.
+ */
+export type SaveFailure = "" | "conflict" | "network" | "refused" | "other";
+
+/**
+ * What the editor offers after a failed save (#97, #98): whether it says the save failed and the draft stayed on the
+ * device, whether «Reintentar» is worth showing, and whether «Rehacer mi borrador» is (not without a connection: it
+ * would not help, and what was written waits on the device).
+ */
+export function failedSaveOffers(p: { failure: SaveFailure; failedSinceEdit: boolean; dirty: boolean; hasSession: boolean; canRecreate: boolean }): { saidFailed: boolean; retry: boolean; recreate: boolean } {
+  const stopped = p.failedSinceEdit && p.dirty && p.hasSession;
+  return {
+    saidFailed: stopped && p.failure !== "refused",
+    retry: stopped && (p.failure === "network" || p.failure === "other"),
+    recreate: p.canRecreate && !(p.failedSinceEdit && p.failure === "network"),
+  };
+}
+
 export function failedWithNothingTyped(r: { ok: boolean; hasSession: boolean; editsAtStart: number; editsNow: number }): boolean {
   return !r.ok && r.hasSession && r.editsNow === r.editsAtStart;
 }

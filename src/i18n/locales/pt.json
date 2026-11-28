@@ -3239,7 +3239,7 @@
   "rv.changesAutoOne": "Deixei {n} comentário no rascunho.",
   "rv.changesAutoMany": "Deixei {n} comentários no rascunho.",
   "rv.youApprovedAuthor": "Você já disse que está de acordo. Falta que {who}, que o escreveu, também diga.",
-  "rv.agreeOwnApproved": "{who} já aprovou. Se para você também está bem, diga e a revisão termina. Para mudar o texto, toque em «Corrigir meu rascunho».",
+  "rv.agreeOwnApproved": "{who} já disse que está de acordo. Se para você também está bem, diga e a revisão termina. Para mudar o texto, toque em «Corrigir meu rascunho».",
   "ab.linkMissingOne": "Falta um link do original. Toque nele para colocá-lo:",
   "ab.linkMissingMany": "Faltam links do original. Toque em cada um para colocá-lo:",
   "addr.informal": "Aqui o tradutor é tratado por «tú», e as ajudas o tratam por «usted»:",

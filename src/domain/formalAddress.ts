@@ -33,8 +33,8 @@ const ANYWHERE: Record<string, string> = {
   tienes: "tiene", sabes: "sabe", usas: "usa", utilizas: "utiliza", traduces: "traduce", decides: "decide",
   consideras: "considera", piensas: "piensa", eliges: "elige", encuentras: "encuentra", intentas: "intenta",
   "estás": "está", eres: "es", has: "ha",
-  // More of the present (#76). Not «muestras», «ayudas», «notas», «llamas»: nouns too, and common in the helps.
-  dices: "dice", haces: "hace", vas: "va", ves: "ve", escribes: "escribe", lees: "lee", sigues: "sigue", pones: "pone",
+  // More of the present (#76). Not «haces», «muestras», «ayudas», «notas», «llamas»: nouns too, and common in the helps.
+  dices: "dice", vas: "va", ves: "ve", escribes: "escribe", lees: "lee", sigues: "sigue", pones: "pone",
   das: "da", conoces: "conoce", entiendes: "entiende", comprendes: "comprende", buscas: "busca", cambias: "cambia",
   revisas: "revisa", repites: "repite", incluyes: "incluye", explicas: "explica", expresas: "expresa",
   mantienes: "mantiene", escoges: "escoge",

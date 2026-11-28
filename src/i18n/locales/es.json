@@ -3239,7 +3239,7 @@
   "rv.changesAutoOne": "Le dejé {n} comentario en el borrador.",
   "rv.changesAutoMany": "Le dejé {n} comentarios en el borrador.",
   "rv.youApprovedAuthor": "Ya dijo que está de acuerdo. Falta que {who}, que lo escribió, también lo diga.",
-  "rv.agreeOwnApproved": "{who} ya aprobó. Si para usted también está bien, dígalo y la revisión termina. Para cambiar el texto, pulse «Corregir mi borrador».",
+  "rv.agreeOwnApproved": "{who} ya dijo que está de acuerdo. Si para usted también está bien, dígalo y la revisión termina. Para cambiar el texto, pulse «Corregir mi borrador».",
   "ab.linkMissingOne": "Falta un enlace del original. Tóquelo para ponerlo:",
   "ab.linkMissingMany": "Faltan enlaces del original. Toque cada uno para ponerlo:",
   "addr.informal": "Aquí se le habla al traductor de «tú», y las ayudas lo tratan de «usted»:",

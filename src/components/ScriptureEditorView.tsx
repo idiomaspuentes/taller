@@ -27,7 +27,7 @@ import {
   resolveVisiblePortionPr,
 } from "../dcs/portionPr";
 import { saveOwnText } from "../dcs/ownTextSave";
-import { AUTOSAVE_DELAY_MS, failedWithNothingTyped, textAutosaveDue } from "../domain/textAutosave";
+import { AUTOSAVE_DELAY_MS, failedSaveOffers, failedWithNothingTyped, textAutosaveDue, type SaveFailure } from "../domain/textAutosave";
 import { recordOwnSave } from "../domain/pendingEvents";
 import {
   ensureBookUsfm,
@@ -1130,11 +1130,8 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [dirty, setDirty] = useState(false);
   /** The last save failed, and since then nothing was typed nor did the connection come back (see `textAutosaveDue`). */
   const [failedSinceEdit, setFailedSinceEdit] = useState(false);
-  /**
-   * How the last save failed: `conflict`, the text changed in Door43 (trying again does nothing new: the message says
-   * to open the task again); `network`, no answer (making the draft again would not help).
-   */
-  const [saveFailure, setSaveFailure] = useState<"conflict" | "network" | "">("");
+  /** How the last save failed (`SaveFailure`): what the editor offers after it depends on it. */
+  const [saveFailure, setSaveFailure] = useState<SaveFailure>("");
   const [savedOnce, setSavedOnce] = useState(false);
   const [loadStuck, setLoadStuck] = useState(false);
   const [recreateOpen, setRecreateOpen] = useState(false);
@@ -1661,11 +1658,11 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
           .join("/")}`
       : "";
   const hasGitDetails = Boolean(targetLabel || branch || ctx?.taskName || ctx?.issueNumber || createdNew || lab);
-  // The saving stopped after a failure that trying again may mend (not a conflict: the text changed in Door43).
-  const retrying = failedSinceEdit && dirty && Boolean(session) && saveFailure !== "conflict";
   const canRecreate = Boolean(
     session?.token && ctx && (!lab || write?.mode === "dcs"),
   );
+  const offers = failedSaveOffers({ failure: saveFailure, failedSinceEdit, dirty, hasSession: Boolean(session), canRecreate });
+  const retrying = offers.retry;
   // What the editor does besides the draft, in «Más»: the glossary and the study tool open in another tab, so the
   // draft in hand stays as it is. On a wide screen they were two more buttons in the header.
   const editorMore: MoreItem[] = [
@@ -1686,7 +1683,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         : saving
           ? { tone: "busy", text: t("se.saving") }
           : // The saving stopped by itself after a failure: said, so that «Reintentar» is looked for (#98).
-            failedSinceEdit && dirty
+            offers.saidFailed
             ? { tone: "dirty", text: t("se.saveFailed") }
           : dirty
             ? { tone: "dirty", text: t("se.unsaved") }
@@ -1849,6 +1846,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         return true;
       }
       if (decision.mode === "blocked") {
+        setSaveFailure("refused");
         setError(decision.reason);
         return false;
       }
@@ -1858,10 +1856,12 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       : DEFAULT_PM_CONFIG;
     const target = resolveScriptureTarget(ctx, pmConfig);
     if ("error" in target) {
+      setSaveFailure("refused");
       setError(target.error);
       return false;
     }
     const head = branch || portionPrBranchFromCtx(ctx);
+    setSaveFailure("");
     setSaving(true);
     setError("");
     try {
@@ -1923,7 +1923,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       return true;
     } catch (err) {
       const refused = writeRefusedStatus(err);
-      setSaveFailure(refused === 409 || refused === 422 ? "conflict" : isNetworkError(err) ? "network" : "");
+      setSaveFailure(refused === 409 || refused === 422 ? "conflict" : isNetworkError(err) ? "network" : "other");
       setError(
         explainRepoFileError(err, {
           owner: target.owner,
@@ -2314,14 +2314,14 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
             <p>{loc(error)}</p>
             {/* After a failed save the saving stopped by itself: trying again is offered where it says why (#98). Without
                 a connection, making the draft again would not help: what was written waits on this device (#97). */}
-            {retrying || (canRecreate && saveFailure !== "network") ? (
+            {retrying || offers.recreate ? (
               <div className="scripture-editor__alert-actions">
                 {retrying ? (
                   <Button type="button" size="sm" variant="outline" disabled={recreating || saving} onClick={() => void save()}>
                     {saving ? t("se.saving") : t("se.retry")}
                   </Button>
                 ) : null}
-                {canRecreate && saveFailure !== "network" ? (
+                {offers.recreate ? (
                   <RecreateActionButton
                     disabled={recreating}
                     onClick={() => void openRecreateDialog()}
