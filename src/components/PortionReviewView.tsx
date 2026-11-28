@@ -40,7 +40,7 @@ import { explainError } from "../dcs/userError";
 import { bookLabel } from "../domain/books";
 import { parsePortionPrMarker, stepNeedsOpenPortionPr, translatorLoginFromHead, type PortionPrMarker } from "../domain/portionPr";
 import { englishScriptureKindRef, loadEnglishHelpsForRange, loadEnglishScriptureChapterUsfm, loadNotesForRange, type ReferenceHelpRow } from "../domain/referenceResources";
-import { articleItems, changedSince, diffWords, helpRowRef, introItems, pendingParts, refComment, lastPieceToSee, reviewItems, secondRoundFor, wordsKnownFrom, type IntroItem, type ReviewItem } from "../domain/reviewItems";
+import { articleItems, changedSince, diffWords, helpRowRef, introItems, pendingParts, refComment, lastPieceToSee, reviewItems, reviewedFilename, secondRoundFor, wordsKnownFrom, type IntroItem, type ReviewItem } from "../domain/reviewItems";
 import { selectTsvRowsForPortion, tsvRowId } from "../domain/helpsDraft";
 import { helpsTsvFilename } from "../domain/helpsTarget";
 import { parseTsvTable } from "../prep/tsv";
@@ -56,7 +56,6 @@ import type { AssignmentsDoc, TaskStep } from "../domain/types";
 import { subtaskName } from "../domain/noticeText";
 import { extractDraftVerses, type VerseTextMap } from "../domain/usfmAst";
 import { portionRange, type RefRange } from "../domain/usfmEdit";
-import { bookUsfmName } from "../prep/discover";
 import { useUiLanguage } from "../i18n/language";
 import { tNow, useT } from "../i18n/messages";
 import { HelpMarkdownView } from "./HelpMarkdownView";
@@ -346,7 +345,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         });
         return;
       }
-      const filename = names.find((name) => /\.(usfm|sfm|tsv)$/i.test(name)) ?? bookUsfmName(ctx.book);
+      // A draft handed in as the team's text changed no file: its rows are read in the file of the task's resource.
+      const filename = reviewedFilename(names, ctx.resource, ctx.book);
       const read = (branch: string) => readAt(filename, branch);
       const [now, before] = await Promise.all([read(linked.head), read(linked.base)]);
       // Once the draft is in the team's text its own copy may be gone: what is reviewed then is the team's text.
