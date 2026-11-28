@@ -1072,6 +1072,8 @@
   "se.recreating": "Recriando…",
   "se.loadingDraft": "Carregando rascunho…",
   "se.saving": "Salvando…",
+  "se.saveFailed": "Não foi possível salvar; ficou neste telefone.",
+  "se.retry": "Tentar de novo",
   "se.unsaved": "Não salvo",
   "se.onlyHere": "Somente neste navegador",
   "se.savedHere": "Salvo neste navegador",

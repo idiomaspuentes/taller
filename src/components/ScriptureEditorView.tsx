@@ -37,7 +37,7 @@ import {
   tryReadExistingBookUsfm,
   type RecreateBookWorkspacePlan,
 } from "../dcs/bookBootstrap";
-import { BootstrapError, explainRepoFileError } from "../dcs/repoFile";
+import { BootstrapError, explainRepoFileError, writeRefusedStatus } from "../dcs/repoFile";
 import { loadAssignmentsFromDcs } from "../dcs/persist";
 import { resolveScriptureTarget, type ScriptureTarget } from "../domain/scriptureTarget";
 import { tallerConfig, workspaceOfOrg } from "../config";
@@ -151,7 +151,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { useUiLanguage } from "../i18n/language";
 import { localizeThread } from "../domain/threadNames";
 import { localizeName } from "../domain/templateNames";
-import { explainError } from "../dcs/userError";
+import { explainError, isNetworkError } from "../dcs/userError";
 
 const EMPTY_PANE: ScripturePane = { usfm: "", verses: {}, meta: null };
 
@@ -1130,6 +1130,11 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [dirty, setDirty] = useState(false);
   /** The last save failed, and since then nothing was typed nor did the connection come back (see `textAutosaveDue`). */
   const [failedSinceEdit, setFailedSinceEdit] = useState(false);
+  /**
+   * How the last save failed: `conflict`, the text changed in Door43 (trying again does nothing new: the message says
+   * to open the task again); `network`, no answer (making the draft again would not help).
+   */
+  const [saveFailure, setSaveFailure] = useState<"conflict" | "network" | "">("");
   const [savedOnce, setSavedOnce] = useState(false);
   const [loadStuck, setLoadStuck] = useState(false);
   const [recreateOpen, setRecreateOpen] = useState(false);
@@ -1656,6 +1661,8 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
           .join("/")}`
       : "";
   const hasGitDetails = Boolean(targetLabel || branch || ctx?.taskName || ctx?.issueNumber || createdNew || lab);
+  // The saving stopped after a failure that trying again may mend (not a conflict: the text changed in Door43).
+  const retrying = failedSinceEdit && dirty && Boolean(session) && saveFailure !== "conflict";
   const canRecreate = Boolean(
     session?.token && ctx && (!lab || write?.mode === "dcs"),
   );
@@ -1678,6 +1685,9 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         ? { tone: "busy", text: t("se.loadingDraft") }
         : saving
           ? { tone: "busy", text: t("se.saving") }
+          : // The saving stopped by itself after a failure: said, so that «Reintentar» is looked for (#98).
+            failedSinceEdit && dirty
+            ? { tone: "dirty", text: t("se.saveFailed") }
           : dirty
             ? { tone: "dirty", text: t("se.unsaved") }
             : !session
@@ -1908,9 +1918,12 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         rebaseDraftCache(keptDraftOf(ctx, session), { branch: saved.branch || head, typedOver: typedOver.current });
       }
       setSavedOnce(true);
+      setSaveFailure("");
       if (!quiet) announce(t("se.savedIn"));
       return true;
     } catch (err) {
+      const refused = writeRefusedStatus(err);
+      setSaveFailure(refused === 409 || refused === 422 ? "conflict" : isNetworkError(err) ? "network" : "");
       setError(
         explainRepoFileError(err, {
           owner: target.owner,
@@ -2260,9 +2273,9 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
             {saveState.text}
           </p>
           {dirty || !session ? (
-            <Button type="button" size="sm" variant="ghost" className="scripture-editor__icon-btn" aria-label={saving ? t("se.savingAria") : t("se.save")} disabled={recreating || saving || !drafts.length} onClick={() => void save()}>
+            <Button type="button" size="sm" variant="ghost" className="scripture-editor__icon-btn" aria-label={saving ? t("se.savingAria") : retrying ? t("se.retry") : t("se.save")} disabled={recreating || saving || !drafts.length} onClick={() => void save()}>
               <Save className="scripture-editor__action-icon" aria-hidden />
-              <span className="scripture-editor__action-label">{saving ? t("se.saving") : t("se.save")}</span>
+              <span className="scripture-editor__action-label">{saving ? t("se.saving") : retrying ? t("se.retry") : t("se.save")}</span>
             </Button>
           ) : null}
           {lab ? null : ctx?.stepId && !stepDone ? (
@@ -2299,7 +2312,8 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         <Alert variant="destructive" className="scripture-editor__alert">
           <AlertDescription>
             <p>{loc(error)}</p>
-            {canRecreate ? (
+            {/* Without a connection, making the draft again would not help: what was written waits on this device. */}
+            {canRecreate && saveFailure !== "network" ? (
               <div className="scripture-editor__alert-actions">
                 <RecreateActionButton
                   disabled={recreating}
@@ -2482,6 +2496,12 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
               <span className="scripture-editor__save-dot" aria-hidden />
               {saveState.text}
             </p>
+            {/* After a failed save, on a phone: the header's save button is an icon there, and nothing said to use it. */}
+            {retrying ? (
+              <Button type="button" size="sm" variant="outline" className="se-draft-retry" disabled={recreating || saving} onClick={() => void save()}>
+                {saving ? t("se.saving") : t("se.retry")}
+              </Button>
+            ) : null}
             {/* «Guía», over the verses: on a phone the header has room for «Terminé» alone. */}
             <GuideButton className="se-guide" />
           </div>

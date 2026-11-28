@@ -12,6 +12,8 @@ import { dcsConfig } from "./config";
 import type { GtSession } from "./auth";
 import { branchExists } from "./pulls";
 import { isSessionExpiredError, SESSION_EXPIRED_MESSAGE } from "./sessionExpiry";
+import { isNetworkError } from "./userError";
+import { tNow } from "../i18n/messages";
 
 export type RepoFileRef = {
   session: GtSession;
@@ -121,6 +123,8 @@ export function explainRepoFileError(
   const file = ctx.filepath;
   const branch = ctx.branch ? ` en ${refPlace(ctx.branch)}` : "";
   if (isSessionExpiredError(err)) return SESSION_EXPIRED_MESSAGE;
+  // No answer from Door43: said in the language of the screen, not as the browser's «Failed to fetch» (#97).
+  if (isNetworkError(err)) return tNow("err.network");
   if (err instanceof BootstrapError) {
     const http = statusSuffix(err.status);
     const step = stepLabel(err.step);

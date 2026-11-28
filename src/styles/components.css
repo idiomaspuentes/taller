@@ -8305,9 +8305,11 @@ input.pf-name { font-size: 1.625rem; }
 .se-finish-short { display: none; }
 /* Whether the draft is saved: in the header on a wide screen, over the verses on a phone (the header has room for «Terminé» alone). */
 .scripture-editor--split .scripture-editor__save-state.se-draft-state { display: none; }
+.se-draft-retry { display: none; }
 @media (max-width: 48rem) {
   /* «Guía» on the same line as «Se guarda solo»: on a line of its own it pushed the verse down. */
   .scripture-editor--split .scripture-editor__save-state.se-draft-state { display: inline-flex; flex: 1 1 calc(100% - 7rem); }
+  .se-draft-retry { display: inline-flex; }
   .scripture-editor--split .scripture-editor__draft-head { flex-wrap: wrap; row-gap: 0.25rem; }
   .scripture-editor--split .se-head-state { display: none; }
   .se-finish-label { display: none; }
