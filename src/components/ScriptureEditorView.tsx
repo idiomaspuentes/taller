@@ -1831,7 +1831,11 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
 
   /** What was written while the save was on its way (`editsAtStart`) is neither called saved nor kept over. */
   async function saveNow(quiet: boolean, editsAtStart: number): Promise<boolean> {
-    if (!ctx || !range) return false;
+    if (!ctx || !range) {
+      // Nothing was sent, nor kept here: neither «quedó en este teléfono» nor «Reintentar».
+      setSaveFailure("refused");
+      return false;
+    }
     persistLocal(drafts, branch);
     if (!session) {
       if (!quiet) announce(t("se.savedLocalAnnounce"));
