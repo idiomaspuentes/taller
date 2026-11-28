@@ -1132,6 +1132,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const openByOthers = !mine && othersOpen.length > 0;
   const nameOf = (login: string) => names[login.toLowerCase()] ?? `@${login}`;
   const othersNamed = [...new Set(othersOpen.map((row) => row.by))].map(nameOf).join(", ");
+  // Two people with something open «dejaron» it, not «dejó» (#70).
+  const othersPeople = new Set(othersOpen.map((row) => row.by.toLowerCase())).size;
   // Who is still to approve, by name: «falta que apruebe alguien más» left whoever reviewed wondering who, and the
   // author was told the review would end «cuando quien revisa también apruebe» after the reviewer had approved.
   const approvals = (runtime?.approvals ?? []).map((login) => login.toLowerCase());
@@ -1169,7 +1171,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             : t(mine ? "rv.finishDraftFirst" : "rv.draftNotFinished")
         : canApprove
           ? canAsk
-            ? `${t(mineOpen.length === 1 ? "rv.askForOne" : "rv.askForMany").replace("{n}", String(mineOpen.length)).replace("{who}", draftOwner ? nameOf(draftOwner) : t("rv.theAuthor"))}${othersOpen.length ? t("rv.askAlso").replace("{who}", othersNamed) : ""}`
+            ? `${t(mineOpen.length === 1 ? "rv.askForOne" : "rv.askForMany").replace("{n}", String(mineOpen.length)).replace("{who}", draftOwner ? nameOf(draftOwner) : t("rv.theAuthor"))}${othersOpen.length ? t(othersPeople > 1 ? "rv.askAlsoMany" : "rv.askAlso").replace("{who}", othersNamed) : ""}`
             : askFinish
               ? t(missing === 1 ? "rv.missingAskOne" : "rv.missingAskMany").replace("{n}", String(missing))
               : openByOthers
