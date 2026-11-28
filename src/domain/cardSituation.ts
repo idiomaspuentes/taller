@@ -129,7 +129,10 @@ function decide(card: Input, login: string): CardSituation {
     const again = steps.find((step) => handedInAgain(steps, progress, step));
     if (again) {
       const seat = getStepRuntime(progress, again.id);
-      if (seat.assignees.some((who) => same(who, login)) && !seat.approvals.some((who) => same(who, login))) return situation("correctedLook", "mine", { who: by(author) });
+      // «Look again» only to whoever was seated when the draft went back: who sat down since never saw it, and the
+      // review shows it to her as a first reading (#68). A return recorded before who was seated is taken as theirs.
+      const sawIt = !seat.returned || seat.returned.seated.some((who) => same(who, login));
+      if (sawIt && seat.assignees.some((who) => same(who, login)) && !seat.approvals.some((who) => same(who, login))) return situation("correctedLook", "mine", { who: by(author) });
     }
   }
 

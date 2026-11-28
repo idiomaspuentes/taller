@@ -61,6 +61,8 @@ type Progress = {
   seats?: Record<string, string[]>;
   answered?: Record<string, string[]>;
   returned?: Record<string, string>;
+  /** Who was seated in the step when the draft went back to its author. */
+  seatedAtReturn?: Record<string, string[]>;
   work?: Record<string, { done: number; total: number }>;
 };
 let n = 0;
@@ -76,6 +78,7 @@ function issue(opts: { task: string; title: string; assignee?: string; started?:
       assignees: p?.seats?.[id] ?? [],
       approvals: p?.answered?.[id] ?? [],
       ...(p?.returned?.[id] ? { returnedBy: p.returned[id] } : {}),
+      ...(p?.seatedAtReturn?.[id] ? { returned: { sha: "sha-devuelto", seated: p.seatedAtReturn[id] } } : {}),
       ...(p?.work?.[id] ? { work: p.work[id] } : {}),
     };
   }
@@ -228,6 +231,13 @@ await test("16: pedí cambios: espero a que la autora corrija; y si lo retomó e
 await test("17: la autora ya corrigió: me toca mirarlo otra vez", () => {
   const theirs = issue({ task: "par", title: "NEH 2:1–4 · TPL", assignee: "bea", started: true, progress: { done: drafted, seats: { pares: ["carla"] }, returned: { pares: "carla" } } });
   is(where(boardFor([theirs]), theirs), "correctedLook", "mine", { who: ["bea"] });
+  const seen = issue({ task: "par", title: "NEH 2:5–8 · TPL", assignee: "bea", started: true, progress: { done: drafted, seats: { pares: ["carla"] }, returned: { pares: "carla" }, seatedAtReturn: { pares: ["carla"] } } });
+  is(where(boardFor([seen]), seen), "correctedLook", "mine", { who: ["bea"] });
+});
+
+await test("17b: quien se sienta después de la devolución no lo había visto: para ella es una primera lectura (#68)", () => {
+  const theirs = issue({ task: "par", title: "NEH 2:1–4 · TPL", assignee: "ana", started: true, progress: { done: drafted, seats: { pares: ["carla"] }, returned: { pares: "bea" }, seatedAtReturn: { pares: ["bea"] } } });
+  is(where(boardFor([theirs]), theirs), "reviewing", "mine", { who: ["ana"] });
 });
 
 await test("18: aprobé y falta que la autora lo entregue: espero", () => {
