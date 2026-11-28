@@ -222,7 +222,10 @@ test("una línea de un solo enlace con su comienzo y nada después no rompe la p
   const two = "(See also: [Moab](../names/moab.md), [Sihon](../names/sihon.md))";
   assert.equal(withSourceLinks(two, "(Ver también:").missing.length, 2, "con dos enlaces y ningún nombre, se ofrecen los dos");
   assert.equal(withSourceLinks(two, "(Ver también: ,").missing.length, 2, "una coma sola tampoco es un nombre");
-  assert.equal(withSourceLinks(two, "(Ver también:  Moab,   Sihón)").text, "(Ver también: [Moab](../names/moab.md), [Sihón](../names/sihon.md))", "los espacios de más no impiden enlazar los nombres");
+  assert.equal(withSourceLinks(two, "(Ver también:  Moab,   Sihón)").text, "(Ver también:  [Moab](../names/moab.md), [Sihón](../names/sihon.md))", "los espacios de más no impiden enlazar (los nombres se unen con «, », como antes)");
+  const lines = "(Ver también:\n\nMoab, Sihón)";
+  // The ordinary way still links a name it finds as it is («Moab»), and keeps the lines as they were written.
+  assert.equal(withSourceLinks(two, lines).text, "(Ver también:\n\n[Moab](../names/moab.md), Sihón)", "un borrador de varias líneas no se reescribe como lista");
 });
 
 test("una línea con muchos espacios seguidos no congela la pantalla", () => {
@@ -230,6 +233,8 @@ test("una línea con muchos espacios seguidos no congela la pantalla", () => {
   const started = Date.now();
   withSourceLinks("(See: [A](x.md))", `(Ver:${" ".repeat(3000)}(`);
   withSourceLinks("(See: [A](x.md))", `(Ver:${" ".repeat(400)}(`);
+  withSourceLinks("(See: [A](x.md))", `(Ver: ${"a ".repeat(300)}(`);
+  withSourceLinks("(See: [A](x.md))", `(Ver: ${"a      ".repeat(60)}(`);
   assert.ok(Date.now() - started < 500, `tardó ${Date.now() - started} ms`);
 });
 
