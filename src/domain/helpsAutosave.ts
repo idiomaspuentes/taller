@@ -89,6 +89,32 @@ export function composeOnBranch(
   return { content: articleAsWritten(p.onBranch.text, p.text), sha: p.onBranch.sha };
 }
 
+/**
+ * What a file of helps opens with: the person's own branch; without it, the group's draft, which is what the first
+ * save cuts that branch from (`ensureTaskBranchFromBook`); without either, the main branch. Opened from the main
+ * branch, a passage the group had already changed in its draft came back as a conflict on the first save (#95).
+ * `groupDraft` names the group's draft, or says nothing when it cannot tell.
+ */
+export async function readOpening<T>(
+  read: (ref?: string) => Promise<T>,
+  own: string,
+  groupDraft: () => Promise<string | undefined>,
+): Promise<T> {
+  try {
+    return await read(own);
+  } catch {
+    const draft = await groupDraft().catch(() => undefined);
+    if (draft && draft !== own) {
+      try {
+        return await read(draft);
+      } catch {
+        /* not there either: the main branch */
+      }
+    }
+    return read();
+  }
+}
+
 /** An article that cannot be read opens blank only when it does not exist; any other failure stops the opening. */
 export function blankOnlyWhenMissing(err: unknown): boolean {
   return (err as { status?: unknown } | null)?.status === 404;

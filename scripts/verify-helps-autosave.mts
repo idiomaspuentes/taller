@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { DcsApiError } from "@ip-lms/dcs-client";
-import { AUTOSAVE_DELAY_MS, autosaveDue, blankOnlyWhenMissing, composeOnBranch, type AutosaveState } from "../src/domain/helpsAutosave";
+import { AUTOSAVE_DELAY_MS, autosaveDue, blankOnlyWhenMissing, composeOnBranch, readOpening, type AutosaveState } from "../src/domain/helpsAutosave";
 import { tsvRowsToDraftItems } from "../src/domain/helpsDraft";
 import { BootstrapError, writeRefusedStatus } from "../src/dcs/repoFile";
 import { parseTsvTable } from "../src/prep/tsv";
@@ -115,6 +115,51 @@ test("un artículo que no se lee queda vacío solo si no existe", () => {
   assert.equal(blankOnlyWhenMissing(new DcsApiError("not found", 404)), true);
   assert.equal(blankOnlyWhenMissing(new DcsApiError("server", 500)), false);
   assert.equal(blankOnlyWhenMissing(new TypeError("Failed to fetch")), false);
+});
+
+// ── What the editor opens with no own branch yet: the group's draft, which the first save cuts it from (#95) ──
+
+/** A repository with a main branch and the group's draft, where Ana has no branch of her own yet. */
+const repo: Record<string, string> = { main: tn("inglés", "inglés"), "NEH-notas": tn("Nota del grupo", "inglés") };
+const readOn = async (ref?: string) => {
+  const text = repo[ref ?? "main"];
+  if (text == null) throw new DcsApiError("not found", 404);
+  return text;
+};
+
+async function asyncTest(name: string, fn: () => Promise<void>) {
+  await fn();
+  passed++;
+  console.log(`ok  ${name}`);
+}
+
+await asyncTest("sin rama propia, el editor abre el borrador del grupo y el primer guardado no da un conflicto falso", async () => {
+  // Before: the main branch was read, and the branch cut from the group's draft had other rows in the passage.
+  assert.deepEqual(
+    composeOnBranch({ kind: "tsv", onBranch: { text: repo["NEH-notas"]!, sha: "s" }, base: repo.main!, edits, passage }),
+    { conflict: true },
+    "leer la principal y escribir sobre el borrador del grupo es el conflicto falso",
+  );
+  const opened = await readOpening(readOn, "ana/NEH-notas", async () => "NEH-notas");
+  assert.equal(opened, repo["NEH-notas"], "abre lo que tiene el borrador del grupo");
+  const made = composeOnBranch({ kind: "tsv", onBranch: { text: repo["NEH-notas"]!, sha: "s" }, base: opened, edits, passage });
+  assert.ok(!("conflict" in made), "el primer guardado escribe");
+  assert.equal(noteOf(made.content, "abc1"), "Nota de ana");
+});
+
+await asyncTest("con rama propia se abre la propia; sin borrador del grupo, la principal", async () => {
+  repo["ana/NEH-notas"] = tn("Nota de ana", "inglés");
+  assert.equal(await readOpening(readOn, "ana/NEH-notas", async () => "NEH-notas"), repo["ana/NEH-notas"]);
+  delete repo["ana/NEH-notas"];
+  assert.equal(await readOpening(readOn, "ana/NEH-notas", async () => "TIT-notas"), repo.main, "el borrador del grupo no existe");
+  assert.equal(await readOpening(readOn, "ana/NEH-notas", async () => undefined), repo.main, "no se sabe cuál es");
+  assert.equal(
+    await readOpening(readOn, "ana/NEH-notas", async () => {
+      throw new Error("sin red");
+    }),
+    repo.main,
+    "no se pudo saber cuál es",
+  );
 });
 
 console.log(`\nverify-helps-autosave: ${passed} checks passed.`);
