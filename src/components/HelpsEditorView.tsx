@@ -1,7 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import { Hints, StepAsk, useItemHints, useTextDecisions } from "./StepAsk";
 import { helpsTsvFilename } from "../domain/helpsTarget";
-import { ensureHelpsFileFromSource } from "../dcs/bookBootstrap";
+import { ensureHelpsFileFromSource, resolveBookBranchName } from "../dcs/bookBootstrap";
 import { readRaw } from "../dcs/afinacionLoad";
 import { resolveSourcePackage } from "../domain/sourcePackage";
 import { bookLabel, bookNamesIn } from "../domain/books";
@@ -35,7 +35,7 @@ import { getContents, getRawContent } from "@ip-lms/dcs-client";
 import { loadSession, type GtSession } from "../dcs/auth";
 import { dcsConfig } from "../dcs/config";
 import { getBranchSha } from "../dcs/pulls";
-import { AUTOSAVE_DELAY_MS, autosaveDue, blankOnlyWhenMissing } from "../domain/helpsAutosave";
+import { AUTOSAVE_DELAY_MS, autosaveDue, blankOnlyWhenMissing, readOpening } from "../domain/helpsAutosave";
 import { loadPmConfig } from "../dcs/issues";
 import { completeStepFromTool, stepIsDone } from "../dcs/roundClose";
 import { useStepWork } from "../dcs/stepWork";
@@ -154,18 +154,16 @@ const stampsOf = (items: HelpsDraftItem[]): Record<string, string> => Object.fro
 
 const isBlank = (item: HelpsDraftItem) => !item.text.trim() && !(item.secondary ?? "").trim();
 
+/** A file as the editor opens it: on the person's own branch, else the group's draft, else the main branch (`readOpening`). */
 async function readFilePreferBranch(
   session: GtSession,
   owner: string,
   repo: string,
   filepath: string,
   branch: string,
+  groupDraft: () => Promise<string | undefined>,
 ): Promise<FileMeta> {
-  try {
-    return await readFileOnRef(session, owner, repo, filepath, branch);
-  } catch {
-    return readFileOnRef(session, owner, repo, filepath);
-  }
+  return readOpening((ref) => readFileOnRef(session, owner, repo, filepath, ref), branch, groupDraft);
 }
 
 export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
@@ -438,10 +436,25 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
           .finally(() => thisLoad === loading.current && setReviewRead(true));
       } else setReviewRead(true);
 
+      // The group's draft a first save cuts the person's branch from (`ensureTaskBranchFromBook`), asked once.
+      let groupDraft: Promise<string | undefined> | undefined;
+      const groupDraftOf = () =>
+        (groupDraft ??= decoded.book
+          ? resolveBookBranchName({
+              session: sess,
+              owner: resolved.owner,
+              repo: resolved.repo,
+              book: decoded.book,
+              taskId: decoded.taskId,
+              phaseSlug: decoded.phaseSlug,
+              filepath: resolved.filepath,
+            }).then((found) => found.bookBranch)
+          : Promise.resolve(undefined));
+
       if (resolved.kind === "tsv" && resolved.filepath) {
         try {
           const filepath = resolved.filepath;
-          const file = await (onTeamDraft ? readFileOnRef(sess, resolved.owner, resolved.repo, filepath, head) : readFilePreferBranch(sess, resolved.owner, resolved.repo, filepath, head)).catch(async (err) => {
+          const file = await (onTeamDraft ? readFileOnRef(sess, resolved.owner, resolved.repo, filepath, head) : readFilePreferBranch(sess, resolved.owner, resolved.repo, filepath, head, groupDraftOf)).catch(async (err) => {
             if (lab || onTeamDraft) throw err;
             // A book the team has not worked yet: its rows are taken from the source and translated in place.
             const board = await loadAssignmentsFromDcs(sess, decoded.pmOrg, decoded.lang, decoded.projectId, decoded.contentOrg).catch(() => null);
@@ -492,6 +505,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             resolved.repo,
             item.filepath,
             head,
+            groupDraftOf,
           );
         } catch (err) {
           // Only an article that does not exist opens blank: read blank for a failure, saving wrote over it.
