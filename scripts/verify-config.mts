@@ -369,8 +369,13 @@ await test("las líneas de la conversación (decisiones, votos, conflictos de ve
     assert.ok(pt !== es || !spanishMarks.test(es), `sin traducir: ${es}`);
     assert.ok(!/\b(quedó|versión|cerró|Dejar|Usar la)\b/.test(pt), `quedó español: ${pt}`);
     assert.equal(localizeThread(es, "es"), es);
+    // The app speaks to the person as «usted», also in the card of a verse in conflict (#113).
+    assert.ok(!/\b(tu|tuya|Tu)\b/.test(es), `trata de «tú»: ${es}`);
   }
-  assert.equal(localizeThread("Propuesta de @ana para NEH 1:2", "pt"), "Proposta de @ana para NEH 1:2");
+  // What was posted before still reads in Portuguese.
+  assert.equal(localizeThread("El versículo NEH 1:2 también lo escribió @bea. Quedó tu versión.", "pt"), "O versículo NEH 1:2 também foi escrito por @bea. Ficou a sua versão.");
+  assert.equal(localizeThread("En NEH 1:2 quedó tu versión.", "pt"), "Em NEH 1:2 ficou a sua versão.");
+  assert.equal(localizeThread("Propuesta de @ana para NEH 1:2", "pt"),"Proposta de @ana para NEH 1:2");
   assert.equal(localizeThread("@bea votó: Aceptar la propuesta", "pt"), "@bea votou: Aceitar a proposta");
   assert.equal(
     localizeThread("Decidido por el equipo; @ana confirmó el consenso. Se aceptó la propuesta y la alineación quedó cambiada.", "pt"),
