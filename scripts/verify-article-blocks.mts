@@ -211,6 +211,28 @@ test("una línea que solo enlaza otros artículos se traduce con sus nombres, y 
   assert.equal(withSourceLinks("See [1:5](../01/05.md), and [1:7](../01/07.md).", "Ver 1:5, y 1:7.").text, "Ver [1:5](../01/05.md), y [1:7](../01/07.md).");
 });
 
+test("una línea de un solo enlace con su comienzo y nada después no rompe la pantalla: el enlace se ofrece", () => {
+  // Elisha's «Heshbon» (NEH, 27-11): opening this piece blanked the screen, every time.
+  const source = "(Translation suggestions: [Translate Names](rc://en/ta/man/translate/translate-names))";
+  for (const draft of ["(Sugerencias de traducción:", "(Sugerencias de traducción: )", "(Ver también:"]) {
+    const got = withSourceLinks(source, draft);
+    assert.equal(got.text, draft, `«${draft}» se queda como está`);
+    assert.equal(got.missing.length, 1, `«${draft}»: el enlace se ofrece con su botón`);
+  }
+  const two = "(See also: [Moab](../names/moab.md), [Sihon](../names/sihon.md))";
+  assert.equal(withSourceLinks(two, "(Ver también:").missing.length, 2, "con dos enlaces y ningún nombre, se ofrecen los dos");
+  assert.equal(withSourceLinks(two, "(Ver también: ,").missing.length, 2, "una coma sola tampoco es un nombre");
+  assert.equal(withSourceLinks(two, "(Ver también:  Moab,   Sihón)").text, "(Ver también: [Moab](../names/moab.md), [Sihón](../names/sihon.md))", "los espacios de más no impiden enlazar los nombres");
+});
+
+test("una línea con muchos espacios seguidos no congela la pantalla", () => {
+  // The reading of «(Ver: …)» lines backtracked for seconds on a long run of spaces, while the piece was drawn.
+  const started = Date.now();
+  withSourceLinks("(See: [A](x.md))", `(Ver:${" ".repeat(3000)}(`);
+  withSourceLinks("(See: [A](x.md))", `(Ver:${" ".repeat(400)}(`);
+  assert.ok(Date.now() - started < 500, `tardó ${Date.now() - started} ms`);
+});
+
 test("un enlace cuyas palabras no están en la traducción se ofrece para ponerlo de un toque", () => {
   const source = "Translators may choose a clearer title. (See: [[rc://*/ta/man/translate/translate-names]])";
   const draft = "Los traductores pueden elegir un título más claro. (Ver: Cómo traducir nombres)";

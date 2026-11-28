@@ -76,9 +76,16 @@ function linkedList(sourceMd: string, draftMd: string): string | null {
   if (!links.length || links.some((link) => !link.text)) return null;
   // Without its links the source is its lead and what stands between them: «(See also: , , )».
   if (!/^\s*\(?[^:()[\]]{1,40}:[\s,;]*\)?\.?\s*$/.test(sourceMd.replace(LINK_RE, ""))) return null;
-  const said = /^(\s*\(?[^:()[\]]{1,40}:\s*)([^()[\]]*?)(\s*\)?\.?\s*)$/.exec(draftMd);
+  // Read with its spaces collapsed, and only a line of such length: on a long run of spaces this pattern backtracks
+  // for seconds, and it runs while the screen draws.
+  const line = draftMd.replace(/\s+/g, " ");
+  if (line.length > 400) return null;
+  const said = /^(\s*\(?[^:()[\]]{1,40}:\s*)([^()[\]]*?)(\s*\)?\.?\s*)$/.exec(line);
   if (!said) return null;
   let names = said[2]!.split(/\s*[,;]\s*/).map((name) => name.trim()).filter(Boolean);
+  // Its lead and no name yet («(Sugerencias de traducción:»): nothing to link. With one link this read a last name
+  // that is not there, and the screen went blank each time the piece was opened (Heshbon, NEH, 27-11).
+  if (!names.length) return null;
   // «orar, clamar y llamar»: the last two are joined by a word, not a comma.
   if (names.length === links.length - 1) names = [...names.slice(0, -1), ...names[names.length - 1]!.split(/\s+(?:y|e|o|u|ou|and|or)\s+/)];
   if (names.length !== links.length) return null;
@@ -88,8 +95,19 @@ function linkedList(sourceMd: string, draftMd: string): string | null {
 /**
  * The translation of a piece with the links of its source: those it already has are left, those whose words it
  * shows are put back around those words, and the rest are returned as `missing`.
+ *
+ * It runs while a piece is drawn: whatever it cannot read, it leaves the text as it is rather than throw, which
+ * blanked the whole screen each time the piece was opened (Heshbon, NEH, 27-11).
  */
 export function withSourceLinks(sourceMd: string, draftMd: string): { text: string; missing: SourceLink[] } {
+  try {
+    return linkTranslation(sourceMd, draftMd);
+  } catch {
+    return { text: draftMd, missing: [] };
+  }
+}
+
+function linkTranslation(sourceMd: string, draftMd: string): { text: string; missing: SourceLink[] } {
   if (!draftMd.trim()) return { text: draftMd, missing: [] };
   const listed = linkedList(sourceMd, draftMd);
   if (listed) return { text: listed, missing: [] };
