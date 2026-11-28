@@ -215,7 +215,6 @@ export function introItems(now: string, before: string, chapter: number, mine: (
     .map((row) => ({ key: row.id, chapter: row.chapter, now: row.note, before: was.get(row.id) ?? "" }));
 }
 
-/** The pieces of the passage to review, in a file of the text (`.usfm`) or of a help (`.tsv`). Other files: none. */
 /**
  * The file a review of a passage reads: the one the draft changed, or, when it changed none (the author handed in
  * the team's text as it was), the file of the task's resource. Taken for the book's USFM, a draft of notes left as
@@ -227,6 +226,7 @@ export function reviewedFilename(changed: string[], resource: string | undefined
   return resource === "notas" || resource === "preguntas" ? helpsTsvFilename(resource, book) : bookUsfmName(book);
 }
 
+/** The pieces of the passage to review, in a file of the text (`.usfm`) or of a help (`.tsv`). Other files: none. */
 export function reviewItems(params: { filename: string; now: string; before: string; range: RefRange }): ReviewItem[] {
   const name = params.filename.toLowerCase();
   if (name.endsWith(".usfm") || name.endsWith(".sfm")) return verseItems(params.now, params.before, params.range);
