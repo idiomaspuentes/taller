@@ -372,6 +372,8 @@ await test("las líneas de la conversación (decisiones, votos, conflictos de ve
     // The app speaks to the person as «usted», also in the card of a verse in conflict (#113).
     assert.ok(!/\b(tu|tuya|Tu)\b/.test(es), `trata de «tú»: ${es}`);
   }
+  const confirmPt = localizeThread("Hay consenso en «Aceptar la propuesta». Se aplicará el texto propuesto. ¿Confirma que el equipo está de acuerdo y se cierra?", "pt");
+  assert.match(confirmPt, /O texto proposto será aplicado\. Você confirma que a equipe está de acordo/, "#112");
   // What was posted before still reads in Portuguese.
   assert.equal(localizeThread("El versículo NEH 1:2 también lo escribió @bea. Quedó tu versión.", "pt"), "O versículo NEH 1:2 também foi escrito por @bea. Ficou a sua versão.");
   assert.equal(localizeThread("En NEH 1:2 quedó tu versión.", "pt"), "Em NEH 1:2 ficou a sua versão.");
