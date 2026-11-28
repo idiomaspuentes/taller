@@ -2273,9 +2273,9 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
             {saveState.text}
           </p>
           {dirty || !session ? (
-            <Button type="button" size="sm" variant="ghost" className="scripture-editor__icon-btn" aria-label={saving ? t("se.savingAria") : retrying ? t("se.retry") : t("se.save")} disabled={recreating || saving || !drafts.length} onClick={() => void save()}>
+            <Button type="button" size="sm" variant="ghost" className="scripture-editor__icon-btn" aria-label={saving ? t("se.savingAria") : t("se.save")} disabled={recreating || saving || !drafts.length} onClick={() => void save()}>
               <Save className="scripture-editor__action-icon" aria-hidden />
-              <span className="scripture-editor__action-label">{saving ? t("se.saving") : retrying ? t("se.retry") : t("se.save")}</span>
+              <span className="scripture-editor__action-label">{saving ? t("se.saving") : t("se.save")}</span>
             </Button>
           ) : null}
           {lab ? null : ctx?.stepId && !stepDone ? (
@@ -2312,13 +2312,21 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         <Alert variant="destructive" className="scripture-editor__alert">
           <AlertDescription>
             <p>{loc(error)}</p>
-            {/* Without a connection, making the draft again would not help: what was written waits on this device. */}
-            {canRecreate && saveFailure !== "network" ? (
+            {/* After a failed save the saving stopped by itself: trying again is offered where it says why (#98). Without
+                a connection, making the draft again would not help: what was written waits on this device (#97). */}
+            {retrying || (canRecreate && saveFailure !== "network") ? (
               <div className="scripture-editor__alert-actions">
-                <RecreateActionButton
-                  disabled={recreating}
-                  onClick={() => void openRecreateDialog()}
-                />
+                {retrying ? (
+                  <Button type="button" size="sm" variant="outline" disabled={recreating || saving} onClick={() => void save()}>
+                    {saving ? t("se.saving") : t("se.retry")}
+                  </Button>
+                ) : null}
+                {canRecreate && saveFailure !== "network" ? (
+                  <RecreateActionButton
+                    disabled={recreating}
+                    onClick={() => void openRecreateDialog()}
+                  />
+                ) : null}
               </div>
             ) : null}
           </AlertDescription>
@@ -2496,12 +2504,6 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
               <span className="scripture-editor__save-dot" aria-hidden />
               {saveState.text}
             </p>
-            {/* After a failed save, on a phone: the header's save button is an icon there, and nothing said to use it. */}
-            {retrying ? (
-              <Button type="button" size="sm" variant="outline" className="se-draft-retry" disabled={recreating || saving} onClick={() => void save()}>
-                {saving ? t("se.saving") : t("se.retry")}
-              </Button>
-            ) : null}
             {/* «Guía», over the verses: on a phone the header has room for «Terminé» alone. */}
             <GuideButton className="se-guide" />
           </div>
