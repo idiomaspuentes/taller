@@ -83,9 +83,24 @@ Diseño y plan: [`superpowers/specs/2026-11-23-entrar-con-door43-design.md`](sup
 
 **Prueba única en producción (29 de noviembre), solo leer y renovar:** el acceso dura 1 hora y la renovación unos 30 días; la renovación entrega un token nuevo y **el ya usado sigue sirviendo**; dos renovaciones a la vez funcionan. Dos consecuencias: una copia del token de renovación sirve unos 30 días, y no se puede deducir de un token usado que otra pestaña renovó.
 
-**Pruebas en QA.** El 29 de noviembre se entró desde un teléfono (no era un iPhone; no se anotó el modelo) con la app publicada, y volvió bien. iPhone: no hay quien lo pruebe por ahora, y se decidió publicar sin esa prueba una vez pasen las demás; la contraseña sigue en «Otra forma de entrar».
+**Publicado el 29 de noviembre** desde `main` `a86a27c`. El mismo día Abel entró en producción desde su teléfono.
 
-**Sin comprobar:** iPhone, y qué responde producción cuando la renovación ya no sirve (más de 30 días sin usar, o autorización quitada en Door43). Taller reconoce las respuestas vistas en QA; con otras, mostraría «sin conexión» sin pedir entrar otra vez.
+**Pruebas en teléfonos.** En QA solo se comprobó entrar y volver a la app instalada (no era un iPhone; no se anotó el modelo). Abel decidió publicar sin esperar las demás filas de la Tarea 12 del plan. iPhone: no hay quien lo pruebe por ahora. La contraseña sigue en «Otra forma de entrar».
+
+**Sin comprobar todavía** (se propone mirarlo durante la semana con el equipo, Tarea 14):
+- que al entrar en producción se vuelva a la pantalla donde se estaba (Tarea 13, paso 8);
+- que pasada más de una hora se guarde sin pedir entrar (Taller renovando el acceso solo, nunca visto en un teléfono);
+- avisos y presencia después de esa hora;
+- la primera autorización de una cuenta que nunca autorizó a «Taller»;
+- salir de Door43 sin terminar: debe verse la entrada con su aviso;
+- un corte de internet al renovar: la sesión sigue;
+- la misma cuenta un día en teléfono y computadora: ninguno saca al otro;
+- iPhone;
+- qué responde producción cuando la renovación ya no sirve (más de 30 días sin usar, o autorización quitada en Door43). Taller solo da la sesión por perdida con los errores medidos en QA o leídos en el código de Door43 (diseño, «Renovar en un solo lugar»); con una respuesta que no reconoce, mostraría «sin conexión» sin pedir entrar otra vez.
+
+**Semana con el equipo:** tres personas en sus teléfonos. Aquí se anota quién probó, en qué teléfono, y si alguien quedó fuera o perdió texto. Se da por buena una semana sin que nadie quede fuera. Retirar la contraseña es una decisión aparte.
+
+**Limpieza pendiente** (Tarea 13, paso 9): borrar el proyecto de Cloudflare `taller-oauth-prueba` y quitar de la aplicación de QA la dirección de la página de prueba.
 
 ## Ahora (11 de octubre): beta en producción
 

@@ -765,6 +765,10 @@ trajeron más. translationCore guarda un registro por cada edición; ahora Talle
 qué notas trajeron más). La cuenta ya existe y está probada (`summarizeCorrections`); falta la
 pantalla, que necesita saber en qué rama está el borrador del grupo de cada texto del proyecto.
 
+## Entrar y sesiones
+
+La entrada principal es «Entrar con Door43» (OAuth, cliente público con PKCE, sin servidor propio); la contraseña o un token quedan en «Otra forma de entrar». El botón sale solo donde la aplicación y la dirección de la página están registradas ([`CONFIGURACION.md`](./CONFIGURACION.md#entrar-con-door43-oauth)). Con Door43, lo que las pantallas usan como token es una seña fija de la sesión: la guarda de `fetch` (`src/dcs/sessionExpiry.ts`) la cambia por el token vigente, que dura una hora, y lo renueva sin que ninguna pantalla lo note, una sola vez entre todas las pestañas (donde hay Web Locks; si no, una vez por pestaña). La presencia, que no usa `fetch`, pide el token vigente con `tokenForJoin` (`src/dcs/door43Tokens.ts`). Se pide entrar otra vez solo si Door43 da la sesión por perdida o si este navegador ya no la tiene (por ejemplo, se cerró en otra pestaña); un corte de internet no. Las razones están en el [diseño](./superpowers/specs/2026-11-23-entrar-con-door43-design.md) y lo que falta comprobar, en [`PLAN.md`](./PLAN.md), «Entrar con Door43».
+
 ## Archivos clave
 
 | Área | Archivo |
