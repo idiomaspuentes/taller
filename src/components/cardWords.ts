@@ -44,9 +44,13 @@ export function phaseLabel(phase: Pick<Phase, "name" | "names">, language: UiLan
   return localized(phase.name, phase.names, language);
 }
 
-/** «@rut, @miguel y 2 más»: the first two, and how many more. */
-export function peopleList(logins: string[], t: T): string {
-  const named = logins.slice(0, 2).map((login) => `@${login}`).join(", ");
+/** How a card names a person: their Door43 name, or «@login» while it is not known (`useDoor43Names`). */
+export type NameOf = (login: string) => string;
+export const atLogin: NameOf = (login) => `@${login}`;
+
+/** «Rut Pérez, Miguel y 2 más»: the first two, and how many more. */
+export function peopleList(logins: string[], t: T, nameOf: NameOf = atLogin): string {
+  const named = logins.slice(0, 2).map(nameOf).join(", ");
   return logins.length > 2 ? fill(t("tc.morePeople"), { list: named, n: logins.length - 2 }) : named;
 }
 
@@ -56,17 +60,18 @@ export const rangeText = (chapter: number, row: { from: number; to: number }) =>
 export type CardWords = { line: string; strong: boolean; button?: string };
 
 /** The line and the button of a card. `button` is absent when there is nothing to press. */
-export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; externalTool: boolean; now: Date }): CardWords {
+export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; externalTool: boolean; now: Date; nameOf?: NameOf }): CardWords {
   const { t, language } = opts;
+  const nameOf = opts.nameOf ?? atLogin;
   const { situation, action } = card;
   const step = "step" in action ? action.step : undefined;
   const words = stepCardWords(card.task?.id ?? "", step, language);
   const people = situation.who ?? [];
-  // One name as the line has it («@bea»), several as a list («@ana, @bea y 1 más»), and the line without a name when
-  // the work has nobody to name: «@ corrigió» named nobody.
-  const who = people.join(", ");
+  // One name as the line has it («Bea»), several as a list («Ana, Bea y 1 más»), and the line without a name when
+  // the work has nobody to name: «@ corrigió» named nobody. The words carry no «@»: `nameOf` puts it on a login.
+  const who = people.map(nameOf).join(", ");
   const named = (one: MessageKey, many: MessageKey | undefined, nobody: MessageKey) =>
-    !people.length ? t(nobody) : people.length > 1 && many ? fill(t(many), { who: peopleList(people, t) }) : fill(t(one), { who: many ? peopleList(people, t) : who });
+    !people.length ? t(nobody) : people.length > 1 && many ? fill(t(many), { who: peopleList(people, t, nameOf) }) : fill(t(one), { who: many ? peopleList(people, t, nameOf) : who });
   const name = step ? stepLabel(step, language) : card.taskName ? localizeName(card.taskName, language) : "";
   const chapter = chapterFromIssue(card.issue);
   // Opens a tool: what a card waiting on others may still do (look at the review, at one's answers).
@@ -124,7 +129,7 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
     case "othersApprove":
       return say(people.length ? fill(t("tc.line.othersApprove"), { who }) : t("tc.line.othersApproveTeam"), opensTool && step?.solverAppId ? t("tc.btn.seeMyReview") : undefined);
     case "othersTurn":
-      return say(people.length ? fill(t("tc.line.othersTurn"), { who: peopleList(people, t) }) : t("tc.line.othersTurnNobody"));
+      return say(people.length ? fill(t("tc.line.othersTurn"), { who: peopleList(people, t, nameOf) }) : t("tc.line.othersTurnNobody"));
     case "cannotTake":
       return say(t("tc.line.cannotTake"));
     case "groupNotYet":
@@ -178,16 +183,16 @@ export function arrivedLine(arrivals: ReadingArrivals, t: T): string {
 }
 
 /** What «Ver detalles» says of a group reading: what arrived, what is missing and with whom, who joined. */
-export function arrivalDetails(arrivals: ReadingArrivals, t: T): string[] {
+export function arrivalDetails(arrivals: ReadingArrivals, t: T, nameOf: NameOf = atLogin): string[] {
   const rows: string[] = [];
   if (arrivals.arrived.length) {
     rows.push(fill(t("tc.arrived.list"), { list: arrivals.arrived.map((row) => rangeText(arrivals.chapter, row)).join(" · "), a: arrivals.arrivedVerses, b: arrivals.totalVerses }));
   }
   for (const row of arrivals.missing) {
     const range = rangeText(arrivals.chapter, row);
-    rows.push(row.who ? fill(t("tc.arrived.missing"), { range, who: row.who }) : fill(t("tc.arrived.missingNobody"), { range }));
+    rows.push(row.who ? fill(t("tc.arrived.missing"), { range, who: nameOf(row.who) }) : fill(t("tc.arrived.missingNobody"), { range }));
   }
-  if (arrivals.joined.length) rows.push(fill(t("tc.arrived.joined"), { who: peopleList(arrivals.joined, t) }));
+  if (arrivals.joined.length) rows.push(fill(t("tc.arrived.joined"), { who: peopleList(arrivals.joined, t, nameOf) }));
   return rows;
 }
 

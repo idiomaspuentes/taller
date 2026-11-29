@@ -42,9 +42,43 @@ pueden crear y cambiar desde «Organización», como en Door43.
 textos, las notas y las preguntas), leído una vez de Door43, sin credenciales. `MOCK_PORT=8797` lo pone en otro
 puerto cuando el 8787 está ocupado.
 
+Con un libro también siembra unos artículos que el libro cita: los primeros términos de su lista de palabras en
+`es-419_tw` y los primeros artículos que sus notas nombran en `es-419_ta` (cuatro de cada uno;
+`MOCK_SEED_ARTICLES=n` cambia cuántos, `0` ninguno; si la organización no tiene uno, se salta). Se leen de Door43
+publicado, como el resto de lo sembrado; si el libro no tiene lista de palabras propia, se toman los términos de la de
+unfoldingWord. Las fuentes en inglés de los artículos (`en_tw`, `en_ta`) se leen del QA, como los demás textos de
+unfoldingWord.
+
+### Una subtarea de un artículo (Palabras o Academia)
+
+Con el mock sembrado (`MOCK_PM_ORG=es-419_gl MOCK_SEED_BOOK=EST`, en el 8787), en una pestaña de la app en desarrollo
+(con otro puerto o libro, antes de cargarlo: `window.__mockHost = "http://localhost:8797"`, `window.__mockBook = "TIT"`):
+
+```js
+await import("/scripts/mock-door43/articles-setup.js?v=" + Date.now());
+await window.__article("palabras");                  // la subtarea de Ana sin empezar: devuelve la URL de su editor
+await window.__article("academia", { review: true }); // el borrador de Ana con un párrafo cambiado, en revisión: la URL de Bea
+window.__as("bea"); location.href = url;             // con la sesión de quien abre
+await window.__stepUrl("ana", "borrador");           // después, la URL de otro paso de esa subtarea, para otra persona
+```
+
+Publica un plan del proceso FCR para el libro (Ester, salvo `__mockBook`), con un pasaje que cita el primer artículo sembrado de cada recurso, y la subtarea pedida
+asignada a Ana. Con `{ review: true }` deja hechos los pasos antes de la revisión en pares, abre la revisión (el PR) y
+cambia el primer párrafo del artículo en la rama de Ana. Así se recorre la revisión en pares de un artículo: proponer
+otras palabras, que Ana las use en el editor de ayudas, y la segunda vuelta con solo ese párrafo marcado.
+
 `npm run verify:proposals-mock` (con `MOCK_HOST=http://localhost:8797` si no está en el 8787) recorre ahí una
 propuesta de cambio: se propone sobre una nota, otra persona la acuerda, se escribe en el borrador del equipo, y
 cada una da su acuerdo al paso. Sin un mock con ese libro, no se ejecuta.
+
+## Como Door43, donde las pruebas se apoyan
+
+`npm run verify:mock-door43` lo comprueba con un mock propio en un puerto libre:
+
+- Agregar etiquetas a un issue (`POST …/issues/{n}/labels`, por id o por nombre) las agrega; `PUT` las reemplaza.
+- El `merge_base` de un PR es donde se cortó la rama de trabajo, no la punta de la base al abrirlo: un cambio del
+  borrador del equipo hecho después de cortar la rama se ve como conflicto, como en Door43.
+- `GET …/raw/{archivo}` (con `?ref=`) da el archivo tal cual.
 
 ## Para mirar y reiniciar
 

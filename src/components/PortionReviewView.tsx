@@ -35,7 +35,7 @@ import { ProposalBox, type ProposalDraft } from "./ProposalBox";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { StageWindow } from "./StageWindow";
-import { door43Person } from "../dcs/door43People";
+import { useDoor43Names } from "../useDoor43Names";
 import { explainError } from "../dcs/userError";
 import { bookLabel } from "../domain/books";
 import { parsePortionPrMarker, stepNeedsOpenPortionPr, translatorLoginFromHead, type PortionPrMarker } from "../domain/portionPr";
@@ -188,8 +188,6 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const [agreeAsk, setAgreeAsk] = useState(false);
   /** After «Pedir cambios»: what happens next, in a short window. */
   const [askedWindow, setAskedWindow] = useState(false);
-  /** The names people go by on Door43, by login (lowercase); until one is read, the screen says «@login». */
-  const [names, setNames] = useState<Readonly<Record<string, string>>>({});
   /** The draft as the head of the review has it, file by file: what each piece says now (see `pieceTextAt`). */
   const [headFiles, setHeadFiles] = useState<{ filename: string; text: string }[]>([]);
   /** The English file of notes, which the paragraphs of an introduction are counted against. */
@@ -1130,25 +1128,15 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   // Somebody else left something open: no button, the line says who.
   const othersOpen = open.filter((row) => row.by.toLowerCase() !== me.toLowerCase());
   const openByOthers = !mine && othersOpen.length > 0;
-  const nameOf = (login: string) => names[login.toLowerCase()] ?? `@${login}`;
-  const othersNamed = [...new Set(othersOpen.map((row) => row.by))].map(nameOf).join(", ");
-  // Two people with something open «dejaron» it, not «dejó» (#70).
-  const othersPeople = new Set(othersOpen.map((row) => row.by.toLowerCase())).size;
   // Who is still to approve, by name: «falta que apruebe alguien más» left whoever reviewed wondering who, and the
   // author was told the review would end «cuando quien revisa también apruebe» after the reviewer had approved.
   const approvals = (runtime?.approvals ?? []).map((login) => login.toLowerCase());
   const authorPending = Boolean(step?.includeAuthorInApproval && author && !approvals.includes(author.toLowerCase()));
   const reviewersDone = (runtime?.assignees ?? []).filter((login) => approvals.includes(login.toLowerCase()));
-  const wanted = [...new Set([draftOwner, author, ...reviewersDone, ...othersOpen.map((row) => row.by)].filter(Boolean))].join("|");
-  useEffect(() => {
-    let live = true;
-    // A person Door43 could not name comes back as their login, exactly: that is no name, and the screen keeps
-    // «@login». «Ana» for «ana» is a name.
-    for (const login of wanted ? wanted.split("|") : []) void door43Person(login).then((found) => live && found.name && found.name !== login && setNames((prev) => (prev[login.toLowerCase()] === found.name ? prev : { ...prev, [login.toLowerCase()]: found.name })));
-    return () => {
-      live = false;
-    };
-  }, [wanted]);
+  const nameOf = useDoor43Names([draftOwner, author, ...reviewersDone, ...othersOpen.map((row) => row.by)]);
+  const othersNamed = [...new Set(othersOpen.map((row) => row.by))].map(nameOf).join(", ");
+  // Two people with something open «dejaron» it, not «dejó» (#70).
+  const othersPeople = new Set(othersOpen.map((row) => row.by.toLowerCase())).size;
 
 
   /** What the person can do now, said in one line next to the button that does it. */
