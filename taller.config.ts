@@ -71,6 +71,13 @@ export const tallerConfig: TallerConfig = {
   // give its own with `branchNames` inside it. Do not change them once a book has branches: see docs/CONFIGURACION.md.
   branchNames: { draft: "borrador", work: "trabajo", archive: "archivo", phase: "fase", validation: "validacion" },
 
+  // Door43 sign-in (OAuth). The application is registered at qa.door43.org only; production has none yet, so its button stays hidden.
+  oauth: {
+    appName: "Taller", // as registered: Door43's consent screen shows this name, also in Portuguese
+    clients: { "https://qa.door43.org": "3793dc63-8be8-4c39-8c36-c93b33256706" },
+    origins: ["https://taller.idiomaspuentes.org/", "https://taller-b2h.pages.dev/", "http://localhost/"],
+  },
+
   // The processes the team works with: templates (phases, tasks, steps), the tools the steps open and their words.
   // Each one is a JSON file; add or replace files here to work with another process. The engine has none of its own.
   processes: [fcr],

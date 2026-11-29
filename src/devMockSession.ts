@@ -4,6 +4,8 @@
  * It does nothing in a real build, and only accepts the test people of that server, whose
  * tokens are not real credentials.
  */
+import { forceHost } from "./serverChoice";
+
 const MOCK_USERS = ["ana", "bea", "carla", "dina", "eva"];
 const SCOPES = ["read:user", "read:organization", "write:repository", "write:issue", "write:organization", "read:notification", "write:notification"];
 
@@ -20,10 +22,24 @@ export function applyMockSessionFromUrl(): void {
     );
     localStorage.setItem("gt-context", JSON.stringify({ book: "NEH", contentOrg: "es-419_gl", host, lang: "es-419", pmOrg: "BSOJ" }));
     localStorage.setItem("gt-context-confirmed", "1");
+    // A mock session has no OAuth tokens: a record left from a real sign-in must not pair with it.
+    localStorage.removeItem("gt-dcs-oauth");
     params.delete("mockUser");
     const rest = params.toString();
     history.replaceState(null, "", `${location.pathname}${rest ? `?${rest}` : ""}${location.hash || "#/mis-tareas"}`);
   } catch {
     /* private window or blocked storage: the normal sign-in is used */
   }
+}
+
+/** Development only: `?mockServer=8788` points this load at the mock Door43 OAuth front on that local port. */
+export function applyMockServerFromUrl(): void {
+  if (!import.meta.env.DEV || typeof location === "undefined") return;
+  const params = new URLSearchParams(location.search);
+  const port = params.get("mockServer");
+  if (!port || !/^\d{2,5}$/.test(port)) return;
+  forceHost(`http://localhost:${port}`);
+  params.delete("mockServer");
+  const rest = params.toString();
+  history.replaceState(null, "", `${location.pathname}${rest ? `?${rest}` : ""}${location.hash}`);
 }

@@ -4,3 +4,16 @@
 @import "./styles/base.css";
 @import "./styles/components.css";
 @import "./styles/utilities.css";
+
+/* Shown by signInReturn.ts while a Door43 sign-in is finishing, before React draws anything. */
+.signin-busy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: 24px;
+  text-align: center;
+  font-size: 1.0625rem;
+  color: var(--text-muted);
+}
+html[data-text] .signin-busy { font-size: calc(1.0625rem * var(--ts)); }

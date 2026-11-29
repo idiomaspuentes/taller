@@ -6,7 +6,17 @@
 import assert from "node:assert/strict";
 import { createGate, door43Writes, fetchBeforeGate, gatedFetch, installDoor43Gate, isDoor43Url } from "../src/dcs/door43Gate";
 import { Door43UnreachableError, SessionExpiredError, installSessionExpiryGuard, isSessionExpiredError, notifySessionExpired, onSessionExpired } from "../src/dcs/sessionExpiry";
+import { TOKEN_SCOPES, sessionNeedsReauth } from "../src/dcs/auth";
+import { beginSignInReturn, takeEnteredAs, takeSignInNotice, type ReturnDeps } from "../src/signInReturn";
+import { forceHost, forcedHost } from "../src/serverChoice";
+import { PRODUCTION_HOST, QA_HOST } from "../src/dcs/config";
+import { FLOW_TTL_MS, clearOAuthFlowIf, completeDoor43SignIn, readReturn, type OAuthFlow, authorizeUrl, challengeFor, door43Done, door43SignIn, loadOAuthFlow, markDoor43Done, saveOAuthFlow, startDoor43SignIn, type SignInEnv } from "../src/dcs/door43OAuth";
 import { tNow } from "../src/i18n/messages";
+import { keyedUsername } from "../src/domain/viewKey";
+import { notYou } from "../src/notYou";
+import { interactedThisLoad, resetFirstInteractionForTests, signedInLineHides, signedInLineStays, watchFirstInteraction } from "../src/firstInteraction";
+import { clearBusyOnRestore, createNoticeOnce, signInView, type SignInViewInput, type SignInViewResult } from "../src/domain/signInView";
+import type { SignInNotice } from "../src/signInReturn";
 import {
   clearSessionIfSeal,
   enrichSessionRoles,
@@ -1392,6 +1402,653 @@ await test("la renovación por el camino normal no pasa por la compuerta de escr
     );
   } finally {
     underGate = saved;
+  }
+});
+
+
+// ── Task 8: where the sign-in is offered, and how it starts ──
+const cfg = { appName: "Taller", clients: { [QA_HOST]: "cid-qa" }, origins: ["https://taller.idiomaspuentes.org/", "https://taller-b2h.pages.dev/", "http://localhost/"] };
+const memStore = (): TokenStore & { data: Map<string, string> } => {
+  const data = new Map<string, string>();
+  return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) };
+};
+const throwingStore: TokenStore = {
+  getItem() { throw new Error("blocked"); },
+  setItem() { throw new Error("blocked"); },
+  removeItem() { throw new Error("blocked"); },
+};
+
+await test("PKCE con el vector del RFC 7636", async () => {
+  assert.equal(await challengeFor("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+});
+await test("el botón sale solo con aplicación y dirección registradas", () => {
+  const e = (origin: string, secure = true, dev = false): SignInEnv => ({ origin, baseUrl: "/", secure, dev });
+  assert.equal(door43SignIn(QA_HOST, e("https://taller.idiomaspuentes.org"), cfg)?.redirectUri, "https://taller.idiomaspuentes.org/");
+  assert.equal(door43SignIn(QA_HOST, e("http://localhost:5183", true, true), cfg)?.redirectUri, "http://localhost:5183/");
+  assert.equal(door43SignIn(PRODUCTION_HOST, e("https://taller.idiomaspuentes.org"), cfg), null);
+  assert.equal(door43SignIn(QA_HOST, e("https://abc.taller-b2h.pages.dev"), cfg), null);
+  assert.equal(door43SignIn(QA_HOST, e("http://192.168.1.5:5177", false, true), cfg), null);
+  assert.equal(door43SignIn("http://localhost:8788", e("http://localhost:5183", true, true), cfg)?.clientId, "taller-mock");
+  assert.equal(door43SignIn("http://localhost:8788", e("http://localhost:5183", true, false), cfg), null);
+});
+await test("sin contexto seguro, sin aplicación o con localhost fuera de desarrollo no hay botón", () => {
+  const e = (o: string, secure: boolean, dev: boolean): SignInEnv => ({ origin: o, baseUrl: "/", secure, dev });
+  assert.equal(door43SignIn(QA_HOST, e("https://taller.idiomaspuentes.org", false, false), cfg), null);
+  assert.equal(door43SignIn(QA_HOST, e("https://taller.idiomaspuentes.org", true, false), { ...cfg, clients: {} }), null);
+  assert.equal(door43SignIn(QA_HOST, e("http://localhost:5183", true, false), cfg), null);
+  assert.equal(door43SignIn(QA_HOST, e("https://taller.idiomaspuentes.org", true, false), cfg)?.clientId, "cid-qa");
+});
+await test("la dirección lleva los siete permisos y S256", () => {
+  const q = new URL(authorizeUrl(QA_HOST, "id", "https://a/", "st", "ch")).searchParams;
+  assert.equal(q.get("scope"), TOKEN_SCOPES.join(" "));
+  assert.equal(q.get("response_type"), "code");
+  assert.equal(q.get("code_challenge_method"), "S256");
+  assert.equal(q.get("client_id"), "id");
+  assert.equal(q.get("redirect_uri"), "https://a/");
+  assert.equal(q.get("state"), "st");
+  assert.equal(q.get("code_challenge"), "ch");
+  assert.ok(authorizeUrl(QA_HOST, "id", "https://a/", "st", "ch").startsWith(`${QA_HOST}/login/oauth/authorize?`));
+});
+const prodEnv: SignInEnv = { origin: "https://taller.idiomaspuentes.org", baseUrl: "/", secure: true, dev: false };
+await test("guarda el flujo antes de salir, con servidor y ruta", async () => {
+  const store = memStore();
+  const urls: string[] = [];
+  let storedWhenLeaving: string | null = null;
+  const go = (u: string) => { storedWhenLeaving = store.getItem("gt-dcs-oauth-flow"); urls.push(u); };
+  // Uses the real tallerConfig for the registered QA client: the production origin is registered there.
+  const ok = await startDoor43SignIn(QA_HOST, "#/mis-tareas", { store, go, env: prodEnv, config: cfg, now: () => 1000 });
+  assert.equal(ok, true);
+  assert.equal(urls.length, 1);
+  assert.ok(storedWhenLeaving, "el flujo ya estaba guardado cuando se salió");
+  const flow = loadOAuthFlow(store, 1000)!;
+  const q = new URL(urls[0]).searchParams;
+  assert.equal(flow.host, QA_HOST);
+  assert.equal(flow.route, "#/mis-tareas");
+  assert.equal(flow.state, q.get("state"));
+  assert.equal(await challengeFor(flow.verifier), q.get("code_challenge"));
+  assert.equal(flow.clientId, q.get("client_id"));
+  assert.equal(flow.redirectUri, q.get("redirect_uri"));
+  assert.equal(flow.at, 1000);
+  assert.ok(flow.verifier.length >= 43);
+  // A second start replaces the pending flow.
+  await startDoor43SignIn(QA_HOST, "#/otra", { store, go, env: prodEnv, config: cfg, now: () => 2000 });
+  const second = loadOAuthFlow(store, 2000)!;
+  assert.equal(second.route, "#/otra");
+  assert.notEqual(second.state, flow.state);
+  assert.equal(second.at, 2000);
+});
+await test("con localStorage bloqueado no navega", async () => {
+  let went = 0;
+  const go = () => { went++; };
+  assert.equal(await startDoor43SignIn(QA_HOST, "#/x", { store: throwingStore, go, env: prodEnv, config: cfg }), false);
+  assert.equal(went, 0);
+});
+await test("sin dirección registrada no guarda ni navega", async () => {
+  const store = memStore();
+  let went = 0;
+  const env: SignInEnv = { origin: "https://abc.taller-b2h.pages.dev", baseUrl: "/", secure: true, dev: false };
+  assert.equal(await startDoor43SignIn(QA_HOST, "#/x", { store, go: () => void went++, env, config: cfg }), false);
+  assert.equal(went, 0);
+  assert.equal(store.data.size, 0);
+});
+await test("direcciones parecidas a las registradas no ofrecen el botón", () => {
+  const e = (origin: string, secure = true, dev = false): SignInEnv => ({ origin, baseUrl: "/", secure, dev });
+  assert.equal(door43SignIn(QA_HOST, e("https://taller.idiomaspuentes.org.evil.com"), cfg), null);
+  assert.equal(door43SignIn(QA_HOST, e("http://taller.idiomaspuentes.org"), cfg), null);
+  assert.equal(door43SignIn(QA_HOST, e("https://taller.idiomaspuentes.org:8443"), cfg), null);
+  assert.equal(door43SignIn(QA_HOST, e("https://evil.com"), cfg), null);
+});
+await test("una entrada registrada con puerto vale solo para ese puerto; sin puerto, para cualquiera (en desarrollo)", () => {
+  const e = (origin: string, dev = true): SignInEnv => ({ origin, baseUrl: "/", secure: true, dev });
+  const withPort = { ...cfg, origins: ["http://localhost:5183/"] };
+  assert.equal(door43SignIn(QA_HOST, e("http://localhost:5183"), withPort)?.redirectUri, "http://localhost:5183/");
+  assert.equal(door43SignIn(QA_HOST, e("http://localhost:5184"), withPort), null);
+  assert.ok(door43SignIn(QA_HOST, e("http://localhost:5184"), cfg));
+});
+await test("la configuración se compara normalizada (mayúsculas, barra final)", () => {
+  const e: SignInEnv = { origin: "https://taller.idiomaspuentes.org", baseUrl: "/", secure: true, dev: false };
+  const odd = { appName: "T", clients: { "https://QA.door43.org/": "cid" }, origins: ["HTTPS://Taller.IdiomasPuentes.org"] };
+  assert.equal(door43SignIn(QA_HOST, e, odd)?.clientId, "cid");
+});
+await test("con una base que no es la raíz, la dirección de vuelta la incluye", () => {
+  const env: SignInEnv = { origin: "https://taller.idiomaspuentes.org", baseUrl: "/taller/", secure: true, dev: false };
+  const c = { ...cfg, origins: ["https://taller.idiomaspuentes.org/taller/"] };
+  assert.equal(door43SignIn(QA_HOST, env, c)?.redirectUri, "https://taller.idiomaspuentes.org/taller/");
+  assert.equal(door43SignIn(QA_HOST, { ...env, baseUrl: "/" }, c), null);
+});
+await test("el cliente del mock guarda su flujo con la dirección de la página", async () => {
+  const store = memStore();
+  const env: SignInEnv = { origin: "http://localhost:5183", baseUrl: "/", secure: true, dev: true };
+  const urls: string[] = [];
+  assert.equal(await startDoor43SignIn("http://localhost:8788", "#/x", { store, go: (u) => void urls.push(u), env, config: cfg, now: () => 7 }), true);
+  const flow = loadOAuthFlow(store, 7)!;
+  assert.equal(flow.clientId, "taller-mock");
+  assert.equal(flow.redirectUri, "http://localhost:5183/");
+  assert.equal(flow.host, "http://localhost:8788");
+  assert.ok(urls[0].startsWith("http://localhost:8788/login/oauth/authorize?"));
+});
+await test("el cliente del mock no vale si la página no es localhost", async () => {
+  const store = memStore();
+  let went = 0;
+  const env: SignInEnv = { origin: "https://taller.idiomaspuentes.org", baseUrl: "/", secure: true, dev: true };
+  assert.equal(await startDoor43SignIn("http://localhost:8788", "#/x", { store, go: () => void went++, env, config: cfg }), false);
+  assert.equal(went, 0);
+  assert.equal(store.data.size, 0);
+});
+await test("si salir falla, devuelve false y no deja el flujo guardado", async () => {
+  const store = memStore();
+  const go = () => { throw new Error("no navigation"); };
+  assert.equal(await startDoor43SignIn(QA_HOST, "#/x", { store, go, env: prodEnv, config: cfg }), false);
+  assert.equal(store.getItem("gt-dcs-oauth-flow"), null);
+});
+await test("un flujo con hora del futuro caduca y se borra; uno vencido también", () => {
+  const store = memStore();
+  const flow = { verifier: "v", state: "s", host: QA_HOST, clientId: "c", redirectUri: "https://a/", route: "#/", at: 100_000 };
+  saveOAuthFlow(flow, store);
+  assert.ok(loadOAuthFlow(store, 100_000 - 30_000), "unos segundos de diferencia de reloj se toleran");
+  assert.equal(loadOAuthFlow(store, 100_000 - 61_000), null);
+  assert.equal(store.getItem("gt-dcs-oauth-flow"), null, "se borró con su verifier");
+  saveOAuthFlow(flow, store);
+  assert.equal(loadOAuthFlow(store, 100_000 + FLOW_TTL_MS + 1), null);
+  assert.equal(store.getItem("gt-dcs-oauth-flow"), null);
+  store.setItem("gt-dcs-oauth-flow", "{no json");
+  assert.equal(loadOAuthFlow(store), null);
+  assert.equal(store.getItem("gt-dcs-oauth-flow"), null);
+});
+await test("el flujo caduca a los diez minutos y un JSON roto no lanza", () => {
+  const store = memStore();
+  const flow = { verifier: "v", state: "s", host: QA_HOST, clientId: "c", redirectUri: "https://a/", route: "#/", at: 5000 };
+  assert.equal(saveOAuthFlow(flow, store), true);
+  assert.equal(FLOW_TTL_MS, 10 * 60 * 1000);
+  assert.deepEqual(loadOAuthFlow(store, 5000 + FLOW_TTL_MS - 1), flow);
+  assert.equal(loadOAuthFlow(store, 5000 + FLOW_TTL_MS + 1), null);
+  store.setItem("gt-dcs-oauth-flow", "{no json");
+  assert.equal(loadOAuthFlow(store), null);
+  store.setItem("gt-dcs-oauth-flow", JSON.stringify({ verifier: 1 }));
+  assert.equal(loadOAuthFlow(store), null);
+  assert.equal(loadOAuthFlow(throwingStore), null);
+  assert.equal(saveOAuthFlow(flow, throwingStore), false);
+});
+await test("«ya entró con Door43» se marca y se lee sin lanzar", () => {
+  const store = memStore();
+  assert.equal(door43Done(store), false);
+  markDoor43Done(store);
+  assert.equal(door43Done(store), true);
+  assert.equal(door43Done(throwingStore), false);
+  markDoor43Done(throwingStore);
+});
+
+// ── Task 9: the return, before anything is drawn ──
+const R_FLOW = { verifier: "ver", state: "st1", host: QA_HOST, clientId: "cid-qa", redirectUri: "https://taller.idiomaspuentes.org/", route: "#/tarea/3", at: 10_000 };
+const R_NOW = 20_000;
+await test("readReturn: una prueba por fila de la tabla", () => {
+  const old = { ...R_FLOW, at: 0 };
+  assert.deepEqual(readReturn("", null, false, R_NOW), { kind: "none" });
+  assert.deepEqual(readReturn("", old, false, FLOW_TTL_MS + 5), { kind: "none" });
+  assert.deepEqual(readReturn("", R_FLOW, true, R_NOW), { kind: "none" });
+  assert.deepEqual(readReturn("", R_FLOW, false, R_NOW), { kind: "unfinished" });
+  assert.deepEqual(readReturn("?code=c&state=st1", R_FLOW, false, R_NOW), { kind: "exchange", code: "c", flow: R_FLOW });
+  assert.deepEqual(readReturn("?code=c&state=st1", null, false, R_NOW), { kind: "lost" });
+  assert.deepEqual(readReturn("?code=c&state=st1", old, false, FLOW_TTL_MS + 5), { kind: "lost" });
+  assert.deepEqual(readReturn("?code=c&state=otro", R_FLOW, false, R_NOW), { kind: "lost" });
+  assert.deepEqual(readReturn("?code=c", R_FLOW, false, R_NOW), { kind: "lost" });
+  assert.deepEqual(readReturn("?error=access_denied&state=st1", R_FLOW, false, R_NOW), { kind: "cancelled", flow: R_FLOW });
+  assert.deepEqual(readReturn("?error=server_error&state=st1", R_FLOW, false, R_NOW), { kind: "failed", flow: R_FLOW });
+  assert.deepEqual(readReturn("?error=access_denied&state=otro", R_FLOW, false, R_NOW), { kind: "cancelled", flow: null });
+  assert.deepEqual(readReturn("?error=server_error&state=otro", R_FLOW, false, R_NOW), { kind: "failed", flow: null });
+  assert.deepEqual(readReturn("?error=server_error", null, false, R_NOW), { kind: "failed", flow: null });
+  // An expired flow does not count as own, even with the same state; nor one dated beyond the clock skew.
+  assert.deepEqual(readReturn("?error=access_denied&state=st1", old, false, FLOW_TTL_MS + 5), { kind: "cancelled", flow: null });
+  const future = { ...R_FLOW, at: R_NOW + 61_000 };
+  assert.deepEqual(readReturn("?code=c&state=st1", future, false, R_NOW), { kind: "lost" });
+  assert.deepEqual(readReturn("?error=server_error&state=st1", future, false, R_NOW), { kind: "failed", flow: null });
+});
+
+type ReturnCall = { url: string; method: string; headers: Record<string, string>; body: string };
+function fakeReturnDoor43(opts: { login?: string; access?: string; userStatus?: number; delay?: Promise<void>; throws?: boolean } = {}) {
+  const calls: ReturnCall[] = [];
+  const f = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, method: init?.method ?? "GET", headers: (init?.headers ?? {}) as Record<string, string>, body: String(init?.body ?? "") });
+    if (opts.throws) throw new Error("red caída");
+    if (opts.delay) await opts.delay;
+    if (url.endsWith("/login/oauth/access_token")) {
+      return new Response(JSON.stringify({ access_token: opts.access ?? jwt(7, 1), refresh_token: "rt-1", expires_in: 3600, token_type: "bearer" }), { status: 200 });
+    }
+    if (url.endsWith("/api/v1/user")) {
+      return opts.userStatus && opts.userStatus !== 200
+        ? new Response("{}", { status: opts.userStatus })
+        : new Response(JSON.stringify({ login: opts.login ?? "ana", avatar_url: "https://a/x.png" }), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+  return { f, calls };
+}
+const resetBrowser = () => {
+  (globalThis.localStorage as Storage).clear();
+};
+const rdeps = (over: Partial<ReturnDeps> = {}) => {
+  const flowStore = memStore();
+  const replaced: string[] = [];
+  const order: string[] = [];
+  return { flowStore, replaced, order, deps: { search: "?code=c1&state=st1", pathname: "/", replaceUrl: (u: string) => { replaced.push(u); order.push("replace"); }, store: flowStore, root: null, now: () => R_NOW, timeoutMs: 15_000, ...over } as Partial<ReturnDeps> };
+};
+
+await test("limpia la dirección antes de todo y pone la ruta guardada", async () => {
+  resetBrowser();
+  const d = rdeps();
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  const { f, calls } = fakeReturnDoor43();
+  let firstFetchAt = -1;
+  const wrapped = ((i: RequestInfo | URL, n?: RequestInit) => { if (firstFetchAt < 0) firstFetchAt = d.order.length; return f(i, n); }) as typeof fetch;
+  await beginSignInReturn({ ...d.deps, fetch: wrapped });
+  assert.equal(d.replaced[0], "/#/tarea/3");
+  assert.ok(firstFetchAt >= 1, "la dirección se limpió antes del primer fetch");
+  assert.ok(calls.length >= 2);
+  takeSignInNotice();
+});
+await test("a applyServerFromUrl no le queda nada que cambiar", async () => {
+  resetBrowser();
+  forceHost(PRODUCTION_HOST);
+  const d = rdeps({ search: "?code=c1&state=st1&server=production" });
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  await beginSignInReturn({ ...d.deps, fetch: fakeReturnDoor43().f });
+  assert.equal(new URL(d.replaced[0], "http://x").search, "");
+  assert.equal(new URL(d.replaced[0], "http://x").hash, "#/tarea/3");
+  assert.equal(forcedHost(), QA_HOST);
+});
+await test("el cambio va en formulario, con el verificador, y /user con la llave explícita", async () => {
+  resetBrowser();
+  const d = rdeps();
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  const { f, calls } = fakeReturnDoor43();
+  await beginSignInReturn({ ...d.deps, fetch: f });
+  const ex = calls[0];
+  assert.equal(ex.url, `${QA_HOST}/login/oauth/access_token`);
+  assert.equal(ex.method, "POST");
+  assert.match(ex.headers["Content-Type"] ?? ex.headers["content-type"], /x-www-form-urlencoded/);
+  const q = new URLSearchParams(ex.body);
+  assert.equal(q.get("grant_type"), "authorization_code");
+  assert.equal(q.get("code"), "c1");
+  assert.equal(q.get("code_verifier"), "ver");
+  assert.equal(q.get("client_id"), "cid-qa");
+  assert.equal(q.get("redirect_uri"), R_FLOW.redirectUri);
+  const u = calls[1];
+  assert.equal(u.url, `${QA_HOST}/api/v1/user`);
+  assert.equal(u.headers["Authorization"] ?? u.headers["authorization"], `token ${loadSession()!.token}`);
+});
+await test("no crea tokens ni cierra otras sesiones", async () => {
+  resetBrowser();
+  const d = rdeps();
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  const { f, calls } = fakeReturnDoor43();
+  await beginSignInReturn({ ...d.deps, fetch: f });
+  assert.ok(calls.every((c) => !/\/users\/[^/]+\/tokens/.test(c.url) && c.method !== "DELETE"));
+  assert.equal(calls.length, 2);
+});
+await test("un token sin permiso legible no abre sesión", async () => {
+  resetBrowser();
+  const d = rdeps();
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  await beginSignInReturn({ ...d.deps, fetch: fakeReturnDoor43({ access: "abc" }).f });
+  assert.equal(takeSignInNotice(), "failed");
+  assert.equal(loadSession(), undefined);
+  assert.equal(loadOAuthRecord(), null);
+});
+await test("un fallo del cambio no rechaza y deja el aviso", async () => {
+  resetBrowser();
+  const d = rdeps();
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  await beginSignInReturn({ ...d.deps, fetch: fakeReturnDoor43({ throws: true }).f });
+  assert.equal(takeSignInNotice(), "failed");
+  assert.equal(takeSignInNotice(), null);
+  assert.equal(loadSession(), undefined);
+});
+await test("un 401 de /user es un fallo, sin anunciar caducidad", async () => {
+  resetBrowser();
+  const d = rdeps();
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  let announced = 0;
+  const off = onSessionExpired(() => void announced++);
+  // The real guard over a global fetch that answers 401: if the call went through it, an expiry would be announced.
+  const realFetch = globalThis.fetch;
+  let globalCalls = 0;
+  globalThis.fetch = (async () => { globalCalls++; return new Response("{}", { status: 401 }); }) as typeof fetch;
+  const uninstall = installSessionExpiryGuard({ getSessionToken: () => undefined, onExpired: () => void announced++ });
+  try {
+    await beginSignInReturn({ ...d.deps, fetch: fakeReturnDoor43({ userStatus: 401 }).f });
+  } finally {
+    uninstall();
+    globalThis.fetch = realFetch;
+    off();
+  }
+  assert.equal(takeSignInNotice(), "failed");
+  assert.equal(globalCalls, 0);
+  assert.equal(announced, 0);
+  assert.equal(loadSession(), undefined);
+});
+await test("cancelar abre la entrada sin mensaje", () => {
+  resetBrowser();
+  const d = rdeps({ search: "?error=access_denied&state=st1" });
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  assert.equal(beginSignInReturn(d.deps), null);
+  assert.equal(takeSignInNotice(), "cancelled");
+  assert.equal(loadOAuthFlow(d.flowStore, R_NOW), null);
+  assert.equal(d.replaced[0], "/#/tarea/3");
+});
+await test("otro error de Door43 deja el aviso «failed»", () => {
+  resetBrowser();
+  const d = rdeps({ search: "?error=server_error&state=st1" });
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  assert.equal(beginSignInReturn(d.deps), null);
+  assert.equal(takeSignInNotice(), "failed");
+});
+await test("un código sin flujo avisa «lost»", () => {
+  resetBrowser();
+  const d = rdeps();
+  assert.equal(beginSignInReturn(d.deps), null);
+  assert.equal(takeSignInNotice(), "lost");
+  assert.equal(d.replaced[0], "/");
+});
+await test("el flujo se borra antes del cambio, y solo si era suyo", async () => {
+  resetBrowser();
+  const d = rdeps();
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  let during: OAuthFlow | null | undefined;
+  const { f } = fakeReturnDoor43();
+  const spy = ((i: RequestInfo | URL, n?: RequestInit) => { if (during === undefined) during = loadOAuthFlow(d.flowStore, R_NOW); return f(i, n); }) as typeof fetch;
+  await beginSignInReturn({ ...d.deps, fetch: spy });
+  assert.equal(during, null);
+  // Another tab's flow (different state) must stay, and its code is not exchanged.
+  resetBrowser();
+  const other = rdeps({ search: "?code=c1&state=zzz" });
+  saveOAuthFlow(R_FLOW, other.flowStore);
+  const { f: f2, calls } = fakeReturnDoor43();
+  assert.equal(beginSignInReturn({ ...other.deps, fetch: f2 }), null);
+  assert.equal(calls.length, 0);
+  assert.equal(takeSignInNotice(), "lost");
+  assert.deepEqual(loadOAuthFlow(other.flowStore, R_NOW), R_FLOW);
+  // Deleting re-reads the store: a flow another tab saved in the meantime (other state) stays.
+  const mine = memStore();
+  saveOAuthFlow({ ...R_FLOW, state: "st2" }, mine);
+  clearOAuthFlowIf("st1", mine);
+  assert.equal(loadOAuthFlow(mine, R_NOW)?.state, "st2");
+  clearOAuthFlowIf("st2", mine);
+  assert.equal(loadOAuthFlow(mine, R_NOW), null);
+  clearOAuthFlowIf("st1", throwingStore);
+});
+await test("un fallo inesperado deja el aviso «failed» y no lanza", () => {
+  resetBrowser();
+  const d = rdeps();
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  let n = 0;
+  const r = beginSignInReturn({ ...d.deps, replaceUrl: () => { if (n++ === 0) throw new Error("boom"); } });
+  assert.equal(r, null);
+  assert.equal(takeSignInNotice(), "failed");
+});
+await test("guarda la sesión con scopes actuales y la seña fija", async () => {
+  resetBrowser();
+  const s = await completeDoor43SignIn(R_FLOW, "c", { signal: new AbortController().signal, fetch: fakeReturnDoor43({ access: jwt(7, 2) }).f, now: () => 5_000 });
+  assert.equal(s.method, "oauth");
+  assert.equal(sessionNeedsReauth(s), false);
+  assert.equal(s.host, QA_HOST);
+  assert.equal(s.username, "ana");
+  assert.equal(loadSession()?.token, s.token);
+  assert.equal(loadSession()?.method, "oauth");
+  assert.equal(loadOAuthRecord()?.seal, s.token);
+  assert.equal(loadOAuthRecord()?.grantId, 7);
+  assert.equal(loadOAuthRecord()?.expiresAt, 5_000 + 3600_000);
+  assert.equal(loadOAuthRecord()?.refreshToken, "rt-1");
+  assert.equal(door43Done(), true);
+});
+await test("el servidor del flujo gana sobre el que parezca activo", async () => {
+  resetBrowser();
+  forceHost(PRODUCTION_HOST);
+  const ctx = { lang: "es-419", contentOrg: "es-419_gl", pmOrg: "BSOJ", book: "NEH", host: PRODUCTION_HOST };
+  localStorage.setItem("gt-context", JSON.stringify(ctx));
+  await completeDoor43SignIn(R_FLOW, "c", { signal: new AbortController().signal, fetch: fakeReturnDoor43().f });
+  assert.equal(forcedHost(), QA_HOST);
+  assert.equal(JSON.parse(localStorage.getItem("gt-context")!).host, QA_HOST);
+});
+await test("a los 15 s cancela y una respuesta tardía no guarda nada", async () => {
+  resetBrowser();
+  const d = rdeps({ timeoutMs: 20 });
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  let release!: () => void;
+  const delay = new Promise<void>((r) => (release = r));
+  const { f } = fakeReturnDoor43({ delay });
+  await beginSignInReturn({ ...d.deps, fetch: f });
+  assert.equal(takeSignInNotice(), "failed");
+  release();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(loadSession(), undefined);
+  assert.equal(loadOAuthRecord(), null);
+  // And directly: an already-aborted signal saves nothing.
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(completeDoor43SignIn(R_FLOW, "c", { signal: ac.signal, fetch: fakeReturnDoor43().f }));
+  assert.equal(loadSession(), undefined);
+});
+await test("otra cuenta sale en «Entró como», la misma no", async () => {
+  const run = async (last: string | null, login: string) => {
+    resetBrowser();
+    if (last) markEntered(last);
+    const d = rdeps();
+    saveOAuthFlow(R_FLOW, d.flowStore);
+    await beginSignInReturn({ ...d.deps, fetch: fakeReturnDoor43({ login }).f });
+    return takeEnteredAs();
+  };
+  assert.equal(await run("ana", "bea"), "bea");
+  assert.equal(await run("ana", "ANA"), null);
+  assert.equal(await run(null, "ana"), "ana");
+  assert.equal(takeEnteredAs(), null);
+});
+await test("un flujo pendiente sin código avisa sin borrarlo", () => {
+  resetBrowser();
+  const d = rdeps({ search: "" });
+  saveOAuthFlow(R_FLOW, d.flowStore);
+  assert.equal(beginSignInReturn(d.deps), null);
+  assert.equal(takeSignInNotice(), "unfinished");
+  assert.deepEqual(loadOAuthFlow(d.flowStore, R_NOW), R_FLOW);
+  assert.equal(d.replaced.length, 0);
+});
+await test("sin regreso no hace nada", () => {
+  resetBrowser();
+  const d = rdeps({ search: "?x=1" });
+  assert.equal(beginSignInReturn(d.deps), null);
+  assert.equal(takeSignInNotice(), null);
+  assert.equal(d.replaced.length, 0);
+});
+await test("solo «exchange» dibuja la pantalla de carga", async () => {
+  resetBrowser();
+  const root = { replaceChildren(...n: unknown[]) { (this as { kids?: unknown[] }).kids = n; } } as unknown as HTMLElement;
+  const els: { className: string; textContent: string }[] = [];
+  (globalThis as { document?: unknown }).document = { createElement: () => { const e = { className: "", textContent: "" }; els.push(e); return e; } };
+  try {
+    const d = rdeps({ root });
+    saveOAuthFlow(R_FLOW, d.flowStore);
+    await beginSignInReturn({ ...d.deps, fetch: fakeReturnDoor43().f });
+    assert.equal(els.length, 1);
+    assert.equal(els[0].textContent, tNow("signIn.busy"));
+    const d2 = rdeps({ root, search: "?error=access_denied&state=st1" });
+    saveOAuthFlow(R_FLOW, d2.flowStore);
+    beginSignInReturn(d2.deps);
+    takeSignInNotice();
+    assert.equal(els.length, 1);
+  } finally {
+    delete (globalThis as { document?: unknown }).document;
+  }
+});
+
+// ---- The sign-in screen: one test per row of the table ----
+const V_BASE = { available: true, sessionExpired: false, interacted: false, notice: null, door43Done: false, signedOut: false } as const;
+const V_OFF = { primary: "door43", passwordOpen: false, message: null, authorizeHint: false, otherPerson: false, door43Link: false } as const;
+const view = (over: Partial<SignInViewInput>, expected: SignInViewResult) =>
+  assert.deepEqual(signInView({ ...V_BASE, ...over }), expected);
+await test("vista fila 1: sin Door43 y sesión caducada", () =>
+  view({ available: false, sessionExpired: true }, { ...V_OFF, primary: "password", passwordOpen: true, message: "signIn.expired" }));
+await test("vista fila 2: sin Door43", () =>
+  view({ available: false }, { ...V_OFF, primary: "password", passwordOpen: true }));
+await test("vista fila 2 gana a un aviso cuando no hay Door43", () =>
+  view({ available: false, notice: "failed" }, { ...V_OFF, primary: "password", passwordOpen: true }));
+await test("vista fila 3: aviso failed", () =>
+  view({ notice: "failed" }, { ...V_OFF, passwordOpen: true, message: "signIn.door43Failed", authorizeHint: true }));
+await test("vista fila 4: aviso unfinished", () =>
+  view({ notice: "unfinished", door43Done: true }, { ...V_OFF, passwordOpen: true, message: "signIn.unfinished" }));
+await test("vista fila 5: aviso lost", () =>
+  view({ notice: "lost" }, { ...V_OFF, message: "signIn.otherBrowser", authorizeHint: true }));
+await test("vista fila 6: caducada y la persona ya tocó algo", () =>
+  view({ sessionExpired: true, interacted: true }, { ...V_OFF, primary: "password", passwordOpen: true, message: "signIn.expired", door43Link: true }));
+await test("vista fila 7: caducada sin haber tocado nada", () =>
+  view({ sessionExpired: true, door43Done: true }, { ...V_OFF, message: "signIn.expired" }));
+await test("vista fila 8: salió a propósito", () =>
+  view({ signedOut: true }, { ...V_OFF, otherPerson: true, authorizeHint: true }));
+await test("vista: un aviso gana a la sesión caducada (fila 3 antes que 7), con o sin haber tocado algo", () => {
+  const row3 = { ...V_OFF, passwordOpen: true, message: "signIn.door43Failed", authorizeHint: true } as const;
+  view({ notice: "failed", sessionExpired: true }, row3);
+  view({ notice: "failed", sessionExpired: true, interacted: true }, row3);
+  view({ notice: "lost", sessionExpired: true, interacted: true }, { ...V_OFF, message: "signIn.otherBrowser", authorizeHint: true });
+});
+await test("vista: lost gana a «salió a propósito»", () =>
+  view({ notice: "lost", signedOut: true }, { ...V_OFF, message: "signIn.otherBrowser", authorizeHint: true }));
+await test("vista fila 7 con Door43 sin usar sí lleva la pista; la fila 6 la deja", () => {
+  view({ sessionExpired: true }, { ...V_OFF, message: "signIn.expired", authorizeHint: true });
+  view({ sessionExpired: true, interacted: true }, { ...V_OFF, primary: "password", passwordOpen: true, message: "signIn.expired", door43Link: true });
+  // Expired beats «signed out on purpose»: no «other person» line.
+  view({ sessionExpired: true, signedOut: true }, { ...V_OFF, message: "signIn.expired", authorizeHint: true });
+});
+await test("vista fila 9: normal", () => view({}, { ...V_OFF, authorizeHint: true }));
+await test("vista fila 9: normal con Door43 ya usado no repite la pista", () => view({ door43Done: true }, V_OFF));
+await test("vista fila 9: cancelled entra sin mensaje", () => view({ notice: "cancelled" }, { ...V_OFF, authorizeHint: true }));
+
+// ---- Going back from Door43 restores the page from the cache: the busy state must clear ----
+await test("pageshow con persisted quita el estado «Entrando…»; sin persisted no", () => {
+  const calls: string[] = [];
+  const h = clearBusyOnRestore(() => calls.push("clear"));
+  h({ persisted: false });
+  assert.deepEqual(calls, []);
+  h({ persisted: true });
+  assert.deepEqual(calls, ["clear"]);
+});
+
+// ---- Notices are consumed once, even when React runs an initializer twice ----
+await test("el aviso se toma una sola vez aunque se pida dos veces", () => {
+  let taken = 0;
+  const first = createNoticeOnce(() => { taken++; return "failed" as SignInNotice | null; });
+  assert.equal(first(), "failed");
+  assert.equal(first(), "failed");
+  assert.equal(taken, 1);
+  const none = createNoticeOnce(() => null);
+  assert.equal(none(), null);
+});
+
+// ---- Who came back, and what a session ending does to a person who already started typing ----
+await test("cualquiera de los cuatro eventos cuenta como interacción", () => {
+  for (const name of ["pointerdown", "keydown", "beforeinput", "input"]) {
+    resetFirstInteractionForTests();
+    const target = new EventTarget();
+    watchFirstInteraction(target);
+    assert.equal(interactedThisLoad(), false, `${name}: nada todavía`);
+    target.dispatchEvent(new Event(name));
+    assert.equal(interactedThisLoad(), true, name);
+  }
+  resetFirstInteractionForTests();
+  const quiet = new EventTarget();
+  watchFirstInteraction(quiet);
+  quiet.dispatchEvent(new Event("pointermove"));
+  quiet.dispatchEvent(new Event("keyup"));
+  assert.equal(interactedThisLoad(), false, "un movimiento o soltar una tecla no es tocar");
+});
+await test("vigilar dos veces el mismo destino no registra dos veces, y escucha en captura", () => {
+  const calls: Array<[string, unknown]> = [];
+  const fake = {
+    addEventListener: (type: string, _l: unknown, opts: unknown) => void calls.push([type, opts]),
+    removeEventListener: () => {},
+    dispatchEvent: () => true,
+  } as unknown as EventTarget;
+  watchFirstInteraction(fake);
+  watchFirstInteraction(fake);
+  assert.deepEqual(calls.map((c) => c[0]).sort(), ["beforeinput", "input", "keydown", "pointerdown"]);
+  for (const [, o] of calls) assert.equal((o as { capture?: boolean }).capture, true);
+});
+await test("«¿No es usted?» cierra la sesión, olvida la línea y abre la entrada con la contraseña", () => {
+  const order: string[] = [];
+  notYou({
+    signOut: () => void order.push("signOut"),
+    setSession: (s) => void order.push(`session:${s}`),
+    setEnteredAs: (u) => void order.push(`entered:${u}`),
+    setStartWithPassword: (v) => void order.push(`password:${v}`),
+    openSignIn: () => void order.push("open"),
+  });
+  assert.deepEqual(order, ["signOut", "session:null", "entered:null", "password:true", "open"]);
+});
+await test("un toque sobre la línea, o el foco en ella, no la quita aunque ya pasaron 15 s", () => {
+  assert.equal(signedInLineHides({ touched: true, elapsedMs: 20_000, onTheLine: true }), false);
+  assert.equal(signedInLineHides({ touched: true, elapsedMs: 20_000, onTheLine: false }), true);
+  assert.equal(signedInLineHides({ touched: true, elapsedMs: 5_000, onTheLine: false }), false);
+  assert.equal(signedInLineHides({ touched: false, elapsedMs: 60_000, onTheLine: false }), false);
+});
+await test("la pantalla de propuestas conserva su clave si la sesión caduca y entra la misma persona", () => {
+  assert.equal(keyedUsername("ana", "ana", false), "ana");
+  assert.equal(keyedUsername(undefined, "ana", true), "ana", "caducada y se mantiene la pantalla");
+  assert.equal(keyedUsername(undefined, "ana", false), "", "sin mantenerla, no se arrastra a nadie");
+  assert.equal(keyedUsername("ana", "ana", true), keyedUsername(undefined, "ana", true));
+  assert.notEqual(keyedUsername("bea", "ana", false), keyedUsername(undefined, "ana", true), "otra persona: pantalla nueva");
+});
+await test("sin ventana y sin destino, vigilar no falla", () => {
+  assert.doesNotThrow(() => watchFirstInteraction());
+});
+await test("la línea queda hasta el primer toque o 15 s, lo que tarde más", () => {
+  assert.equal(signedInLineStays(false, 60_000), true);
+  assert.equal(signedInLineStays(true, 14_999), true);
+  assert.equal(signedInLineStays(true, 15_000), false);
+  assert.equal(signedInLineStays(false, 0), true);
+});
+await test("«¿No es usted?»: cerrar la sesión deja la entrada sin cuenta ni registro de Door43", () => {
+  reset();
+  storeOAuthSession(sess(), rec());
+  assert.ok(loadSession(), "control: hay sesión");
+  assert.ok(loadOAuthRecord(), "control: hay registro");
+  signOut();
+  assert.equal(loadSession(), undefined);
+  assert.equal(loadOAuthRecord(), null);
+  assert.equal(signedOutHere(), true);
+});
+await test("el 401 del intercambio por la ruta normal no pasa por la guarda real ni anuncia caducidad", async () => {
+  resetBrowser();
+  const realFetch = globalThis.fetch;
+  const realUnderGate = underGate;
+  let announced = 0;
+  let reachedNetwork = 0;
+  let throughGlobal = 0;
+  underGate = (async () => {
+    reachedNetwork++;
+    return new Response("{}", { status: 401 });
+  }) as typeof fetch;
+  // The gate is already in place (its stored fetch is the dispatcher above); the real guard goes over it with a
+  // session token, and a spy over the guard counts what reaches global fetch, which is where the guard lives.
+  const uninstall = installSessionExpiryGuard({ getSessionToken: () => "gto_session", onExpired: () => void announced++ });
+  const guarded = globalThis.fetch;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    throughGlobal++;
+    return guarded(input, init);
+  }) as typeof fetch;
+  const ac = new AbortController();
+  try {
+    await assert.rejects(completeDoor43SignIn(R_FLOW, "code", { signal: ac.signal }), /token exchange 401/);
+    assert.equal(reachedNetwork, 1, "la llamada salió");
+    assert.equal(throughGlobal, 0, "pero no por el fetch global, donde está la guarda");
+    assert.equal(announced, 0);
+    assert.equal(loadSession(), undefined);
+    // Control: the same 401, sent signed with the session token through the guarded global fetch, does announce.
+    await assert.rejects(
+      globalThis.fetch(`${QA_HOST}/api/v1/user`, { headers: { Authorization: "token gto_session" } }),
+    );
+    assert.equal(announced, 1, "control: por la guarda sí se anuncia");
+  } finally {
+    globalThis.fetch = realFetch;
+    underGate = realUnderGate;
+    uninstall();
   }
 });
 
