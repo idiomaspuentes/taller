@@ -714,7 +714,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       // A proposal is written again whole: `editedCommentBody` would lose its marker.
       else if (now.proposal) {
         if (!edit) throw new Error(tNow("rv.cannotEditNow"));
-        await editProposal(session, marker, now, edit.proposal, edit.visible);
+        await editProposal(session, marker, ctx.book, now, edit.proposal, edit.visible);
       } else await editReviewComment(session, marker, now, words);
       setEditing(0);
       announce(tNow(words === null ? "rv.commentDeleted" : "rv.commentEdited"));

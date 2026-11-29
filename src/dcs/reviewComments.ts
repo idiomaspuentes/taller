@@ -2,7 +2,7 @@ import { createIssueComment, editIssueComment, listIssueComments, request } from
 import type { GtSession } from "./auth";
 import { dcsConfig } from "./config";
 import { getBranchSha } from "./pulls";
-import { bookCodeFromWorkHead, type PortionPrMarker } from "../domain/portionPr";
+import type { PortionPrMarker } from "../domain/portionPr";
 import { formatProposal, type Proposal } from "../domain/reviewProposals";
 import { editedCommentBody, glossaryComment, resolutionComment, reviewCommentsFrom, type ReviewComment } from "../domain/reviewComments";
 
@@ -47,9 +47,12 @@ export async function proposeWords(session: GtSession, marker: PortionPrMarker, 
   await createIssueComment(dcsConfig(session.host), marker.owner, marker.repo, marker.number, formatProposal(book, ref, proposal, visible), session.token);
 }
 
-/** Change a proposal: the whole body is written again (place, sentence and marker), since `editedCommentBody` would lose the marker. */
-export async function editProposal(session: GtSession, marker: PortionPrMarker, comment: ReviewComment, proposal: Proposal, visible: string): Promise<void> {
-  const book = bookCodeFromWorkHead(marker.head);
+/**
+ * Change a proposal: the whole body is written again (place, sentence and marker), since `editedCommentBody` would lose
+ * the marker. The book is the review's, as when it was proposed: read from the branch name, a branch named otherwise
+ * than `trabajo/<libro>/…` lost it (#70).
+ */
+export async function editProposal(session: GtSession, marker: PortionPrMarker, book: string, comment: ReviewComment, proposal: Proposal, visible: string): Promise<void> {
   await editIssueComment(dcsConfig(session.host), marker.owner, marker.repo, comment.id, formatProposal(book, comment.ref, proposal, visible), session.token);
 }
 
