@@ -88,6 +88,7 @@ import {
 import type { AssignmentsDoc, TaskStep } from "../domain/types";
 import type { ReadCursorDoc } from "../domain/readCursor";
 import { useDecisionReminders } from "../useDecisionReminders";
+import { useDoor43Names } from "../useDoor43Names";
 import { isDecisionIssue, opensAsTeamDecision } from "../domain/decisionAccess";
 import { isProposalList } from "../domain/proposalList";
 import { canOpenConversation } from "../domain/conversation";
@@ -864,6 +865,8 @@ export function MyTasksView({
   /** The board on screen, for what is done a frame after it is drawn. */
   const boardNow = useRef(taskBoard);
   boardNow.current = taskBoard;
+  // The people the cards name, by their Door43 name: the window after a delivery says its next card's button too (#68).
+  const nameOf = useDoor43Names(Object.values(taskBoard).flatMap((cards) => cards.flatMap((card) => card.situation.who ?? [])));
   const staleNow = useRef(stale);
   staleNow.current = stale;
 
@@ -1114,7 +1117,7 @@ export function MyTasksView({
               const next = after.card ? nextPassage(taskBoard, after.card) : undefined;
               const leave = () => setAfter(null);
               // The words of its own card's button, so the window and the card say the same thing.
-              const label = next ? (cardWords(next, { t, language, externalTool: shownHandlers.isExternal(next), now }).button ?? "") : "";
+              const label = next ? (cardWords(next, { t, language, externalTool: shownHandlers.isExternal(next), now, nameOf }).button ?? "") : "";
               return (
                 <StageWindow
                   open
