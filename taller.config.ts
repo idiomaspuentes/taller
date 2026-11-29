@@ -71,12 +71,18 @@ export const tallerConfig: TallerConfig = {
   // give its own with `branchNames` inside it. Do not change them once a book has branches: see docs/CONFIGURACION.md.
   branchNames: { draft: "borrador", work: "trabajo", archive: "archivo", phase: "fase", validation: "validacion" },
 
-  // Door43 sign-in (OAuth). The application is registered at qa.door43.org only; production has none yet, so its button stays hidden.
+  // Door43 sign-in (OAuth). One public application per Door43 server (in production it belongs to the es-419_gl
+  // organization). A client ID is not a secret. A server with no entry here shows no button.
   oauth: {
     appName: "Taller", // as registered: Door43's consent screen shows this name, also in Portuguese
-    clients: { "https://qa.door43.org": "3793dc63-8be8-4c39-8c36-c93b33256706" },
+    clients: {
+      "https://qa.door43.org": "3793dc63-8be8-4c39-8c36-c93b33256706",
+      "https://git.door43.org": "7076eb9c-7e47-456f-9f08-00f6e3f3e046",
+    },
+    // These servers' applications register the published sites only: no local page offers the button there.
+    publishedOnly: ["https://git.door43.org"],
     // Door43 accepts a return address only as registered, port included (measured on QA, 29 November 2026): each
-    // development port is listed here and registered there. A local page counts only while developing.
+    // development port is listed here and registered on QA. A local page counts only while developing.
     origins: [
       "https://taller.idiomaspuentes.org/",
       "https://taller-b2h.pages.dev/",

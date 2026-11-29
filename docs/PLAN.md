@@ -75,6 +75,18 @@ Si lo publicado no está en `main` y se decide reemplazarlo de todos modos, el m
 
 El Worker se publica con `npx wrangler deploy` dentro de `push-worker/`. Los secretos del Worker (`VAPID_*`, `WEBHOOK_SECRET`) viven en Cloudflare, nunca en el repositorio.
 
+## Entrar con Door43 (29 de noviembre)
+
+Diseño y plan: [`superpowers/specs/2026-11-23-entrar-con-door43-design.md`](superpowers/specs/2026-11-23-entrar-con-door43-design.md) y [`superpowers/plans/2026-11-23-entrar-con-door43.md`](superpowers/plans/2026-11-23-entrar-con-door43.md). Quien entra con Door43 no usa las llaves por dispositivo ni tiene el límite de tres sesiones que se describen más abajo: eso vale para la contraseña.
+
+**Aplicación de producción.** Pertenece a la organización `es-419_gl` (`git.door43.org/org/es-419_gl/settings/applications`): nombre «Taller», cliente público, «saltar la autorización» activado y solo dos direcciones de retorno, las dos publicadas. La primera vez cada persona ve la pantalla «Autorizar»; después se salta. Su identificador está en `taller.config.ts` y no es un secreto. Por no registrar puertos locales, producción está en `publishedOnly`.
+
+**Prueba única en producción (29 de noviembre), solo leer y renovar:** el acceso dura 1 hora y la renovación unos 30 días; la renovación entrega un token nuevo y **el ya usado sigue sirviendo**; dos renovaciones a la vez funcionan. Dos consecuencias: una copia del token de renovación sirve unos 30 días, y no se puede deducir de un token usado que otra pestaña renovó.
+
+**Pruebas en QA.** El 29 de noviembre se entró desde un teléfono (no era un iPhone; no se anotó el modelo) con la app publicada, y volvió bien. iPhone: no hay quien lo pruebe por ahora, y se decidió publicar sin esa prueba una vez pasen las demás; la contraseña sigue en «Otra forma de entrar».
+
+**Sin comprobar:** iPhone, y qué responde producción cuando la renovación ya no sirve (más de 30 días sin usar, o autorización quitada en Door43). Taller reconoce las respuestas vistas en QA; con otras, mostraría «sin conexión» sin pedir entrar otra vez.
+
 ## Ahora (11 de octubre): beta en producción
 
 Abel recorre la app en su teléfono contra QA (`?server=qa`) con los proyectos de prueba de Jonás 2 y Tito 2, y lo que encuentra se arregla primero. Lo demás está en las incidencias de GitHub:
