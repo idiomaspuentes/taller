@@ -75,7 +75,22 @@ export const tallerConfig: TallerConfig = {
   oauth: {
     appName: "Taller", // as registered: Door43's consent screen shows this name, also in Portuguese
     clients: { "https://qa.door43.org": "3793dc63-8be8-4c39-8c36-c93b33256706" },
-    origins: ["https://taller.idiomaspuentes.org/", "https://taller-b2h.pages.dev/", "http://localhost/"],
+    // Door43 accepts a return address only as registered, port included (measured on QA, 29 November 2026): each
+    // development port is listed here and registered there. A local page counts only while developing.
+    origins: [
+      "https://taller.idiomaspuentes.org/",
+      "https://taller-b2h.pages.dev/",
+      "http://localhost:5175/",
+      "http://localhost:5181/",
+      "http://localhost:5182/",
+      "http://localhost:5183/",
+      "http://localhost:5184/",
+      "http://localhost:5185/",
+      "http://localhost:5186/",
+      "http://localhost:5187/",
+      "http://localhost:5188/",
+      "http://localhost:5189/",
+    ],
   },
 
   // The processes the team works with: templates (phases, tasks, steps), the tools the steps open and their words.

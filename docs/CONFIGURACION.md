@@ -116,8 +116,8 @@ El Worker de avisos (`push-worker/`) escucha un webhook por organización. Hay q
 El botón «Entrar con Door43» solo aparece si Taller está registrada como aplicación OAuth2 en ese servidor de Door43 y la dirección de la página está entre las registradas. Para una organización nueva:
 
 1. En Door43, ve a *Configuración → Aplicaciones → Administrar aplicaciones OAuth2* y crea una aplicación pública (sin secreto; usa PKCE). El nombre que le pongas es el que verá la gente en la pantalla de permisos.
-2. En «URI de redirección» registra la dirección de cada sitio donde se publica la app, con la barra final (por ejemplo `https://taller.idiomaspuentes.org/`). Para probar en local registra `http://localhost/`: sirve para cualquier puerto.
-3. En `taller.config.ts`, `oauth` lleva tres cosas: `appName` (el nombre registrado), `clients` (el servidor de Door43 → su identificador de cliente; sin entrada para un servidor, ahí no se ofrece el botón, como hoy en producción) y `origins` (las direcciones registradas). Una dirección que no esté en `origins` (por ejemplo una vista previa de Cloudflare o una IP de la red local) no ofrece el botón.
+2. En «URI de redirección» registra la dirección de cada sitio donde se publica la app, con la barra final (por ejemplo `https://taller.idiomaspuentes.org/`). Para probar en local, registra también cada puerto de desarrollo (`http://localhost:5175/`, `http://localhost:5183/`…). Door43 solo acepta una dirección tal como se registró, con su puerto: `http://localhost/` no vale para los demás puertos.
+3. En `taller.config.ts`, `oauth` lleva tres cosas: `appName` (el nombre registrado), `clients` (el servidor de Door43 → su identificador de cliente; sin entrada para un servidor, ahí no se ofrece el botón, como hoy en producción) y `origins` (las direcciones registradas). Una dirección que no esté en `origins` (por ejemplo una vista previa de Cloudflare, una IP de la red local u otro puerto) no ofrece el botón. Las direcciones `localhost` solo cuentan mientras se desarrolla.
 
 Si se omite `oauth`, solo queda la entrada con contraseña o token. El identificador de cliente no es un secreto.
 

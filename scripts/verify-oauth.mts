@@ -12,6 +12,7 @@ import { forceHost, forcedHost } from "../src/serverChoice";
 import { PRODUCTION_HOST, QA_HOST } from "../src/dcs/config";
 import { FLOW_TTL_MS, clearOAuthFlowIf, completeDoor43SignIn, readReturn, type OAuthFlow, authorizeUrl, challengeFor, door43Done, door43SignIn, loadOAuthFlow, markDoor43Done, saveOAuthFlow, startDoor43SignIn, type SignInEnv } from "../src/dcs/door43OAuth";
 import { tNow } from "../src/i18n/messages";
+import { tallerConfig } from "../src/config";
 import { keyedUsername } from "../src/domain/viewKey";
 import { notYou } from "../src/notYou";
 import { interactedThisLoad, resetFirstInteractionForTests, signedInLineHides, signedInLineStays, watchFirstInteraction } from "../src/firstInteraction";
@@ -1407,7 +1408,7 @@ await test("la renovación por el camino normal no pasa por la compuerta de escr
 
 
 // ── Task 8: where the sign-in is offered, and how it starts ──
-const cfg = { appName: "Taller", clients: { [QA_HOST]: "cid-qa" }, origins: ["https://taller.idiomaspuentes.org/", "https://taller-b2h.pages.dev/", "http://localhost/"] };
+const cfg = { appName: "Taller", clients: { [QA_HOST]: "cid-qa" }, origins: ["https://taller.idiomaspuentes.org/", "https://taller-b2h.pages.dev/", "http://localhost:5183/"] };
 const memStore = (): TokenStore & { data: Map<string, string> } => {
   const data = new Map<string, string>();
   return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) };
@@ -1498,12 +1499,24 @@ await test("direcciones parecidas a las registradas no ofrecen el botón", () =>
   assert.equal(door43SignIn(QA_HOST, e("https://taller.idiomaspuentes.org:8443"), cfg), null);
   assert.equal(door43SignIn(QA_HOST, e("https://evil.com"), cfg), null);
 });
-await test("una entrada registrada con puerto vale solo para ese puerto; sin puerto, para cualquiera (en desarrollo)", () => {
+await test("una dirección local vale solo para su puerto, y una sin puerto no vale para los demás (Door43 no la acepta)", () => {
   const e = (origin: string, dev = true): SignInEnv => ({ origin, baseUrl: "/", secure: true, dev });
   const withPort = { ...cfg, origins: ["http://localhost:5183/"] };
   assert.equal(door43SignIn(QA_HOST, e("http://localhost:5183"), withPort)?.redirectUri, "http://localhost:5183/");
   assert.equal(door43SignIn(QA_HOST, e("http://localhost:5184"), withPort), null);
-  assert.ok(door43SignIn(QA_HOST, e("http://localhost:5184"), cfg));
+  const bare = { ...cfg, origins: ["http://localhost/"] };
+  assert.equal(door43SignIn(QA_HOST, e("http://localhost:5184"), bare), null);
+  assert.equal(door43SignIn(QA_HOST, e("http://localhost:5183", false), withPort), null, "fuera de desarrollo, nunca");
+});
+await test("la configuración real registra cada dirección local con su puerto", () => {
+  const origins = tallerConfig.oauth?.origins ?? [];
+  const local = origins.filter((o) => new URL(o).hostname === "localhost");
+  assert.ok(local.length > 0, "hay puertos de desarrollo registrados");
+  for (const o of local) assert.match(o, /^http:\/\/localhost:\d+\/$/, o);
+  const e = (origin: string): SignInEnv => ({ origin, baseUrl: "/", secure: true, dev: true });
+  for (const o of local) assert.equal(door43SignIn(QA_HOST, e(o.replace(/\/$/, "")))?.redirectUri, o, `${o} ofrece el botón y vuelve a sí misma`);
+  assert.ok(door43SignIn(QA_HOST, e("http://localhost:5175")), "el puerto de npm run dev");
+  assert.equal(door43SignIn(QA_HOST, e("http://localhost:5190")), null, "un puerto sin registrar no ofrece el botón");
 });
 await test("la configuración se compara normalizada (mayúsculas, barra final)", () => {
   const e: SignInEnv = { origin: "https://taller.idiomaspuentes.org", baseUrl: "/", secure: true, dev: false };
