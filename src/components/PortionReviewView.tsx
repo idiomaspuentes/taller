@@ -40,7 +40,7 @@ import { explainError } from "../dcs/userError";
 import { bookLabel } from "../domain/books";
 import { parsePortionPrMarker, stepNeedsOpenPortionPr, translatorLoginFromHead, type PortionPrMarker } from "../domain/portionPr";
 import { englishScriptureKindRef, loadEnglishHelpsForRange, loadEnglishScriptureChapterUsfm, loadNotesForRange, type ReferenceHelpRow } from "../domain/referenceResources";
-import { articleItems, changedSince, diffWords, helpRowRef, introItems, pendingParts, refComment, lastPieceToSee, articlesToReview, reviewItems, reviewedFilename, secondRoundFor, wordsKnownFrom, type IntroItem, type ReviewItem } from "../domain/reviewItems";
+import { articleItems, changedSince, diffWords, filesThen, helpRowRef, introItems, pendingParts, refComment, lastPieceToSee, articlesToReview, reviewItems, reviewedFilename, secondRoundFor, wordsKnownFrom, type IntroItem, type ReviewItem } from "../domain/reviewItems";
 import { selectTsvRowsForPortion, tsvRowId } from "../domain/helpsDraft";
 import { helpsTsvFilename } from "../domain/helpsTarget";
 import { parseTsvTable } from "../prep/tsv";
@@ -443,12 +443,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     setThenFiles(null);
     if (!returnedSha || !session || !marker || !headFiles.length) return;
     let live = true;
-    void Promise.all(
-      headFiles.map(async (file) => ({ filename: file.filename, text: (await readRepoFile({ session, owner: marker.owner, repo: marker.repo, filepath: file.filename, branch: returnedSha })).text })),
-    )
-      .then((read) => live && setThenFiles(read))
-      // Without that version nothing is marked: it reads as a first round.
-      .catch(() => undefined);
+    // File by file: one that cannot be read then is read whole now, the others still marked (`filesThen`).
+    void Promise.allSettled(headFiles.map(async (file) => (await readRepoFile({ session, owner: marker.owner, repo: marker.repo, filepath: file.filename, branch: returnedSha })).text)).then(
+      (read) => live && setThenFiles(filesThen(headFiles.map((file) => file.filename), read)),
+    );
     return () => {
       live = false;
     };
@@ -1287,7 +1285,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     // Second round: what changed since the draft went back. First round: what the team's text said, if the toggle is on.
     const round = markedAt(place);
     const teamMarks = showChanges && !roundSha;
-    const toggle = (event: React.MouseEvent<HTMLElement>) => {
+    const toggle = (event: React.SyntheticEvent<HTMLElement>) => {
       const row = event.currentTarget.closest("li");
       const top = row?.getBoundingClientRect().top ?? 0;
       flushSync(() => {
@@ -1339,8 +1337,20 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
 
     return (
       <li key={item.key} className="rv-item rv-piece" data-guide={item.key === guideItem ? "rv-item" : undefined} data-piece="" data-ref={item.ref} data-place={place} data-row={help ? item.key : undefined} data-state={pending ? "same" : item.state} data-open={isOpen ? "true" : undefined} data-changed={round ? "true" : undefined}>
-        {/* Closed, a piece is its place and its text: touching it opens what goes with it, under. */}
-        <button type="button" className="rv-piece__read" aria-expanded={isOpen} onClick={toggle}>
+        {/* Closed, a piece is its place and its text: touching it opens what goes with it, under. Not a <button>: the
+            text is blocks (paragraphs, an article), which a button may not hold (#70). */}
+        <div
+          role="button"
+          tabIndex={0}
+          className="rv-piece__read"
+          aria-expanded={isOpen}
+          onClick={toggle}
+          onKeyDown={(event) => {
+            if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+            event.preventDefault();
+            toggle(event);
+          }}
+        >
           <span className="rv-piece__ref">{item.ref}</span>
           <div className="rv-piece__text">{readText()}</div>
           {dots.talk || dots.open ? (
@@ -1349,7 +1359,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               {dots.open ? <span className="rv-dot" data-kind="open" role="img" aria-label={t("rv.dotOpen")} /> : null}
             </span>
           ) : null}
-        </button>
+        </div>
         {isOpen ? (
           <div className="rv-piece__more">
             {help?.quote !== undefined ? (
