@@ -6,10 +6,11 @@
 //   await window.__article("palabras")            // Ana's subtarea, not started: the URL of her editor
 //   await window.__article("academia", { review: true }) // Ana's draft with one paragraph changed, in review: the URL for Bea
 //   window.__as("bea"); location.reload()         // whose session the tab has
-// Every call publishes a plan of its own book code, so they do not get in each other's way.
-const HOST = "http://localhost:8787";
+// Every call publishes the same plan again, whose passage cites the first article of each: a call does not undo another.
+// Another port or book: set `window.__mockHost` («http://localhost:8797») or `window.__mockBook` («TIT») before loading.
+const HOST = window.__mockHost ?? "http://localhost:8787";
 const ORG = "es-419_gl";
-const BOOK = "EST";
+const BOOK = window.__mockBook ?? "EST";
 const SCOPES = ["read:user", "read:organization", "write:repository", "write:issue", "write:organization", "read:notification", "write:notification"];
 const PEOPLE = ["ana", "bea", "carla"];
 const sessionOf = (user) => ({ host: HOST, username: user, token: `token-${user}`, avatarUrl: "", scopes: SCOPES, scopesVersion: 3, isOwner: false, canManage: user === "ana", teams: [] });
@@ -34,12 +35,13 @@ const unb64 = (s) => decodeURIComponent(escape(atob(s)));
 async function seededArticle(resource) {
   const repo = resource === "academia" ? "es-419_ta" : "es-419_tw";
   const files = await fetch(`${HOST}/__mock/files?repo=${ORG}/${repo}&branch=master`).then((r) => r.json());
-  if (!files.length) throw new Error(`${repo} has no articles: start the mock with MOCK_SEED_BOOK`);
+  const first = resource === "academia" ? files.map((f) => f.path).find((path) => path.endsWith("/01.md")) : files[0]?.path;
+  if (!first) throw new Error(`${repo} has no articles: start the mock with MOCK_SEED_BOOK (and MOCK_SEED_ARTICLES not 0)`);
   if (resource === "academia") {
-    const dir = files.map((f) => f.path).find((path) => path.endsWith("/01.md")).replace(/\/01\.md$/, "");
+    const dir = first.replace(/\/01\.md$/, "");
     return { repo, id: dir.split("/").pop(), path: dir, kind: "Translation Academy", file: `${dir}/01.md` };
   }
-  const path = files[0].path.replace(/\.md$/, "");
+  const path = first.replace(/\.md$/, "");
   return { repo, id: path.split("/").pop(), path, kind: "Translation Words", file: `${path}.md` };
 }
 
@@ -55,11 +57,16 @@ window.__article = async (resource = "palabras", opts = {}) => {
   const { saveProjectToDcs } = await import("/src/dcs/persist.ts");
   const { publishWorkOrders } = await import("/src/dcs/issues.ts");
   const { ensurePortionPr } = await import("/src/dcs/portionPr.ts");
-  const { encodeTaskProgressMarker, upsertTaskProgressInBody } = await import("/src/domain/taskProgress.ts");
+  const { upsertTaskProgressInBody } = await import("/src/domain/taskProgress.ts");
   const { buildSolverLaunchContext, resolveSolverLaunchUrl } = await import("/src/domain/solverLaunch.ts");
   const { DEFAULT_SOLVERS_CATALOG, findSolverApp } = await import("/src/domain/solvers.ts");
 
   const article = await seededArticle(resource);
+  // The first article of both, whichever is asked for: the plan is published again by each call, and its inventory
+  // must still know the article of the call before.
+  const other = await seededArticle(resource === "academia" ? "palabras" : "academia").catch(() => null);
+  const cited = [article, ...(other ? [other] : [])];
+  const citedIn = (kind) => cited.filter((row) => row.kind === kind).map((row) => ({ id: row.id, firstSeenInBook: true }));
   const plan = applyWorkflowToBoard(emptyAssignments(BOOK, "es-419", ORG, ORG), shippedWorkflow("fcr-base"));
   plan.people = PEOPLE.map((id) => ({ id, name: id, login: id }));
   plan.settings = { ...(plan.settings ?? {}), allowSelfAssign: true };
@@ -73,10 +80,10 @@ window.__article = async (resource = "palabras", opts = {}) => {
     portions: [{
       id: `${BOOK}-01-01`, ref: `${BOOK} 1:1-3`, chapter: 1, verses: [1, 2, 3], tpl: 1, tps: 1, notas: 1, preguntas: 1,
       tplItems: items("tpl"), tpsItems: items("tps"), notasItems: items("notas"), preguntasItems: items("preguntas"),
-      academia: resource === "academia" ? [{ id: article.id, firstSeenInBook: true }] : [],
-      palabras: resource === "palabras" ? [{ id: article.id, firstSeenInBook: true }] : [],
+      academia: citedIn("Translation Academy"),
+      palabras: citedIn("Translation Words"),
     }],
-    articles: [{ id: article.id, kind: article.kind, path: article.path, status: "english", title: article.id }],
+    articles: cited.map((row) => ({ id: row.id, kind: row.kind, path: row.path, status: "english", title: row.id })),
   });
   await saveProjectToDcs({ session: sessionOf("ana"), org: ORG, lang: "es-419", book: BOOK, assignments: plan, inventory });
 

@@ -269,8 +269,9 @@ async function seedArticles(code) {
     if (text === null) continue;
     seeded.push([repo, "master", path, text]);
   }
-  const count = (repo) => seeded.filter(([name]) => name === repo).length;
-  console.log(`seed: es-419_tw ${count("es-419_tw")} artículos, es-419_ta ${count("es-419_ta")} archivos (${academy.length / 3} artículos)`);
+  // What arrived: an article the organization does not have is left out, not replaced by the next one.
+  const count = (repo, file) => seeded.filter(([name, , path]) => name === repo && file.test(path)).length;
+  console.log(`seed: es-419_tw ${count("es-419_tw", /\.md$/)} artículos, es-419_ta ${count("es-419_ta", /\/01\.md$/)} artículos`);
 }
 
 function workOrder(n, taskId, portion, assignee, created, updated, title) {
@@ -426,6 +427,8 @@ function mergeInto(repo, pull) {
     const there = base.get(path);
     const origin = pull.snapshot.get(path);
     if (there && there.text === file.text) continue;
+    // Not touched by the work branch since it was cut: the base's version stays, whatever happened to it meanwhile.
+    if (origin && origin.text === file.text) continue;
     let text = file.text;
     if (there && origin && there.text !== origin.text) {
       const [o, a, b] = [origin.text.split("\n"), there.text.split("\n"), file.text.split("\n")];
@@ -634,6 +637,9 @@ async function handle(req, res) {
     const state = await readBody(req);
     repos = new Map(state.repos.map(([key, repo]) => [key, { defaultBranch: repo.defaultBranch, commits: repo.commits ?? [], branches: new Map(repo.branches.map(([branch, files]) => [branch, new Map(files)])), tags: new Map((repo.tags ?? []).map(([tag, files]) => [tag, new Map(files)])), forks: new Map((repo.forks ?? []).map(([branch, fork]) => [branch, { sha: fork.sha, files: new Map(fork.files) }])) }]));
     pulls = new Map(state.pulls.map(([key, list]) => [key, list.map((pull) => ({ ...pull, snapshot: new Map(pull.snapshot) }))]));
+    // Each pull's merge base and each branch's cut stay readable at their commit (`?ref=`), as before the restart.
+    for (const list of pulls.values()) for (const pull of list) if (pull.mergeBase && !snapshots.has(pull.mergeBase)) snapshots.set(pull.mergeBase, cloneFiles(pull.snapshot));
+    for (const repo of repos.values()) for (const fork of repo.forks.values()) if (fork.sha && !snapshots.has(fork.sha)) snapshots.set(fork.sha, cloneFiles(fork.files));
     issues = state.issues;
     comments = new Map(state.comments);
     renumberComments();

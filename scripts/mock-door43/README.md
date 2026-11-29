@@ -44,11 +44,15 @@ puerto cuando el 8787 está ocupado.
 
 Con un libro también siembra unos artículos que el libro cita: los primeros términos de su lista de palabras en
 `es-419_tw` y los primeros artículos que sus notas nombran en `es-419_ta` (cuatro de cada uno;
-`MOCK_SEED_ARTICLES=n` cambia cuántos, `0` ninguno). Las fuentes en inglés (`en_tw`, `en_ta`) se leen del QA real.
+`MOCK_SEED_ARTICLES=n` cambia cuántos, `0` ninguno; si la organización no tiene uno, se salta). Se leen de Door43
+publicado, como el resto de lo sembrado; si el libro no tiene lista de palabras propia, se toman los términos de la de
+unfoldingWord. Las fuentes en inglés de los artículos (`en_tw`, `en_ta`) se leen del QA, como los demás textos de
+unfoldingWord.
 
 ### Una subtarea de un artículo (Palabras o Academia)
 
-Con el mock sembrado (`MOCK_PM_ORG=es-419_gl MOCK_SEED_BOOK=EST`), en una pestaña de la app en desarrollo:
+Con el mock sembrado (`MOCK_PM_ORG=es-419_gl MOCK_SEED_BOOK=EST`, en el 8787), en una pestaña de la app en desarrollo
+(con otro puerto o libro, antes de cargarlo: `window.__mockHost = "http://localhost:8797"`, `window.__mockBook = "TIT"`):
 
 ```js
 await import("/scripts/mock-door43/articles-setup.js?v=" + Date.now());
@@ -58,7 +62,7 @@ window.__as("bea"); location.href = url;             // con la sesión de quien 
 await window.__stepUrl("ana", "borrador");           // después, la URL de otro paso de esa subtarea, para otra persona
 ```
 
-Publica un plan del proceso FCR para Ester, con un pasaje que cita el primer artículo sembrado, y su subtarea
+Publica un plan del proceso FCR para Ester, con un pasaje que cita el primer artículo sembrado de cada recurso, y la subtarea pedida
 asignada a Ana. Con `{ review: true }` deja hechos los pasos antes de la revisión en pares, abre la revisión (el PR) y
 cambia el primer párrafo del artículo en la rama de Ana. Así se recorre la revisión en pares de un artículo: proponer
 otras palabras, que Ana las use en el editor de ayudas, y la segunda vuelta con solo ese párrafo marcado.

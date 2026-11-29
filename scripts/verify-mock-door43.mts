@@ -112,6 +112,18 @@ async function main() {
     assert.equal(await readAt("prueba_glt", "17-EST.usfm", pull.merge_base), "\\c 1\n\\v 1 Otra vez el equipo.\n\\v 2 Igual.\n");
   });
 
+  await test("fusionar un PR no pisa con su copia vieja un archivo que la rama de trabajo no tocó", async () => {
+    await write("prueba_glt", "notas.md", "borrador/est/tpl", "una\n");
+    await api("ana", "POST", `/repos/${ORG}/prueba_glt/branches`, { new_branch_name: "trabajo/est/tpl/dina/6", old_branch_name: "borrador/est/tpl" });
+    await write("prueba_glt", "17-EST.usfm", "trabajo/est/tpl/dina/6", "\\c 1\n\\v 1 De Dina.\n\\v 2 Igual.\n");
+    // The team adds a line to a file Dina never opened.
+    await write("prueba_glt", "notas.md", "borrador/est/tpl", "una\ndos\n");
+    const pull = await api("ana", "POST", `/repos/${ORG}/prueba_glt/pulls`, { head: "trabajo/est/tpl/dina/6", base: "borrador/est/tpl", title: "EST 1:1–3" });
+    await api("ana", "POST", `/repos/${ORG}/prueba_glt/pulls/${pull.number}/merge`, { Do: "merge" });
+    assert.equal(await readAt("prueba_glt", "notas.md", "borrador/est/tpl"), "una\ndos\n");
+    assert.equal(await readAt("prueba_glt", "17-EST.usfm", "borrador/est/tpl"), "\\c 1\n\\v 1 De Dina.\n\\v 2 Igual.\n");
+  });
+
   await test("un archivo se lee tal cual por la ruta raw de la API, en una rama o en un commit (#67)", async () => {
     const raw = (path: string) => fetch(`${base}/api/v1/repos/${ORG}/prueba_glt/raw/${path}`, { headers: { Authorization: "token token-ana" } });
     const atMaster = await raw("README.md");
