@@ -19,6 +19,16 @@ export function explainError(err: unknown): string {
     if (e.status >= 500) return tNow("err.server");
   }
   // The browser's own words when the request never got an answer.
-  if (err instanceof TypeError && /fetch|network/i.test(err.message)) return tNow("err.network");
+  if (isNetworkError(err)) return tNow("err.network");
   return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Whether a request never got an answer: the browser's «Failed to fetch» (or «NetworkError…»), by itself or inside
+ * the error that wrapped it on the way (`cause`). Shown as it came, it reached a translator in English (#97).
+ */
+export function isNetworkError(err: unknown, depth = 0): boolean {
+  if (err instanceof TypeError && /fetch|network/i.test(err.message)) return true;
+  const cause = err && typeof err === "object" ? (err as { cause?: unknown }).cause : undefined;
+  return depth < 5 && cause != null && isNetworkError(cause, depth + 1);
 }

@@ -10,6 +10,7 @@ import {
   askForChanges,
   canAskForChanges,
   canTakeBack,
+  changeReview,
   changesPending,
   handedInAgain,
   takeBack,
@@ -35,6 +36,7 @@ import {
   emptyTaskProgress,
   upsertTaskProgressInBody,
   isStepDone,
+  withStepWork,
 } from "../src/domain/taskProgress.ts";
 import { normalizeTaskSteps } from "../src/domain/store.ts";
 import type { TaskStep } from "../src/domain/types.ts";
@@ -200,6 +202,31 @@ assert(
   assert(!fromGroup.doneStepIds.includes("draft") && fromGroup.doneStepIds.includes("pair") && fromGroup.steps?.group?.approvals.length === 0, "group review sends the draft back");
 }
 
+// The version a draft went back at: noted on the task, for the second round to compare against.
+{
+  const done = (ids: string[], seats: Record<string, { assignees: string[]; approvals: string[] }>) => ({ ...parseTaskProgressMarker(""), doneStepIds: ids, steps: seats });
+  const reviewing = done(["draft"], { pair: { assignees: ["bob"], approvals: ["alice"] } });
+  const sent = askForChanges(reviewing, steps, pair, "bob", "abc123");
+  assert(sent.steps?.pair?.returned?.sha === "abc123" && sent.steps.pair.returned.seated.join() === "bob", "pedir cambios anota la versión y quiénes estaban sentados");
+  const taken = takeBack(reviewing, steps, pair, "alice", "alice", "def456");
+  assert(taken.steps?.pair?.returned?.sha === "def456" && taken.steps.pair.returned.seated.join() === "bob", "la autora que toma su borrador también la anota");
+  assert(!("returned" in (askForChanges(reviewing, steps, pair, "bob").steps?.pair ?? {})), "sin versión no se anota nada");
+  const kept = claimStep(sent, group, "carol");
+  const handed = { ...kept, doneStepIds: [...kept.doneStepIds, "draft"] };
+  const approved = approveStep(handed, pair, "bob");
+  const counted = withStepWork(approved, "pair", { done: 1, total: 4 });
+  assert(counted.steps?.pair?.returned?.sha === "abc123", "la versión sobrevive a sentarse, aprobar y contar el trabajo");
+  assert(changeReview(approved, steps, pair, "bob", "alice").steps?.pair?.returned?.sha === "abc123", "cambiar la revisión no toca la versión");
+  const read = parseTaskProgressMarker(encodeTaskProgressMarker(sent));
+  assert(read.steps?.pair?.returned?.sha === "abc123" && read.steps.pair.returned.seated.join() === "bob", "la marca escrita y leída conserva la versión");
+  const old = parseTaskProgressMarker(encodeTaskProgressMarker(reviewing));
+  assert(old.steps?.pair && !("returned" in old.steps.pair), "una marca sin versión se lee sin error");
+  const again = askForChanges({ ...sent, doneStepIds: ["draft"], steps: { pair: { ...sent.steps!.pair!, assignees: ["bob", "erin"], approvals: ["alice"] } } }, steps, pair, "bob", "zzz999");
+  assert(again.steps?.pair?.returned?.sha === "zzz999" && again.steps.pair.returned.seated.join() === "bob,erin", "devolver otra vez reemplaza la versión");
+  const without = askForChanges({ ...sent, doneStepIds: ["draft"], steps: { pair: { ...sent.steps!.pair!, approvals: ["alice"] } } }, steps, pair, "bob");
+  assert(!("returned" in without.steps!.pair!), "una vuelta sin versión no se compara con una anterior");
+}
+
 {
   // The tool that closes the last step of a subtarea delivers it, when there is nothing to land.
   const round = [{ id: "revisar", name: "Revisar", claimMode: "pool", closing: "consensus", solverAppId: "x" }] as TaskStep[];
@@ -275,6 +302,24 @@ assert(
   assert(!answeredRound("ana", reopened, shared!) && !answeredRound("bea", reopened, shared!), "a proposal gives the others their turn again");
   const again = waitInTool({ progress: both, steps, step: shared!, login: "ana", waiting: false });
   assert(!answeredRound("ana", again, shared!) && answeredRound("bea", again, shared!), "taken back for one person only");
+}
+
+// #85: with the process's rule, the reviewer's approval closes the peer review on its own; without it, the author's
+// word is still waited for. The author's approval alone never closes it.
+{
+  const reviewed = claimStep({ ...emptyTaskProgress(), doneStepIds: ["draft"], steps: { draft: { assignees: ["alice"], approvals: [] } } }, pair, "bob");
+  const alone = approveStep(reviewed, pair, "bob", "alice", { withoutAuthor: true });
+  assert(isStepDone(alone, "pair"), "#85: el revisor aprueba y el paso se cierra sin la autora");
+  const asBefore = approveStep(reviewed, pair, "bob", "alice");
+  assert(!isStepDone(asBefore, "pair"), "#85: sin la regla, sigue esperando a la autora");
+  const authorOnly = approveStep(reviewed, pair, "alice", "alice", { withoutAuthor: true });
+  assert(!isStepDone(authorOnly, "pair"), "#85: la aprobación de la autora sola no cierra la revisión");
+  const normalizedRule = normalizeTaskSteps([
+    { id: "pair", name: "Pares", claimMode: "exclusive", includeAuthorInApproval: true, reviewerHandsIn: true },
+    { id: "solo", name: "Solo", claimMode: "exclusive", reviewerHandsIn: true },
+  ]);
+  assert(normalizedRule[0].reviewerHandsIn === true, "#85: la regla se conserva en una revisión con la autora");
+  assert(normalizedRule[1].reviewerHandsIn === undefined, "#85: sin acuerdo de la autora, la regla no significa nada y se quita");
 }
 
 console.log("verify-step-claim: ok");

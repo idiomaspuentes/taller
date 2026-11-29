@@ -9,11 +9,11 @@ import { waitBlocks, waitReason } from "../domain/waits";
 import { audienceOf, type AudienceHold } from "../domain/audience";
 import type { LevelBook } from "../domain/levels";
 import { listMyClosedIssues, loadPmConfig } from "../dcs/issues";
-import { boardCount, boardSections, buildBoard, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, othersStepLeft, type BoardCard } from "../domain/myTasksBoard";
+import { boardSections, buildBoard, shownCount, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, othersStepLeft, type BoardCard } from "../domain/myTasksBoard";
 import { browserPushDeps, reportReminder } from "../push";
 import { takeReturnTo } from "../domain/returnTo";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { MyTasksBoard, type CardHandlers } from "./MyTasksBoard";
+import { touchingCards, MyTasksBoard, type CardHandlers } from "./MyTasksBoard";
 import { StageWindow } from "./StageWindow";
 import { cardWords, deliveredNotice } from "./cardWords";
 import { isUrlSolver as isOutsideTool, toolFinishesItsStep } from "../domain/solvers";
@@ -36,11 +36,9 @@ import {
   setIssueTaskProgress,
   unclaimIssue,
 } from "../dcs/issues";
-import { archiveSharedDraft, ensurePortionPr, getPmIssue, retireReleasedWork, submitPortionPrApproval } from "../dcs/portionPr";
-import { notifyNextBook } from "../dcs/startBook";
-import { closeSubtask } from "../dcs/closeSubtask";
-import { markPhaseIfClosed } from "../dcs/phaseMarks";
-import { stageUnitsAfterClose } from "../dcs/unitStage";
+import { readReturnedSha } from "../dcs/reviewComments";
+import { ensurePortionPr, getPmIssue, retireReleasedWork, submitPortionPrApproval } from "../dcs/portionPr";
+import { handInSubtask } from "../dcs/handIn";
 import {
   parsePortionPrMarker,
   stepCompletesDraftForReview,
@@ -58,6 +56,7 @@ import {
   type MyTasksProjectBucket,
   type StepClaimOffer,
 } from "../domain/myTasks";
+import { boardFoldsKey } from "../domain/boardFolds";
 import { keepTasks, keptTasks, keptTasksKey } from "../domain/myTasksCache";
 import {
   approveStep,
@@ -67,6 +66,7 @@ import {
   claimStep,
   reviewedStepId,
   takeBack,
+  readersOfMyDraft,
 } from "../domain/stepClaim";
 import {
   buildSolverLaunchContext,
@@ -100,7 +100,7 @@ import {
 } from "../domain/attention";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { recordOwnAction, recordOwnClose } from "../domain/pendingEvents";
+import { recordOwnAction } from "../domain/pendingEvents";
 import { explainError } from "../dcs/userError";
 import { LoadingState } from "./LoadingState";
 import { TasksGuide } from "./screenGuides";
@@ -127,6 +127,8 @@ type Props = {
   decisionIssues?: DcsIssue[] | null;
   /** Opening a subtarea (mini-app launch) clears its "nueva" tag. */
   onMarkSeen?: (issue: number) => void;
+  /** The person acted on a subtarea's card: its "nueva" tag and its notices on the phone go (#84). */
+  onTaskTouched?: (issue: number) => void;
   /** `effectiveCanManage`: gestor view may open any subtarea's thread. */
   canManage: boolean;
   onOpenThread: (issue: number) => void;
@@ -184,6 +186,7 @@ export function MyTasksView({
   onRefreshActivity,
   decisionIssues,
   onMarkSeen,
+  onTaskTouched,
   canManage,
   onOpenThread,
   onOpenProposals,
@@ -672,7 +675,10 @@ export function MyTasksView({
     setActing(issue.number);
     setError("");
     try {
-      const updated = await setIssueTaskProgress(session, pmOrg, issue, takeBack(parseTaskProgressMarker(issue.body), steps, review, session.username, author));
+      // The version the draft goes back at: the head of the review the task links to.
+      const linked = parsePortionPrMarker(issue.body);
+      const sha = linked ? await readReturnedSha(session, linked) : null;
+      const updated = await setIssueTaskProgress(session, pmOrg, issue, takeBack(parseTaskProgressMarker(issue.body), steps, review, session.username, author, sha ?? undefined));
       if (draft) await resolve(updated, board, { step: draft });
       else await reload();
     } catch (err) {
@@ -738,39 +744,12 @@ export function MyTasksView({
   async function close(issue: DcsIssue, board: MyTasksProjectBucket["board"]): Promise<boolean> {
     setActing(issue.number);
     try {
-      const resource = (
-        buildSolverLaunchContext({
-          username: session.username,
-          lang,
-          pmOrg,
-          contentOrg,
-          board,
-          issue,
-        })?.resource || ""
-      ).toLowerCase();
-      const { merge, posted, publishError } = await closeSubtask({
-        session,
-        pmOrg,
-        issue,
-        resource,
-        lang,
-        sharedDraft: !taskHasOwnDraft(board.teams, issueTaskId(issue)),
-        archiveShared: () => archiveSharedDraft({ session, pmOrg, lang, contentOrg, board, issue }),
-        // What a close leaves behind, each on its own: the mark of a phase that ended, and the units that can go
-        // to their validation branch now. Neither undoes the close.
-        afterClose: async () => {
-          await markPhaseIfClosed({ session, pmOrg, lang, contentOrg, board, issue }).catch(() => null);
-          await stageUnitsAfterClose({ session, pmOrg, lang, contentOrg, board, issue, onStart: () => setStaging(true) }).catch(() => []);
-        },
-        ensurePr: async () =>
-          (await ensurePortionPr({ session, pmOrg, lang, contentOrg, board, issue })).issue,
-      });
-      const own = { host: session.host, username: session.username, pmOrg };
-      recordOwnClose(own, issue.number);
-      // Books overlap by phase: when this delivery is the one that calls for the next book, and no later book is
-      // open yet, whoever coordinates is told. It never holds up the delivery.
+      // Books overlap by phase: whoever coordinates is told when this delivery calls for the next book, unless a
+      // later book is open already. It never holds up the delivery.
       const startOf = (doc: AssignmentsDoc) => Date.parse(doc.workflowAppliedAt ?? "");
-      if (!projects.some((bucket) => startOf(bucket.board) > startOf(board))) void notifyNextBook({ session, pmOrg, board, issueNumber: issue.number }).catch(() => undefined);
+      const nextBook = !projects.some((bucket) => startOf(bucket.board) > startOf(board));
+      const { merge, posted, publishError } = await handInSubtask({ session, pmOrg, lang, contentOrg, board, issue, nextBook, onStaging: () => setStaging(true) });
+      const own = { host: session.host, username: session.username, pmOrg };
       const conflictCount = merge.conflicts.length;
       let conflictNote = "";
       if (posted) {
@@ -1047,10 +1026,13 @@ export function MyTasksView({
     // While the list kept in this device is on screen nothing is done from it: it may be seconds old, and a subtarea
     // that reads free may already be somebody's. Reading a conversation or a list of proposals does not wait.
     const notYet = () => setHeldTap(true);
+    // Whatever the person does with a card says they saw it: its notices are not to tell it again. A tap the list
+    // below holds back does nothing, and says nothing either.
+    const cardHandlers = onTaskTouched ? touchingCards(handlers, onTaskTouched) : handlers;
     const shownHandlers: CardHandlers = stale
       ? {
-          ...handlers,
-          onPrimary: (card) => (card.action.kind === "vote" || card.action.kind === "proposals" ? handlers.onPrimary(card) : notYet()),
+          ...cardHandlers,
+          onPrimary: (card) => (card.action.kind === "vote" || card.action.kind === "proposals" ? cardHandlers.onPrimary(card) : notYet()),
           onDeliver: notYet,
           onRelease: notYet,
           onOpenNewTab: notYet,
@@ -1060,8 +1042,8 @@ export function MyTasksView({
           onToggleStep: notYet,
           onCorrect: (card) => (handlers.onCorrect(card) ? notYet : undefined),
         }
-      : handlers;
-    const count = boardCount(taskBoard);
+      : cardHandlers;
+    const count = shownCount(taskBoard);
     const name = session.username.charAt(0).toUpperCase() + session.username.slice(1);
     return (
       <div className="hub task-home">
@@ -1094,15 +1076,21 @@ export function MyTasksView({
           </div>
         ) : busy && !loaded ? (
           <LoadingState shape="list" label={t("mt.loading")} />
-        ) : loaded && count === 0 && taskBoard.done.length === 0 ? (
+        ) : loaded && count === 0 ? (
           <div className="hub-empty-panel">
             <h2 className="hub-empty-panel__title">{hadWork ? t("empty.upTitle") : t("empty.firstTitle")}</h2>
             <p className="hub-empty-panel__body">{hadWork ? t("empty.upBody") : t("empty.firstBody")}</p>
           </div>
         ) : loaded ? (
           <>
-            {count === 0 ? <p className="hub-hint">{t("empty.upBody")}</p> : null}
-            <MyTasksBoard board={taskBoard} login={session.username} now={now} acting={acting} handlers={shownHandlers} />
+            <MyTasksBoard
+              board={taskBoard}
+              login={session.username}
+              now={now}
+              acting={acting}
+              handlers={shownHandlers}
+              foldsKey={pmOrg ? boardFoldsKey({ host: session.host, username: session.username, pmOrg }) : undefined}
+            />
           </>
         ) : null}
         {pmOrg && loaded ? (
@@ -1150,6 +1138,13 @@ export function MyTasksView({
         <TaskIntro
           task={intro?.card.task ?? null}
           step={intro?.step ?? null}
+          forAuthor={(() => {
+            // A review opened by whoever translated the draft: the window tells her who read it (Fase 1, C3).
+            if (!intro || intro.step.closing !== "approval") return undefined;
+            const author = intro.card.issue.assignee?.login || intro.card.issue.assignees?.[0]?.login || "";
+            if (!author || author.toLowerCase() !== session.username.toLowerCase()) return undefined;
+            return { readers: readersOfMyDraft(parseTaskProgressMarker(intro.card.issue.body ?? ""), intro.step, author) };
+          })()}
           onCancel={() => setIntro(null)}
           onStart={(withGuide) => {
             if (!intro?.card.task) return;

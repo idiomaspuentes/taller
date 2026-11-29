@@ -60,6 +60,29 @@ export function shippedStepTool(taskId: string, stepId: string, packages: Proces
 }
 
 /**
+ * Whether the changes proposed in a task are decided inside its card (`TaskStep.decisionsInside`): as the project has
+ * its steps or, for a project made before the process said it, as the process is shipped now.
+ */
+export function decidesInside(task: { id: string; steps?: Pick<TaskStep, "id" | "decisionsInside">[] } | undefined, packages: ProcessPackage[] = tallerConfig.processes): boolean {
+  if (!task) return false;
+  if (task.steps?.some((step) => step.decisionsInside)) return true;
+  const shipped = shippedWorkflows(packages).flatMap((workflow) => workflow.tasks.filter((row) => row.id === task.id))[0];
+  const own = new Set((task.steps ?? []).map((step) => step.id));
+  return Boolean(shipped?.steps?.some((step) => step.decisionsInside && own.has(step.id)));
+}
+
+/**
+ * Whether the reviewer's approval of a step closes it and hands the work in (`TaskStep.reviewerHandsIn`): as the
+ * project has the step or, for a project made before the process said it, as the process is shipped now.
+ */
+export function reviewerHandsIn(taskId: string, step: Pick<TaskStep, "id" | "reviewerHandsIn" | "includeAuthorInApproval"> | undefined, packages: ProcessPackage[] = tallerConfig.processes): boolean {
+  if (!step?.includeAuthorInApproval) return false;
+  if (step.reviewerHandsIn) return true;
+  const shipped = shippedWorkflows(packages).flatMap((workflow) => workflow.tasks.filter((task) => task.id === taskId))[0]?.steps?.find((row) => row.id === step.id);
+  return Boolean(shipped?.reviewerHandsIn);
+}
+
+/**
  * What a step is for and what it is measured against (`purpose`, `criterion`), as the project has them or, for a
  * project made before the process said them, as the process is shipped now: Ezra was created on 15 October and its
  * tuning steps said neither.
@@ -102,14 +125,18 @@ export function stepCardWords(
 ): { line?: string; continue?: string; join?: string; offer?: string } {
   if (!step) return {};
   const shipped = shippedWorkflows(packages).flatMap((workflow) => workflow.tasks.filter((task) => task.id === taskId))[0]?.steps?.find((row) => row.id === step.id);
-  const words = step.card ?? shipped?.card;
-  if (!words) return {};
-  return {
-    ...(words.line ? { line: localized(words.line, words.lines, language) } : {}),
-    ...(words.continue ? { continue: localized(words.continue, words.continues, language) } : {}),
-    ...(words.join ? { join: localized(words.join, words.joins, language) } : {}),
-    ...(words.offer ? { offer: localized(words.offer, words.offers, language) } : {}),
+  const own = step.card;
+  const now = shipped?.card;
+  if (!own && !now) return {};
+  // Each word as the project has it, unless it is one the process said before and says otherwise now.
+  const pick = (key: "line" | "continue" | "join" | "offer", many: "lines" | "continues" | "joins" | "offers"): string | undefined => {
+    const mine = own?.[key];
+    if (mine && !(now?.[key] && now.former?.includes(mine))) return localized(mine, own?.[many], language);
+    if (!own || mine) return now?.[key] ? localized(now[key]!, now[many], language) : undefined;
+    return undefined;
   };
+  const out = { line: pick("line", "lines"), continue: pick("continue", "continues"), join: pick("join", "joins"), offer: pick("offer", "offers") };
+  return Object.fromEntries(Object.entries(out).filter(([, value]) => value)) as { line?: string; continue?: string; join?: string; offer?: string };
 }
 
 /**

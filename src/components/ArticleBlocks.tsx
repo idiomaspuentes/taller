@@ -4,11 +4,13 @@ import { articleProgress, articleRows, rowPending, rowsMarkdown, translatedWords
 import { addSourceLink, linkName, withSourceLinks } from "../domain/passageLinks";
 import { normalizeMarkdown } from "../domain/helpMarkup";
 import type { HelpsAddress } from "../domain/formalAddress";
+import type { HelpKind } from "../domain/helpChecks";
 import { useUiLanguage } from "../i18n/language";
 import { useT } from "../i18n/messages";
-import { FormalAddressHint } from "./FormalAddressHint";
+import { HelpChecksHint } from "./HelpChecksHint";
 import { HelpMarkdownView } from "./HelpMarkdownView";
-import { MarkdownEditor } from "./MarkdownEditor";
+import { MarkdownEditor, type MarkdownEditorHandle } from "./MarkdownEditor";
+import { StepArrows } from "./StepArrows";
 
 type Props = {
   /** Prefix of the ids: a piece is `${id}-row-${index}`, and its box, once open, `${id}-${index}`. */
@@ -36,14 +38,29 @@ type Props = {
   onNext?: (index: number) => void;
   /** No piece comes after the one being written: where the way on was, there is a way out of it. */
   onDone?: () => void;
+  /** Whether a piece comes before the open one, in this text or in one before it. */
+  hasPrev?: boolean;
+  /** Go back to the piece before `index`. */
+  onPrev?: (index: number) => void;
+  /**
+   * The names of the arrows to the previous and the next piece. Given, the way on is two arrows that keep the
+   * keyboard up (B4) instead of the button «siguiente ↓».
+   */
+  arrows?: { prev: string; next: string };
   /** A file of an Academy article that is not its body: it reads as a title, or as the line under it. */
   part?: "title" | "sub-title";
   /** Under the open piece: what goes with it (the comments about it, what to check in it). */
   below?: (index: number, row: ArticleRow, pending: boolean) => React.ReactNode;
   /** How many comments wait on a piece: a piece that is not open says so with a mark. */
   marksOf?: (index: number) => number;
+  /** In a review: the place a piece is named by in the conversation, which the screen finds it by. */
+  placeOf?: (index: number) => string;
+  /** In a review, a closed piece carries dots instead of a count: one if it has a conversation, another if something is open. */
+  dotsOf?: (index: number) => { talk: boolean; open: boolean };
+  /** In a review of a second round: the piece's text with what changed marked, in place of what it says. */
+  markedOf?: (index: number) => React.ReactNode | null;
   /** Over the piece being written: what was said about it, read before it is corrected. */
-  above?: (index: number) => React.ReactNode;
+  above?: (index: number, box?: { text: string; write: (markdown: string) => void }) => React.ReactNode;
   /**
    * Beside the source of the piece being written: what the team already has for it somewhere else (the frame of a
    * story an example quotes). Such a piece is made by touching what is beside it, so no box stands there asking to
@@ -63,6 +80,8 @@ type Props = {
   known?: ReadonlySet<string>;
   /** How the team's helps speak to the translator: what is written that says otherwise is pointed out under the box. */
   address?: HelpsAddress;
+  /** Show under the open piece what Taller finds in it, checked as this kind of help. Without it, no notice. */
+  checks?: HelpKind;
 };
 
 /** What a piece gives to what is shown beside its source (see `beside`). */
@@ -79,12 +98,16 @@ export type PieceBox = {
 };
 
 /** A piece as it reads: what is written for it, or the source, in grey, while nothing is. */
-const Piece = memo(function Piece({ id, index, content, pending, marks, onOpen }: { id: string; index: number; content: string; pending: boolean; marks: number; onOpen: (index: number, element: HTMLElement) => void }) {
+const Piece = memo(function Piece({ id, index, content, pending, marks, place, dots, marked, onOpen }: { id: string; index: number; content: string; pending: boolean; marks: number; place?: string; dots?: { talk: boolean; open: boolean }; marked?: React.ReactNode; onOpen: (index: number, element: HTMLElement) => void }) {
+  const t = useT();
   return (
     <div
       id={id}
       className="ab-text"
       data-slide
+      data-guide="ab-piece"
+      data-piece={place ? "" : undefined}
+      data-place={place}
       role="button"
       tabIndex={0}
       data-pending={pending ? "true" : undefined}
@@ -95,8 +118,14 @@ const Piece = memo(function Piece({ id, index, content, pending, marks, onOpen }
         onOpen(index, event.currentTarget);
       }}
     >
-      <HelpMarkdownView content={content} />
-      {marks ? (
+      {marked ? <p className="ab-marked">{marked}</p> : <HelpMarkdownView content={content} />}
+      {dots && (dots.talk || dots.open) ? (
+        <span className="rv-dots">
+          {dots.talk ? <span className="rv-dot" data-kind="talk" role="img" aria-label={t("rv.dotTalk")} /> : null}
+          {dots.open ? <span className="rv-dot" data-kind="open" role="img" aria-label={t("rv.dotOpen")} /> : null}
+        </span>
+      ) : null}
+      {marks && !dots ? (
         <span className="ab-mark">
           <MessageSquare size={12} aria-hidden /> {marks}
         </span>
@@ -116,7 +145,7 @@ const Piece = memo(function Piece({ id, index, content, pending, marks, onOpen }
  * keeps what it had; «Copiar el original» puts the source in the box for whoever prefers to write over it (it keeps
  * its links and its bold).
  */
-export function ArticleBlocks({ id, source, value, onChange, readOnly, book, open, onOpen, onProgress, make, hasNext, onNext, onDone, part, below, marksOf, above, beside, plain, known, hints, address }: Props) {
+export function ArticleBlocks({ id, source, value, onChange, readOnly, book, open, onOpen, onProgress, make, hasNext, onNext, onDone, hasPrev, onPrev, arrows, part, below, marksOf, placeOf, dotsOf, markedOf, above, beside, plain, known, hints, address, checks }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const vocabulary = useMemo(() => vocabularyOf(source), [source]);
@@ -127,6 +156,8 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, book, ope
   const [byHand, setByHand] = useState<ReadonlySet<number>>(() => new Set());
   /** What the pieces were last made from, or last said: another text or another source comes from outside. */
   const made = useRef({ text: normalizeMarkdown(value), source });
+  /** The open boxes, by piece: a link of the source is put where the person left the cursor (#87). */
+  const editors = useRef(new Map<number, MarkdownEditorHandle>());
   const latest = useRef(rows);
   latest.current = rows;
   const say = useRef(onChange);
@@ -225,25 +256,36 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, book, ope
             </div>
           );
         }
-        if (open !== index) return <Piece key={index} id={rowId} index={index} content={pending || !row.draft.trim() ? row.source : row.draft} pending={pending || !row.draft.trim()} marks={marksOf?.(index) ?? 0} onOpen={openPiece} />;
-        const next =
-          hasNext && onNext ? (
-            // The press must not take the cursor out of the text: on a phone the keyboard would go down and come up again.
-            <button type="button" className="ab-next" onMouseDown={(event) => event.preventDefault()} onClick={() => onNext(index)}>
-              {words.next} <ChevronDown size={16} aria-hidden />
-            </button>
-          ) : onDone && !readOnly ? (
+        if (open !== index) return <Piece key={index} id={rowId} index={index} content={pending || !row.draft.trim() ? row.source : row.draft} pending={pending || !row.draft.trim()} marks={marksOf?.(index) ?? 0} place={placeOf?.(index)} dots={dotsOf?.(index)} marked={markedOf?.(index)} onOpen={openPiece} />;
+        const done =
+          onDone && !readOnly && !(hasNext && onNext) ? (
             // The last piece: the press takes the cursor out on purpose, so the keyboard goes down and the bar with
             // what to do next comes back.
-            <button type="button" className="ab-next ab-next--done" onClick={onDone}>
+            <button type="button" className="ab-next ab-next--done" data-guide="ab-next" onClick={onDone}>
               <Check size={16} aria-hidden /> {words.done}
             </button>
-          ) : undefined;
+          ) : null;
+        const next =
+          arrows && !readOnly ? (
+            hasNext || hasPrev || done ? (
+              <span className="ab-steps">
+                <StepArrows onPrev={hasPrev && onPrev ? () => onPrev(index) : undefined} onNext={hasNext && onNext ? () => onNext(index) : undefined} prevLabel={arrows.prev} nextLabel={arrows.next} nextGuide="ab-next" />
+                {done}
+              </span>
+            ) : undefined
+          ) : hasNext && onNext ? (
+            // The press must not take the cursor out of the text: on a phone the keyboard would go down and come up again.
+            <button type="button" className="ab-next" data-guide="ab-next" onMouseDown={(event) => event.preventDefault()} onClick={() => onNext(index)}>
+              {words.next} <ChevronDown size={16} aria-hidden />
+            </button>
+          ) : (
+            done ?? undefined
+          );
         const under = below?.(index, row, pending || !row.draft.trim());
         if (readOnly) {
           // Read, not written: the source and what was written for it, and under them what goes with the piece.
           return (
-            <div key={index} id={rowId} className="ab-open ab-open--read" data-slide>
+            <div key={index} id={rowId} className="ab-open ab-open--read" data-slide data-piece={placeOf ? "" : undefined} data-place={placeOf?.(index)} data-open="true">
               <HelpMarkdownView className="ab-peek" content={row.source} />
               <div className="ab-read">{pending || !row.draft.trim() ? <p className="ab-read__none">{words.untranslated}</p> : <HelpMarkdownView content={row.draft} />}</div>
               {under || next ? (
@@ -257,7 +299,8 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, book, ope
         }
         // Still the source, and not written in yet: the box is empty for the translation.
         const shown = pending && Boolean(row.draft.trim()) && !touched.has(index) ? "" : row.draft;
-        const over = above?.(index);
+        // What the box says now, and the way to put words in it: the one the keys use.
+        const over = above?.(index, { text: shown, write: (markdown) => put(index, markdown) });
         const hand = byHand.has(index);
         const ours = beside?.(row, {
           text: shown,
@@ -280,17 +323,24 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, book, ope
             {over ? <div className="ab-over">{over}</div> : null}
             {ours ? (
               // The source and what the team has for it read together, on the same side of the box.
-              <div className="ab-source">
+              <div className="ab-source" data-guide="he-source">
                 <HelpMarkdownView className="ab-peek" content={row.source} />
                 {ours}
               </div>
             ) : (
-              <HelpMarkdownView className="ab-peek" content={row.source} />
+              <div data-guide="he-source">
+                <HelpMarkdownView className="ab-peek" content={row.source} />
+              </div>
             )}
             {hints?.(row)}
             {ours && !hand ? null : (
               <MarkdownEditor
+                ref={(handle) => {
+                  if (handle) editors.current.set(index, handle);
+                  else editors.current.delete(index);
+                }}
                 id={`${id}-${index}`}
+                guide="he-box"
                 compact
                 plain={plain}
                 emptyAs={row.shape}
@@ -316,14 +366,33 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, book, ope
                 <p className="ab-links">
                   <span>{t(lost.length === 1 ? "ab.linkMissingOne" : "ab.linkMissingMany")}</span>
                   {lost.map((link, at) => (
-                    <button key={`${link.target}-${at}`} type="button" className="ab-link" onMouseDown={(event) => event.preventDefault()} onClick={() => put(index, addSourceLink(row.draft, link))}>
+                    <button key={`${link.target}-${at}`} type="button" className="ab-link" onMouseDown={(event) => event.preventDefault()} onClick={() => {
+                        // Where the cursor is; a box never touched gets it at the end, before the stop.
+                        if (!editors.current.get(index)?.insertAtCursor(link.raw)) put(index, addSourceLink(row.draft, link));
+                      }}>
                       <Link2 size={14} aria-hidden /> {linkName(link)}
                     </button>
                   ))}
                 </p>
               ) : null;
             })()}
-            {shown.trim() ? <FormalAddressHint text={shown} address={address} onFix={(markdown) => put(index, markdown)} /> : null}
+            {/* What Taller finds in this piece. The rules that end at a heading are judged with what the article has before it. */}
+            {/* Mounted even while the piece is empty (it shows nothing then), so typing again still waits for the pause. */}
+            {checks ? (
+              <HelpChecksHint
+                key={`${id}-${index}`}
+                text={shown}
+                kind={checks}
+                past={rows
+                  .slice(0, index)
+                  .map((earlier) => earlier.draft.trim() || earlier.source)
+                  .join("\n\n")}
+                address={address}
+                quiet
+                settle={1000}
+                onFix={(markdown) => put(index, markdown)}
+              />
+            ) : null}
             {under ? <div className="ab-under">{under}</div> : null}
           </div>
         );

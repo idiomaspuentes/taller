@@ -1,6 +1,7 @@
+import { ChevronDown } from "lucide-react";
 import { Hints, StepAsk, useItemHints, useTextDecisions } from "./StepAsk";
 import { helpsTsvFilename } from "../domain/helpsTarget";
-import { ensureHelpsFileFromSource } from "../dcs/bookBootstrap";
+import { ensureHelpsFileFromSource, resolveBookBranchName } from "../dcs/bookBootstrap";
 import { readRaw } from "../dcs/afinacionLoad";
 import { resolveSourcePackage } from "../domain/sourcePackage";
 import { bookLabel, bookNamesIn } from "../domain/books";
@@ -13,21 +14,28 @@ import { ToolHeader } from "./ToolHeader";
 import { portionRange } from "../domain/usfmEdit";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { ArticleBlocks } from "./ArticleBlocks";
-import { FormalAddressHint } from "./FormalAddressHint";
+import { HelpChecksHint } from "./HelpChecksHint";
+import type { HelpKind } from "../domain/helpChecks";
 import { helpsAddressOf } from "../config";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { StoryExample } from "./StoryExample";
 import { usePieces, type ActivePiece } from "./usePieces";
 import { articleRows, introPieceRef, pieceRef, rowsPossible, startingText } from "../domain/articleBlocks";
-import { answerTextId, helpTexts, helpsLeft, knownWords, type HelpText } from "../domain/helpTexts";
+import { answerTextId, entryPosition, helpEntries, helpTexts, helpsLeft, knownWords, type HelpEntry, type HelpText } from "../domain/helpTexts";
+import { HelpListSheet } from "./HelpListSheet";
 import { loadReviewComments, type ReviewComment } from "../dcs/reviewComments";
 import { openComments } from "../domain/reviewComments";
+import { proposalUsed, type PieceText } from "../domain/reviewProposals";
+import { ProposalUse } from "./ProposalUse";
 import { helpRowRef } from "../domain/commentPlace";
 import { articleAsWritten, noteFromTsv, noteToTsv } from "../domain/helpMarkup";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { getContents, getRawContent } from "@ip-lms/dcs-client";
 import { loadSession, type GtSession } from "../dcs/auth";
 import { dcsConfig } from "../dcs/config";
+import { getBranchSha } from "../dcs/pulls";
+import { AUTOSAVE_DELAY_MS, autosaveDue, blankOnlyWhenMissing, readOpening } from "../domain/helpsAutosave";
 import { loadPmConfig } from "../dcs/issues";
 import { completeStepFromTool, stepIsDone } from "../dcs/roundClose";
 import { useStepWork } from "../dcs/stepWork";
@@ -37,14 +45,13 @@ import {
   ensurePortionPr,
   getPmIssue,
   resolveVisiblePortionPr,
-  saveTextOnPortionBranch,
 } from "../dcs/portionPr";
+import { HelpsConflictError, saveOwnHelps, type HelpsFile } from "../dcs/ownHelpsSave";
 import { recordOwnSave } from "../domain/pendingEvents";
 import { loadAssignmentsFromDcs, loadInventoryFromDcs } from "../dcs/persist";
 import { saveTeamHelpsFile, saveTeamHelpsRows, teamDraftBranch } from "../dcs/teamHelps";
 import { taskHasOwnDraft } from "../domain/branchNames";
 import {
-  applyHelpsTsvEdits,
   articleRefsToDraftItems,
   collectHelpsArticleRefs,
   selectTsvRowsForPortion,
@@ -53,7 +60,7 @@ import {
   type HelpsDraftItem,
 } from "../domain/helpsDraft";
 import { discardKeptDraft, draftLaunch, passageLabel, type DraftLaunch, type KeptDraft } from "../domain/draftCache";
-import { helpsDraftCacheOpening, loadHelpsDraftCache, rebaseHelpsDraftCache, saveHelpsDraftCache, type HelpsDraftCacheEntry } from "../domain/helpsDraftCache";
+import { helpsDraftCacheLostItsBranch, helpsDraftCacheOpening, loadHelpsDraftCache, rebaseHelpsDraftCache, saveHelpsDraftCache, type HelpsDraftCacheEntry } from "../domain/helpsDraftCache";
 import { resolveHelpsTarget, type HelpsTarget } from "../domain/helpsTarget";
 import { portionPrBranchFromCtx, workBranchParamsFromCtx, type PortionPrMarker } from "../domain/portionPr";
 import { loadContext } from "../domain/store";
@@ -78,6 +85,8 @@ import { useUiLanguage } from "../i18n/language";
 import { localizeThread } from "../domain/threadNames";
 import { explainError } from "../dcs/userError";
 import { LoadingState } from "./LoadingState";
+import { HelpsGuide } from "./screenGuides";
+import { guideDid } from "../guide";
 
 type Props = {
   ctxEncoded: string;
@@ -85,7 +94,11 @@ type Props = {
   announce: (msg: string) => void;
 };
 
-type FileMeta = { text: string; sha?: string };
+type FileMeta = HelpsFile;
+
+/** The kind of help a resource is checked as while it is written: any of the four (`helpKindOf` is for proposals). */
+const helpKindOfResource = (resource: string | undefined): HelpKind | undefined =>
+  resource === "notas" || resource === "preguntas" || resource === "palabras" || resource === "academia" ? resource : undefined;
 
 /** How a person likes to see an article is kept on their device; without storage it lasts as long as the screen. */
 function readPref(key: string): string | null {
@@ -122,7 +135,7 @@ async function readFileOnRef(
     token: session.token,
     ref,
   });
-  return { text, sha: ref ? meta.sha : undefined };
+  return ref ? { text, sha: meta.sha, ref } : { text };
 }
 
 /**
@@ -141,18 +154,16 @@ const stampsOf = (items: HelpsDraftItem[]): Record<string, string> => Object.fro
 
 const isBlank = (item: HelpsDraftItem) => !item.text.trim() && !(item.secondary ?? "").trim();
 
+/** A file as the editor opens it: on the person's own branch, else the group's draft, else the main branch (`readOpening`). */
 async function readFilePreferBranch(
   session: GtSession,
   owner: string,
   repo: string,
   filepath: string,
   branch: string,
+  groupDraft: () => Promise<string | undefined>,
 ): Promise<FileMeta> {
-  try {
-    return await readFileOnRef(session, owner, repo, filepath, branch);
-  } catch {
-    return readFileOnRef(session, owner, repo, filepath);
-  }
+  return readOpening((ref) => readFileOnRef(session, owner, repo, filepath, ref), branch, groupDraft);
 }
 
 export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
@@ -177,7 +188,9 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   /** Asked once more before handing in an article with pieces still to be translated. */
   const [confirming, setConfirming] = useState(false);
   /** What the reviewers said about this draft: shown where the author corrects it. */
-  const [reviewComments, setReviewComments] = useState<ReviewComment[]>([]);
+  const [reviewAll, setReviewAll] = useState<ReviewComment[]>([]);
+  /** Whose draft the review is: what an author may do with a proposal is only for her own. */
+  const [reviewOwner, setReviewOwner] = useState("");
   /** Whether that was read (there is nothing to read while the draft is not in review): the piece found open depends on it. */
   const [reviewRead, setReviewRead] = useState(false);
   const loading = useRef(0);
@@ -192,6 +205,30 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   const opened = useRef<Record<string, string>>({});
   /** Counts edits, so that a save that ends while the person kept typing does not call the draft saved. */
   const editCount = useRef(0);
+  /** The save on its way, and the edits it began with (see `save`). */
+  const inFlight = useRef<{ promise: Promise<boolean>; edits: number } | null>(null);
+  /** The last save failed, and since then nothing was typed nor did the connection come back (see `autosaveDue`). */
+  const [failedSinceEdit, setFailedSinceEdit] = useState(false);
+  /** The last save found the draft in Door43 changed: trying again finds the same; reopening reads it. */
+  const [conflicted, setConflicted] = useState(false);
+  /** In a trial that does not write to Door43: what is written was kept in this browser. */
+  const [savedOnce, setSavedOnce] = useState(false);
+  /** What a save reads, as of now and not as of the render that scheduled it. */
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  const branchRef = useRef(branch);
+  branchRef.current = branch;
+  /** A save's result is known to the next one at once, before the screen draws it. */
+  const keepFiles = (next: Record<string, FileMeta>) => {
+    filesRef.current = next;
+    setFiles(next);
+  };
+  const keepBranch = (next: string) => {
+    branchRef.current = next;
+    setBranch(next);
+  };
   /**
    * What the draft kept on this device says of itself (see `KeptEntry`): whether something in it has not reached
    * Door43, and what Door43 had of the passage when it was typed. Both go on from the draft found here until
@@ -224,7 +261,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     autoOpened.current = false;
     pieces.reset();
     const thisLoad = ++loading.current;
-    setReviewComments([]);
+    setReviewAll([]);
     setReviewRead(false);
     const lab = isLabLaunch(decoded);
     const fallbackBranch = portionPrBranchFromCtx(decoded);
@@ -323,6 +360,8 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       const kept = onTeamDraft ? loadHelpsDraftCache(launch) : first;
       setSetAside(kept.aside);
       const cache = kept.own;
+      // One opening for every answer of Door43: a draft set aside is set aside once (see `keptDraftOpening`).
+      const opening = helpsDraftCacheOpening(launch, cache);
       /**
        * What goes in the editor now that Door43 said what it has: that, or the draft kept here over it. A kept
        * draft is put back only when something in it did not reach Door43 and Door43 still has what it was typed
@@ -342,7 +381,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         };
         const inDraft = (item: HelpsDraftItem) => ({ text: keptText(item), secondary: cache?.secondary?.[item.id] ?? item.secondary });
         const same = remote.every((item) => inDraft(item).text === item.text && (inDraft(item).secondary ?? "") === (item.secondary ?? ""));
-        const answer = helpsDraftCacheOpening(launch, cache).answered({ now, same, blank: remote.every(isBlank) });
+        const answer = opening.answered({ now, same, blank: remote.every(isBlank) });
         const mine = answer.aside;
         if (mine) setSetAside((prev) => [mine, ...prev.filter((draft) => draft.key !== mine.key)]);
         const restored = answer.standing === "restore";
@@ -376,20 +415,46 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         }
       }
       setBranch(head);
+      // What this device says it saved on the person's own branch is all there is of it if that branch is gone:
+      // taken as saved, the main branch's text was shown and the first key (now the save by itself) wrote over it.
+      // Asked of the branch's git ref, not of a read that fails: a file not written yet fails to read too.
+      if (!onTeamDraft && !lab && cache?.unsaved === false && cache.branch === head) {
+        const there = await getBranchSha(dcsConfig(sess.host), resolved.owner, resolved.repo, head, sess.token).catch(() => undefined);
+        if (there === null) opening.lostItsBranch();
+      }
       // What the reviewers said is shown in the draft: the author corrects with it in view.
       if (review) {
         // Only what is still open: a comment given as resolved, and the author's own answers, ask nothing more.
         const owner = decoded.username || sess.username;
         void loadReviewComments(sess, review, owner)
-          .then((rows) => thisLoad === loading.current && setReviewComments(openComments(rows, owner)))
+          .then((rows) => {
+            if (thisLoad !== loading.current) return;
+            setReviewOwner(owner);
+            setReviewAll(rows);
+          })
           .catch(() => undefined)
           .finally(() => thisLoad === loading.current && setReviewRead(true));
       } else setReviewRead(true);
 
+      // The group's draft a first save cuts the person's branch from (`ensureTaskBranchFromBook`), asked once.
+      let groupDraft: Promise<string | undefined> | undefined;
+      const groupDraftOf = () =>
+        (groupDraft ??= decoded.book
+          ? resolveBookBranchName({
+              session: sess,
+              owner: resolved.owner,
+              repo: resolved.repo,
+              book: decoded.book,
+              taskId: decoded.taskId,
+              phaseSlug: decoded.phaseSlug,
+              filepath: resolved.filepath,
+            }).then((found) => found.bookBranch)
+          : Promise.resolve(undefined));
+
       if (resolved.kind === "tsv" && resolved.filepath) {
         try {
           const filepath = resolved.filepath;
-          const file = await (onTeamDraft ? readFileOnRef(sess, resolved.owner, resolved.repo, filepath, head) : readFilePreferBranch(sess, resolved.owner, resolved.repo, filepath, head)).catch(async (err) => {
+          const file = await (onTeamDraft ? readFileOnRef(sess, resolved.owner, resolved.repo, filepath, head) : readFilePreferBranch(sess, resolved.owner, resolved.repo, filepath, head, groupDraftOf)).catch(async (err) => {
             if (lab || onTeamDraft) throw err;
             // A book the team has not worked yet: its rows are taken from the source and translated in place.
             const board = await loadAssignmentsFromDcs(sess, decoded.pmOrg, decoded.lang, decoded.projectId, decoded.contentOrg).catch(() => null);
@@ -407,7 +472,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             });
             if (!started) throw err;
             if (started.created) announce(tNow("he.startedFromSource"));
-            return { text: started.text, sha: started.sha } as FileMeta;
+            return { text: started.text, sha: started.sha, ref: started.bookBranch } as FileMeta;
           });
           setFiles({ [resolved.filepath]: file });
           const tsvResource = resolved.resource === "preguntas" ? "preguntas" : "notas";
@@ -440,8 +505,11 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             resolved.repo,
             item.filepath,
             head,
+            groupDraftOf,
           );
-        } catch {
+        } catch (err) {
+          // Only an article that does not exist opens blank: read blank for a failure, saving wrote over it.
+          if (!blankOnlyWhenMissing(err)) throw err;
           nextFiles[item.filepath] = { text: "" };
         }
       }
@@ -491,15 +559,48 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     unsaved.current = true;
     setItems((prev) => {
       const next = prev.map((item) => (item.id === id ? { ...item, ...patch } : item));
-      persistLocal(next, branch);
+      persistLocal(next, branchRef.current);
       return next;
     });
     setDirty(true);
+    // Another key tries again what failed (see `autosaveDue`).
+    setFailedSinceEdit(false);
   }
 
-  /** Returns whether what is written reached Door43. */
-  async function save(): Promise<boolean> {
+  /**
+   * Returns whether what is written reached Door43. One save at a time: whoever calls while one is on its way waits
+   * for it, and saves again only if something was typed since it began. Two writes of the same file at once, the
+   * second with the sha the first replaced, were refused as a conflict. `quiet`: the save by itself, which the foot
+   * tells; no announcement.
+   */
+  async function save(opts: { quiet?: boolean } = {}): Promise<boolean> {
+    for (let running = inFlight.current; running; running = inFlight.current) {
+      const ok = await running.promise;
+      if (inFlight.current === running) inFlight.current = null;
+      if (!ok) return false;
+      // `dirty` is not asked: in a closure that waited, it is the value of before.
+      if (editCount.current === running.edits) return true;
+    }
+    const promise = saveNow(opts);
+    const running = { promise, edits: editCount.current };
+    inFlight.current = running;
+    try {
+      const ok = await promise;
+      // A key typed while it was on its way tries again by itself: it is not «nothing typed since».
+      setFailedSinceEdit(!ok && Boolean(session) && editCount.current === running.edits);
+      if (ok) setConflicted(false);
+      return ok;
+    } finally {
+      if (inFlight.current === running) inFlight.current = null;
+    }
+  }
+
+  async function saveNow({ quiet = false }: { quiet?: boolean }): Promise<boolean> {
     if (!ctx || !target) return false;
+    // Read from refs: a save that follows another must write the keys typed meanwhile, over the sha it left.
+    const items = itemsRef.current;
+    const files = filesRef.current;
+    const branch = branchRef.current;
     const editsAtStart = editCount.current;
     persistLocal(items, branch);
     /**
@@ -518,14 +619,18 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       }
     };
     if (!session) {
-      announce(tNow("se.savedLocalAnnounce"));
+      if (!quiet) announce(tNow("se.savedLocalAnnounce"));
       return false;
     }
     if (isLabLaunch(ctx)) {
       const decision = labWriteDecision(ctx);
       if (decision.mode === "local") {
-        announce(loc(decision.reason));
-        return false;
+        // As the editor of the text: kept in this browser, which the foot says until the next key. Announced
+        // every few seconds, the reason would be read out over and over.
+        if (editCount.current === editsAtStart) setDirty(false);
+        setSavedOnce(true);
+        if (!quiet) announce(loc(decision.reason));
+        return true;
       }
       if (decision.mode === "blocked") {
         setError(decision.reason);
@@ -536,8 +641,8 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     const ownAction = { host: session.host, username: session.username, pmOrg: ctx.pmOrg };
     setSaving(true);
     setError("");
+    const nextFiles = { ...files };
     try {
-      const nextFiles = { ...files };
       if (shared) {
         // Straight onto the team's draft, and only what was changed here: there is no work branch nor review.
         const changed = items.filter((item) => opened.current[item.id] !== stampOf(item));
@@ -555,74 +660,43 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
           }
         }
         for (const item of changed) opened.current[item.id] = stampOf(item);
-        setFiles(nextFiles);
+        keepFiles(nextFiles);
         settleSaved(head, nextFiles);
         announce(tNow("he.savedShared"));
         return true;
       }
-      if (target.kind === "tsv" && target.filepath) {
-        const original = files[target.filepath]?.text ?? "";
-        const resource = target.resource === "preguntas" ? "preguntas" : "notas";
-        const content = applyHelpsTsvEdits(
-          original,
-          items.map((item) => ({
-            id: item.id,
-            fields: tsvFieldsForItem(resource, item),
-          })),
-        );
-        const message = `TAS: ${target.book} ${ctx.ref} (${ctx.resource}) · #${ctx.issueNumber || "—"}`;
-        const saved = await saveTextOnPortionBranch({
-          session,
-          owner: target.owner,
-          repo: target.repo,
-          filepath: target.filepath,
-          content,
-          message,
-          branch: head,
-          sha: files[target.filepath]?.sha,
-          book: ctx.book,
-          resource: ctx.resource,
-          taskId: ctx.taskId,
-          phaseSlug: ctx.phaseSlug,
-          username: ctx.username || session.username,
-          issueNumber: ctx.issueNumber,
-        });
-        recordOwnSave(ownAction, ctx.issueNumber, message, saved.commitSha);
-        nextFiles[target.filepath] = { text: content, sha: saved.sha };
-      } else {
-        for (const item of items) {
-          const remote = files[item.filepath]?.text ?? "";
-          // On the lines the file has: a line that says what it said is written as it was.
-          const content = articleAsWritten(remote, item.text);
-          // Nothing changed; or nothing was written in a file that does not exist yet, which is not to be made empty.
-          if (content === remote && (files[item.filepath]?.sha || !content.trim())) continue;
-          const message = `TAS: ${item.label}${item.part ? ` (${item.part})` : ""} (${ctx.resource}) · #${ctx.issueNumber || "—"}`;
-          const saved = await saveTextOnPortionBranch({
-            session,
-            owner: target.owner,
-            repo: target.repo,
-            filepath: item.filepath,
-            content,
-            message,
-            branch: head,
-            sha: files[item.filepath]?.sha,
-            book: ctx.book,
-            resource: ctx.resource,
-            taskId: ctx.taskId,
-            phaseSlug: ctx.phaseSlug,
-            username: ctx.username || session.username,
-            issueNumber: ctx.issueNumber,
-          });
-          recordOwnSave(ownAction, ctx.issueNumber, message, saved.commitSha);
-          nextFiles[item.filepath] = { text: content, sha: saved.sha };
-        }
-      }
-      setFiles(nextFiles);
-      setBranch(head);
-      settleSaved(head, nextFiles);
-      announce(tNow("se.savedIn").replace("{where}", `${target.owner}/${target.repo} @ ${head}`));
+      const saved = await saveOwnHelps({
+        session,
+        target,
+        task: { book: ctx.book, resource: ctx.resource, taskId: ctx.taskId, phaseSlug: ctx.phaseSlug, username: ctx.username || session.username, issueNumber: ctx.issueNumber },
+        items,
+        files,
+        branch: head,
+        message: (item) =>
+          item
+            ? `TAS: ${item.label}${item.part ? ` (${item.part})` : ""} (${ctx.resource}) · #${ctx.issueNumber || "—"}`
+            : `TAS: ${target.book} ${ctx.ref} (${ctx.resource}) · #${ctx.issueNumber || "—"}`,
+        passage: (text) => readItems.current?.({ [target.filepath ?? ""]: { text } }) ?? [],
+        onWritten: (filepath, file, message, commitSha) => {
+          // Known even if a later file fails: written again with the sha it had, it would look like a conflict.
+          nextFiles[filepath] = file;
+          recordOwnSave(ownAction, ctx.issueNumber, message, commitSha);
+        },
+        // The branch was made again from the group's draft: what this device calls saved is not there any more.
+        onRestored: () => {
+          helpsDraftCacheLostItsBranch(keptHelpsOf(ctx, session));
+          unsaved.current = true;
+        },
+      });
+      Object.assign(nextFiles, saved.files);
+      keepFiles(nextFiles);
+      keepBranch(saved.branch);
+      settleSaved(saved.branch, nextFiles);
+      if (!quiet) announce(tNow("se.savedIn"));
       return true;
     } catch (err) {
+      if (!shared) keepFiles(nextFiles);
+      setConflicted(err instanceof HelpsConflictError);
       setError(explainError(err));
       return false;
     } finally {
@@ -666,7 +740,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         issue,
       });
       setPrUrl(result.marker.htmlUrl);
-      setBranch(result.marker.head);
+      keepBranch(result.marker.head);
       announce(
         result.created
           ? tNow("se.reviewOpened")
@@ -680,6 +754,44 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       setOpeningPr(false);
     }
   }
+
+  // The own draft saves itself a moment after the last key; every key starts the wait again (`items` changes).
+  const autosaveBlocked = Boolean(ctx && ((isLabLaunch(ctx) && labWriteDecision(ctx).mode === "blocked") || (!shared && !ctx.book)));
+  const due = autosaveDue({
+    shared,
+    hasSession: Boolean(session),
+    dirty,
+    saving,
+    finishing,
+    openingPr,
+    busy,
+    hasItems: items.length > 0,
+    confirming,
+    blocked: autosaveBlocked,
+    failedSinceEdit,
+  });
+  useEffect(() => {
+    if (!due) return;
+    const timer = window.setTimeout(() => void save({ quiet: true }), AUTOSAVE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+    // `save` reads what it writes from refs; a new `save` each render is not a reason to wait again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [due, items]);
+
+  /** After a failed save only, beside handing in: tried again by hand, it says how it went. */
+  // Not after a conflict, nor where nothing can be saved: trying again would do nothing new.
+  const retry = failedSinceEdit && session && !conflicted && !autosaveBlocked ? (
+    <Button type="button" variant="outline" disabled={saving || finishing} onClick={() => void save()}>
+      {saving ? t("se.saving") : t("he.retry")}
+    </Button>
+  ) : null;
+
+  // The connection came back: what failed to save is tried again, once.
+  useEffect(() => {
+    const back = () => setFailedSinceEdit(false);
+    window.addEventListener("online", back);
+    return () => window.removeEventListener("online", back);
+  }, []);
 
   // Whether the step this editor was opened for is already completed.
   useEffect(() => {
@@ -818,6 +930,41 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   );
   const opensQuiet = (id: string, index: number) => Boolean(frameOf(sourcePieces[id]?.[index] ?? ""));
   const inPieces = texts.map((text) => text.id);
+  // The notes or the questions of a passage are shown one at a time, with where it is among them all and the list
+  // of them a touch away (C6): under the one being written the other 26 followed in grey, nine screens of them. The
+  // others stay mounted, hidden: each counts its own pieces, and the arrows go on into the next one.
+  const entries = useMemo(() => (unit ? helpEntries(items, sourceHelps) : []), [unit, items, sourceHelps]);
+  const oneAtATime = entries.length > 1;
+  const [entryId, setEntryId] = useState("");
+  const activeEntry = active ? textOf.get(active.id)?.item.id : undefined;
+  // The help of the piece in hand is the one shown; once that piece closes, it stays.
+  if (activeEntry && activeEntry !== entryId) setEntryId(activeEntry);
+  const currentEntry = activeEntry ?? (entries.some((entry) => entry.id === entryId) ? entryId : (entries[0]?.id ?? ""));
+  const [listOpen, setListOpen] = useState(false);
+  const pendingEntries = new Set(texts.filter((text) => progress[text.id] && progress[text.id]!.done < progress[text.id]!.total).map((text) => text.item.id));
+  const itemOf = (id: string) => items.find((item) => item.id === id);
+  const bookName = bookLabel((ctx?.book || "").toUpperCase(), language);
+  const entryName = (entry: HelpEntry) => (entry.kind === "intro" ? introName(itemOf(entry.id)!) : entry.ref);
+  const positionOf = (entry: HelpEntry) => {
+    const { index, total } = entryPosition(entries, entry.id);
+    const where = entry.kind === "intro" ? t("he.positionIntro").replace("{name}", entryName(entry)) : t(isNotes ? "he.positionNote" : "he.positionQuestion").replace("{ref}", `${bookName} ${entry.ref}`.trim());
+    return where.replace("{n}", String(index)).replace("{total}", String(total));
+  };
+  /** Another help chosen from the list: its first piece still to translate is opened (or its first), without the keyboard. */
+  function pickEntry(id: string) {
+    setListOpen(false);
+    setEntryId(id);
+    const own = texts.filter((text) => text.item.id === id);
+    const left = own.find((text) => (progress[text.id]?.firstPending ?? -1) >= 0);
+    const to = left ? { id: left.id, index: progress[left.id]!.firstPending } : own[0] ? pieces.after(own.map((text) => text.id), own[0].id, -1) : null;
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    if (to) pieces.show(to.id, to.index);
+    else {
+      // A help written whole, in a box: nothing to open, it is shown from its top.
+      pieces.setActive(null);
+      if (pieces.pane.current) pieces.pane.current.scrollTop = 0;
+    }
+  }
   /** The first piece still to be translated is opened and brought onto the screen: where to go on from. */
   function toFirstPending() {
     const first = texts.find((text) => (progress[text.id]?.firstPending ?? -1) >= 0);
@@ -828,20 +975,42 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   // verse in the notes and the questions (their pieces have no name of their own). The rest (about the whole draft,
   // or about something that is no longer here) goes over the draft.
   const refOfPiece = (text: HelpText, index: number) => (text.item.kind === "markdown" ? pieceRef(text.item.filepath, index) : text.item.intro ? introPieceRef(text.item.chapter, index) : null);
-  const commentsOn = (text: HelpText, index: number) => {
-    const ref = refOfPiece(text, index);
-    return ref ? reviewComments.filter((row) => row.ref === ref) : [];
-  };
   const verseOf = (item: HelpsDraftItem) => (item.kind === "tsv" && item.chapter && item.verse ? `${item.chapter}:${item.verse}` : "");
   // Several notes may be of one verse: a comment names its note (`helpRowRef`) and is shown over it. One from before
   // names only the verse, and is shown once, with the first of them.
   const firstOfVerse = new Map<string, string>();
   for (const item of items) if (verseOf(item) && !firstOfVerse.has(verseOf(item))) firstOfVerse.set(verseOf(item), item.id);
   const rowRef = (item: HelpsDraftItem) => (verseOf(item) ? helpRowRef(verseOf(item), item.id) : "");
-  const commentsOfVerse = (item: HelpsDraftItem) => {
+  /** What the box of a place says now, in the form of the box: a note or a question by its row, a paragraph by its name. */
+  const boxTextAt = useMemo(() => {
+    const found = new Map<string, PieceText>();
+    for (const item of items) {
+      if (item.kind === "tsv" && verseOf(item)) found.set(rowRef(item), { text: noteFromTsv(item.text), ...(item.secondary !== undefined ? { secondary: noteFromTsv(item.secondary) } : {}) });
+    }
+    for (const text of texts) {
+      if (text.field !== "text" || !refOfPiece(text, 0)) continue;
+      articleRows(text.source, text.value)?.forEach((row, index) => found.set(refOfPiece(text, index)!, { text: row.draft }));
+    }
+    return (ref: string) => found.get(ref);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, texts]);
+  /** What still asks something of the author: a proposal her box already says is used holds nothing. */
+  const reviewComments = useMemo(() => openComments(reviewAll, reviewOwner, boxTextAt), [reviewAll, reviewOwner, boxTextAt]);
+  /** Those, and the proposals just used, which stay in view as «Usada». */
+  const reviewShown = useMemo(
+    () => reviewAll.filter((row) => reviewComments.includes(row) || (row.proposal && !row.resolved && row.by.toLowerCase() !== reviewOwner.toLowerCase() && proposalUsed(row.proposal, boxTextAt(row.ref)))),
+    [reviewAll, reviewComments, reviewOwner, boxTextAt],
+  );
+  /** Only in her own draft, never in the team's (`shared`). */
+  const ownDraft = !shared && Boolean(reviewOwner && session?.username && reviewOwner.toLowerCase() === session.username.toLowerCase());
+  const commentsOn = (text: HelpText, index: number, withUsed = false) => {
+    const ref = refOfPiece(text, index);
+    return ref ? (withUsed ? reviewShown : reviewComments).filter((row) => row.ref === ref) : [];
+  };
+  const commentsOfVerse = (item: HelpsDraftItem, withUsed = false) => {
     const verse = verseOf(item);
     if (!verse) return [];
-    return reviewComments.filter((row) => (rowRef(item) !== verse && row.ref === rowRef(item)) || (row.ref === verse && firstOfVerse.get(verse) === item.id));
+    return (withUsed ? reviewShown : reviewComments).filter((row) => (rowRef(item) !== verse && row.ref === rowRef(item)) || (row.ref === verse && firstOfVerse.get(verse) === item.id));
   };
   // Until the pieces of the article are known, no comment can be said to be about none of them.
   const placesKnown = countKnown;
@@ -864,15 +1033,42 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     const piece = firstCommented();
     if (piece) return pieces.show(piece.id, piece.index);
     const first = items.find((item) => commentsOfVerse(item).length);
-    if (first) document.getElementById(`help-at-${first.id}`)?.scrollIntoView({ block: "center" });
+    if (!first) return;
+    // A help written whole has no piece to open: the one open would keep its own help in sight.
+    flushSync(() => {
+      pieces.setActive(null);
+      setEntryId(first.id);
+    });
+    document.getElementById(`help-at-${first.id}`)?.scrollIntoView({ block: "center" });
   };
   const when = (iso: string) => (iso ? new Date(iso).toLocaleDateString(language, { day: "numeric", month: "short" }) : "");
-  const commentRow = (row: ReviewComment, withRef = false) => (
-    <li key={row.id} className="rv-comment">
-      <p className="rv-comment__text">{row.text}</p>
-      <p className="rv-comment__meta">{[withRef ? row.ref : "", row.by ? `@${row.by}` : "", when(row.at)].filter(Boolean).join(" · ")}</p>
-    </li>
-  );
+  /**
+   * A comment as it is read over its piece. `item`: the note or question it is about, whose box a proposal for exactly
+   * its row is put in; `box`: the paragraph it is about, with its box.
+   */
+  const commentRow = (row: ReviewComment, withRef = false, at?: { item?: HelpsDraftItem; box?: { text: string; write: (markdown: string) => void } }) => {
+    const item = at?.item;
+    const exact = Boolean(item && verseOf(item) && row.ref === rowRef(item) && rowRef(item) !== verseOf(item));
+    return (
+      <li key={row.id} className="rv-comment" data-comment={row.id} data-proposal={row.proposal ? "true" : undefined}>
+        {row.proposal ? (
+          <ProposalUse
+            proposal={row.proposal}
+            now={item ? (exact ? boxTextAt(row.ref) : undefined) : at?.box ? { text: at.box.text } : undefined}
+            own={ownDraft}
+            what="piece"
+            onUse={(next) => {
+              if (item && exact) updateItem(item.id, { text: noteToTsv(next.text), ...(next.secondary !== undefined ? { secondary: noteToTsv(next.secondary) } : {}) });
+              else at?.box?.write(next.text);
+            }}
+          />
+        ) : (
+          <p className="rv-comment__text">{row.text}</p>
+        )}
+        <p className="rv-comment__meta">{[withRef ? row.ref : "", row.by ? `@${row.by}` : "", when(row.at)].filter(Boolean).join(" · ")}</p>
+      </li>
+    );
+  };
 
   // Whoever comes in finds a piece already open: where to start, and how it is done. Somebody who was told something
   // about a paragraph comes to correct it, and finds that one; otherwise, the first still to be translated. It is
@@ -904,6 +1100,13 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     const first = items.find((item) => rowRef(item) === ctx.focus) ?? items.find((item) => verseOf(item) === ctx.focus);
     if (!first) return;
     verseFocused.current = true;
+    // A help with pieces is opened by the first piece the comment is about; one written whole is shown as it is.
+    if (!textOf.has(first.id)) {
+      // Nothing else is opened for whoever came in: it would put its own help in sight instead of this one.
+      autoOpened.current = true;
+      pieces.setActive(null);
+      setEntryId(first.id);
+    }
     requestAnimationFrame(() => document.getElementById(`help-at-${first.id}`)?.scrollIntoView({ block: "center" }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, busy, ctx?.focus]);
@@ -913,6 +1116,8 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   const hintsFor = useItemHints(session, ctx);
   // How the team's helps speak to the translator: a help that says otherwise is pointed out while it is written.
   const address = helpsAddressOf(ctx?.pmOrg);
+  // What Taller finds while a help is written is checked as the kind of help the editor has open.
+  const checksKind = helpKindOfResource(ctx?.resource);
   const decisionsIn = useTextDecisions(session, ctx);
 
   /** A text worked by pieces, tied to the piece that is open on the screen, the way on from it and what is left. */
@@ -923,31 +1128,184 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       source={text.source}
       value={text.value}
       // A table file keeps the line breaks of a text written out; an article is markdown as it is.
-      onChange={(md) => updateItem(text.item.id, text.field === "secondary" ? { secondary: noteToTsv(md) } : { text: text.item.kind === "markdown" ? md : noteToTsv(md) })}
+      onChange={(md) => {
+        updateItem(text.item.id, text.field === "secondary" ? { secondary: noteToTsv(md) } : { text: text.item.kind === "markdown" ? md : noteToTsv(md) });
+        if (md.trim()) guideDid("he:wrote");
+      }}
       book={ctx?.book}
       open={active?.id === text.id ? active.index : null}
       onOpen={(index, element) => pieces.open(text.id, index, element, opensQuiet(text.id, index))}
       onProgress={(done, total, firstPending, count, made) => pieces.report(text.id, done, total, firstPending, count, made)}
       hasNext={active?.id === text.id ? Boolean(pieces.after(inPieces, text.id, active.index)) : false}
-      onNext={(index) => pieces.next(inPieces, text.id, index, opensQuiet)}
-      onDone={pieces.close}
+      onNext={(index) => {
+        guideDid("he:next");
+        pieces.next(inPieces, text.id, index, opensQuiet);
+      }}
+      hasPrev={active?.id === text.id ? Boolean(pieces.before(inPieces, text.id, active.index)) : false}
+      onPrev={(index) => pieces.prev(inPieces, text.id, index, opensQuiet)}
+      arrows={{ prev: t("he.prevHelp"), next: t("he.nextHelp") }}
+      onDone={() => {
+        guideDid("he:next");
+        pieces.close();
+      }}
       marksOf={(index) => commentsOn(text, index).length}
-      above={(index) => (commentsOn(text, index).length ? <ul className="rv-comments">{commentsOn(text, index).map((row) => commentRow(row))}</ul> : null)}
+      above={(index, box) => (commentsOn(text, index, true).length ? <ul className="rv-comments">{commentsOn(text, index, true).map((row) => commentRow(row, false, { box }))}</ul> : null)}
       known={known}
       // First what the glossary decided about the words this piece says: it answers before the reminders ask.
       hints={(row) => <Hints lead={t("sa.mind")} lines={[...decisionsIn(row.source), ...hintsFor(row.source)]} />}
       address={address}
+      checks={checksKind}
       {...extra}
     />
   );
+  /** One help as the screen shows it: by pieces, or whole in a box. */
+  const shownHelp = (item: HelpsDraftItem) => {
+    const main = textOf.get(item.id);
+    const answer = textOf.get(answerTextId(item.id));
+    // The source says how a help is shown (by pieces, or whole in a box): until it is read, none is.
+    if (!sourceReady) return null;
+    if (item.kind === "markdown" && main)
+      // An article reads as one text: its title, the line under it and its body follow one another.
+      return piecesOf(
+        main,
+        {
+          part: item.part,
+          make: makePiece,
+          beside: (row, box) => {
+            const ours = frameOf(row.source);
+            return ours ? (
+              <StoryExample
+                key={row.source}
+                name={t("ab.storyName").replace("{ref}", `${ours.ref.story}:${ours.ref.frame}`)}
+                frame={ours.frame}
+                sourceFrame={ours.sourceFrame}
+                sourcePiece={row.source}
+                // What the article is about, as its title says it in the team's language.
+                terms={termsOf(item.text)}
+                text={box.text}
+                onWrite={box.write}
+                hand={box.hand}
+                onHand={box.setHand}
+                goOn={box.goOn}
+                next={box.next}
+              />
+            ) : null;
+          },
+        },
+        item.id,
+      );
+    if (item.intro && main)
+      return (
+        // An introduction is pages long: it reads as text and is translated a paragraph at a time, as an article.
+        <section key={item.id} className="he-intro">
+          {oneAtATime ? null : <h2 className="he-intro__name">{introName(item)}</h2>}
+          {/* Said once: over the notes of the passage when there are any, here when the introduction is all there is. */}
+          {helpsHint ? null : <p className="ab-hint">{t("he.rowsHint")}</p>}
+          {piecesOf(main)}
+        </section>
+      );
+    if (main)
+      return (
+        // A note or a question reads as the source has it until it is translated; touched, it opens with its
+        // source over an empty box. Its verse is said once, over the first help of that verse.
+        <div key={item.id} id={`help-at-${item.id}`} className="he-note">
+          {verseOf(item) ? firstOfVerse.get(verseOf(item)) === item.id && !oneAtATime ? <h2 className="he-note__ref">{verseOf(item)}</h2> : null : <p className="scripture-editor__source">{item.meta}</p>}
+          {commentsOfVerse(item, true).length ? <ul className="rv-comments">{commentsOfVerse(item, true).map((row) => commentRow(row, false, { item }))}</ul> : null}
+          {piecesOf(main, {
+            plain: !isNotes,
+            // What the note is about in each source text goes with the note being written: over every note
+            // of a passage it was most of what the screen held. A question gets its verse the same way (C7).
+            ...(item.chapter && item.verse
+              ? { above: () => <NoteQuote sources={sources} book={(ctx?.book || "").toUpperCase()} chapter={item.chapter!} verse={item.verse!} quote={isNotes ? item.quote ?? "" : ""} occurrence={item.occurrence ?? 1} verseOnly={!isNotes} /> }
+              : {}),
+          })}
+          {answer ? (
+            <>
+              <p className="he-note__label">{loc(item.secondaryLabel ?? "")}</p>
+              {piecesOf(answer, { plain: true })}
+            </>
+          ) : (
+            answerBox(item)
+          )}
+        </div>
+      );
+    return (
+      <div key={item.id} id={`help-at-${item.id}`} className="scripture-editor__verse">
+        <div className="scripture-editor__verse-head">
+          {item.kind === "tsv" && item.chapter && item.verse ? (
+            // A note or a question is named by where it is: what it is about is said below, in the source. Its
+            // own text as a title said it twice, and the id of its row says nothing to who translates it.
+            <Label htmlFor={`help-${item.id}`}>{`${item.chapter}:${item.verse}`}</Label>
+          ) : (
+            <>
+              <Label htmlFor={`help-${item.id}`}>{item.kind === "markdown" ? partLabel(item) : item.intro ? introName(item) : item.label}</Label>
+              {/* An article is named by its title: the path of its file says nothing to who translates it. */}
+              {item.kind === "tsv" && !item.intro ? <p className="scripture-editor__source">{item.meta}</p> : null}
+            </>
+          )}
+        </div>
+        {commentsOfVerse(item, true).length ? <ul className="rv-comments">{commentsOfVerse(item, true).map((row) => commentRow(row, false, { item }))}</ul> : null}
+        {isNotes && item.chapter && item.verse ? <NoteQuote sources={sources} book={(ctx?.book || "").toUpperCase()} chapter={item.chapter} verse={item.verse} quote={item.quote ?? ""} occurrence={item.occurrence ?? 1} /> : null}
+        {sourceHelps[item.id]?.text ? (
+          // What is being translated: the help as the source package has it.
+          <details className="hs-source" open={item.kind === "tsv"}>
+            <summary>{t(item.kind === "tsv" ? "hs.sourceHelp" : "hs.sourceArticle").replace("{lang}", sourceLang.toUpperCase())}</summary>
+            <HelpMarkdownView className="af-note af-note--md" content={noteFromTsv(sourceHelps[item.id]!.text)} />
+            {sourceHelps[item.id]!.secondary ? <HelpMarkdownView className="af-note af-note--md" content={noteFromTsv(sourceHelps[item.id]!.secondary!)} /> : null}
+          </details>
+        ) : null}
+        {item.secondaryLabel ? (
+          <>
+            {/* A question and its answer are plain sentences. */}
+            <textarea
+              id={`help-${item.id}`}
+              className="scripture-editor__input"
+              rows={4}
+              value={item.text}
+              onChange={(e) => updateItem(item.id, { text: e.target.value })}
+              placeholder={t("he.textPlaceholder")}
+            />
+            {checksKind ? <HelpChecksHint key={`${item.id}-text`} text={item.text} kind={checksKind} address={address} quiet settle={1000} onFix={(text) => updateItem(item.id, { text })} /> : null}
+          </>
+        ) : (
+          <>
+            <MarkdownEditor
+              id={`help-${item.id}`}
+              rows={item.kind === "markdown" ? 8 : 4}
+              book={ctx?.book}
+              // A note keeps its line breaks written out in its table file; an article is markdown as it is.
+              value={item.kind === "tsv" ? noteFromTsv(item.text) : item.text}
+              onChange={(text) => updateItem(item.id, { text: item.kind === "tsv" ? noteToTsv(text) : text })}
+              placeholder={t("he.textPlaceholder")}
+            />
+            {checksKind ? (
+              <HelpChecksHint
+                key={`${item.id}-text`}
+                text={item.kind === "tsv" ? noteFromTsv(item.text) : item.text}
+                kind={checksKind}
+                address={address}
+                quiet
+                settle={1000}
+                onFix={(text) => updateItem(item.id, { text: item.kind === "tsv" ? noteToTsv(text) : text })}
+              />
+            ) : null}
+          </>
+        )}
+        {answerBox(item)}
+      </div>
+    );
+  };
   /** The answer of a question that is not worked by pieces: a plain sentence, in a box. */
   const answerBox = (item: HelpsDraftItem) =>
     item.secondaryLabel ? (
-      <label className="grid gap-1">
-        <span className="text-xs text-muted-foreground">{loc(item.secondaryLabel)}</span>
-        <textarea className="scripture-editor__input" rows={3} value={item.secondary ?? ""} onChange={(e) => updateItem(item.id, { secondary: e.target.value })} placeholder={loc(item.secondaryLabel)} />
-        <FormalAddressHint text={item.secondary ?? ""} address={address} onFix={(secondary) => updateItem(item.id, { secondary })} />
-      </label>
+      <div className="grid gap-1">
+        <label className="grid gap-1">
+          <span className="text-xs text-muted-foreground">{loc(item.secondaryLabel)}</span>
+          <textarea className="scripture-editor__input" rows={3} value={item.secondary ?? ""} onChange={(e) => updateItem(item.id, { secondary: e.target.value })} placeholder={loc(item.secondaryLabel)} />
+        </label>
+        {/* Outside the label: a tap on the line («Arreglado») would otherwise move the cursor into the box. */}
+        {checksKind ? <HelpChecksHint key={`${item.id}-answer`} text={item.secondary ?? ""} kind={checksKind} address={address} quiet settle={1000} onFix={(secondary) => updateItem(item.id, { secondary })} /> : null}
+      </div>
     ) : null;
 
   return (
@@ -1017,7 +1375,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             </button>
           </div>
           {/* How far along the passage is, in sight wherever its list is scrolled to: the bar at the foot says other things while there is something to save. */}
-          {unit && countKnown && toTranslate > 0 ? (
+          {unit && countKnown && toTranslate > 0 && !oneAtATime ? (
             pending ? (
               // While some are left, the count leads to the next of them: the one a reviewer said was missing may be
               // screens away from the one just corrected, and «Siguiente» opens the note that follows, translated or not.
@@ -1047,7 +1405,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             </p>
           ) : canUseRows && view === "rows" ? (
             <p className="ab-hint">{t("he.rowsHint")}</p>
-          ) : wantsSources && !sourceReady ? null : helpsHint ? (
+          ) : wantsSources && !sourceReady ? null : helpsHint && oneAtATime ? null : helpsHint ? (
             <p className="ab-hint">{t(isNotes ? "he.notesHint" : "he.questionsHint")}</p>
           ) : (
             <p className="text-sm text-muted-foreground">
@@ -1081,134 +1439,20 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
           ) : null}
           {articles.length && !sourceReady ? <p className="text-sm text-muted-foreground" aria-busy="true">{t("he.sourceLoading")}</p> : null}
           {wantsSources && items.length && !sourceReady ? <p className="text-sm text-muted-foreground" aria-busy="true">{t("he.loading")}</p> : null}
+          {oneAtATime && sourceReady && entries.some((entry) => entry.id === currentEntry) ? (
+            <button type="button" className="he-position" aria-haspopup="dialog" onClick={() => setListOpen(true)}>
+              {positionOf(entries.find((entry) => entry.id === currentEntry)!)}
+              <ChevronDown size={18} aria-hidden />
+            </button>
+          ) : null}
           {items.map((item) => {
-            const main = textOf.get(item.id);
-            const answer = textOf.get(answerTextId(item.id));
-            // The source says how a help is shown (by pieces, or whole in a box): until it is read, none is.
-            if (!sourceReady) return null;
-            if (item.kind === "markdown" && main)
-              // An article reads as one text: its title, the line under it and its body follow one another.
-              return piecesOf(
-                main,
-                {
-                  part: item.part,
-                  make: makePiece,
-                  beside: (row, box) => {
-                    const ours = frameOf(row.source);
-                    return ours ? (
-                      <StoryExample
-                        key={row.source}
-                        name={t("ab.storyName").replace("{ref}", `${ours.ref.story}:${ours.ref.frame}`)}
-                        frame={ours.frame}
-                        sourceFrame={ours.sourceFrame}
-                        sourcePiece={row.source}
-                        // What the article is about, as its title says it in the team's language.
-                        terms={termsOf(item.text)}
-                        text={box.text}
-                        onWrite={box.write}
-                        hand={box.hand}
-                        onHand={box.setHand}
-                        goOn={box.goOn}
-                        next={box.next}
-                      />
-                    ) : null;
-                  },
-                },
-                item.id,
-              );
-            if (item.intro && main)
-              return (
-                // An introduction is pages long: it reads as text and is translated a paragraph at a time, as an article.
-                <section key={item.id} className="he-intro">
-                  <h2 className="he-intro__name">{introName(item)}</h2>
-                  {/* Said once: over the notes of the passage when there are any, here when the introduction is all there is. */}
-                  {helpsHint ? null : <p className="ab-hint">{t("he.rowsHint")}</p>}
-                  {piecesOf(main)}
-                </section>
-              );
-            if (main)
-              return (
-                // A note or a question reads as the source has it until it is translated; touched, it opens with its
-                // source over an empty box. Its verse is said once, over the first help of that verse.
-                <div key={item.id} id={`help-at-${item.id}`} className="he-note">
-                  {verseOf(item) ? firstOfVerse.get(verseOf(item)) === item.id ? <h2 className="he-note__ref">{verseOf(item)}</h2> : null : <p className="scripture-editor__source">{item.meta}</p>}
-                  {commentsOfVerse(item).length ? <ul className="rv-comments">{commentsOfVerse(item).map((row) => commentRow(row))}</ul> : null}
-                  {piecesOf(main, {
-                    plain: !isNotes,
-                    // What the note is about in each source text goes with the note being written: over every note
-                    // of a passage it was most of what the screen held.
-                    ...(isNotes && item.chapter && item.verse
-                      ? { above: () => <NoteQuote sources={sources} book={(ctx?.book || "").toUpperCase()} chapter={item.chapter!} verse={item.verse!} quote={item.quote ?? ""} occurrence={item.occurrence ?? 1} /> }
-                      : {}),
-                  })}
-                  {answer ? (
-                    <>
-                      <p className="he-note__label">{loc(item.secondaryLabel ?? "")}</p>
-                      {piecesOf(answer, { plain: true })}
-                    </>
-                  ) : (
-                    answerBox(item)
-                  )}
-                </div>
-              );
-            return (
-            <div key={item.id} id={`help-at-${item.id}`} className="scripture-editor__verse">
-              <div className="scripture-editor__verse-head">
-                {item.kind === "tsv" && item.chapter && item.verse ? (
-                  // A note or a question is named by where it is: what it is about is said below, in the source. Its
-                  // own text as a title said it twice, and the id of its row says nothing to who translates it.
-                  <Label htmlFor={`help-${item.id}`}>{`${item.chapter}:${item.verse}`}</Label>
-                ) : (
-                  <>
-                    <Label htmlFor={`help-${item.id}`}>{item.kind === "markdown" ? partLabel(item) : item.intro ? introName(item) : item.label}</Label>
-                    {/* An article is named by its title: the path of its file says nothing to who translates it. */}
-                    {item.kind === "tsv" && !item.intro ? <p className="scripture-editor__source">{item.meta}</p> : null}
-                  </>
-                )}
+            const shown = shownHelp(item);
+            return shown && oneAtATime ? (
+              <div key={item.id} className="he-entry" hidden={item.id !== currentEntry}>
+                {shown}
               </div>
-              {commentsOfVerse(item).length ? <ul className="rv-comments">{commentsOfVerse(item).map((row) => commentRow(row))}</ul> : null}
-              {isNotes && item.chapter && item.verse ? <NoteQuote sources={sources} book={(ctx?.book || "").toUpperCase()} chapter={item.chapter} verse={item.verse} quote={item.quote ?? ""} occurrence={item.occurrence ?? 1} /> : null}
-              {sourceHelps[item.id]?.text ? (
-                // What is being translated: the help as the source package has it.
-                <details className="hs-source" open={item.kind === "tsv"}>
-                  <summary>{t(item.kind === "tsv" ? "hs.sourceHelp" : "hs.sourceArticle").replace("{lang}", sourceLang.toUpperCase())}</summary>
-                  <HelpMarkdownView className="af-note af-note--md" content={noteFromTsv(sourceHelps[item.id]!.text)} />
-                  {sourceHelps[item.id]!.secondary ? <HelpMarkdownView className="af-note af-note--md" content={noteFromTsv(sourceHelps[item.id]!.secondary!)} /> : null}
-                </details>
-              ) : null}
-              {item.secondaryLabel ? (
-                <>
-                  {/* A question and its answer are plain sentences. */}
-                  <textarea
-                    id={`help-${item.id}`}
-                    className="scripture-editor__input"
-                    rows={4}
-                    value={item.text}
-                    onChange={(e) => updateItem(item.id, { text: e.target.value })}
-                    placeholder={t("he.textPlaceholder")}
-                  />
-                  <FormalAddressHint text={item.text} address={address} onFix={(text) => updateItem(item.id, { text })} />
-                </>
-              ) : (
-                <>
-                  <MarkdownEditor
-                    id={`help-${item.id}`}
-                    rows={item.kind === "markdown" ? 8 : 4}
-                    book={ctx?.book}
-                    // A note keeps its line breaks written out in its table file; an article is markdown as it is.
-                    value={item.kind === "tsv" ? noteFromTsv(item.text) : item.text}
-                    onChange={(text) => updateItem(item.id, { text: item.kind === "tsv" ? noteToTsv(text) : text })}
-                    placeholder={t("he.textPlaceholder")}
-                  />
-                  <FormalAddressHint
-                    text={item.kind === "tsv" ? noteFromTsv(item.text) : item.text}
-                    address={address}
-                    onFix={(text) => updateItem(item.id, { text: item.kind === "tsv" ? noteToTsv(text) : text })}
-                  />
-                </>
-              )}
-              {answerBox(item)}
-            </div>
+            ) : (
+              shown
             );
           })}
           {canUseRows && view === "rows" ? (
@@ -1234,21 +1478,39 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         </div>
       )}
 
+      {oneAtATime ? (
+        <HelpListSheet open={listOpen} entries={entries} current={currentEntry} pending={pendingEntries} nameOf={entryName} onPick={pickEntry} onClose={() => setListOpen(false)} />
+      ) : null}
+      {/* The screen's walk: from a piece to open, through writing it, to «Terminé». */}
+      <HelpsGuide ready={!busy && items.length > 0} open={Boolean(active)} watch={active ? `${active.id}:${active.index}` : ""} />
       {/* Saving and handing in sit at the foot, as in the other tools: in the header they left no room for the passage. */}
       {busy ? null : (
         <div className="tool-foot">
           <p>
+            {/* On the person's own draft saving goes by itself: the foot says how it goes, and its buttons stay. */}
             {!session
               ? t("he.footOffline")
-              : dirty
+              : shared
+                ? dirty
                   ? t("he.footUnsaved")
-                  : shared
-                    ? t("he.footShared")
-                  : pending
+                  : t("he.footShared")
+                : ctx && !ctx.book
+                  ? t("he.noBook")
+                : failedSinceEdit
+                  ? t("he.footSaveFailed")
+                : saving
+                  ? t("se.saving")
+                : dirty
+                  ? t("se.unsaved")
+                : savedOnce && ctx && isLabLaunch(ctx) && labWriteDecision(ctx).mode === "local"
+                  ? t("se.savedHere")
+                : pending
                     ? t(`he.footPending${unit}${pending === 1 ? "One" : "Many"}`).replace("{n}", String(pending))
-                    : prUrl
-                      ? t("he.footInReview")
-                      : t("he.footSaved")}
+                    : error
+                      ? t("he.footNotSaved")
+                      : prUrl
+                        ? t("he.footInReview")
+                        : t("he.footSaved")}
           </p>
           <div className="tool-foot__actions">
             {shared ? (
@@ -1259,25 +1521,19 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             ) : ctx && !isLabLaunch(ctx) && ctx.stepId && !stepDone ? (
               // The step this editor was opened for is still to be finished: one action does it.
               <>
-                {dirty ? (
-                  <Button type="button" variant="outline" disabled={saving || finishing || !items.length} onClick={() => void save()}>
-                    {saving ? t("se.saving") : t("he.save")}
-                  </Button>
-                ) : null}
-                <Button type="button" disabled={finishing || saving || openingPr || !session || !ctx.issueNumber || !items.length || nothingDone} onClick={() => void finish(pending)}>
+                {retry}
+                <Button type="button" data-guide="he-finish" variant={pending ? "outline" : "default"} disabled={finishing || saving || openingPr || !session || !ctx.issueNumber || !items.length || nothingDone} onClick={() => void finish(pending)}>
                   {finishing ? t("se.finishing") : t("se.finish")}
                 </Button>
               </>
             ) : (
               <>
+                {retry}
                 {ctx && isLabLaunch(ctx) ? null : prUrl ? null : (
-                  <Button type="button" variant="outline" disabled={openingPr || !session || !ctx?.issueNumber} onClick={() => void openPr()}>
+                  <Button type="button" variant="outline" disabled={openingPr || saving || !session || !ctx?.issueNumber} onClick={() => void openPr()}>
                     {openingPr ? t("se.opening") : t("se.readyForReview")}
                   </Button>
                 )}
-                <Button type="button" disabled={saving || !items.length || (!dirty && Boolean(session))} onClick={() => void save()}>
-                  {saving ? t("se.saving") : t("he.save")}
-                </Button>
               </>
             )}
           </div>

@@ -5,9 +5,9 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { articleItems, diffWords, introItems, parseRefComment, pendingParts, refComment, reviewItems, wordsKnownFrom } from "../src/domain/reviewItems";
+import { articleItems, changedSince, diffWords, lastPieceToSee, secondRoundFor, introItems, parseRefComment, pendingParts, refComment, reviewItems, reviewedFilename, wordsKnownFrom } from "../src/domain/reviewItems";
 import { introPieceRef, pieceRef } from "../src/domain/articleBlocks";
-import { commentPlace, helpRowRef, placedMessage, plainLine } from "../src/domain/commentPlace";
+import { commentPlace, commentsOnVerses, helpRowRef, placedMessage, plainLine } from "../src/domain/commentPlace";
 import { commentNotice, placedLine } from "../src/domain/noticeText";
 import { canResolveComment, glossaryComment, openComments, resolutionComment, reviewCommentsFrom, isBareRequest, type ReviewComment } from "../src/domain/reviewComments";
 import { localizeThread } from "../src/domain/threadNames";
@@ -247,6 +247,89 @@ test("el mensaje que la revisión escribe sola al pedir cambios no es un comenta
   // Sent back because parts are still untranslated: that is seen in the draft, and holds nothing as a comment.
   const unfinished = (lang: Record<string, string>, n: number) => `@alice ${lang["rv.changesAsked"]} ${lang[n === 1 ? "rv.missingAutoOne" : "rv.missingAutoMany"]!.replace("{n}", String(n))}`;
   for (const text of [unfinished(es, 1), unfinished(es, 10), unfinished(pt, 1), unfinished(pt, 10)]) assert.equal(isBareRequest(row(8, text)), true, text);
+});
+
+test("un comentario se muestra sobre el versículo del que habla (B5)", () => {
+  const row = (id: number, ref: string): ReviewComment => ({ id, by: "bea", ref, text: "Falta una frase.", at: "2026-11-24T10:00:00Z" });
+  const ids = (rows: ReviewComment[]) => rows.map((c) => c.id);
+  const on13 = row(1, "1:3");
+  assert.deepEqual(ids(commentsOnVerses([on13], 1, 3, 3)), [1], "un comentario sobre 1:3 está en el versículo 3");
+  assert.deepEqual(ids(commentsOnVerses([on13], 1, 2, 3)), [1], "y en la fila 2–3");
+  assert.deepEqual(ids(commentsOnVerses([on13], 1, 4, 4)), [], "y no en 1:4");
+  const range = row(2, parseRefComment(refComment("est", "1:2-3", "Une los dos.")).ref);
+  for (const verse of [2, 3]) assert.deepEqual(ids(commentsOnVerses([range], 1, verse, verse)), [2], `un comentario sobre un rango aparece en ${verse}`);
+  assert.deepEqual(ids(commentsOnVerses([range], 1, 3, 5)), [2], "y en una fila que se cruza con él");
+  assert.deepEqual(ids(commentsOnVerses([range], 1, 4, 5)), [], "pero no en la que no lo toca");
+  assert.deepEqual(ids(commentsOnVerses([row(3, "")], 1, 1, 30)), [], "un comentario sin lugar no está en ningún versículo");
+  assert.deepEqual(ids(commentsOnVerses([row(4, "2:3")], 1, 1, 30)), [], "un comentario de otro capítulo no entra");
+  assert.deepEqual(ids(commentsOnVerses([row(5, "1:3a"), row(6, "1:3 §x7k2")], 1, 3, 3)), [5, 6], "la mitad de un versículo y una fila de ayuda son de ese versículo");
+  assert.deepEqual(ids(commentsOnVerses([row(7, "amor, amar")], 1, 1, 30)), [], "un comentario sobre un artículo no es de un versículo");
+});
+
+const returnedAt = { assignees: ["ana", "Beto"], approvals: [], returned: { sha: "abc123", seated: ["Ana", "beto"] } };
+
+test("solo quien estaba sentado ve la segunda vuelta", () => {
+  assert.equal(secondRoundFor(returnedAt as never, "ANA"), "abc123", "sin importar mayúsculas");
+  assert.equal(secondRoundFor(returnedAt as never, "carla"), null, "quien se sentó después lee una primera vuelta");
+  assert.equal(secondRoundFor({ assignees: ["ana"], approvals: [] } as never, "ana"), null, "sin versión anotada, nada");
+});
+
+test("cambió un versículo de cuatro", () => {
+  const then = ["\\id 3JN", "\\c 1", "\\p", "\\v 1 Uno.", "\\v 2 Dos.", "\\v 3 Tres.", "\\v 4 Cuatro.", ""].join("\n");
+  const now = then.replace("Tres.", "Tres cambiado.");
+  const four = { chapter: 1, from: 1, to: 4 };
+  assert.deepEqual(changedSince({ filename: "3JN.usfm", now, then, range: four }), ["1:3"]);
+  assert.deepEqual(changedSince({ filename: "3JN.usfm", now: then, then, range: four }), []);
+});
+
+test("versículos partidos, puentes y borrados: solo lo que cambió, en orden de lectura", () => {
+  const base = ["\\id 3JN", "\\c 1", "\\p", "\\v 1 Uno.", "\\v 2a Dos a.", "\\v 2b Dos b.", "\\v 3-4 Tres y cuatro.", "\\v 5 Cinco.", ""].join("\n");
+  const five = { chapter: 1, from: 1, to: 5 };
+  const run = (now: string) => changedSince({ filename: "3JN.usfm", now, then: base, range: five });
+  assert.deepEqual(run(base), [], "segmentos iguales no cambian");
+  assert.deepEqual(run(base.replace("Dos b.", "Dos b nuevo.")), ["1:2b"]);
+  assert.deepEqual(run(base.replace("Tres y cuatro.", "Tres y cuatro nuevo.")), ["1:3–4"]);
+  assert.deepEqual(run(base.replace("\\v 2a Dos a.\n", "").replace("Cinco.", "Cinco nuevo.")), ["1:2a", "1:5"], "un versículo borrado cuenta, en su lugar");
+});
+
+test("una fila de ayuda cambió, otra no, otra se borró", () => {
+  const head = "Reference\tID\tNote";
+  const then = [head, "1:1\ta1b2\tUna.", "1:2\tc3d4\tDos.", "1:3\te5f6\tTres."].join("\n");
+  const now = [head, "1:1\ta1b2\tUna distinta.", "1:2\tc3d4\tDos."].join("\n");
+  assert.deepEqual(changedSince({ filename: "tn_3JN.tsv", now, then, range }).sort(), [helpRowRef("1:1", "a1b2"), helpRowRef("1:3", "e5f6")].sort());
+});
+
+test("un párrafo de un artículo cambió", () => {
+  const source = "# Metaphor\n\nFirst paragraph.\n\nSecond paragraph.\n\nThird paragraph.";
+  const then = "# Metáfora\n\nPrimer párrafo.\n\nSegundo párrafo.\n\nTercer párrafo.";
+  const now = then.replace("Segundo", "Segundo, ya mejor,");
+  assert.deepEqual(changedSince({ filename: "translate/figs-metaphor/01.md", now, then, range, source }), [pieceRef("translate/figs-metaphor/01.md", 2)]);
+});
+
+test("un párrafo de la introducción del capítulo cambió", () => {
+  const head = "Reference\tID\tNote";
+  const source = [head, "1:intro\tin01\tFirst paragraph.\\n\\nSecond paragraph."].join("\n");
+  const then = [head, "1:intro\tin01\tPrimero.\\n\\nSegundo."].join("\n");
+  const now = [head, "1:intro\tin01\tPrimero.\\n\\nSegundo cambiado."].join("\n");
+  assert.deepEqual(changedSince({ filename: "tn_3JN.tsv", now, then, range, source }), [introPieceRef(1, 1)]);
+});
+
+test("sin cambios, se lee hasta el final", () => {
+  assert.equal(lastPieceToSee(["a", "b", "c"], []), "c");
+  assert.equal(lastPieceToSee(["a", "b", "c"], null), "c");
+  assert.equal(lastPieceToSee(["a", "b", "c"], ["b", "a"]), "a", "la última de lo cambiado");
+  assert.equal(lastPieceToSee([], []), undefined);
+});
+
+test("un borrador de notas o preguntas entregado sin cambios se revisa en su archivo, no en el USFM del libro (#66)", () => {
+  assert.equal(reviewedFilename([], "notas", "neh"), "tn_NEH.tsv");
+  assert.equal(reviewedFilename([], "preguntas", "NEH"), "tq_NEH.tsv");
+  assert.equal(reviewedFilename([], "tpl", "NEH"), "16-NEH.usfm", "el texto sigue en su USFM");
+  assert.equal(reviewedFilename(["tn_NEH.tsv"], "notas", "NEH"), "tn_NEH.tsv", "con cambios, el archivo cambiado");
+  const tsv = ["Reference\tID\tTags\tSupportReference\tQuote\tOccurrence\tNote", "1:2\tab12\t\t\tq\t1\tUna nota del equipo", ""].join("\n");
+  const items = reviewItems({ filename: reviewedFilename([], "notas", "NEH"), now: tsv, before: tsv, range });
+  assert.equal(items.length, 1, "las filas del pasaje, para leer y aprobar");
+  assert.equal(items[0]!.state, "same");
 });
 
 console.log(`\nverify-review-items: ${passed} checks passed.`);

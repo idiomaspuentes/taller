@@ -1,3 +1,4 @@
+import { HelpChecksHint } from "./HelpChecksHint";
 import { Hints, StepAsk, useItemHints, useVerseDecisions } from "./StepAsk";
 import { toolHeading } from "./toolHeading";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
@@ -5,6 +6,9 @@ import { GuideButton } from "./GuideButton";
 import { EditorGuide } from "./screenGuides";
 import { loadReviewComments, type ReviewComment } from "../dcs/reviewComments";
 import { openComments } from "../domain/reviewComments";
+import { proposalUsed, type PieceText, type Proposal } from "../domain/reviewProposals";
+import { boxTextWithProposal, usfmFromBoxes, verseBoxText } from "../domain/verseBoxes";
+import { ProposalUse } from "./ProposalUse";
 import { studyNotesProps } from "./StudyNotesDrawer";
 import { StudyNotesPanel } from "./StudyNotesPanel";
 import { completeStepFromTool, stepIsDone } from "../dcs/roundClose";
@@ -16,14 +20,14 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { flushSync } from "react-dom";
 import { loadSession, type GtSession } from "../dcs/auth";
 import { loadPmConfig } from "../dcs/issues";
-import { applyVerseEditsKeepingAlignment } from "../domain/alignmentKeep";
 import {
   closeOwnedPortionPrIfSafe,
   ensurePortionPr,
   getPmIssue,
   resolveVisiblePortionPr,
-  saveUsfmOnPortionBranch,
 } from "../dcs/portionPr";
+import { saveOwnText } from "../dcs/ownTextSave";
+import { AUTOSAVE_DELAY_MS, failedSaveOffers, failedWithNothingTyped, textAutosaveDue, type SaveFailure } from "../domain/textAutosave";
 import { recordOwnSave } from "../domain/pendingEvents";
 import {
   ensureBookUsfm,
@@ -33,8 +37,7 @@ import {
   tryReadExistingBookUsfm,
   type RecreateBookWorkspacePlan,
 } from "../dcs/bookBootstrap";
-import { isShaConflict } from "../dcs/afinacionStore";
-import { BootstrapError, explainRepoFileError } from "../dcs/repoFile";
+import { BootstrapError, explainRepoFileError, writeRefusedStatus } from "../dcs/repoFile";
 import { loadAssignmentsFromDcs } from "../dcs/persist";
 import { resolveScriptureTarget, type ScriptureTarget } from "../domain/scriptureTarget";
 import { tallerConfig, workspaceOfOrg } from "../config";
@@ -122,6 +125,7 @@ import {
   ChevronLeft,
   ExternalLink,
   Info,
+  MessageSquare,
   Link2,
   RefreshCw,
   Save,
@@ -141,11 +145,13 @@ type ScripturePane = {
 
 import { tNow, useT } from "../i18n/messages";
 import { versesLeft } from "../domain/draftFinish";
+import { commentsOnVerses } from "../domain/commentPlace";
+import { StepArrows } from "./StepArrows";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useUiLanguage } from "../i18n/language";
 import { localizeThread } from "../domain/threadNames";
 import { localizeName } from "../domain/templateNames";
-import { explainError } from "../dcs/userError";
+import { explainError, isNetworkError } from "../dcs/userError";
 
 const EMPTY_PANE: ScripturePane = { usfm: "", verses: {}, meta: null };
 
@@ -949,7 +955,27 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [branch, setBranch] = useState("");
   const [targetRepo, setTargetRepo] = useState<{ owner: string; repo: string } | null>(null);
   const [prUrl, setPrUrl] = useState("");
-  const [reviewComments, setReviewComments] = useState<ReviewComment[]>([]);
+  /** Every comment of the review, and whose draft it is: what is still open is worked out against the boxes (below). */
+  const [reviewAll, setReviewAll] = useState<ReviewComment[]>([]);
+  const [reviewOwner, setReviewOwner] = useState("");
+  /** The person the task is assigned to (the real author of the draft); empty when unknown. */
+  const [reviewAuthor, setReviewAuthor] = useState("");
+  /** What the box of a place says now, in the form of the box; none when no box is of exactly that place. */
+  const boxTextAt = useMemo(
+    () =>
+      (ref: string): PieceText | undefined => {
+        const row = range ? drafts.find((d) => `${range.chapter}:${slotLabel(d)}` === ref) : undefined;
+        return row ? verseBoxText(row) : undefined;
+      },
+    [drafts, range],
+  );
+  /** What still asks something of the author: a proposal her box already says is used, and holds nothing. */
+  const reviewComments = useMemo(() => openComments(reviewAll, reviewOwner, boxTextAt), [reviewAll, reviewOwner, boxTextAt]);
+  /** Those, and the proposals just used, which stay in view as «Usada» (a comment given as resolved does not). */
+  const reviewShown = useMemo(
+    () => reviewAll.filter((row) => reviewComments.includes(row) || (row.proposal && !row.resolved && row.by.toLowerCase() !== reviewOwner.toLowerCase() && proposalUsed(row.proposal, boxTextAt(row.ref)))),
+    [reviewAll, reviewComments, reviewOwner, boxTextAt],
+  );
   const [ult, setUlt] = useState<ScripturePane>(EMPTY_PANE);
   const [ust, setUst] = useState<ScripturePane>(EMPTY_PANE);
   const [notes, setNotes] = useState<ReferenceHelpRow[]>([]);
@@ -1024,8 +1050,8 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const linesOf = (d: VerseDraft) => shownLines(d.text, shapeOf(d), patternOf(d));
   /** How many lines a row is written in: a verse of a poem has a field to a line. */
   const lineCount = (d: VerseDraft) => (d.from === d.to ? expectedLines(shapeOf(d), patternOf(d)) : 1);
-  /** Goes back to writing a row, with the cursor where its text was touched. */
-  const editRow = (d: VerseDraft, place: ShownPlace | null) => {
+  /** Goes back to writing a row, with the cursor where its text was touched (or, `atEnd`, after all of it). */
+  const editRow = (d: VerseDraft, place: ShownPlace | null, atEnd = false) => {
     const key = slotKey(d);
     const shown = linesOf(d).length;
     // The box is put on the page at once: a phone opens its keyboard only for a focus given while it is touched.
@@ -1033,7 +1059,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       setActiveVerse(d.from);
       setEditing(key);
     });
-    const at = place ? typedOffset(d.text, shown, place.line, place.offset) : null;
+    const at = place ? typedOffset(d.text, shown, place.line, place.offset) : atEnd ? d.text.length : null;
     // In a verse written a line to a field, the cursor goes to the field of its line.
     const inLine = lineCount(d) > 1 ? lineOfOffset(d.text, at ?? 0) : null;
     const box = document.getElementById(inLine ? lineFieldId(`v-${key}`, inLine.line) : `v-${key}`) as HTMLTextAreaElement | null;
@@ -1041,6 +1067,50 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     box.focus();
     if (at !== null) box.setSelectionRange(inLine ? inLine.offset : at, inLine ? inLine.offset : at);
   };
+  /**
+   * Goes on (or back) to a row from the arrows: its box takes the cursor after what it holds, in a verse of a poem in
+   * its last line (B4).
+   */
+  const stepTo = (d: VerseDraft) => editRow(d, null, true);
+  /** The open comments of the review about a row: shown over it, where the reviewer wrote them (B5). */
+  const commentsOf = (d: VerseDraft) => (range ? commentsOnVerses(reviewComments, range.chapter, d.from, d.to) : []);
+  /** The same, with the proposals just used: they stay in view saying «Usada». */
+  const shownOf = (d: VerseDraft) => (range ? commentsOnVerses(reviewShown, range.chapter, d.from, d.to) : []);
+  const rowRef = (d: VerseDraft) => (range ? `${range.chapter}:${slotLabel(d)}` : "");
+  /** Only in her own draft: the review is also read by others who open it. */
+  const ownDraft = Boolean(reviewAuthor && session?.username && reviewAuthor.toLowerCase() === session.username.toLowerCase());
+  /** «Usar estas palabras»: the words go into the box as if typed (the marks of its lines and its notes are kept apart, as they are when typing). */
+  const takeWords = (d: VerseDraft, proposal: Proposal) => {
+    const next = boxTextWithProposal(d, proposal);
+    if (next !== null) updateVerse(slotKey(d), next);
+  };
+  /** The first row a comment of the review is about, to correct it with the comment in view. */
+  const firstCommented = () => drafts.find((d) => commentsOf(d).length);
+  /**
+   * Opens a row a comment is about, and brings it into view. Not focused: on a phone that would raise the keyboard
+   * over a comment nobody has read yet; touching the verse opens its box.
+   */
+  const showRow = (d: VerseDraft) => {
+    setActiveVerse(d.from);
+    requestAnimationFrame(() => document.querySelector(`[data-row="${slotKey(d)}"]`)?.scrollIntoView({ block: "start" }));
+  };
+  // Whoever comes back to correct finds the first verse a comment is about open, with the comment over it. A verse
+  // the person already opened is left as it is: it was their choice.
+  const openedForComments = useRef(false);
+  useEffect(() => {
+    if (openedForComments.current || !reviewComments.length || !drafts.length || !range) return;
+    openedForComments.current = true;
+    // A comment about a verse this draft does not show (another chapter, an old range) is only in the tab.
+    if (reviewComments.some((comment) => !drafts.some((d) => commentsOnVerses([comment], range.chapter, d.from, d.to).length))) setResourceTab("revision");
+    // The review may name the place to correct (`focus`, from «Corregir mi borrador»): that verse, if it is still
+    // commented; otherwise the first commented one, in the order of the draft.
+    const asked = ctx?.focus ? commentsOnVerses([{ ref: ctx.focus }], range.chapter, 0, 1000)[0] : undefined;
+    const at = asked ? /^\d+:(\d+)/.exec(asked.ref)?.[1] : undefined;
+    const named = at ? drafts.find((d) => d.from <= Number(at) && d.to >= Number(at) && commentsOf(d).length) : undefined;
+    const first = named ?? firstCommented();
+    if (first && activeVerse === undefined) showRow(first);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewComments, drafts, range]);
   /** The notes of a row and the word each will follow in the text as it is written now. */
   const notesOf = (d: VerseDraft): VerseNote[] => {
     const kept = [];
@@ -1058,6 +1128,10 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [error, setError] = useState("");
   const [createdNew, setCreatedNew] = useState(false);
   const [dirty, setDirty] = useState(false);
+  /** The last save failed, and since then nothing was typed nor did the connection come back (see `textAutosaveDue`). */
+  const [failedSinceEdit, setFailedSinceEdit] = useState(false);
+  /** How the last save failed (`SaveFailure`): what the editor offers after it depends on it. */
+  const [saveFailure, setSaveFailure] = useState<SaveFailure>("");
   const [savedOnce, setSavedOnce] = useState(false);
   const [loadStuck, setLoadStuck] = useState(false);
   const [recreateOpen, setRecreateOpen] = useState(false);
@@ -1485,12 +1559,18 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
               // What the reviewers said is shown next to the draft: the author corrects with it in view.
               // Only what is still open: a comment given as resolved, and the author's own answers, ask nothing more.
               const owner = decoded.username || sess.username;
+              // Whose draft it is: the person the task is assigned to, never the viewer by default (a proposal is
+              // applied only to the author's own words).
+              const author = issue.assignee?.login || issue.assignees?.[0]?.login || "";
               void loadReviewComments(sess, visible.marker, owner)
                 .then((all) => {
                   if (!stillThisLoad()) return;
-                  const rows = openComments(all, owner);
-                  setReviewComments(rows);
-                  if (rows.length) setResourceTab("revision");
+                  setReviewOwner(owner);
+                  setReviewAuthor(author);
+                  setReviewAll(all);
+                  // The comments about a verse are shown over it (B5); the tab is for those about no verse, or about a
+                  // verse this draft does not have (see the effect that opens the first commented verse).
+                  if (openComments(all, owner).some((row) => !row.ref.trim())) setResourceTab("revision");
                 })
                 .catch(() => undefined);
               setBranch(head);
@@ -1581,6 +1661,8 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const canRecreate = Boolean(
     session?.token && ctx && (!lab || write?.mode === "dcs"),
   );
+  const offers = failedSaveOffers({ failure: saveFailure, failedSinceEdit, dirty, hasSession: Boolean(session), canRecreate });
+  const retrying = offers.retry;
   // What the editor does besides the draft, in «Más»: the glossary and the study tool open in another tab, so the
   // draft in hand stays as it is. On a wide screen they were two more buttons in the header.
   const editorMore: MoreItem[] = [
@@ -1600,6 +1682,9 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         ? { tone: "busy", text: t("se.loadingDraft") }
         : saving
           ? { tone: "busy", text: t("se.saving") }
+          : // The saving stopped by itself after a failure: said, so that «Reintentar» is looked for (#98).
+            offers.saidFailed
+            ? { tone: "dirty", text: t("se.saveFailed") }
           : dirty
             ? { tone: "dirty", text: t("se.unsaved") }
             : !session
@@ -1703,6 +1788,8 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       return next;
     });
     setDirty(true);
+    // Another key tries again what failed (see `textAutosaveDue`).
+    setFailedSinceEdit(false);
   }
 
   function replaceRows(index: number, count: number, rows: VerseDraft[]) {
@@ -1713,6 +1800,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     setDrafts(next);
     persistLocal(next, branch);
     setDirty(true);
+    setFailedSinceEdit(false);
   }
 
   function joinWithNext(index: number) {
@@ -1731,13 +1819,24 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
 
   /**
    * `quiet`: a save the app does by itself while the person writes says nothing; the state beside the title does.
-   * `withSha`: the hash to save over, when the one in hand turned out not to be the file's. That second try goes
-   * on from the first (`editsAtStart`): it saves the text the first began with, and what was written since is
-   * neither called saved nor kept over.
+   * A save that fails with nothing typed since it began stops the saving by itself until another key, the
+   * connection or «Guardar» (`failedWithNothingTyped`).
    */
-  async function save(quiet = false, withSha?: string, editsAtStart = editCount.current): Promise<boolean> {
-    if (!ctx || !range) return false;
-    if (!withSha) persistLocal(drafts, branch);
+  async function save(quiet = false): Promise<boolean> {
+    const editsAtStart = editCount.current;
+    const ok = await saveNow(quiet, editsAtStart);
+    setFailedSinceEdit(failedWithNothingTyped({ ok, hasSession: Boolean(session), editsAtStart, editsNow: editCount.current }));
+    return ok;
+  }
+
+  /** What was written while the save was on its way (`editsAtStart`) is neither called saved nor kept over. */
+  async function saveNow(quiet: boolean, editsAtStart: number): Promise<boolean> {
+    if (!ctx || !range) {
+      // Nothing was sent, nor kept here: neither «quedó en este teléfono» nor «Reintentar».
+      setSaveFailure("refused");
+      return false;
+    }
+    persistLocal(drafts, branch);
     if (!session) {
       if (!quiet) announce(t("se.savedLocalAnnounce"));
       return false;
@@ -1751,6 +1850,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         return true;
       }
       if (decision.mode === "blocked") {
+        setSaveFailure("refused");
         setError(decision.reason);
         return false;
       }
@@ -1760,26 +1860,30 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       : DEFAULT_PM_CONFIG;
     const target = resolveScriptureTarget(ctx, pmConfig);
     if ("error" in target) {
+      setSaveFailure("refused");
       setError(target.error);
       return false;
     }
     const head = branch || portionPrBranchFromCtx(ctx);
+    setSaveFailure("");
     setSaving(true);
     setError("");
     try {
       // Saving text must not erase the word alignment of the words that did not change.
       // A line the verse did not have yet begins with the mark the text it is translated from has there.
-      const kept = applyVerseEditsKeepingAlignment(
+      const kept = usfmFromBoxes(
         usfm || skeletonUsfm(target.book, range.chapter, range.from, range.to, bookNamesIn(ctx.lang)?.(target.book)),
         range.chapter,
-        drafts.map((d) => (d.from === d.to && sourceLeads[d.from] ? { ...d, leads: sourceLeads[d.from] } : d)),
+        drafts,
+        sourceLeads,
       );
       const nextUsfm = kept.usfm;
       if (kept.clearedVerses.length && !quiet) {
         announce(t("se.alignmentLost").replace("{list}", kept.clearedVerses.join(", ")));
       }
       const message = `TAS: ${target.book} ${ctx.ref} (${ctx.resource || "tpl"}) · #${ctx.issueNumber || "—"}`;
-      const saved = await saveUsfmOnPortionBranch({
+      // A sha Door43 refuses over the text loaded here is read again and saved over, once (`saveOwnText`).
+      const saved = await saveOwnText({
         session,
         owner: target.owner,
         repo: target.repo,
@@ -1787,13 +1891,14 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         content: nextUsfm,
         message,
         branch: head,
-        sha: withSha ?? sha,
+        sha,
         book: target.book,
         resource: target.resource,
         taskId: ctx.taskId,
         phaseSlug: ctx.phaseSlug,
         username: ctx.username || session.username,
         issueNumber: ctx.issueNumber,
+        loaded: usfm,
       });
       recordOwnSave(
         { host: session.host, username: session.username, pmOrg: ctx.pmOrg },
@@ -1802,7 +1907,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         saved.commitSha,
       );
       setUsfm(nextUsfm);
-      setSha(saved.sha ?? withSha ?? sha);
+      setSha(saved.sha ?? sha);
       setBranch(saved.branch || head);
       setCreatedNew(false);
       // What the passage reads in the file that was written: what is typed from now on is typed over that.
@@ -1817,19 +1922,12 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         rebaseDraftCache(keptDraftOf(ctx, session), { branch: saved.branch || head, typedOver: typedOver.current });
       }
       setSavedOnce(true);
-      if (!quiet) announce(t("se.savedIn").replace("{where}", `${target.owner}/${target.repo} @ ${saved.branch || head}`));
+      setSaveFailure("");
+      if (!quiet) announce(t("se.savedIn"));
       return true;
     } catch (err) {
-      // Door43 says the file is not the one this save meant to replace. When what is on the person's branch is
-      // still the text that was loaded here, only the hash in hand was wrong: nothing of anybody's is lost by
-      // saving over it, so it is saved, once. Anything else is a real conflict and is said.
-      if (!withSha && isShaConflict(err)) {
-        const now = await tryReadExistingBookUsfm({ session, owner: target.owner, repo: target.repo, filepath: target.filepath, branches: [head] }).catch(() => null);
-        if (now?.sha && now.sha !== sha && now.text === usfm) {
-          setSha(now.sha);
-          return save(quiet, now.sha, editsAtStart);
-        }
-      }
+      const refused = writeRefusedStatus(err);
+      setSaveFailure(refused === 409 || refused === 422 ? "conflict" : isNetworkError(err) ? "network" : "other");
       setError(
         explainRepoFileError(err, {
           owner: target.owner,
@@ -1845,13 +1943,32 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     }
   }
 
-  // The draft saves itself a moment after the person stops writing. Nothing is lost by closing the screen.
+  // The draft saves itself a moment after the person stops writing; every key starts the wait again (`drafts`
+  // changes). Nothing is lost by closing the screen.
+  const due = textAutosaveDue({
+    hasSession: Boolean(session && ctx),
+    dirty,
+    saving,
+    recreating,
+    openingPr,
+    finishing,
+    hasDrafts: drafts.length > 0,
+    blocked: Boolean(ctx && isLabLaunch(ctx) && labWriteDecision(ctx).mode === "blocked"),
+    failedSinceEdit,
+  });
   useEffect(() => {
-    if (!dirty || saving || recreating || openingPr || finishing || !session || !ctx || !drafts.length) return;
-    const timer = window.setTimeout(() => void save(true), 3500);
+    if (!due) return;
+    const timer = window.setTimeout(() => void save(true), AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dirty, saving, drafts, recreating, openingPr, finishing]);
+  }, [due, drafts]);
+
+  // The connection came back: what failed to save is tried again, once.
+  useEffect(() => {
+    const back = () => setFailedSinceEdit(false);
+    window.addEventListener("online", back);
+    return () => window.removeEventListener("online", back);
+  }, []);
 
   // Whether the step this editor was opened for is already completed: «Terminé» is then not offered again.
   useEffect(() => {
@@ -2169,6 +2286,8 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
             <Button
               type="button"
               size="sm"
+              // Outlined while verses are still empty: then the only thing to do is write (C5).
+              variant={versesLeft(drafts).count ? "outline" : "default"}
               className="scripture-editor__save"
               data-guide="finish"
               disabled={recreating || finishing || openingPr || saving || !session || !ctx.issueNumber || !written}
@@ -2197,12 +2316,21 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         <Alert variant="destructive" className="scripture-editor__alert">
           <AlertDescription>
             <p>{loc(error)}</p>
-            {canRecreate ? (
+            {/* After a failed save the saving stopped by itself: trying again is offered where it says why (#98). Without
+                a connection, making the draft again would not help: what was written waits on this device (#97). */}
+            {retrying || offers.recreate ? (
               <div className="scripture-editor__alert-actions">
-                <RecreateActionButton
-                  disabled={recreating}
-                  onClick={() => void openRecreateDialog()}
-                />
+                {retrying ? (
+                  <Button type="button" size="sm" variant="outline" disabled={recreating || saving} onClick={() => void save()}>
+                    {saving ? t("se.saving") : t("se.retry")}
+                  </Button>
+                ) : null}
+                {offers.recreate ? (
+                  <RecreateActionButton
+                    disabled={recreating}
+                    onClick={() => void openRecreateDialog()}
+                  />
+                ) : null}
               </div>
             ) : null}
           </AlertDescription>
@@ -2389,6 +2517,13 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
               type="button"
               className="se-review-note"
               onClick={() => {
+                // To the first verse a comment is about; only comments about no verse are in the tab.
+                const first = firstCommented();
+                if (first) {
+                  setMobilePanel("editor");
+                  showRow(first);
+                  return;
+                }
                 setResourceTab("revision");
                 setMobilePanel("recursos");
               }}
@@ -2424,6 +2559,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                 const key = slotKey(d);
                 const label = slotLabel(d);
                 const next = drafts[index + 1];
+                const prev = index > 0 ? drafts[index - 1] : undefined;
                 const inside = rowInRange(d, range);
                 const joinable = Boolean(next && canJoinRows(d, next, range));
                 const row = (
@@ -2432,6 +2568,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                     className="scripture-editor__verse"
                     data-active={activeVerse === d.from || undefined}
                     data-guide={index === 0 ? "verse" : undefined}
+                    data-row={key}
                   >
                     <div className="scripture-editor__verse-num">
                       <label
@@ -2444,8 +2581,36 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                       >
                         {label}
                       </label>
+                      {commentsOf(d).length ? (
+                        <span className="se-comment-mark" title={t(commentsOf(d).length === 1 ? "se.verseCommentsOne" : "se.verseCommentsMany").replace("{n}", String(commentsOf(d).length))}>
+                          <MessageSquare size={12} aria-hidden />
+                          <span className="sr-only">{t(commentsOf(d).length === 1 ? "se.verseCommentsOne" : "se.verseCommentsMany").replace("{n}", String(commentsOf(d).length))}</span>
+                          <span aria-hidden>{commentsOf(d).length}</span>
+                        </span>
+                      ) : null}
                     </div>
                     <div className="scripture-editor__verse-body">
+                      {/* What the review said of this verse, over it while it is the one being corrected. */}
+                      {activeVerse === d.from && shownOf(d).length ? (
+                        <ul className="rv-comments se-row-comments">
+                          {shownOf(d).map((row) => (
+                            <li key={row.id} className="rv-comment" data-comment={row.id} data-proposal={row.proposal ? "true" : undefined}>
+                              {row.proposal ? (
+                                <ProposalUse
+                                  proposal={row.proposal}
+                                  now={row.ref === rowRef(d) ? boxTextAt(row.ref) : undefined}
+                                  inside={row.ref !== rowRef(d)}
+                                  own={ownDraft}
+                                  onUse={() => takeWords(d, row.proposal!)}
+                                />
+                              ) : (
+                                <p className="rv-comment__text">{row.text}</p>
+                              )}
+                              <p className="rv-comment__meta">{[row.by ? `@${row.by}` : "", row.at ? new Date(row.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ")}</p>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
                       {activeVerse === d.from && (english.verses[d.from] || supportPane.verses[d.from]) ? (
                         // On a phone the source texts are on another panel: the verse being written brings its own.
                         // Only the text that is translated; the other one is a touch away, for whoever wants it.
@@ -2564,11 +2729,25 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                           written; first what the glossary decided about them. Under the box: the source and the box are
                           what the eye is on, and this stood between the two. */}
                       {activeVerse === d.from ? (
-                        <Hints
-                          lead={t("sa.mind")}
-                          lines={[...decisionsAt(range?.chapter, d.from, english.verses[d.from]), ...hintsFor(english.verses[d.from])]}
-                          context={{ ref: range ? `${bookLabel(ctx?.book ?? "", language)} ${range.chapter}:${label}` : label, sourceName: tag(own), source: english.verses[d.from], translation: d.text }}
-                        />
+                        <>
+                          {/* What Taller finds in this verse, a line under the box and above what the verse calls for. */}
+                          {!recreating ? <HelpChecksHint key={key} text={d.text} kind="verse" doubleSpace quiet settle={1000} onFix={(next) => updateVerse(key, next)} /> : null}
+                          {/* The arrows go at the end of this line, by the box: floating in the margins, on a phone
+                              they covered the text being written (B4). */}
+                          <div className="se-row-foot">
+                            <Hints
+                              lead={t("sa.mind")}
+                              lines={[...decisionsAt(range?.chapter, d.from, english.verses[d.from]), ...hintsFor(english.verses[d.from])]}
+                              context={{ ref: range ? `${bookLabel(ctx?.book ?? "", language)} ${range.chapter}:${label}` : label, sourceName: tag(own), source: english.verses[d.from], translation: d.text }}
+                            />
+                            <StepArrows
+                              onPrev={prev && !recreating ? () => stepTo(prev) : undefined}
+                              onNext={next && !recreating ? () => stepTo(next) : undefined}
+                              prevLabel={t("se.prevVerse").replace("{ref}", prev ? (range ? `${range.chapter}:${slotLabel(prev)}` : slotLabel(prev)) : "")}
+                              nextLabel={t("se.nextVerse").replace("{ref}", next ? (range ? `${range.chapter}:${slotLabel(next)}` : slotLabel(next)) : "")}
+                            />
+                          </div>
+                        </>
                       ) : null}
                       {!inside ? (
                         <p className="scripture-editor__verse-note">

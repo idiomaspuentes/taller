@@ -24,6 +24,7 @@ import {
   portionPrHeadMatchesWork,
   pullReviewNeedsSubmit,
   isOwnedWorkBranch,
+  isWorkBranchOfAnother,
   removePortionPrFromBody,
   reusablePull,
   upsertPortionPrInBody,
@@ -56,7 +57,7 @@ import { BootstrapError, readRepoFile, writeRepoFile } from "./repoFile";
 import {
   branchExists,
   closePull,
-  createPull,
+  createOrFindPull,
   createPullReview,
   deleteArchivedWorkBranch,
   ensureArchiveRef,
@@ -145,6 +146,8 @@ export async function ensurePortionPr(
     throw new Error("Esta tarea trabaja sobre el borrador del grupo: no tiene una revisión propia que abrir.");
   }
   const existing = parsePortionPrMarker(issue.body);
+  /** The review of whoever had the subtarea before it was given to someone else. */
+  let earlier: PortionPrMarker | null = null;
 
   const ctx = buildSolverLaunchContext({
     username: session.username,
@@ -230,11 +233,15 @@ export async function ensurePortionPr(
   };
 
   if (existing) {
-    const live = await portionPrMarkerIsLive(session, existing, workHead, owned);
-    if (live) {
+    const state = await portionPrMarkerState(session, existing, workHead, owned);
+    if (state === "live") {
       return { marker: existing, issue, created: false };
     }
-    issue = await unlinkPortionPrMarker(session, pmOrg, issue);
+    // Otherwise the marker is not taken off first: the pull is looked up below and the marker written over with what
+    // Door43 says. Here the branch is the assignee's, so `another` means the subtarea was given to someone else: the
+    // marker moves to their review, and the earlier person's pull is closed once the new one is there (#102).
+    if (state === "gone") issue = await unlinkPortionPrMarker(session, pmOrg, issue);
+    if (state === "another") earlier = existing;
   }
 
   const found = await getPullByBranches(
@@ -249,7 +256,7 @@ export async function ensurePortionPr(
   // A review closed without being delivered is not this one (see `reusablePull`): a new one is opened.
   let pull = reusablePull(found) ? found : null;
   if (!pull) {
-    pull = await createPull(config, owner, repo, {
+    const opened = await createOrFindPull(config, owner, repo, {
       title: `${ctx.book} ${ctx.ref} · ${ctx.taskName || ctx.taskId} (#${issue.number})`,
       body: [
         `Subtarea PM: ${issue.html_url || `#${issue.number}`}`,
@@ -265,12 +272,41 @@ export async function ensurePortionPr(
       base,
       token: session.token,
     });
-    created = true;
+    pull = opened.pull;
+    created = opened.created;
   }
 
   const marker = markerFromPull(pull, owner, repo, issue.number, workHead, base);
   const nextIssue = await writeMarkerOnIssue(session, pmOrg, issue, marker);
+  if (earlier) await retireEarlierPull(session, earlier, marker, author);
   return { marker, issue: nextIssue, created };
+}
+
+/**
+ * The subtarea went to someone else and their review is open: the earlier person's pull would stay open with nobody
+ * to deliver it. It is closed with a line that says where the work went; its branch stays, so nothing written there is
+ * lost. Not being able to close it never stops the new review.
+ */
+export async function retireEarlierPull(session: GtSession, earlier: PortionPrMarker, now: PortionPrMarker, author: string): Promise<void> {
+  if (earlier.owner === now.owner && earlier.repo === now.repo && earlier.number === now.number) return;
+  const config = dcsConfig(session.host);
+  try {
+    const pull = await getPull(config, earlier.owner, earlier.repo, earlier.number, session.token);
+    if (pull.merged || (pull.state ?? "").toLowerCase() !== "open") return;
+    // Closed first, then said: a line that says «closed» on a pull that could not be closed would be untrue.
+    await closePull(config, earlier.owner, earlier.repo, earlier.number, session.token);
+    const where = now.htmlUrl || `${now.owner}/${now.repo}#${now.number}`;
+    await createIssueComment(
+      config,
+      earlier.owner,
+      earlier.repo,
+      earlier.number,
+      `La subtarea #${now.issueNumber} pasó a @${author}; su revisión sigue en ${where}. Este PR se cerró sin fusionar, y la rama «${earlier.head}» se queda con lo que tenía.`,
+      session.token,
+    );
+  } catch {
+    /* an earlier pull left open is untidy, not harmful */
+  }
 }
 
 export async function loadLinkedPull(
@@ -701,35 +737,50 @@ export async function getPmIssue(
   );
 }
 
-async function portionPrMarkerIsLive(
+/**
+ * Whether a stored PR marker is this person's review of the subtarea:
+ * - `live`: it is;
+ * - `another`: it is the review of this same subtarea by someone else (its author, seen by a reviewer who opened it);
+ * - `unsure`: Door43 could not be asked;
+ * - `gone`: Door43 says the branch or the pull is not there, or the pull is another branch's.
+ *
+ * Only `gone` may take the marker off the issue. It is the one thread to the reviewers' comments: losing it because
+ * the reviewer opened the author's task, or on a passing error, left the author without the comments and unable to
+ * hand the draft in again (#86).
+ */
+type MarkerState = "live" | "another" | "unsure" | "gone";
+
+async function portionPrMarkerState(
   session: GtSession,
   marker: PortionPrMarker,
   workBranch: string,
   owned: { book: string; username: string; taskId: string; issueNumber: number },
-): Promise<boolean> {
-  if (!portionPrHeadMatchesWork(marker.head, workBranch, owned)) return false;
+): Promise<MarkerState> {
+  if (!portionPrHeadMatchesWork(marker.head, workBranch, owned)) {
+    return isWorkBranchOfAnother(marker.head, owned) ? "another" : "gone";
+  }
   const config = dcsConfig(session.host);
-  const headExists = await branchExists(
-    config,
-    marker.owner,
-    marker.repo,
-    marker.head,
-    session.token,
-  ).catch(() => false);
-  if (!headExists) return false;
+  let headExists: boolean;
+  try {
+    headExists = await branchExists(config, marker.owner, marker.repo, marker.head, session.token);
+  } catch {
+    return "unsure";
+  }
+  if (!headExists) return "gone";
   try {
     const pull = await getPull(config, marker.owner, marker.repo, marker.number, session.token);
     const pullHead = pull.head?.ref || marker.head;
-    return portionPrHeadMatchesWork(pullHead, workBranch, owned);
-  } catch {
-    return false;
+    return portionPrHeadMatchesWork(pullHead, workBranch, owned) ? "live" : "gone";
+  } catch (err) {
+    return err instanceof DcsApiError && err.status === 404 ? "gone" : "unsure";
   }
 }
 
 /**
  * Ver PR only when the stored PR head still exists and matches this
  * subtarea's current work branch (or a remapped `w/` leftover).
- * Drops the issue marker when the PR is gone or orphaned.
+ * Drops the issue marker when the PR is gone or orphaned. Someone else's review of the subtarea is neither shown
+ * (the editor would read and write the author's branch) nor dropped; nor is a marker Door43 could not be asked about.
  */
 export async function resolveVisiblePortionPr(params: {
   session: GtSession;
@@ -750,8 +801,9 @@ export async function resolveVisiblePortionPr(params: {
     taskId: params.taskId || "",
     issueNumber: issue.number,
   };
-  const live = await portionPrMarkerIsLive(session, marker, workBranch, owned);
-  if (live) return { marker, issue, dropped: false };
+  const state = await portionPrMarkerState(session, marker, workBranch, owned);
+  if (state === "live" || state === "unsure") return { marker, issue, dropped: false };
+  if (state === "another") return { marker: null, issue, dropped: false };
   try {
     issue = await unlinkPortionPrMarker(session, pmOrg, issue);
     return { marker: null, issue, dropped: true };
@@ -862,7 +914,45 @@ export async function closeOwnedPortionPrIfSafe(params: {
   }
 }
 
-/** Write a text file onto the subtarea branch (creates the branch if needed). */
+type OwnBranchParams = {
+  session: GtSession;
+  owner: string;
+  repo: string;
+  filepath: string;
+  branch: string;
+  book: string;
+  resource?: string;
+  taskId?: string;
+  phaseSlug?: string;
+  username?: string;
+  issueNumber?: number;
+};
+
+/**
+ * Makes sure the subtarea's own branch is there, as a save would, without writing anything. `created`: it was not
+ * there and was cut from the group's draft now. `restored`: it was listed with no commit and made again.
+ */
+export async function prepareOwnBranch(params: OwnBranchParams): Promise<{ branch: string; created: boolean; restored: boolean }> {
+  const task = await ensureTaskBranchFromBook({
+    session: params.session,
+    owner: params.owner,
+    repo: params.repo,
+    book: params.book,
+    resource: params.resource,
+    taskId: params.taskId,
+    phaseSlug: params.phaseSlug,
+    filepath: params.filepath,
+    taskBranch: params.branch,
+    username: params.username,
+    issueNumber: params.issueNumber,
+  });
+  return { branch: task.workBranch, created: task.created, restored: Boolean(task.restored) };
+}
+
+/**
+ * Write a text file onto the subtarea branch (creates the branch if needed). `prepared`: the branch was made sure
+ * of already (`prepareOwnBranch`), and is written as it is. `mustCreate`: see `writeRepoFile`.
+ */
 export async function saveTextOnPortionBranch(params: {
   session: GtSession;
   owner: string;
@@ -878,7 +968,24 @@ export async function saveTextOnPortionBranch(params: {
   phaseSlug?: string;
   username?: string;
   issueNumber?: number;
-}): Promise<{ sha?: string; commitSha?: string; branch: string }> {
+  prepared?: { branch: string };
+  mustCreate?: boolean;
+}): Promise<{ sha?: string; commitSha?: string; branch: string; restored?: boolean }> {
+  if (params.prepared) {
+    const branch = params.prepared.branch;
+    const saved = await writeRepoFile({
+      session: params.session,
+      owner: params.owner,
+      repo: params.repo,
+      filepath: params.filepath,
+      branch,
+      content: params.content,
+      message: params.message,
+      sha: params.sha,
+      mustCreate: params.mustCreate,
+    });
+    return { sha: saved.sha, commitSha: saved.commitSha, branch };
+  }
   return saveUsfmOnPortionBranch(params);
 }
 
@@ -898,8 +1005,10 @@ export async function saveUsfmOnPortionBranch(params: {
   phaseSlug?: string;
   username?: string;
   issueNumber?: number;
-}): Promise<{ sha?: string; commitSha?: string; branch: string }> {
+  mustCreate?: boolean;
+}): Promise<{ sha?: string; commitSha?: string; branch: string; restored?: boolean }> {
   let branch = params.branch;
+  let restored = false;
   if (params.book) {
     const task = await ensureTaskBranchFromBook({
       session: params.session,
@@ -915,6 +1024,7 @@ export async function saveUsfmOnPortionBranch(params: {
       issueNumber: params.issueNumber,
     });
     branch = task.workBranch;
+    restored = Boolean(task.restored);
   } else {
     const config = dcsConfig(params.session.host);
     await ensureBranchFromDefault(
@@ -934,6 +1044,7 @@ export async function saveUsfmOnPortionBranch(params: {
     content: params.content,
     message: params.message,
     sha: params.sha,
+    mustCreate: params.mustCreate,
   });
-  return { sha: saved.sha, commitSha: saved.commitSha, branch };
+  return { sha: saved.sha, commitSha: saved.commitSha, branch, ...(restored ? { restored: true } : {}) };
 }

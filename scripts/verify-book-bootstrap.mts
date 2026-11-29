@@ -6,10 +6,20 @@ import { ensureBookUsfm, ensureTaskBranchFromBook, recreateBookWorkspace } from 
 import {
   closeOwnedPortionPrIfSafe,
   resolveVisiblePortionPr,
+  retireEarlierPull,
   saveUsfmOnPortionBranch,
 } from "../src/dcs/portionPr.ts";
 import { BootstrapError, explainRepoFileError } from "../src/dcs/repoFile.ts";
-import { deleteArchivedWorkBranch, ensureArchiveRef, ensureBranchFrom, ensurePhaseTag, getArchiveSha } from "../src/dcs/pulls.ts";
+import {
+  createOrFindPull,
+  deleteArchivedWorkBranch,
+  ensureArchiveRef,
+  ensureBranchFrom,
+  ensurePhaseTag,
+  findOpenPullBetween,
+  getArchiveSha,
+  getPullByBranches,
+} from "../src/dcs/pulls.ts";
 import { dcsConfig } from "../src/dcs/config.ts";
 import { getContents } from "@ip-lms/dcs-client";
 import {
@@ -26,12 +36,17 @@ import {
   type PortionPrMarker,
 } from "../src/domain/portionPr.ts";
 import type { GtSession } from "../src/dcs/auth.ts";
+import { HelpsConflictError, saveOwnHelps, type HelpsFile } from "../src/dcs/ownHelpsSave.ts";
+import { saveOwnText } from "../src/dcs/ownTextSave.ts";
+import { writeRefusedStatus } from "../src/dcs/repoFile.ts";
+import { tsvRowsToDraftItems } from "../src/domain/helpsDraft.ts";
+import { parseTsvTable } from "../src/prep/tsv.ts";
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
 }
 
-type Call = { method: string; path: string; ref?: string };
+type Call = { method: string; path: string; ref?: string; sha?: string };
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -75,6 +90,16 @@ function installFakeDcs(opts: {
   files: Record<string, string>;
   issues?: Record<string, FakeIssue>;
   pulls?: Record<string, FakePull>;
+  /** As Door43 does: `GET pulls/{base}/{head}` answers 404 when a branch name has a slash, even with a pull there. */
+  pairRouteMissesSlashes?: boolean;
+  /** How many times `GET /pulls/{n}` fails with a passing 500 before it answers. */
+  pullGet500?: number;
+  /** `GET /pulls` (the list) fails with a 500. */
+  pullList500?: boolean;
+  /** `POST /pulls` is refused with a 409 whatever is open. */
+  pullPost409?: boolean;
+  /** Door43 gives at most this many rows a page, whatever `limit` asks. */
+  pageCap?: number;
   ghost409?: boolean;
   /** Names in `branches` that only exist as git refs (branch + contents APIs 404). */
   ghosts?: string[];
@@ -85,6 +110,11 @@ function installFakeDcs(opts: {
   /** `DELETE /branches/{name}` fails with a 500 while the branch is there. */
   branchDelete500?: boolean;
   tags?: Record<string, string>;
+  /**
+   * As git and Door43 do it: a branch is cut with the files of the one it is cut from, a file's sha changes when it
+   * is written, an update with another sha is refused (409), and a create over a file that is there too (422).
+   */
+  gitLike?: boolean;
 }) {
   const tags: Record<string, string> = { ...opts.tags };
   const branches = { ...opts.branches };
@@ -94,8 +124,26 @@ function installFakeDcs(opts: {
   const branchGet500 = { ...opts.branchGet500 };
   const commits = new Set(Object.values(branches));
   const files = { ...opts.files };
+  const shas: Record<string, string> = {};
+  let writes = 0;
+  const shaOf = (key: string) => shas[key] ?? `sha-${key}`;
+  /** A branch cut from `from` (a branch, or the commit of one) has its files. */
+  const copyFiles = (name: string, from: string) => {
+    if (!opts.gitLike) return;
+    const source = branches[from] ? from : Object.keys(branches).find((b) => b !== name && branches[b] === from);
+    if (!source) return;
+    for (const key of Object.keys(files)) {
+      if (!key.startsWith(`${source}:`)) continue;
+      const to = `${name}:${key.slice(source.length + 1)}`;
+      files[to] = files[key]!;
+      shas[to] = shaOf(key);
+    }
+  };
   const issues = { ...(opts.issues ?? {}) };
   const pulls = { ...(opts.pulls ?? {}) };
+  const pullGet500: { left?: number } = { left: opts.pullGet500 };
+  /** Comments by `owner/repo/number` (an issue or a pull: Door43 keeps both the same way). */
+  const comments: Record<string, string[]> = {};
   const calls: Call[] = [];
 
   const fetchMock = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -112,6 +160,14 @@ function installFakeDcs(opts: {
     const rest = repoMatch[3] || "";
 
     if (owner === "unfoldingWord") return notFound();
+
+    const commentMatch = rest.match(/^\/issues\/(\d+)\/comments$/);
+    if (commentMatch && method === "POST") {
+      const key = `${owner}/${repo}/${commentMatch[1]}`;
+      const body = String((JSON.parse(String(init?.body || "{}")) as { body?: string }).body ?? "");
+      (comments[key] ??= []).push(body);
+      return json({ id: Object.values(comments).flat().length, body }, 201);
+    }
 
     const issueMatch = rest.match(/^\/issues\/(\d+)$/);
     if (issueMatch) {
@@ -142,10 +198,43 @@ function installFakeDcs(opts: {
       }
     }
 
+    if (rest === "/pulls" && method === "GET") {
+      if (opts.pullList500) return json({ message: "internal error" }, 500);
+      const state = parsed.url.searchParams.get("state") || "open";
+      const limit = Math.min(Number(parsed.url.searchParams.get("limit") || "30"), opts.pageCap ?? Infinity);
+      const page = Number(parsed.url.searchParams.get("page") || "1");
+      const rows = Object.entries(pulls)
+        .filter(([key, row]) => key.startsWith(`${owner}/${repo}/`) && (state === "all" || row.state === state))
+        .map(([, row]) => row);
+      return json(rows.slice((page - 1) * limit, page * limit));
+    }
+    if (rest === "/pulls" && method === "POST") {
+      const body = JSON.parse(String(init?.body || "{}")) as { head: string; base: string; title?: string };
+      const open = Object.entries(pulls).some(
+        ([key, row]) => key.startsWith(`${owner}/${repo}/`) && row.state === "open" && row.head?.ref === body.head && row.base?.ref === body.base,
+      );
+      if (open || opts.pullPost409) return json({ message: "pull request already exists for these targets" }, 409);
+      const number = Object.keys(pulls).filter((key) => key.startsWith(`${owner}/${repo}/`)).length + 100;
+      const pull: FakePull = {
+        number,
+        state: "open",
+        title: body.title,
+        html_url: `https://qa.door43.org/${owner}/${repo}/pulls/${number}`,
+        head: { ref: body.head },
+        base: { ref: body.base },
+      };
+      pulls[`${owner}/${repo}/${number}`] = pull;
+      return json(pull, 201);
+    }
+
     const pullIdMatch = rest.match(/^\/pulls\/(\d+)$/);
     if (pullIdMatch) {
       const key = `${owner}/${repo}/${pullIdMatch[1]}`;
       if (method === "GET") {
+        if ((pullGet500.left ?? 0) > 0) {
+          pullGet500.left! -= 1;
+          return json({ message: "internal error" }, 500);
+        }
         const pull = pulls[key];
         if (!pull) return notFound();
         return json(pull);
@@ -163,6 +252,7 @@ function installFakeDcs(opts: {
     if (pullPairMatch && method === "GET") {
       const base = decodeURIComponent(pullPairMatch[1]);
       const head = decodeURIComponent(pullPairMatch[2]);
+      if (opts.pairRouteMissesSlashes && (base.includes("/") || head.includes("/"))) return notFound();
       const found = Object.values(pulls).find(
         (row) => row.base?.ref === base && row.head?.ref === head,
       );
@@ -225,6 +315,7 @@ function installFakeDcs(opts: {
         }
         branches[name] = sha;
         rows.add(name);
+        copyFiles(name, from);
         return json({ name, commit: { id: sha } }, 201);
       }
     }
@@ -272,6 +363,7 @@ function installFakeDcs(opts: {
           }
         }
         branches[name] = sha;
+        copyFiles(name, sha);
         return json({ ref: `refs/heads/${name}`, object: { sha } }, 201);
       }
       const name = decodeURIComponent((refMatch[1] || "").split("/").map((part) => decodeURIComponent(part)).join("/"));
@@ -301,7 +393,7 @@ function installFakeDcs(opts: {
         return json({
           name: filepath,
           path: filepath,
-          sha: `sha-${key}`,
+          sha: shaOf(key),
           size: files[key].length,
           content: Buffer.from(files[key], "utf8").toString("base64"),
           encoding: "base64",
@@ -313,8 +405,11 @@ function installFakeDcs(opts: {
           branch?: string;
           new_branch?: string;
           content?: string;
+          sha?: string;
         };
         const dest = body.new_branch || body.branch || ref;
+        call.ref = dest;
+        call.sha = body.sha;
         if (ghosts.has(dest) || (body.branch && ghosts.has(body.branch))) return notFound();
         if (body.branch && !body.new_branch && !branches[body.branch] && body.branch !== dest) {
           return notFound();
@@ -329,12 +424,18 @@ function installFakeDcs(opts: {
           rows.add(body.new_branch);
         }
         const text = body.content ? Buffer.from(body.content, "base64").toString("utf8") : "";
-        files[`${dest}:${filepath}`] = text;
+        const key = `${dest}:${filepath}`;
+        if (opts.gitLike && !body.new_branch) {
+          if (body.sha && (files[key] == null || body.sha !== shaOf(key))) return json({ message: "sha does not match" }, 409);
+          if (!body.sha && files[key] != null) return json({ message: "repository file already exists" }, 422);
+        }
+        files[key] = text;
+        if (opts.gitLike) shas[key] = `sha-${key}#${++writes}`;
         return json({
           content: {
             name: filepath,
             path: filepath,
-            sha: `sha-${dest}:${filepath}`,
+            sha: shaOf(key),
             size: text.length,
             type: "file",
           },
@@ -355,6 +456,7 @@ function installFakeDcs(opts: {
     files,
     issues,
     pulls,
+    comments,
     restore() {
       // tsx process ends after the script
     },
@@ -1422,6 +1524,368 @@ const writes = (calls: Call[]) => calls.filter((c) => (c.method === "POST" || c.
   const fake = installFakeDcs({ branches: { master: "abc123master", "borrador/neh/tpl": "trunksha" }, files: { "borrador/neh/tpl:16-NEH.usfm": PUBLISHED } });
   const result = await ensureBookUsfm(book);
   assert(result.usfm === PUBLISHED && writes(fake.calls) === 0, "the source is not on this Door43: opened as it is");
+}
+
+// ── The helps editor saves on the person's own draft (entrega 8) ──
+
+const TN_HEAD = ["Reference", "ID", "Tags", "SupportReference", "Quote", "Occurrence", "Note"].join("\t");
+const tnRow = (...cells: string[]) => cells.join("\t");
+const tnFile = (one: string, two: string) => [TN_HEAD, tnRow("1:1", "abc1", "", "", "Quote", "1", one), tnRow("2:1", "xy9z", "", "", "Otra", "1", two), ""].join("\n");
+const helpsNoteOf = (text: string, id: string) => parseTsvTable(text).rows.find((row) => row.ID === id)?.Note;
+const helpsMain = tnFile("Note in English one", "Note in English two");
+const helpsTrunkText = tnFile("Note in English one", "Nota del grupo dos");
+const helpsTrunk = bookBranchName("NEH", "notas");
+const helpsWork = portionPrBranchName({ book: "NEH", username: "ana", taskId: "notas", issueNumber: 41 });
+/** The notes of NEH 1:1, the passage Ana translates: the rows of chapter 1. */
+const helpsPassage = (text: string) => tsvRowsToDraftItems("notas", "tn_NEH.tsv", parseTsvTable(text).rows.filter((row) => row.Reference.startsWith("1:")));
+
+/** Ana saves «Nota de ana» on the note of NEH 1:1, with what her editor read of the file. */
+function saveAnasNote(files: Record<string, HelpsFile>) {
+  const items = helpsPassage(files["tn_NEH.tsv"]?.text ?? helpsMain).map((item) => ({ ...item, text: "Nota de ana" }));
+  return saveOwnHelps({
+    session,
+    target: { owner: "es-419_gl", repo: "es-419_tn", kind: "tsv", filepath: "tn_NEH.tsv", resource: "notas" },
+    task: { book: "NEH", resource: "notas", taskId: "notas", phaseSlug: "", username: "ana", issueNumber: 41 },
+    items,
+    files,
+    branch: helpsWork,
+    message: () => "TAS: NEH 1:1 (notas) · #41",
+    passage: helpsPassage,
+  });
+}
+const putsOf = (calls: Call[]) => calls.filter((c) => (c.method === "PUT" || c.method === "POST") && c.path.endsWith("/contents/tn_NEH.tsv"));
+
+{
+  // Caso 2 del PR #48, en las ayudas: Ana's branch is listed with no git ref. Her editor read it before it was lost.
+  const fake = installFakeDcs({
+    branches: { master: "abc123master", [helpsTrunk]: "trunksha" },
+    files: { "master:tn_NEH.tsv": helpsMain, [`${helpsTrunk}:tn_NEH.tsv`]: helpsTrunkText },
+    listedGone: [helpsWork],
+    gitLike: true,
+  });
+  let saved: Awaited<ReturnType<typeof saveAnasNote>> | undefined;
+  let failure: unknown;
+  try {
+    saved = await saveAnasNote({ "tn_NEH.tsv": { text: helpsTrunkText, sha: "sha-before-it-was-lost", ref: helpsWork } });
+  } catch (err) {
+    failure = err;
+  }
+  assert(!failure, `un guardado de ayudas sobre una rama listada sin commit la rehace y no borra nada: ${failure}`);
+  assert(saved!.restored === true, "the editor is told the branch was made again (restored)");
+  assert(fake.branches[helpsWork] === "trunksha", "the branch is made again at the group's draft");
+  assert(!fake.calls.some((c) => c.method === "DELETE"), "nothing is deleted");
+  assert(helpsNoteOf(fake.files[`${helpsWork}:tn_NEH.tsv`] ?? "", "abc1") === "Nota de ana", "Ana's note is written there");
+  assert(putsOf(fake.calls)[0]?.sha === `sha-${helpsTrunk}:tn_NEH.tsv`, "with the sha of the file in the group's draft, where the branch was made from");
+}
+
+{
+  // Ana's branch was deleted altogether while her editor was open (seen on the mock): it is cut again, and that is
+  // the same loss as a branch made again. Her note goes over what the new branch has, not into a conflict.
+  const fake = installFakeDcs({
+    branches: { master: "abc123master", [helpsTrunk]: "trunksha" },
+    files: { "master:tn_NEH.tsv": helpsMain, [`${helpsTrunk}:tn_NEH.tsv`]: helpsTrunkText },
+    gitLike: true,
+  });
+  const saved = await saveAnasNote({ "tn_NEH.tsv": { text: tnFile("Lo que ana guardó antes", "Nota del grupo dos"), sha: "sha-gone", ref: helpsWork } });
+  assert(saved.restored === true, "una rama borrada del todo con el editor abierto se trata como rehecha");
+  assert(helpsNoteOf(fake.files[`${helpsWork}:tn_NEH.tsv`]!, "abc1") === "Nota de ana", "Ana's note is written on the new branch");
+}
+
+{
+  // A healthy branch: written with the sha the editor read there, and nothing is made again.
+  const fake = installFakeDcs({
+    branches: { master: "abc123master", [helpsTrunk]: "trunksha", [helpsWork]: "worksha" },
+    files: { "master:tn_NEH.tsv": helpsMain, [`${helpsTrunk}:tn_NEH.tsv`]: helpsTrunkText, [`${helpsWork}:tn_NEH.tsv`]: helpsTrunkText },
+    gitLike: true,
+  });
+  const saved = await saveAnasNote({ "tn_NEH.tsv": { text: helpsTrunkText, sha: `sha-${helpsWork}:tn_NEH.tsv`, ref: helpsWork } });
+  assert(!saved.restored, "un guardado de ayudas sobre una rama sana no la rehace");
+  assert(fake.branches[helpsWork] === "worksha", "the branch does not move");
+  assert(putsOf(fake.calls).length === 1 && putsOf(fake.calls)[0]!.sha === `sha-${helpsWork}:tn_NEH.tsv`, "one write, with the sha read on the branch");
+  assert(helpsNoteOf(fake.files[`${helpsWork}:tn_NEH.tsv`]!, "abc1") === "Nota de ana", "Ana's note is written");
+}
+
+{
+  // Ana has no branch yet: her editor read the main branch (no sha). The group already translated a note of
+  // another passage in its draft, where her branch is cut from.
+  const fake = installFakeDcs({
+    branches: { master: "abc123master", [helpsTrunk]: "trunksha" },
+    files: { "master:tn_NEH.tsv": helpsMain, [`${helpsTrunk}:tn_NEH.tsv`]: helpsTrunkText },
+    gitLike: true,
+  });
+  await saveAnasNote({ "tn_NEH.tsv": { text: helpsMain } });
+  const written = fake.files[`${helpsWork}:tn_NEH.tsv`] ?? "";
+  assert(helpsNoteOf(written, "abc1") === "Nota de ana", "Ana's note is written on her new branch");
+  assert(
+    helpsNoteOf(written, "xy9z") === "Nota del grupo dos",
+    `un guardado de notas de quien aún no tiene rama no pisa las filas de otro pasaje que el grupo cambió (got «${helpsNoteOf(written, "xy9z")}»)`,
+  );
+}
+
+{
+  // The sha the editor has is old (somebody wrote a row of another passage on Ana's branch since): refused once,
+  // read again on the branch, and written over what is there, keeping that row.
+  const theirs = tnFile("Note in English one", "Escrita desde otra pantalla");
+  const fake = installFakeDcs({
+    branches: { master: "abc123master", [helpsTrunk]: "trunksha", [helpsWork]: "worksha" },
+    files: { [`${helpsTrunk}:tn_NEH.tsv`]: helpsTrunkText, [`${helpsWork}:tn_NEH.tsv`]: theirs },
+    gitLike: true,
+  });
+  await saveAnasNote({ "tn_NEH.tsv": { text: helpsTrunkText, sha: "sha-old", ref: helpsWork } });
+  const written = fake.files[`${helpsWork}:tn_NEH.tsv`]!;
+  assert(putsOf(fake.calls).length === 2, "un sha rechazado se lee de nuevo una sola vez");
+  assert(helpsNoteOf(written, "abc1") === "Nota de ana" && helpsNoteOf(written, "xy9z") === "Escrita desde otra pantalla", "and the other passage's row stays");
+}
+
+{
+  // The rows of Ana's passage on her branch say something else than what her editor read: nothing is written.
+  const fake = installFakeDcs({
+    branches: { master: "abc123master", [helpsTrunk]: "trunksha", [helpsWork]: "worksha" },
+    files: { [`${helpsTrunk}:tn_NEH.tsv`]: helpsTrunkText, [`${helpsWork}:tn_NEH.tsv`]: tnFile("Otra versión de ana", "Nota del grupo dos") },
+    gitLike: true,
+  });
+  let failure: unknown;
+  await saveAnasNote({ "tn_NEH.tsv": { text: helpsMain } }).catch((err) => (failure = err));
+  assert(failure instanceof HelpsConflictError, `el pasaje cambió en la rama: es un conflicto (got ${failure})`);
+  assert(putsOf(fake.calls).length === 0, "and nothing is written");
+  assert(helpsNoteOf(fake.files[`${helpsWork}:tn_NEH.tsv`]!, "abc1") === "Otra versión de ana", "what was there stays");
+}
+
+// The editor of the text (#90): the sha it holds is old, as after a save from another tab.
+const textWork = portionPrBranchName({ book: "NEH", username: "ana", taskId: "tpl-draft", issueNumber: 41 });
+const textTrunk = "\\id NEH\n\\c 1\n\\v 1\n";
+const textLoaded = "\\id NEH\n\\c 1\n\\v 1 Lo que ana guardó\n";
+const saveAnasText = (loaded: string) =>
+  saveOwnText({
+    session,
+    owner: "es-419_gl",
+    repo: "es-419_glt",
+    filepath: "16-NEH.usfm",
+    content: "\\id NEH\n\\c 1\n\\v 1 Lo que ana escribe ahora\n",
+    message: "TAS: NEH 1:1",
+    branch: textWork,
+    sha: "sha-old",
+    book: "NEH",
+    resource: "tpl",
+    taskId: "tpl-draft",
+    username: "ana",
+    issueNumber: 41,
+    loaded,
+  });
+const textPuts = (calls: Call[]) => calls.filter((c) => (c.method === "PUT" || c.method === "POST") && c.path.endsWith("/contents/16-NEH.usfm"));
+
+{
+  // Her branch still has the text her editor loaded: only the sha was wrong. Read again there, and saved once.
+  const fake = installFakeDcs({
+    branches: { master: "abc123master", "borrador/neh/tpl-draft": "trunksha", [textWork]: "worksha" },
+    files: { "borrador/neh/tpl-draft:16-NEH.usfm": textTrunk, [`${textWork}:16-NEH.usfm`]: textLoaded },
+    gitLike: true,
+  });
+  let failure: unknown;
+  const saved = await saveAnasText(textLoaded).catch((err) => {
+    failure = err;
+    return undefined;
+  });
+  assert(!failure, `texto: un sha viejo sobre el mismo texto se guarda con el sha leído en la rama, sin conflicto (got ${failure})`);
+  assert(fake.files[`${textWork}:16-NEH.usfm`]?.includes("Lo que ana escribe ahora"), "texto: lo escrito llega a la rama");
+  assert(textPuts(fake.calls).length === 2, "texto: el sha rechazado se lee de nuevo una sola vez");
+  assert(saved?.sha === `sha-${textWork}:16-NEH.usfm#1`, "texto: el editor se queda con el sha que dejó el guardado");
+}
+
+{
+  // Somebody else wrote her branch since it was loaded: a real conflict, said, and nothing written over it.
+  const fake = installFakeDcs({
+    branches: { master: "abc123master", "borrador/neh/tpl-draft": "trunksha", [textWork]: "worksha" },
+    files: { "borrador/neh/tpl-draft:16-NEH.usfm": textTrunk, [`${textWork}:16-NEH.usfm`]: "\\id NEH\n\\c 1\n\\v 1 Escrito desde otra pantalla\n" },
+    gitLike: true,
+  });
+  let failure: unknown;
+  await saveAnasText(textLoaded).catch((err) => (failure = err));
+  assert(writeRefusedStatus(failure) === 409, `texto: otro texto en la rama es un conflicto (got ${failure})`);
+  assert(textPuts(fake.calls).length === 1, "texto: y no se intenta otra vez");
+  assert(fake.files[`${textWork}:16-NEH.usfm`]!.includes("Escrito desde otra pantalla"), "texto: lo que había se queda");
+}
+
+// #86: Nehemías 1:10–11 TPS. Elisha's review is PR 32 (`trabajo/neh/tps/elisha/1637`); the reviewer, abelper8, opened
+// her task, and the marker that leads to the comments was taken off the issue.
+const elishaWork = portionPrBranchName({ book: "NEH", username: "Elisha", taskId: "tps", issueNumber: 1637 });
+const reviewerWork = portionPrBranchName({ book: "NEH", username: "abelper8", taskId: "tps", issueNumber: 1637 });
+const elishaMarker: PortionPrMarker = {
+  schema: "gateway-portion-pr-1",
+  owner: "es-419_gl",
+  repo: "es-419_gst",
+  number: 32,
+  htmlUrl: "https://qa.door43.org/es-419_gl/es-419_gst/pulls/32",
+  head: elishaWork,
+  base: "borrador/neh/tps",
+  issueNumber: 1637,
+};
+const elishaPull: FakePull = {
+  number: 32,
+  state: "open",
+  html_url: elishaMarker.htmlUrl,
+  head: { ref: elishaWork },
+  base: { ref: "borrador/neh/tps" },
+};
+const issue1637 = (body: string) => ({
+  id: 1637,
+  number: 1637,
+  title: "NEH 1:10–11 · TPS",
+  body,
+  state: "open",
+  html_url: "https://qa.door43.org/es-419_gl/taller/issues/1637",
+});
+const elishaFake = (extra: Partial<Parameters<typeof installFakeDcs>[0]> = {}) =>
+  installFakeDcs({
+    branches: { master: "m", "borrador/neh/tps": "trunk", [elishaWork]: "elisha" },
+    files: {},
+    issues: { "es-419_gl/taller/1637": { number: 1637, body: upsertPortionPrInBody("Texto", elishaMarker) } },
+    pulls: { "es-419_gl/es-419_gst/32": { ...elishaPull } },
+    pairRouteMissesSlashes: true,
+    ...extra,
+  });
+
+{
+  // The reviewer opens Elisha's task in the editor: the editor names the branch after whoever opens it.
+  const fake = elishaFake();
+  const visible = await resolveVisiblePortionPr({
+    session: { ...session, username: "abelper8" },
+    pmOrg: "es-419_gl",
+    issue: issue1637(fake.issues["es-419_gl/taller/1637"].body),
+    workBranch: reviewerWork,
+    username: "abelper8",
+    book: "NEH",
+    taskId: "tps",
+  });
+  assert(!visible.dropped, "#86: el PR de la autora no se da por perdido cuando otra persona abre su tarea");
+  assert(!visible.marker, "#86: tampoco se le da al editor de quien no es la autora (leería y escribiría su rama)");
+  assert(
+    parsePortionPrMarker(fake.issues["es-419_gl/taller/1637"].body)?.number === 32,
+    "#86: la marca sigue en la incidencia",
+  );
+  assert(!fake.calls.some((c) => c.method === "PATCH"), "#86: la incidencia no se toca");
+}
+
+{
+  // A passing error reading the pull is not a pull that is gone.
+  const fake = elishaFake({ pullGet500: 1 });
+  const visible = await resolveVisiblePortionPr({
+    session: { ...session, username: "Elisha" },
+    pmOrg: "es-419_gl",
+    issue: issue1637(fake.issues["es-419_gl/taller/1637"].body),
+    workBranch: elishaWork,
+    username: "Elisha",
+    book: "NEH",
+    taskId: "tps",
+  });
+  assert(!visible.dropped && visible.marker?.number === 32, "#86: un error pasajero al leer el PR deja la marca");
+  assert(parsePortionPrMarker(fake.issues["es-419_gl/taller/1637"].body), "#86: y la incidencia la conserva");
+}
+
+{
+  // The marker was already lost: the open pull is found by its branches although Door43's own route misses it.
+  const fake = elishaFake();
+  const found = await getPullByBranches(cfg, "es-419_gl", "es-419_gst", "borrador/neh/tps", elishaWork, session.token);
+  assert(found?.number === 32, `#86: el PR abierto se encuentra por sus ramas aunque lleven «/» (got ${found?.number})`);
+  const none = await getPullByBranches(cfg, "es-419_gl", "es-419_gst", "borrador/neh/tps", reviewerWork, session.token);
+  assert(none === null, "#86: otra rama no tiene PR");
+  void fake;
+}
+
+{
+  // Opening the review again when it is open: the open one is given back instead of failing with a 409.
+  const fake = elishaFake();
+  const opened = await createOrFindPull(cfg, "es-419_gl", "es-419_gst", {
+    title: "NEH 1:10–11 · TPS (#1637)",
+    head: elishaWork,
+    base: "borrador/neh/tps",
+    token: session.token,
+  });
+  assert(opened.pull.number === 32 && !opened.created, "#86: con un PR abierto, «Terminé» se queda con él en vez de fallar con 409");
+  assert(Object.keys(fake.pulls).length === 1, "#86: no se abre un segundo PR");
+  fake.branches[reviewerWork] = "reviewer";
+  const fresh = await createOrFindPull(cfg, "es-419_gl", "es-419_gst", {
+    title: "otro",
+    head: reviewerWork,
+    base: "borrador/neh/tps",
+    token: session.token,
+  });
+  assert(fresh.created && fresh.pull.number !== 32, "#86: sin PR abierto, se abre uno");
+}
+
+{
+  // A 409 that is not about an open pull between those branches is not hidden.
+  installFakeDcs({ branches: { master: "m" }, files: {}, pulls: {}, pullPost409: true });
+  const refused = await createOrFindPull(cfg, "es-419_gl", "es-419_gst", {
+    title: "x",
+    head: elishaWork,
+    base: "borrador/neh/tps",
+    token: session.token,
+  }).catch((err) => err);
+  assert(refused instanceof Error && /409/.test(String(refused.message) + String((refused as { status?: number }).status)), `#86: un 409 sin PR abierto que lo explique sigue siendo un error (got ${refused})`);
+}
+
+{
+  // The list of pulls cannot be read: no pull, as before, instead of a failure where the lookup used to say none.
+  installFakeDcs({ branches: { master: "m" }, files: {}, pulls: {}, pairRouteMissesSlashes: true, pullList500: true });
+  const none = await getPullByBranches(cfg, "es-419_gl", "es-419_gst", "borrador/neh/tps", elishaWork, session.token);
+  assert(none === null, "#86: si la lista de PR no se puede leer, la búsqueda dice «ninguno», como antes");
+  const strict = await getPullByBranches(cfg, "es-419_gl", "es-419_gst", "borrador/neh/tps", elishaWork, session.token, { strict: true }).then(
+    () => "answered",
+    () => "threw",
+  );
+  assert(strict === "threw", "#102: con strict, una lista que no se puede leer no pasa por «ninguno»: avisa");
+}
+
+{
+  // #102: Elisha's subtarea was given to abelper8, whose review is PR 40. Elisha's PR 32 would stay open with nobody
+  // to deliver it: it is closed with a line that says where the work went, and her branch stays.
+  const fake = elishaFake();
+  const now: PortionPrMarker = { ...elishaMarker, number: 40, htmlUrl: "https://qa.door43.org/es-419_gl/es-419_gst/pulls/40", head: reviewerWork };
+  await retireEarlierPull(session, elishaMarker, now, "abelper8");
+  assert(fake.pulls["es-419_gl/es-419_gst/32"]!.state === "closed", "#102: el PR anterior se cierra");
+  const said = fake.comments["es-419_gl/es-419_gst/32"] ?? [];
+  assert(said.length === 1 && said[0]!.includes("@abelper8") && said[0]!.includes(now.htmlUrl!) && said[0]!.includes(elishaWork), `#102: con un comentario que dice a quién pasó, dónde sigue y qué rama se queda (got ${said})`);
+  assert(fake.branches[elishaWork] === "elisha" && !fake.calls.some((c) => c.method === "DELETE"), "#102: la rama de Elisha no se borra");
+}
+
+{
+  // #102: the same review, or one that is no longer open, is left as it is.
+  const fake = elishaFake();
+  await retireEarlierPull(session, elishaMarker, elishaMarker, "Elisha");
+  fake.pulls["es-419_gl/es-419_gst/32"]!.state = "closed";
+  await retireEarlierPull(session, elishaMarker, { ...elishaMarker, number: 40 }, "abelper8");
+  assert(!fake.comments["es-419_gl/es-419_gst/32"] && !fake.calls.some((c) => c.method === "PATCH"), "#102: un PR que es el mismo o que ya no está abierto no se toca");
+  fake.pulls["es-419_gl/es-419_gst/32"] = { ...elishaPull, merged: true } as FakePull;
+  await retireEarlierPull(session, elishaMarker, { ...elishaMarker, number: 40 }, "abelper8");
+  assert(!fake.comments["es-419_gl/es-419_gst/32"] && !fake.calls.some((c) => c.method === "PATCH"), "#102: ni uno ya fusionado");
+}
+
+{
+  // #102: a pull that cannot be read is not closed blindly, and the new review goes on.
+  const fake = elishaFake({ pullGet500: 5 });
+  await retireEarlierPull(session, elishaMarker, { ...elishaMarker, number: 40 }, "abelper8");
+  assert(fake.pulls["es-419_gl/es-419_gst/32"]!.state === "open" && !fake.comments["es-419_gl/es-419_gst/32"], "#102: si no se puede leer el PR anterior, no se toca y no falla");
+}
+
+{
+  // Many open pulls: the one sought may be on a later page.
+  const many: Record<string, FakePull> = {};
+  for (let n = 1; n <= 60; n++) {
+    many[`es-419_gl/es-419_gst/${n}`] = {
+      number: n,
+      state: "open",
+      html_url: `https://qa.door43.org/es-419_gl/es-419_gst/pulls/${n}`,
+      head: { ref: n === 58 ? elishaWork : `trabajo/neh/tps/otra/${n}` },
+      base: { ref: "borrador/neh/tps" },
+    };
+  }
+  installFakeDcs({ branches: { master: "m" }, files: {}, pulls: many, pairRouteMissesSlashes: true });
+  const found = await findOpenPullBetween(cfg, "es-419_gl", "es-419_gst", "borrador/neh/tps", elishaWork, session.token);
+  assert(found?.number === 58, `#86: el PR se encuentra en la segunda página (got ${found?.number})`);
+  installFakeDcs({ branches: { master: "m" }, files: {}, pulls: many, pairRouteMissesSlashes: true, pageCap: 30 });
+  const capped = await findOpenPullBetween(cfg, "es-419_gl", "es-419_gst", "borrador/neh/tps", elishaWork, session.token);
+  assert(capped?.number === 58, `#86: también cuando Door43 da menos filas por página de las pedidas (got ${capped?.number})`);
 }
 
 console.log("verify-book-bootstrap: ok");

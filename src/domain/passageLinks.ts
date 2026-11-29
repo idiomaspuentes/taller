@@ -76,9 +76,15 @@ function linkedList(sourceMd: string, draftMd: string): string | null {
   if (!links.length || links.some((link) => !link.text)) return null;
   // Without its links the source is its lead and what stands between them: «(See also: , , )».
   if (!/^\s*\(?[^:()[\]]{1,40}:[\s,;]*\)?\.?\s*$/.test(sourceMd.replace(LINK_RE, ""))) return null;
+  // Only a line, of a line's length, with no long run of spaces: on such a run this pattern backtracks for seconds,
+  // and it runs while the screen draws. Anything else takes the ordinary way below, as written.
+  if (draftMd.trim().includes("\n") || draftMd.length > 400 || /\s{8}/.test(draftMd)) return null;
   const said = /^(\s*\(?[^:()[\]]{1,40}:\s*)([^()[\]]*?)(\s*\)?\.?\s*)$/.exec(draftMd);
   if (!said) return null;
   let names = said[2]!.split(/\s*[,;]\s*/).map((name) => name.trim()).filter(Boolean);
+  // Its lead and no name yet («(Sugerencias de traducción:»): nothing to link. With one link this read a last name
+  // that is not there, and the screen went blank each time the piece was opened (Heshbon, NEH, 27-11).
+  if (!names.length) return null;
   // «orar, clamar y llamar»: the last two are joined by a word, not a comma.
   if (names.length === links.length - 1) names = [...names.slice(0, -1), ...names[names.length - 1]!.split(/\s+(?:y|e|o|u|ou|and|or)\s+/)];
   if (names.length !== links.length) return null;
@@ -88,8 +94,27 @@ function linkedList(sourceMd: string, draftMd: string): string | null {
 /**
  * The translation of a piece with the links of its source: those it already has are left, those whose words it
  * shows are put back around those words, and the rest are returned as `missing`.
+ *
+ * It runs while a piece is drawn: whatever it cannot read, it leaves the text as it is rather than throw, which
+ * blanked the whole screen each time the piece was opened (Heshbon, NEH, 27-11).
  */
+const warned = new Set<string>();
+
 export function withSourceLinks(sourceMd: string, draftMd: string): { text: string; missing: SourceLink[] } {
+  try {
+    return linkTranslation(sourceMd, draftMd);
+  } catch (err) {
+    // Once a piece: it is read on every draw.
+    const key = `${sourceMd}\u0000${draftMd}`;
+    if (!warned.has(key)) {
+      warned.add(key);
+      console.warn("withSourceLinks: the piece is left as written", err, { sourceMd, draftMd });
+    }
+    return { text: draftMd, missing: [] };
+  }
+}
+
+function linkTranslation(sourceMd: string, draftMd: string): { text: string; missing: SourceLink[] } {
   if (!draftMd.trim()) return { text: draftMd, missing: [] };
   const listed = linkedList(sourceMd, draftMd);
   if (listed) return { text: listed, missing: [] };

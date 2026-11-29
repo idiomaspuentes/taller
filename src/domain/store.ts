@@ -440,6 +440,8 @@ export function normalizeCardWords(raw: unknown): StepCardWords | undefined {
     const others = normalizeLocalized(item[many]);
     if (others) out[many] = others;
   }
+  const former = Array.isArray(item.former) ? [...new Set(item.former.map((old) => String(old ?? "").trim()).filter(Boolean))] : [];
+  if (former.length && Object.keys(out).length) out.former = former;
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -582,6 +584,7 @@ export function normalizeTaskSteps(raw: unknown): TaskStep[] {
       checks: normalizeChecks(item.checks),
       scope,
       ...(item.decisionRule === "unanimous" || item.decisionRule === "majority" ? { decisionRule: item.decisionRule } : {}),
+      ...(item.decisionsInside === true ? { decisionsInside: true as const } : {}),
       description: String(item.description ?? "").trim() || undefined,
       descriptions: normalizeLocalized(item.descriptions),
       ...(String(item.purpose ?? "").trim() ? { purpose: String(item.purpose).trim() } : {}),
@@ -600,6 +603,7 @@ export function normalizeTaskSteps(raw: unknown): TaskStep[] {
       excludePriorStepIds: excludePriorStepIds?.length ? excludePriorStepIds : undefined,
       excludeIssueAssignee,
       includeAuthorInApproval: includeAuthorInApproval || undefined,
+      ...(includeAuthorInApproval && item.reviewerHandsIn === true ? { reviewerHandsIn: true as const } : {}),
     });
   }
   return steps;

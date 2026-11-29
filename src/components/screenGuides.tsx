@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { GuideStep } from "../domain/guide";
 import { GuideScreen } from "../guide";
-import { useT } from "../i18n/messages";
+import { useT, type MessageKey } from "../i18n/messages";
 import { useUiLanguage } from "../i18n/language";
 import { appName } from "../brand";
 import { canPromptInstall, isInstalled, onInstallChange, promptInstall } from "../installPrompt";
@@ -91,13 +91,73 @@ export function EditorGuide({ ready }: { ready: boolean }) {
   return <GuideScreen steps={steps} ready={ready} />;
 }
 
-/** The review of a draft: read what changed, comment where something is not right, and the button at the foot. */
-export function ReviewGuide({ ready, watch }: { ready: boolean; watch: string }) {
+/** Fills the names of the buttons a guide's sentence speaks of, so they read as the screen says them. */
+function useFill() {
   const t = useT();
+  return (key: MessageKey, values: Record<string, string>) => Object.entries(values).reduce((text, [name, value]) => text.split(`{${name}}`).join(value), t(key));
+}
+
+/**
+ * «Estudiar»: where the reading is, the button at the foot that marks a part read and goes on (a step to do, not to
+ * touch: the part is read first, so the screen is not held), and, once all are
+ * read, the same place to finish. The last step waits for its button: it is shown when there is nothing left to read
+ * (`watch` says what the foot offers now).
+ */
+export function StudyGuide({ ready, watch }: { ready: boolean; watch: string }) {
+  const t = useT();
+  const fill = useFill();
   const steps: GuideStep[] = [
-    { id: "item", seenKey: "review:item", target: "rv-item", text: t("guide.reviewItem") },
-    { id: "comment", seenKey: "review:comment", target: "rv-comment", text: t("guide.reviewComment") },
-    { id: "foot", seenKey: "review:foot", target: "rv-foot", text: t("guide.reviewFoot") },
+    { id: "body", seenKey: "study:body", target: "fam-body", text: t("guide.studyBody") },
+    { id: "next", seenKey: "study:next", target: "study-next", kind: "do", until: ["study:read"], text: fill("guide.studyNext", { button: t("fa.readNext") }) },
+    { id: "finish", seenKey: "study:finish", target: "study-finish", text: fill("guide.studyFinish", { button: t("fa.finish") }) },
+  ];
+  return <GuideScreen steps={steps} ready={ready} watch={watch} />;
+}
+
+/**
+ * The editor of notes and questions: a piece to open (when none is), the phrase of the source, the box under it (the
+ * guide waits for something to be written), the way on to the next piece (it waits for it to be touched), and
+ * «Terminé». The steps about the open piece wait for it (`flow`): with none open when the guide starts, they come once
+ * the person opens one, before «Terminé».
+ */
+export function HelpsGuide({ ready, watch, open }: { ready: boolean; watch: string; open: boolean }) {
+  const t = useT();
+  const fill = useFill();
+  const steps: GuideStep[] = [
+    { id: "piece", seenKey: "helps:piece", target: "ab-piece", kind: "tap", when: !open, done: open, text: t("guide.helpsPiece") },
+    { id: "source", seenKey: "helps:source", target: "he-source", flow: true, text: t("guide.helpsSource") },
+    { id: "box", seenKey: "helps:box", target: "he-box", flow: true, kind: "do", until: ["he:wrote"], text: t("guide.helpsBox") },
+    { id: "next", seenKey: "helps:next", target: "ab-next", flow: true, kind: "tap", until: ["he:next"], text: fill("guide.helpsNext", { done: t("ab.done") }) },
+    { id: "finish", seenKey: "helps:finish", target: "he-finish", text: fill("guide.helpsFinish", { button: t("se.finish") }) },
+  ];
+  return <GuideScreen steps={steps} ready={ready} watch={watch} />;
+}
+
+/**
+ * The group reading, as the review: touch a verse to open it (the guide waits for it), «No del todo…» inside it, and
+ * the button at the end of the passage. The button is only pointed at: the guide does not ask for an agreement on a
+ * text the person has not read yet. The keys are new, so whoever saw the guide of the three buttons sees this one.
+ */
+export function ReadingGuide({ ready, watch, open }: { ready: boolean; watch: string; open: boolean }) {
+  const t = useT();
+  const fill = useFill();
+  const steps: GuideStep[] = [
+    { id: "piece", seenKey: "reading:piece", target: "gr-piece", kind: "tap", when: !open, done: open, text: t("guide.readingPiece") },
+    { id: "notQuite", seenKey: "reading:notQuite", target: "gr-notquite", flow: true, text: fill("guide.readingNotQuite", { button: t("gr.notQuite") }) },
+    { id: "passage", seenKey: "reading:passage", target: "gr-passage", text: fill("guide.readingPassage", { button: t("gr.iAgreePassage") }) },
+  ];
+  return <GuideScreen steps={steps} ready={ready} watch={watch} />;
+}
+
+/** The review of a draft: touch a piece to open it, «Comentar» inside it, and the button at the foot. */
+export function ReviewGuide({ ready, watch, open, mine }: { ready: boolean; watch: string; open: boolean; mine: boolean }) {
+  const t = useT();
+  const fill = useFill();
+  const steps: GuideStep[] = [
+    // «Comentar» lives inside an open piece: the guide first has a piece touched, and waits for it.
+    { id: "item", seenKey: "review:item", target: "rv-item", kind: "tap", when: !open, done: open, text: t("guide.reviewItem") },
+    { id: "comment", seenKey: "review:comment", target: "rv-comment", flow: true, text: fill(mine ? "guide.reviewCommentMine" : "guide.reviewComment", { button: t(mine ? "rv.reply" : "rv.notQuite") }) },
+    { id: "foot", seenKey: "review:foot", target: "rv-foot", text: fill(mine ? "guide.reviewFootMine" : "guide.reviewFoot", { button: t(mine ? "rv.correct" : "rv.iAgree") }) },
   ];
   return <GuideScreen steps={steps} ready={ready} watch={watch} />;
 }

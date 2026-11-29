@@ -704,8 +704,8 @@ test("verse-conflict comments: Ana's thread plus Bob's with @bob only", () => {
   assert.deepEqual(mentionsIn(ana!.body), [], "no notification from the closer's thread");
   assert.deepEqual(mentionsIn(bob!.body), ["bob"], "only Bob is mentioned");
   assert.deepEqual(bob!.event.mentions, ["bob"]);
-  assert.match(bob!.event.summary, /^@bob: ana \(#41\) cerró NEH 1:10 y su versión reemplazó la tuya\.$/);
-  assert.equal(ana!.event.summary, "El versículo NEH 1:10 también lo escribió bob (#37). Quedó tu versión.");
+  assert.match(bob!.event.summary, /^@bob: ana \(#41\) cerró NEH 1:10 y su versión reemplazó la suya\.$/);
+  assert.equal(ana!.event.summary, "El versículo NEH 1:10 también lo escribió bob (#37). Quedó su versión.");
   for (const post of posts) {
     const visible = stripHtmlComments(post.body);
     assert.ok(!/<!--|tas:|[A-Za-z0-9_-]{32,}|archivo\//.test(visible), visible);
@@ -726,15 +726,15 @@ test("verse-conflict card parses back after reload; bad data is a system line", 
   assert.equal(data.texts.entrante, "Tus siervos -->", "raw normalized text kept in the marker");
   const resolved = resolveChatEvent(item.event!);
   assert.equal(resolved.render, "decision");
-  assert.equal(resolved.title, "El versículo NEH 1:10 también lo escribió @bob (#37). Quedó tu versión.");
+  assert.equal(resolved.title, "El versículo NEH 1:10 también lo escribió @bob (#37). Quedó su versión.");
   assert.deepEqual(resolved.panels.map((p) => [p.label, p.tag ?? ""]), [
-    ["Tu versión", "grupal"],
+    ["Su versión", "grupal"],
     ["Versión de @bob", ""],
   ]);
   const bobResolved = resolveChatEvent(parseChatEvent(bob!.body)!);
-  assert.equal(bobResolved.title, "@ana (#41) cerró NEH 1:10 y su versión reemplazó la tuya.");
+  assert.equal(bobResolved.title, "@ana (#41) cerró NEH 1:10 y su versión reemplazó la suya.");
   assert.deepEqual(bobResolved.panels.map((p) => [p.label, p.tag ?? ""]), [
-    ["Tu versión", ""],
+    ["Su versión", ""],
     ["Versión de @ana", "grupal"],
   ]);
   const broken = { ...item.event!, data: { side: "entrante" } };
@@ -745,7 +745,7 @@ test("verse-conflict card parses back after reload; bad data is a system line", 
 test("verse-conflict: unknown other author → card on the closer's thread only", () => {
   const posts = buildVerseConflictPosts({ ...conflictBase, others: [null] });
   assert.deepEqual(posts.map((p) => p.issue), [41]);
-  assert.equal(posts[0]!.event.summary, "El versículo NEH 1:10 también lo escribió otra subtarea. Quedó tu versión.");
+  assert.equal(posts[0]!.event.summary, "El versículo NEH 1:10 también lo escribió otra subtarea. Quedó su versión.");
   assert.equal(verseConflictData(posts[0]!.event)!.otherIssue, null);
   const panels = resolveChatEvent(posts[0]!.event).panels;
   assert.equal(panels[1]!.label, "Borrador grupal anterior");
@@ -893,10 +893,10 @@ test("decided card after «Usar la del otro»: badge, sentence and restore follo
     ["legacy", { ...posts[1]!.event, data: legacyData }],
   ] as const) {
     const bob = def.decided!(bobCard!.event, resolution)!;
-    assert.equal(bob.title, "En NEH 1:10 quedó tu versión.", label);
+    assert.equal(bob.title, "En NEH 1:10 quedó su versión.", label);
     assert.doesNotMatch(bob.title, /reemplazó/, label);
     assert.deepEqual(resolveChatEvent(bob.event).panels.map((p) => [p.label, p.tag ?? ""]), [
-      ["Tu versión", "grupal"],
+      ["Su versión", "grupal"],
       ["Versión de @ana", ""],
     ], label);
     assert.deepEqual(bob.options, [], `${label}: winner sees a decided card, no action`);
@@ -904,7 +904,7 @@ test("decided card after «Usar la del otro»: badge, sentence and restore follo
     const ana = def.decided!(anaCard!.event, resolution)!;
     assert.equal(ana.title, "En NEH 1:10 quedó la versión de @bob (#37).", label);
     assert.deepEqual(resolveChatEvent(ana.event).panels.map((p) => [p.label, p.tag ?? ""]), [
-      ["Tu versión", ""],
+      ["Su versión", ""],
       ["Versión de @bob", "grupal"],
     ], label);
     assert.deepEqual(ana.options, ["desplazado"], `${label}: only the loser may restore`);
@@ -990,7 +990,7 @@ const decisionBody = formatChatEvent({
   type: "verse-conflict",
   emitter: "tas",
   issue: 146,
-  summary: "@abelperez: abelper8 (#1) cerró NEH 1:10 y su versión reemplazó la tuya.",
+  summary: "@abelperez: abelper8 (#1) cerró NEH 1:10 y su versión reemplazó la suya.",
   decision: {
     id: "1:1:10-10:abc",
     options: [

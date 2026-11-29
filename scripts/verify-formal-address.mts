@@ -1,5 +1,6 @@
 /** The helps speak to the translator as «usted»: what says «tú» is found while it is written, and how it would read. */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { informalGroups, informalWords, toFormal } from "../src/domain/formalAddress";
 
 let passed = 0;
@@ -39,6 +40,17 @@ test("«revisa», «usa», «decide» tutean solo al empezar la frase: dichos de
   assert.deepEqual(words("* Decide una forma coherente de traducir estos nombres."), ["Decide→Decida"]);
 });
 
+test("«dices» y las otras formas comunes del presente y del subjuntivo de «tú» se ven (#76)", () => {
+  assert.equal(fixed("Como dices, gobernó 127 provincias."), "Como dice, gobernó 127 provincias.");
+  assert.equal(fixed("Si lo ves así, sigues la forma del texto."), "Si lo ve así, sigue la forma del texto.");
+  assert.equal(fixed("Cuando escribes o lees la nota, pones lo que das por entendido."), "Cuando escribe o lee la nota, pone lo que da por entendido.");
+  assert.equal(fixed("Si vas a cambiarlo, conoces el sentido y entiendes por qué."), "Si va a cambiarlo, conoce el sentido y entiende por qué.");
+  assert.equal(fixed("Es mejor que no lo escribas así y que sigas el original, aunque no lo entiendas."), "Es mejor que no lo escriba así y que siga el original, aunque no lo entienda.");
+  assert.equal(fixed("Cuando vayas a traducir, que no cambies el orden ni dejes fuera nada."), "Cuando vaya a traducir, que no cambie el orden ni deje fuera nada.");
+  // The same letters as a noun or another person: not «tú».
+  assert.deepEqual(words("Esta vez las muestras y las ayudas de las notas del rey dan sentido a los haces de trigo."), []);
+});
+
 test("lo que ya dice «usted» no se toca", () => {
   const formal = "Si fuera útil en su idioma, puede decir esto explícitamente. Asegúrese de que esto quede claro en su traducción.";
   assert.deepEqual(words(formal), []);
@@ -62,6 +74,24 @@ test("una frase que empieza como orden pero habla de un personaje no recibe avis
 
 test("un equipo sin regla de trato no recibe avisos", () => {
   assert.deepEqual(informalWords("Puedes traducir esto.", undefined), []);
+});
+
+// Fase 1, C8: the guide spoke as «usted» and the screens as «tú» («Ya leíste todo», «Toca una nota»). The whole
+// Translation phase speaks as «usted»: every key of its screens.
+test("la interfaz de la Fase 1 trata de usted", () => {
+  const es = JSON.parse(readFileSync(new URL("../src/i18n/locales/es.json", import.meta.url), "utf8")) as Record<string, string>;
+  const prefixes = ["fa.", "sn.", "he.", "ab.", "gr.", "se.", "rv.", "hs.", "intro.", "mm."];
+  const found = Object.entries(es)
+    .filter(([key]) => prefixes.some((prefix) => key.startsWith(prefix)))
+    .flatMap(([key, value]) => [
+      ...informalWords(value, "usted").map((f) => `${key}: «${f.word}» → «${f.formal}»`),
+      // «Corregiste», «Propusiste»; «Lo que guardes»: forms of «tú» the word list does not know.
+      ...[...value.matchAll(/\b\p{L}+(?:aste|iste|astes|istes)\b|\b(?:guardes|escribas|corrijas|pases|termines|toques|leas)\b/giu)]
+        .map((m) => m[0])
+        .filter((word) => !/^(?:existe|insiste|consiste|resiste|triste|contraste|desgaste|viste|asiste)$/i.test(word))
+        .map((word) => `${key}: «${word}»`),
+    ]);
+  assert.deepEqual(found, [], `claves que tratan de «tú»:\n${found.join("\n")}`);
 });
 
 console.log(`\nverify-formal-address: ${passed} checks passed.`);
