@@ -8,6 +8,9 @@ import { helpRowRef } from "./commentPlace";
 import type { StepRuntime } from "./taskProgress";
 import { listVerseSpans, verseLinesText, type RefRange } from "./usfmEdit";
 import { helpsTsvFilename } from "./helpsTarget";
+import { articleRefsToDraftItems, collectHelpsArticleRefs } from "./helpsDraft";
+import type { SolverLaunchContext } from "./solverLaunch";
+import type { InventoryDoc } from "./types";
 import { bookUsfmName } from "../prep/discover";
 
 export type ReviewItem = {
@@ -213,6 +216,24 @@ export function introItems(now: string, before: string, chapter: number, mine: (
     .filter((row) => row.chapter === undefined || row.chapter === chapter)
     .filter((row) => mine(row.id) || (was.get(row.id) ?? "") !== row.note)
     .map((row) => ({ key: row.id, chapter: row.chapter, now: row.note, before: was.get(row.id) ?? "" }));
+}
+
+/**
+ * The articles a review reads: the ones the draft changed; or, when it changed no file (the author handed in the
+ * team's articles as they were), the articles of the task, as its editor lists them (#118). Without them the review
+ * looked for the book's USFM and said there was no text. Only the body of an Academy article: its title and the line
+ * under it are added by the review (`articleFilesOf`). A draft that changed some other file is not of articles.
+ */
+export function articlesToReview(
+  changed: string[],
+  ctx: Pick<SolverLaunchContext, "resource" | "portionIds" | "itemIds">,
+  inventory: InventoryDoc | null,
+): string[] {
+  if (changed.length) return changed.some((name) => /\.(usfm|sfm|tsv)$/i.test(name)) ? [] : changed.filter((name) => /\.md$/i.test(name));
+  if (ctx.resource !== "palabras" && ctx.resource !== "academia") return [];
+  return articleRefsToDraftItems(ctx.resource, collectHelpsArticleRefs(ctx, inventory))
+    .filter((item) => !item.part)
+    .map((item) => item.filepath);
 }
 
 /**

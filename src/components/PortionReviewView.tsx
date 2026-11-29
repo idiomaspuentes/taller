@@ -40,7 +40,7 @@ import { explainError } from "../dcs/userError";
 import { bookLabel } from "../domain/books";
 import { parsePortionPrMarker, stepNeedsOpenPortionPr, translatorLoginFromHead, type PortionPrMarker } from "../domain/portionPr";
 import { englishScriptureKindRef, loadEnglishHelpsForRange, loadEnglishScriptureChapterUsfm, loadNotesForRange, type ReferenceHelpRow } from "../domain/referenceResources";
-import { articleItems, changedSince, diffWords, helpRowRef, introItems, pendingParts, refComment, lastPieceToSee, reviewItems, reviewedFilename, secondRoundFor, wordsKnownFrom, type IntroItem, type ReviewItem } from "../domain/reviewItems";
+import { articleItems, changedSince, diffWords, helpRowRef, introItems, pendingParts, refComment, lastPieceToSee, articlesToReview, reviewItems, reviewedFilename, secondRoundFor, wordsKnownFrom, type IntroItem, type ReviewItem } from "../domain/reviewItems";
 import { selectTsvRowsForPortion, tsvRowId } from "../domain/helpsDraft";
 import { helpsTsvFilename } from "../domain/helpsTarget";
 import { parseTsvTable } from "../prep/tsv";
@@ -325,8 +325,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         readRepoFile({ session: sess, owner: linked.owner, repo: linked.repo, filepath, branch })
           .then((file) => file.text)
           .catch(() => null);
-      const articles = names.filter((name) => /\.md$/i.test(name));
-      if (articles.length && !names.some((name) => /\.(usfm|sfm|tsv)$/i.test(name))) {
+      // A draft of articles handed in as the team's text changed no file: the task's articles are read (#118).
+      const taskInventory = !names.length && (ctx.resource === "palabras" || ctx.resource === "academia") ? await loadInventoryFromDcs(sess, ctx.pmOrg, ctx.lang, ctx.book).catch(() => null) : null;
+      const articles = articlesToReview(names, ctx, taskInventory);
+      if (articles.length) {
         // A draft of articles: each one is a piece, whole.
         const read = await Promise.all(articles.map(async (name) => ({ filename: name, now: (await readAt(name, linked.head)) ?? "", before: (await readAt(name, linked.base)) ?? "" })));
         setItems(articleItems(read));

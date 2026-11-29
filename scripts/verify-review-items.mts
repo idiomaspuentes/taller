@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { articleItems, changedSince, diffWords, lastPieceToSee, secondRoundFor, introItems, parseRefComment, pendingParts, refComment, reviewItems, reviewedFilename, wordsKnownFrom } from "../src/domain/reviewItems";
+import { articleItems, changedSince, diffWords, lastPieceToSee, secondRoundFor, introItems, parseRefComment, pendingParts, refComment, reviewItems, reviewedFilename, articlesToReview, wordsKnownFrom } from "../src/domain/reviewItems";
 import { introPieceRef, pieceRef } from "../src/domain/articleBlocks";
 import { commentPlace, commentsOnVerses, helpRowRef, placedMessage, plainLine } from "../src/domain/commentPlace";
 import { commentNotice, placedLine } from "../src/domain/noticeText";
@@ -319,6 +319,20 @@ test("sin cambios, se lee hasta el final", () => {
   assert.equal(lastPieceToSee(["a", "b", "c"], null), "c");
   assert.equal(lastPieceToSee(["a", "b", "c"], ["b", "a"]), "a", "la última de lo cambiado");
   assert.equal(lastPieceToSee([], []), undefined);
+});
+
+test("un borrador de Palabras o Academia entregado sin cambios se revisa en los artículos de la tarea (#118)", () => {
+  const inventory = {
+    portions: [{ id: "est-1-1", palabras: [{ id: "kt/god" }], academia: [{ id: "figs-metaphor" }] }],
+    articles: [{ id: "kt/god", path: "bible/kt/god", title: "Dios" }, { id: "figs-metaphor", path: "translate/figs-metaphor", title: "Metáfora" }],
+  } as never;
+  const ctx = (resource: string, itemIds: string[] = []) => ({ resource, portionIds: ["est-1-1"], itemIds });
+  assert.deepEqual(articlesToReview([], ctx("palabras"), inventory), ["bible/kt/god.md"]);
+  assert.deepEqual(articlesToReview([], ctx("academia"), inventory), ["translate/figs-metaphor/01.md"], "el cuerpo; el título y el subtítulo los suma la revisión");
+  assert.deepEqual(articlesToReview([], ctx("academia", ["articulo:figs-simile"]), inventory), ["figs-simile/01.md"], "la subtarea que nombra sus artículos");
+  assert.deepEqual(articlesToReview(["bible/kt/love.md"], ctx("palabras"), inventory), ["bible/kt/love.md"], "con cambios, los cambiados");
+  assert.deepEqual(articlesToReview([], ctx("notas"), inventory), [], "notas y texto no son artículos");
+  assert.deepEqual(articlesToReview(["tn_EST.tsv"], ctx("palabras"), inventory), [], "un PR con otro archivo no se lee como artículos");
 });
 
 test("un borrador de notas o preguntas entregado sin cambios se revisa en su archivo, no en el USFM del libro (#66)", () => {
