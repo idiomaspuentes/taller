@@ -670,15 +670,23 @@ export function MyTasksView({
    */
   async function correctDraft(issue: DcsIssue, board: AssignmentsDoc, review: TaskStep) {
     const steps = board.teams.find((task) => task.id === issueTaskId(issue))?.steps ?? [];
-    const author = issue.assignee?.login || issue.assignees?.[0]?.login || undefined;
     const draft = steps.find((step) => step.id === reviewedStepId(steps, review));
     setActing(issue.number);
     setError("");
     try {
+      // Read again first, as the review screen does: the list's copy may be older than an approval saved meanwhile,
+      // which writing it back would undo, or which finished the review (#70).
+      const fresh = await getPmIssue(session, pmOrg, issue.number);
+      const current = parseTaskProgressMarker(fresh.body);
+      const author = fresh.assignee?.login || fresh.assignees?.[0]?.login || undefined;
+      if (!canTakeBack(session.username, steps, current, review, author)) {
+        await reload();
+        throw new Error(t("rv.cannotCorrect"));
+      }
       // The version the draft goes back at: the head of the review the task links to.
-      const linked = parsePortionPrMarker(issue.body);
+      const linked = parsePortionPrMarker(fresh.body);
       const sha = linked ? await readReturnedSha(session, linked) : null;
-      const updated = await setIssueTaskProgress(session, pmOrg, issue, takeBack(parseTaskProgressMarker(issue.body), steps, review, session.username, author, sha ?? undefined));
+      const updated = await setIssueTaskProgress(session, pmOrg, fresh, takeBack(current, steps, review, session.username, author, sha ?? undefined));
       if (draft) await resolve(updated, board, { step: draft });
       else await reload();
     } catch (err) {
