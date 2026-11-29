@@ -1346,7 +1346,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           aria-expanded={isOpen}
           onClick={toggle}
           onKeyDown={(event) => {
-            if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+            if (event.repeat || event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
             event.preventDefault();
             toggle(event);
           }}

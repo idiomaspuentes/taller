@@ -357,6 +357,10 @@ test("segunda vuelta: un archivo que no se lee en la versión devuelta cuenta co
   // A piece that was not there then counts as changed: the whole file is to be read again.
   const range = { chapter: 1, from: 1, to: 1 };
   assert.ok(changedSince({ filename: names[1]!, now: "Metáfora", then: "", range }).length > 0);
+  // So does a book or a table read as empty: every verse, every row of the passage.
+  assert.deepEqual(changedSince({ filename: "3JN.usfm", now: "\\c 1\n\\v 1 Uno.\n\\v 2 Dos.\n", then: "", range: { chapter: 1, from: 1, to: 2 } }), ["1:1", "1:2"]);
+  const tsv = "Reference\tID\tTags\tSupportReference\tQuote\tOccurrence\tNote\n1:1\ta1b2\t\t\t\t0\tUna nota.\n";
+  assert.equal(changedSince({ filename: "tn_3JN.tsv", now: tsv, then: "", range }).length, 1);
   // Nothing read at all (no internet): a first round, as before.
   assert.equal(filesThen(names, [failed, failed]), null);
   assert.equal(filesThen([], []), null);

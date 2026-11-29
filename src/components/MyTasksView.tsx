@@ -682,8 +682,9 @@ export function MyTasksView({
       const author = fresh.assignee?.login || fresh.assignees?.[0]?.login || undefined;
       if (!canTakeBack(session.username, steps, current, review, author)) {
         // Sent back meanwhile (changes were asked): the draft is the author's again, and is opened as it is.
-        const stillMine = author?.toLowerCase() === session.username.toLowerCase();
-        if (draft && stillMine && !isStepDone(current, review.id) && !isStepDone(current, draft.id)) return void (await resolve(fresh, board, { step: draft }));
+        // Given to somebody else meanwhile: the list, read again, says so; «su revisión terminó» would not be true.
+        if (author?.toLowerCase() !== session.username.toLowerCase()) return void (await reload());
+        if (draft && !isStepDone(current, review.id) && !isStepDone(current, draft.id)) return void (await resolve(fresh, board, { step: draft }));
         await reload();
         throw new Error(t("rv.cannotCorrect"));
       }
