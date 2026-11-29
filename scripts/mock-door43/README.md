@@ -62,7 +62,7 @@ window.__as("bea"); location.href = url;             // con la sesión de quien 
 await window.__stepUrl("ana", "borrador");           // después, la URL de otro paso de esa subtarea, para otra persona
 ```
 
-Publica un plan del proceso FCR para Ester, con un pasaje que cita el primer artículo sembrado de cada recurso, y la subtarea pedida
+Publica un plan del proceso FCR para el libro (Ester, salvo `__mockBook`), con un pasaje que cita el primer artículo sembrado de cada recurso, y la subtarea pedida
 asignada a Ana. Con `{ review: true }` deja hechos los pasos antes de la revisión en pares, abre la revisión (el PR) y
 cambia el primer párrafo del artículo en la rama de Ana. Así se recorre la revisión en pares de un artículo: proponer
 otras palabras, que Ana las use en el editor de ayudas, y la segunda vuelta con solo ese párrafo marcado.
