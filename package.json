@@ -96,6 +96,7 @@
     "verify:session-expiry": "tsx --tsconfig tsconfig.scripts.json scripts/verify-session-expiry.mts",
     "verify:oauth": "tsx --tsconfig tsconfig.scripts.json scripts/verify-oauth.mts",
     "verify:oauth-mock": "tsx --tsconfig tsconfig.scripts.json scripts/verify-oauth-mock.mts",
+    "verify:mock-door43": "tsx --tsconfig tsconfig.scripts.json scripts/verify-mock-door43.mts",
     "verify:sign-in": "tsx scripts/verify-sign-in.mts",
     "cleanup:pm-issues": "tsx scripts/cleanup-pm-issues.mts",
     "verify:sw-push": "tsx --tsconfig tsconfig.scripts.json scripts/verify-sw-push.mts",
