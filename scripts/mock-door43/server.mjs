@@ -239,7 +239,38 @@ async function seedFromReal(book) {
       console.log(`seed: ${repo}/${path} falló: ${err}`);
     }
   }
+  await seedArticles(code);
   reset();
+}
+
+/**
+ * A few articles of Palabras and Academia that the book cites, as the organization has them (#77): the first terms of
+ * its word list (`es-419_twl`, else unfoldingWord's) and the first articles its notes point to. Without them no
+ * subtarea of an article could be opened. `MOCK_SEED_ARTICLES=n` (4 by default, 0 for none) is how many of each.
+ */
+async function seedArticles(code) {
+  const howMany = Number(process.env.MOCK_SEED_ARTICLES ?? 4);
+  if (!howMany) return;
+  const read = async (owner, repo, path) => {
+    try {
+      const r = await fetch(`${SEED_HOST}/${owner}/${repo}/raw/branch/master/${path}`, { headers: { "user-agent": "GatewayTasks-mock/0.1" } });
+      return r.ok ? await r.text() : null;
+    } catch {
+      return null;
+    }
+  };
+  const firstOf = (texts, pattern) => [...new Set(texts.flatMap((text) => [...(text ?? "").matchAll(pattern)].map((m) => m[1])))].slice(0, howMany);
+  const twl = (await read(CONTENT_ORG, "es-419_twl", `twl_${code}.tsv`)) ?? (await read("unfoldingWord", "en_twl", `twl_${code}.tsv`));
+  const notes = seeded.find(([repo]) => repo === "es-419_tn")?.[3] ?? "";
+  const words = firstOf([twl], /rc:\/\/\*\/tw\/dict\/(bible\/[a-z]+\/[a-z0-9-]+)/g).map((path) => ["es-419_tw", `${path}.md`]);
+  const academy = firstOf([notes], /rc:\/\/\*\/ta\/man\/(translate\/[a-z0-9-]+)/g).flatMap((dir) => ["title.md", "sub-title.md", "01.md"].map((file) => ["es-419_ta", `${dir}/${file}`]));
+  for (const [repo, path] of [...words, ...academy]) {
+    const text = await read(CONTENT_ORG, repo, path);
+    if (text === null) continue;
+    seeded.push([repo, "master", path, text]);
+  }
+  const count = (repo) => seeded.filter(([name]) => name === repo).length;
+  console.log(`seed: es-419_tw ${count("es-419_tw")} artículos, es-419_ta ${count("es-419_ta")} archivos (${academy.length / 3} artículos)`);
 }
 
 function workOrder(n, taskId, portion, assignee, created, updated, title) {
@@ -324,6 +355,28 @@ const snapshots = new Map();
 
 function cloneFiles(files) {
   return new Map([...files].map(([k, v]) => [k, { ...v }]));
+}
+
+/**
+ * A new branch, and where it was cut: the commit and the files it started from, which a pull of it takes as its
+ * `merge_base` (#114). Taking the base's head when the pull was opened, a change of the team's draft after the branch
+ * was cut looked like the base's own, and the author's version replaced it with no conflict.
+ */
+function cutBranch(repo, name, from) {
+  repo.branches.set(name, cloneFiles(from));
+  (repo.forks ??= new Map()).set(name, { sha: headSha(from), files: cloneFiles(from) });
+}
+
+/** The commit and files a pull from `head` compares with: where `head` was cut, else (unknown) the base as it is. */
+function mergeBaseOf(repo, head, base) {
+  const fork = repo.forks?.get(head);
+  if (fork?.sha) {
+    // Readable at that commit (`?ref=`) even after a restart of the state (`/__mock/load`).
+    if (!snapshots.has(fork.sha)) snapshots.set(fork.sha, cloneFiles(fork.files));
+    return { sha: fork.sha, files: cloneFiles(fork.files) };
+  }
+  const files = repo.branches.get(base);
+  return { sha: headSha(files), files: cloneFiles(files) };
 }
 
 /** A branch by name, or the one whose head is that commit. */
@@ -447,7 +500,7 @@ function handleContents(req, res, url, user, owner, name, path, body) {
   const branch = body.new_branch || from;
   if (body.new_branch) {
     if (repo.branches.has(body.new_branch)) return json(res, { message: "branch already exists" }, 409);
-    repo.branches.set(body.new_branch, cloneFiles(repo.branches.get(from) || new Map()));
+    cutBranch(repo, body.new_branch, repo.branches.get(from) || new Map());
   }
   if (!repo.branches.has(branch)) return json(res, { message: "branch not found" }, 404);
   const files = repo.branches.get(branch);
@@ -572,14 +625,14 @@ async function handle(req, res) {
   if (p === "/__mock/dump") {
     const plain = (map) => [...map].map(([branch, files]) => [branch, [...files]]);
     return json(res, {
-      repos: [...repos].map(([key, repo]) => [key, { defaultBranch: repo.defaultBranch, branches: plain(repo.branches), tags: plain(repo.tags ?? new Map()), commits: repo.commits ?? [] }]),
+      repos: [...repos].map(([key, repo]) => [key, { defaultBranch: repo.defaultBranch, branches: plain(repo.branches), tags: plain(repo.tags ?? new Map()), commits: repo.commits ?? [], forks: [...(repo.forks ?? new Map())].map(([branch, fork]) => [branch, { sha: fork.sha, files: [...fork.files] }]) }]),
       pulls: [...pulls].map(([key, list]) => [key, list.map((pull) => ({ ...pull, snapshot: [...pull.snapshot] }))]),
       issues, comments: [...comments], labels, milestones, issueCounter, counter,
     });
   }
   if (p === "/__mock/load" && req.method === "POST") {
     const state = await readBody(req);
-    repos = new Map(state.repos.map(([key, repo]) => [key, { defaultBranch: repo.defaultBranch, commits: repo.commits ?? [], branches: new Map(repo.branches.map(([branch, files]) => [branch, new Map(files)])), tags: new Map((repo.tags ?? []).map(([tag, files]) => [tag, new Map(files)])) }]));
+    repos = new Map(state.repos.map(([key, repo]) => [key, { defaultBranch: repo.defaultBranch, commits: repo.commits ?? [], branches: new Map(repo.branches.map(([branch, files]) => [branch, new Map(files)])), tags: new Map((repo.tags ?? []).map(([tag, files]) => [tag, new Map(files)])), forks: new Map((repo.forks ?? []).map(([branch, fork]) => [branch, { sha: fork.sha, files: new Map(fork.files) }])) }]));
     pulls = new Map(state.pulls.map(([key, list]) => [key, list.map((pull) => ({ ...pull, snapshot: new Map(pull.snapshot) }))]));
     issues = state.issues;
     comments = new Map(state.comments);
@@ -689,6 +742,16 @@ async function handle(req, res) {
     const rest = repoMatch[3] || "";
     const repoKey = `${owner}/${name}`;
     if (!repos.has(repoKey)) return json(res, { message: "repository does not exist" }, 404);
+    // A file as it is, with no base64 around it, as Door43's `raw` (#67): the app asks it first, and it was a 404.
+    if (rest.startsWith("raw/") && req.method === "GET") {
+      const repo = repos.get(repoKey);
+      const files = branchByRef(repo, url.searchParams.get("ref") || repo.defaultBranch);
+      const file = files?.get(decodeURIComponent(rest.slice("raw/".length)));
+      if (!file) return json(res, { message: "file not found" }, 404);
+      cors(res);
+      res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+      return res.end(file.text);
+    }
     if (rest.startsWith("contents/") || rest === "contents") {
       const body = req.method === "GET" ? {} : await readBody(req);
       return handleContents(req, res, url, user, owner, name, decodeURIComponent(rest.slice("contents/".length)), body);
@@ -707,7 +770,7 @@ async function handle(req, res) {
       const from = branchByRef(repo, body.old_branch_name || body.old_ref_name) || repo.branches.get(repo.defaultBranch);
       if (!from) return json(res, { message: "branch not found" }, 404);
       if (repo.branches.has(body.new_branch_name)) return json(res, { message: "branch already exists" }, 409);
-      repo.branches.set(body.new_branch_name, cloneFiles(from));
+      cutBranch(repo, body.new_branch_name, from);
       log.push({ at: new Date().toISOString(), user: user?.login, write: `branch ${repoKey}@${body.new_branch_name}` });
       return json(res, { name: body.new_branch_name }, 201);
     }
@@ -775,6 +838,7 @@ async function handle(req, res) {
       if (req.method === "DELETE") {
         if (!repo.branches.has(branch)) return json(res, { message: "ref not found" }, 404);
         repo.branches.delete(branch);
+        repo.forks?.delete(branch);
         log.push({ at: new Date().toISOString(), user: user.login, write: `delete ref ${repoKey}@${branch}` });
         res.writeHead(204);
         return res.end();
@@ -783,7 +847,8 @@ async function handle(req, res) {
         const body = await readBody(req);
         const from = branchByRef(repo, body.sha);
         if (!from) return json(res, { message: "sha not found" }, 404);
-        repo.branches.set(branch, cloneFiles(from));
+        // Moved to another commit, the branch goes on from there: that commit is what it has in common with the base.
+        cutBranch(repo, branch, from);
         log.push({ at: new Date().toISOString(), user: user.login, write: `move ref ${repoKey}@${branch}` });
         return json(res, refOf(branch));
       }
@@ -852,9 +917,10 @@ async function handle(req, res) {
         const body = await readBody(req);
         if (!repo.branches.has(body.head) || !repo.branches.has(body.base)) return json(res, { message: "branch not found" }, 404);
         if (list.some((pull) => pull.state === "open" && pull.head === body.head && pull.base === body.base)) return json(res, { message: "pull request already exists for these targets" }, 409);
+        const since = mergeBaseOf(repo, body.head, body.base);
         const pull = {
           number: list.length + 1, title: String(body.title || ""), body: String(body.body || ""), state: "open", merged: false, user,
-          head: body.head, base: body.base, mergeBase: headSha(repo.branches.get(body.base)), snapshot: cloneFiles(repo.branches.get(body.base)), reviews: [],
+          head: body.head, base: body.base, mergeBase: since.sha, snapshot: since.files, reviews: [],
         };
         list.push(pull);
         log.push({ at: new Date().toISOString(), user: user.login, write: `pull ${repoKey}#${pull.number} ${body.head} → ${body.base}` });
@@ -1010,6 +1076,17 @@ async function handle(req, res) {
           log.push({ at: issue.updated_at, user: user.login, write: `issue #${number} -label ${issueMatch[3]}` });
           res.writeHead(204);
           return res.end();
+        }
+        // Like Door43: POST adds labels (by id or by name) the issue does not have yet, PUT replaces them all. The mock
+        // used to answer both with the labels as they were: a conflict never reached the author's list (#114).
+        if (kind === "labels" && (req.method === "POST" || req.method === "PUT")) {
+          const body = await readBody(req);
+          const wanted = (body.labels || []).map((key) => labels.find((l) => l.id === key || l.name === key)).filter(Boolean);
+          const kept = req.method === "PUT" ? [] : issue.labels;
+          issue.labels = [...kept, ...wanted.filter((label, index) => !kept.some((l) => l.id === label.id) && wanted.findIndex((l) => l.id === label.id) === index)];
+          issue.updated_at = new Date().toISOString();
+          log.push({ at: issue.updated_at, user: user.login, write: `issue #${number} ${req.method === "PUT" ? "=" : "+"}labels ${wanted.map((l) => l.name).join(",")}` });
+          return json(res, issue.labels);
         }
         if (kind === "labels") return json(res, issue.labels);
       }
