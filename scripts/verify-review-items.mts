@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { articleItems, changedSince, diffWords, lastPieceToSee, secondRoundFor, introItems, parseRefComment, pendingParts, refComment, reviewItems, reviewedFilename, articlesToReview, wordsKnownFrom } from "../src/domain/reviewItems";
+import { articleItems, changedSince, filesThen, diffWords, lastPieceToSee, secondRoundFor, introItems, parseRefComment, pendingParts, refComment, reviewItems, reviewedFilename, articlesToReview, wordsKnownFrom } from "../src/domain/reviewItems";
 import { introPieceRef, pieceRef } from "../src/domain/articleBlocks";
 import { commentPlace, commentsOnVerses, helpRowRef, placedMessage, plainLine } from "../src/domain/commentPlace";
 import { commentNotice, placedLine } from "../src/domain/noticeText";
@@ -344,6 +344,26 @@ test("un borrador de notas o preguntas entregado sin cambios se revisa en su arc
   const items = reviewItems({ filename: reviewedFilename([], "notas", "NEH"), now: tsv, before: tsv, range });
   assert.equal(items.length, 1, "las filas del pasaje, para leer y aprobar");
   assert.equal(items[0]!.state, "same");
+});
+
+test("segunda vuelta: un archivo que no se lee en la versión devuelta cuenta como cambiado, no deja todo en primera vuelta (#70)", () => {
+  const ok = (text: string) => ({ status: "fulfilled" as const, value: text });
+  const failed = { status: "rejected" as const, reason: new Error("404") };
+  const names = ["translate/figs-metaphor/01.md", "translate/figs-metaphor/title.md"];
+  assert.deepEqual(filesThen(names, [ok("antes"), failed]), [
+    { filename: names[0], text: "antes" },
+    { filename: names[1], text: "" },
+  ]);
+  // A piece that was not there then counts as changed: the whole file is to be read again.
+  const range = { chapter: 1, from: 1, to: 1 };
+  assert.ok(changedSince({ filename: names[1]!, now: "Metáfora", then: "", range }).length > 0);
+  // So does a book or a table read as empty: every verse, every row of the passage.
+  assert.deepEqual(changedSince({ filename: "3JN.usfm", now: "\\c 1\n\\v 1 Uno.\n\\v 2 Dos.\n", then: "", range: { chapter: 1, from: 1, to: 2 } }), ["1:1", "1:2"]);
+  const tsv = "Reference\tID\tTags\tSupportReference\tQuote\tOccurrence\tNote\n1:1\ta1b2\t\t\t\t0\tUna nota.\n";
+  assert.equal(changedSince({ filename: "tn_3JN.tsv", now: tsv, then: "", range }).length, 1);
+  // Nothing read at all (no internet): a first round, as before.
+  assert.equal(filesThen(names, [failed, failed]), null);
+  assert.equal(filesThen([], []), null);
 });
 
 console.log(`\nverify-review-items: ${passed} checks passed.`);

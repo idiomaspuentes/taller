@@ -303,6 +303,20 @@ export function secondRoundFor(runtime: StepRuntime, login: string): string | nu
 }
 
 /**
+ * The draft's files as they were when it went back to its author, from what could be read of each. A file not read
+ * then (an article's file added since, or one that failed) is taken as empty, so all its pieces are to be read again:
+ * one such file used to send the whole passage back to a first round (#70). `null` when none could be read (no
+ * internet): the screen reads as a first round.
+ */
+export function filesThen(filenames: string[], read: PromiseSettledResult<string>[]): { filename: string; text: string }[] | null {
+  if (!read.some((row) => row.status === "fulfilled")) return null;
+  return filenames.map((filename, index) => {
+    const row = read[index];
+    return { filename, text: row?.status === "fulfilled" ? row.value : "" };
+  });
+}
+
+/**
  * The places (those the comments use) whose piece reads differently in `now` than in `then`, compared in the form
  * of the editor's box. A piece that is in one version and not in the other counts as changed. `source`: the English
  * of the file, which the paragraphs of an article or an introduction are counted against.

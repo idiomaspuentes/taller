@@ -204,4 +204,27 @@ test("unas palabras con «<!--» no abren un comentario en Door43, y la propuest
   assert.equal(parseProposal(body)?.why, "por <!-- eso");
 });
 
+// Changing a proposal writes its place with the book of the review, not one guessed from the branch name: a branch
+// named otherwise than `trabajo/<libro>/…` lost the book (#70).
+{
+  const { editProposal } = await import("../src/dcs/reviewComments");
+  const sent: string[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    sent.push(JSON.parse(String(init?.body ?? "{}")).body ?? "");
+    return new Response(JSON.stringify({ id: 7, body: "" }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    const marker = { schema: "gateway-portion-pr-1", owner: "es-419_gl", repo: "es-419_ult", number: 3, htmlUrl: "", head: "ana-ester-1", base: "borrador/est/tpl", issueNumber: 9 } as never;
+    const [row] = reviewCommentsFrom([said(7, REVIEWER, formatProposal("EST", "1:3", p, "Propongo: «…»"))], AUTHOR);
+    await editProposal({ host: "https://qa.door43.org", token: "t", username: REVIEWER } as never, marker, "EST", row!, p, "Propongo: «otra»");
+    assert.ok(sent[0]?.startsWith("**EST 1:3** — Propongo: «otra»"), sent[0]);
+    assert.deepEqual(parseProposal(sent[0]!), { ...p, ref: "1:3" });
+    passed++;
+    console.log("ok  cambiar una propuesta escribe su lugar con el libro de la revisión, sea cual sea el nombre de la rama (#70)");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
 console.log(`\n${passed} pruebas pasaron`);
