@@ -84,12 +84,14 @@ export function door43SignIn(
   if (!config) return null;
   const clientId = Object.entries(config.clients).find(([h]) => trimHost(h) === trimHost(host))?.[1];
   if (!clientId) return null;
+  const publishedOnly = !!config.publishedOnly?.some((h) => trimHost(h) === trimHost(host));
   const registered = config.origins.some((o) => {
     const r = parse(o);
     if (!r) return false;
     // Door43 takes a return address only exactly as registered, port included (QA, 29 November 2026): a bare
-    // `http://localhost/` does not stand for other ports. Local addresses count only while developing.
-    if (isLocalhost(r) && !env.dev) return false;
+    // `http://localhost/` does not stand for other ports. Local addresses count only while developing, and only
+    // on a server whose application registers them.
+    if (isLocalhost(r) && (!env.dev || publishedOnly)) return false;
     return withSlash(r.href) === redirectUri;
   });
   return registered ? { clientId, redirectUri } : null;

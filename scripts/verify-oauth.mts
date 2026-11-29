@@ -1426,7 +1426,7 @@ await test("el botón sale solo con aplicación y dirección registradas", () =>
   const e = (origin: string, secure = true, dev = false): SignInEnv => ({ origin, baseUrl: "/", secure, dev });
   assert.equal(door43SignIn(QA_HOST, e("https://taller.idiomaspuentes.org"), cfg)?.redirectUri, "https://taller.idiomaspuentes.org/");
   assert.equal(door43SignIn(QA_HOST, e("http://localhost:5183", true, true), cfg)?.redirectUri, "http://localhost:5183/");
-  assert.equal(door43SignIn(PRODUCTION_HOST, e("https://taller.idiomaspuentes.org"), cfg), null);
+  assert.equal(door43SignIn(PRODUCTION_HOST, e("https://taller.idiomaspuentes.org"), cfg), null, "sin aplicación para ese servidor");
   assert.equal(door43SignIn(QA_HOST, e("https://abc.taller-b2h.pages.dev"), cfg), null);
   assert.equal(door43SignIn(QA_HOST, e("http://192.168.1.5:5177", false, true), cfg), null);
   assert.equal(door43SignIn("http://localhost:8788", e("http://localhost:5183", true, true), cfg)?.clientId, "taller-mock");
@@ -1517,6 +1517,17 @@ await test("la configuración real registra cada dirección local con su puerto"
   for (const o of local) assert.equal(door43SignIn(QA_HOST, e(o.replace(/\/$/, "")))?.redirectUri, o, `${o} ofrece el botón y vuelve a sí misma`);
   assert.ok(door43SignIn(QA_HOST, e("http://localhost:5175")), "el puerto de npm run dev");
   assert.equal(door43SignIn(QA_HOST, e("http://localhost:5190")), null, "un puerto sin registrar no ofrece el botón");
+});
+await test("la configuración real ofrece producción en los dos sitios publicados y en ningún puerto local", () => {
+  const e = (origin: string, dev: boolean): SignInEnv => ({ origin, baseUrl: "/", secure: true, dev });
+  for (const site of ["https://taller.idiomaspuentes.org", "https://taller-b2h.pages.dev"]) {
+    assert.deepEqual(door43SignIn(PRODUCTION_HOST, e(site, false)), { clientId: "7076eb9c-7e47-456f-9f08-00f6e3f3e046", redirectUri: `${site}/` }, site);
+  }
+  // The production application registers no local address: offering it there would end in Door43's «Unregistered Redirect URI».
+  const local = (tallerConfig.oauth?.origins ?? []).filter((o) => new URL(o).hostname === "localhost");
+  for (const o of local) {
+    for (const host of [PRODUCTION_HOST, `${PRODUCTION_HOST}/`]) assert.equal(door43SignIn(host, e(o.replace(/\/$/, ""), true)), null, `${o} contra ${host}`);
+  }
 });
 await test("la configuración se compara normalizada (mayúsculas, barra final)", () => {
   const e: SignInEnv = { origin: "https://taller.idiomaspuentes.org", baseUrl: "/", secure: true, dev: false };
@@ -1813,6 +1824,36 @@ await test("guarda la sesión con scopes actuales y la seña fija", async () => 
   assert.equal(loadOAuthRecord()?.expiresAt, 5_000 + 3600_000);
   assert.equal(loadOAuthRecord()?.refreshToken, "rt-1");
   assert.equal(door43Done(), true);
+});
+await test("una entrada que no se completa deja la pantalla en el servidor donde se intentó", async () => {
+  // The return address carries no `?server=`, and with no session the app would draw the default server: a
+  // person testing on QA would be one tap away from signing in to production.
+  const cases: [string, string, typeof fetch?][] = [
+    ["cancelada", "?error=access_denied&state=st1"],
+    ["fallida en Door43", "?error=server_error&state=st1"],
+    ["sin terminar", ""],
+    ["fallida al cambiar el código", "?code=c1&state=st1", (async () => new Response("{}", { status: 500 })) as typeof fetch],
+  ];
+  for (const [name, search, fetch] of cases) {
+    resetBrowser();
+    forceHost(PRODUCTION_HOST);
+    const d = rdeps({ search, ...(fetch ? { fetch } : {}) });
+    saveOAuthFlow(R_FLOW, d.flowStore);
+    await beginSignInReturn(d.deps);
+    assert.equal(forcedHost(), QA_HOST, name);
+  }
+});
+await test("con una sesión guardada, una entrada que no se completa no cambia de servidor", async () => {
+  for (const search of ["?error=access_denied&state=st1", "?error=server_error&state=st1"]) {
+    resetBrowser();
+    forceHost(PRODUCTION_HOST);
+    localStorage.setItem("gt-dcs-session", JSON.stringify(sess()));
+    assert.ok(loadSession(), "la sesión de la prueba se lee");
+    const d = rdeps({ search });
+    saveOAuthFlow(R_FLOW, d.flowStore);
+    await beginSignInReturn(d.deps);
+    assert.equal(forcedHost(), PRODUCTION_HOST, search);
+  }
 });
 await test("el servidor del flujo gana sobre el que parezca activo", async () => {
   resetBrowser();

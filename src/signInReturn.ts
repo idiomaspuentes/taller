@@ -8,6 +8,7 @@ import { loadSession } from "./dcs/auth";
 import { clearOAuthFlowIf, completeDoor43SignIn, loadOAuthFlow, readReturn, takeEnteredAs } from "./dcs/door43OAuth";
 import type { TokenStore } from "./dcs/door43Tokens";
 import { tNow } from "./i18n/messages";
+import { forceHost } from "./serverChoice";
 
 export { takeEnteredAs };
 /** "cancelled" opens the sign-in without a message; the others say what happened. */
@@ -61,8 +62,15 @@ export function beginSignInReturn(given: Partial<ReturnDeps> = {}): Promise<void
   const replaceUrl = given.replaceUrl ?? ((u: string) => history.replaceState(null, "", u));
   let action: ReturnType<typeof readReturn>;
   try {
-    action = readReturn(search, loadOAuthFlow(store, now()), loadSession() !== undefined, now());
+    const pending = loadOAuthFlow(store, now());
+    const hasSession = loadSession() !== undefined;
+    action = readReturn(search, pending, hasSession, now());
     if (action.kind === "none") return null;
+    // With no session the sign-in is drawn again, and it must be for the server that was being signed in to: the
+    // return address carries no `?server=`, so the default (production) would take over from a test on QA. A
+    // `?server=` typed on this load still wins: the app reads it after this.
+    const tried = action.kind === "unfinished" ? pending : action.kind === "lost" ? null : action.flow;
+    if (!hasSession && tried) forceHost(tried.host);
     if (action.kind === "unfinished") {
       notice = "unfinished";
       return null;

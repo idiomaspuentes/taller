@@ -161,10 +161,10 @@ export type TallerConfig = {
    * Signing in with Door43 (OAuth). `appName` is the name the application is registered with at Door43; `clients`
    * maps a Door43 server to the client id registered there; `origins` lists the page addresses registered as
    * redirects (the button appears only on those; each local address is registered with its port, and counts only
-   * while developing).
+   * while developing). `publishedOnly` lists the servers whose application registers no local address.
    * Without it, or for a server with no client, only the password/token sign-in is offered. See docs/CONFIGURACION.md.
    */
-  oauth?: { appName: string; clients: Record<string, string>; origins: string[] };
+  oauth?: { appName: string; clients: Record<string, string>; origins: string[]; publishedOnly?: string[] };
   /** The words the branches start with. Default: `borrador`, `trabajo`, `archivo`, `fase`, `validacion`. */
   branchNames?: Partial<BranchNames>;
   welcome: Record<UiLanguage, WelcomeCopy>;
