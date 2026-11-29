@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import type { DcsIssue } from "@ip-lms/dcs-client";
+import { cardWords } from "../src/components/cardWords";
 import { boardSections, buildBoard, nextCard, type Board, type BoardCard } from "../src/domain/myTasksBoard";
 import type { MyTasksProjectBucket } from "../src/domain/myTasks";
 import { emptyCursor } from "../src/domain/readCursor";
@@ -448,6 +449,28 @@ await test("«Más» lleva sus partes: no se puede empezar, libro siguiente, pau
   assert.deepEqual(numbers(more.held), [reading.number]);
   assert.deepEqual(numbers(more.done), [delivered.number]);
   assert.deepEqual([more.later.length, more.paused.length], [0, 0]);
+});
+
+// The card's words name people as the review screen does: by their Door43 name, «@login» only until one is known (#68).
+const es = (await import("../src/i18n/locales/es.json", { with: { type: "json" } })).default as Record<string, string>;
+const words = (card: BoardCard, names: Record<string, string> = {}) =>
+  cardWords(card, { t: (key) => es[key] ?? key, language: "es", externalTool: false, now: new Date("2026-11-29T10:00:00Z"), nameOf: (login) => names[login] ?? `@${login}` });
+
+await test("la tarjeta nombra a la persona por su nombre de Door43, y por «@usuario» mientras no lo tiene (#68)", () => {
+  const theirs = issue({ task: "par", title: "NEH 2:1–4 · TPL", assignee: "bea", started: true, progress: { done: drafted, seats: { pares: ["carla"] }, returned: { pares: "carla" } } });
+  const card = where(boardFor([theirs]), theirs);
+  assert.equal(words(card, { bea: "Beatriz Gómez" }).line, "Beatriz Gómez corrigió. Mírelo otra vez.");
+  assert.equal(words(card).line, "@bea corrigió. Mírelo otra vez.");
+  const offered = issue({ task: "par", title: "NEH 2:5–8 · TPL", assignee: "bea", started: true, progress: { done: drafted } });
+  const offer = words(where(boardFor([offered]), offered), { bea: "Beatriz Gómez" });
+  assert.deepEqual([offer.line, offer.button], ["Beatriz Gómez busca quien revise su borrador.", "Revisar el borrador de Beatriz Gómez"]);
+});
+
+await test("varias personas: cada una por su nombre, y nunca «@» delante de un nombre (#68)", () => {
+  const mine = issue({ task: "par", title: "NEH 2:1–4 · TPL", assignee: "carla", started: true, progress: { done: drafted, seats: { pares: ["ana", "bea"] }, answered: { pares: ["ana", "bea"] } } });
+  const line = words(where(boardFor([mine]), mine), { ana: "Ana Ruiz", bea: "Beatriz Gómez" }).line;
+  assert.equal(line, "Ana Ruiz, Beatriz Gómez aprobaron su borrador. Falta usted.");
+  assert.ok(!line.includes("@"), line);
 });
 
 console.log(`\nverify-card-situation: ${passed} checks passed.`);

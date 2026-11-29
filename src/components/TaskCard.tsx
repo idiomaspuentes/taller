@@ -17,6 +17,7 @@ import { workPath } from "../domain/workPath";
 import { percentOf, stepFraction } from "../domain/workProgress";
 import { useUiLanguage } from "../i18n/language";
 import { useT, type MessageKey } from "../i18n/messages";
+import { useDoor43Names } from "../useDoor43Names";
 import { useSourcesNow } from "../useSourcesNow";
 import { ProgressBar } from "./ProgressBar";
 import { PathBar } from "./PathBar";
@@ -105,11 +106,18 @@ export function TaskCard(props: Props) {
 
   const action = card.action;
   const { section, state } = card.situation;
-  const words = cardWords(card, { t, language, externalTool: props.externalTool, now });
+  const progress = parseTaskProgressMarker(card.issue.body ?? "");
+  // People by their Door43 name, as the review screen has them: «@ana corrigió» named a login (#68).
+  const nameOf = useDoor43Names([
+    ...(card.situation.who ?? []),
+    ...(card.arrivals?.missing.map((row) => row.who) ?? []),
+    ...(card.arrivals?.joined ?? []),
+    ...Object.values(progress.steps ?? {}).map((row) => row?.done?.by),
+  ]);
+  const words = cardWords(card, { t, language, externalTool: props.externalTool, now, nameOf });
 
   const activity = card.activity.latest ? previewLine(card.activity.latest, (text) => placedPreview(localizeThread(text, language))) : "";
   const steps = card.task?.steps ?? [];
-  const progress = parseTaskProgressMarker(card.issue.body ?? "");
   // The sources each closed step was done against, beside what they are today: one that moved on since is said on
   // the card, for whoever goes on with the subtarea to look at it again.
   const sourcesNow = useSourcesNow(steps.flatMap((step) => progress.steps?.[step.id]?.sources ?? []));
@@ -134,7 +142,7 @@ export function TaskCard(props: Props) {
   // «Ver detalles»: the steps and who closed each, since when it waits, what arrived of a reading, where it goes.
   const lastClosed = Math.max(...Object.values(progress.steps ?? {}).map((row) => Date.parse(row.done?.at ?? "")).filter((at) => !Number.isNaN(at)));
   const waitingSince = section === "waiting" && Number.isFinite(lastClosed) && now.getTime() - lastClosed > WAIT_SAID_AFTER_MS ? fill(t("tc.waitingSince"), { when: formatRelativeEs(new Date(lastClosed).toISOString(), now, language) }) : "";
-  const arrivals = card.arrivals ? arrivalDetails(card.arrivals, t) : [];
+  const arrivals = card.arrivals ? arrivalDetails(card.arrivals, t, nameOf) : [];
   const after = card.arrivals && card.task && card.bucket ? handOffTarget(card.task.id, card.bucket.board) : undefined;
   if (after?.kind === "phase") arrivals.push(fill(t("tc.arrived.after"), { phase: phaseLabel(after.phase, language) }));
   const goesTo = section !== "more" && !card.arrivals ? goesToLine(card, t, language) : undefined;
@@ -320,7 +328,7 @@ export function TaskCard(props: Props) {
                   <li key={step.id} data-done={done || undefined}>
                     <span className="task-card__step-name">{stepName(step)}</span>
                     <span className="task-card__step-note">
-                      {closed?.by ? t("tb.stepDoneBy").replace("{who}", closed.by).replace("{when}", day(closed.at)) : note}
+                      {closed?.by ? t("tb.stepDoneBy").replace("{who}", nameOf(closed.by)).replace("{when}", day(closed.at)) : note}
                       {work ? ` · ${t("pg.stepWork").replace("{done}", String(work.done)).replace("{total}", String(work.total))}` : ""}
                       {/* Against which version of its sources: what tells, later, whether there is anything to look at again. */}
                       {sources.length ? (
