@@ -58,7 +58,7 @@ function parse(u: string): URL | null {
   }
 }
 
-/** A page on `http://localhost:<any port>`: the registered `http://localhost/` stands for every local port. */
+/** A page on `http://localhost`, on any port. */
 function isLocalhost(u: URL): boolean {
   return u.protocol === "http:" && u.hostname === "localhost";
 }
@@ -87,8 +87,9 @@ export function door43SignIn(
   const registered = config.origins.some((o) => {
     const r = parse(o);
     if (!r) return false;
-    // `http://localhost/` without a port stands for any local port, only while developing; with a port, just that one.
-    if (isLocalhost(r) && r.port === "") return env.dev && isLocalhost(page);
+    // Door43 takes a return address only exactly as registered, port included (QA, 29 November 2026): a bare
+    // `http://localhost/` does not stand for other ports. Local addresses count only while developing.
+    if (isLocalhost(r) && !env.dev) return false;
     return withSlash(r.href) === redirectUri;
   });
   return registered ? { clientId, redirectUri } : null;
