@@ -502,11 +502,13 @@ textarea.input { height: auto; padding: 0.375rem 0.625rem; }
   height: 100%;
   max-height: 100svh;
   overflow: hidden;
-  background-color: var(--bg);
-  background-image:
+  /* Named so what sits over the page while it scrolls (the fixed titles of «Mis tareas») can wear the same paper. */
+  --shell-paper:
     radial-gradient(ellipse 120% 80% at 0% -20%, color-mix(in srgb, var(--accent-200) 22%, transparent), transparent 55%),
     radial-gradient(ellipse 90% 60% at 100% 0%, color-mix(in srgb, var(--gray-200) 40%, transparent), transparent 50%),
     linear-gradient(180deg, var(--gray-50) 0%, var(--gray-100) 100%);
+  background-color: var(--bg);
+  background-image: var(--shell-paper);
   background-attachment: fixed;
 }
 
@@ -7000,6 +7002,49 @@ html[data-text] .task-board__rest { font-size: calc(1rem * var(--ts)); }
   }
   .task-board__rest { grid-column: 1 / -1; justify-self: start; }
 }
+/* On a wide screen each group is a column with its title fixed on top (Abel, 30 November): every group is seen at
+   once and nothing folds. This screen widens to 76rem so four columns of 280 px fit; a group with no cards has no
+   column, and the others move left. A single group keeps the grid of cards above, three to a row. The page scrolls,
+   never a column, and each title stays on top as it does. */
+@media (min-width: 1280px) {
+  .app-main:has(> .task-home) {
+    padding-left: max(1rem, calc((100% - 76rem) / 2));
+    padding-right: max(1rem, calc((100% - 76rem) / 2));
+  }
+  /* The header widens with it (Abel, 30 November), so the logo lines up with the first column: 76rem of content plus
+     the bar's 1rem on each side. */
+  .app-shell:has(.app-main > .task-home) .app-header__bar { max-width: 78rem; }
+  .task-board--columns {
+    display: grid;
+    grid-template-columns: repeat(var(--columns), minmax(0, 30rem));
+    justify-content: start;
+    align-items: start;
+    gap: 28px 32px;
+  }
+  .task-board--columns > .task-board__search { grid-column: 1 / -1; }
+  .task-board--columns .task-board__group { gap: 12px; min-width: 0; }
+  .task-board--columns .task-board__cards { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+}
+/* The title of a group that does not fold. Tall enough for two lines, its words at the bottom: a title that wraps to
+   two lines does not push its cards below the others', also with larger letters (three lines would). It stays on top
+   while the page scrolls: the edge it sticks to is inside `.app-main`'s top padding (2rem from 640 px), so -2rem puts
+   it right under the app's header (measured: 0 px from the top of the scrolling area); change both together. It wears the page's own paper, fixed like the page's, so the cards pass under
+   it without a band. */
+.task-board__head--fixed {
+  position: sticky;
+  top: -2rem;
+  z-index: 1;
+  background-color: var(--bg);
+  background-image: var(--shell-paper, none);
+  background-attachment: fixed;
+  align-items: flex-end;
+  min-height: calc(52px * var(--ts, 1));
+  margin: 0;
+  padding: 0 4px 6px;
+  line-height: 1.3;
+  cursor: default;
+}
+.task-board__head--fixed .task-board__count { flex: none; }
 
 /* Three groups instead of a list of loose rows all 10 px apart (proposal C, 30 November): what it is (marks, title,
    bar), what to do, and «Ver detalles» as the foot. The space is between the groups. A card with no foot keeps its
