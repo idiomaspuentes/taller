@@ -1,5 +1,5 @@
 import { StepAskBody, TeamRuleChecks, stepAsks } from "./StepAsk";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { bookLabel } from "../domain/books";
@@ -22,6 +22,7 @@ import { useSourcesNow } from "../useSourcesNow";
 import { ProgressBar } from "./ProgressBar";
 import { PathBar } from "./PathBar";
 import { arrivalDetails, cardWords, fill, goesToLine, phaseLabel, stepLabel } from "./cardWords";
+import { statusInDetails } from "./cardStatusInDetails";
 import { correctionCardTitle } from "../domain/corrections";
 import type { PhaseBadge } from "../domain/phaseBadges";
 import { handOffTarget } from "../domain/workPath";
@@ -69,10 +70,12 @@ function assigneeOf(card: BoardCard): string {
 }
 
 /**
- * One subtarea as a card, read in one place, top to bottom: its marks, its title, where on its way the work is, one
- * line that says what is going on, and one button that says what pressing it does. The rest is under «Ver detalles»
- * and in the «···» menu. The button, the line and the bar said different things («0 %» beside «Todos los pasos
- * están hechos»), and «Revisar» meant four (24 November).
+ * One subtarea as a card, in three parts read top to bottom: what it is (its marks, its title, the bar of where on its
+ * way the work is), what to do (one button that says what pressing it does, and what asks for the person), and, under
+ * a hairline, «Ver detalles» as its foot. The rest is in that panel and in the «···» menu. The button, the line and
+ * the bar said different things («0 %» beside «Todos los pasos están hechos»), and «Revisar» meant four (24
+ * November); the line and the words under the bar then left the face, which the button and the group already say
+ * (proposal C, 30 November).
  */
 export function TaskCard(props: Props) {
   const { card, now } = props;
@@ -80,6 +83,7 @@ export function TaskCard(props: Props) {
   const language = useUiLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsId = useId();
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -143,12 +147,17 @@ export function TaskCard(props: Props) {
   const lastClosed = Math.max(...Object.values(progress.steps ?? {}).map((row) => Date.parse(row.done?.at ?? "")).filter((at) => !Number.isNaN(at)));
   const waitingSince = section === "waiting" && Number.isFinite(lastClosed) && now.getTime() - lastClosed > WAIT_SAID_AFTER_MS ? fill(t("tc.waitingSince"), { when: formatRelativeEs(new Date(lastClosed).toISOString(), now, language) }) : "";
   const arrivals = card.arrivals ? arrivalDetails(card.arrivals, t, nameOf) : [];
+  // What arrived and what is missing read as one list; the first row after it (who joined, or else where the chapter
+  // goes) is set apart.
+  const afterList = card.arrivals ? (card.arrivals.arrived.length ? 1 : 0) + card.arrivals.missing.length : 0;
   const after = card.arrivals && card.task && card.bucket ? handOffTarget(card.task.id, card.bucket.board) : undefined;
   if (after?.kind === "phase") arrivals.push(fill(t("tc.arrived.after"), { phase: phaseLabel(after.phase, language) }));
   const goesTo = section !== "more" && !card.arrivals ? goesToLine(card, t, language) : undefined;
   // The steps of what waits or is set aside too (who closed each, «Terminé…»): not of what is done.
   const showSteps = steps.length > 0 && state !== "decide" && state !== "proposals" && card.situation.morePart !== "done";
-  const hasDetails = showSteps || Boolean(waitingSince) || arrivals.length > 0 || Boolean(goesTo);
+  // The line that left the face, first in the panel, only where it says what the card no longer does.
+  const status = words.line && statusInDetails(card) ? words.line : "";
+  const hasDetails = Boolean(status) || showSteps || Boolean(waitingSince) || arrivals.length > 0 || Boolean(goesTo);
 
   const menuItems: { id: string; label: string; run: () => void; danger?: boolean }[] = [];
   const hasTool = action.kind === "begin" || action.kind === "continue";
@@ -167,201 +176,212 @@ export function TaskCard(props: Props) {
 
   return (
     <article className="task-card" data-guide="task" data-issue={card.issue.number} data-group={card.group} data-section={section} data-state={state} data-unread={card.activity.unread || undefined} data-lead={props.lead || undefined}>
-      {/* The marks, on one row above the title, only when there is one. */}
-      {hasMarks ? (
-        <div className="task-card__tags">
-          {props.phase ? (
-            <span className="task-card__phase" data-tone={props.phase.tone}>
-              {localized(props.phase.name, props.phase.names, language)}
-            </span>
+      {/* What it is: the marks, on one row above the title only when there is one, the title and the bar. */}
+      <div className="task-card__head">
+        {hasMarks ? (
+          <div className="task-card__tags">
+            {props.phase ? (
+              <span className="task-card__phase" data-tone={props.phase.tone}>
+                {localized(props.phase.name, props.phase.names, language)}
+              </span>
+            ) : null}
+            {isNew}
+            {back}
+            {redo}
+          </div>
+        ) : null}
+        <div className="task-card__top">
+          <h3 className="task-card__title">
+            {card.activity.unread ? <span className="task-card__dot" role="img" aria-label={t("mt.unread")} /> : null}
+            {card.ownTitle ? (
+              correctionCardTitle(card.ownTitle)
+            ) : where ? (
+              // «Esdras 4:1–5» is one reference: with the letter larger it broke after the dash.
+              <>
+                {what} · <span className="task-card__where">{where}</span>
+              </>
+            ) : (
+              title
+            )}
+          </h3>
+          {menuItems.length ? (
+            <div className="task-card__menu" ref={menuRef}>
+              <button type="button" className="task-card__more" aria-label={t("tb.more")} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
+                <MoreHorizontal aria-hidden />
+              </button>
+              {menuOpen ? (
+                <div className="task-card__menu-panel" role="menu">
+                  {menuItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitem"
+                      data-danger={item.danger || undefined}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        item.run();
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           ) : null}
-          {isNew}
-          {back}
-          {redo}
         </div>
-      ) : null}
-      <div className="task-card__top">
-        <h3 className="task-card__title">
-          {card.activity.unread ? <span className="task-card__dot" role="img" aria-label={t("mt.unread")} /> : null}
-          {card.ownTitle ? (
-            correctionCardTitle(card.ownTitle)
-          ) : where ? (
-            // «Esdras 4:1–5» is one reference: with the letter larger it broke after the dash.
-            <>
-              {what} · <span className="task-card__where">{where}</span>
-            </>
-          ) : (
-            title
-          )}
-        </h3>
-        {menuItems.length ? (
-          <div className="task-card__menu" ref={menuRef}>
-            <button type="button" className="task-card__more" aria-label={t("tb.more")} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>
-              <MoreHorizontal aria-hidden />
-            </button>
-            {menuOpen ? (
-              <div className="task-card__menu-panel" role="menu">
-                {menuItems.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="menuitem"
-                    data-danger={item.danger || undefined}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      item.run();
-                    }}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
+        {/* Named by what was asked; the task and the passage it belongs to come under it. */}
+        {card.ownTitle ? <p className="task-card__sub">{title}</p> : null}
+        {/* Not when the card already names the book («Desafíos TPL · Esdras 1:1»): it said Esdras twice. */}
+        {props.projectLabel && !`${card.ownTitle ?? ""} ${title}`.includes(props.projectLabel) ? <span className="task-card__project">{props.projectLabel}</span> : null}
+
+        {path ? <PathBar path={path} /> : null}
+      </div>
+
+      {/* What to do: what asks for the person, then the way in. Empty, it takes no room (`:empty`). */}
+      <div className="task-card__act">
+        {card.corrections && card.group !== "done" ? (
+          <p className="task-card__asked" data-back={card.corrections.open === 0}>
+            {card.corrections.open
+              ? t("tb.correctionsOpen").replace("{done}", String(card.corrections.total - card.corrections.open)).replace("{total}", String(card.corrections.total))
+              : t("tb.correctionsBack")}
+          </p>
+        ) : null}
+        {card.decisions?.length && props.onOpenDecision && state !== "proposals" ? (
+          <button type="button" className="task-card__decisions" onClick={props.onOpenDecision}>
+            {card.decisions.length === 1 ? t("tb.proposalsLeftOne") : t("tb.proposalsLeft").replace("{n}", String(card.decisions.length))}
+            <ChevronRight size={16} aria-hidden />
+          </button>
+        ) : null}
+        {moved.map(({ step, kinds }) => (
+          <p key={step.id} className="task-card__moved">
+            {t("tb.sourceMoved").replace("{step}", stepName(step)).replace("{sources}", sourceNames(kinds))}
+          </p>
+        ))}
+        {/* What the next step asks is read where the step is done: its tool says it, under its header. The card says
+            it only of a step with no tool of Taller to read it in. */}
+        {card.nextStep && section !== "more" && section !== "waiting" && (!card.nextStep.solverAppId || props.externalTool) && stepAsks(card.nextStep, language) ? (
+          <details className="step-ask">
+            <summary>{t("tb.howStep").replace("{step}", stepName(card.nextStep))}</summary>
+            <StepAskBody step={card.nextStep} />
+            <TeamRuleChecks team={card.task?.orgTeamName} />
+          </details>
+        ) : null}
+
+        {activity ? (
+          <p className="task-card__activity">
+            <span>{activity}</span>
+            {card.activity.latest ? <time dateTime={card.activity.latest.at}>{formatRelativeEs(card.activity.latest.at, now, language)}</time> : null}
+          </p>
+        ) : null}
+
+        {words.button ? (
+          <div className="task-card__actions">
+            {props.lead ? (
+              <Button type="button" size="lg" className="task-card__action" disabled={props.busy} onClick={props.onPrimary}>
+                {props.busy ? t("tb.working") : words.button}
+              </Button>
+            ) : (
+              // Every other card is a way in, not a second thing to do now: a link, its whole height to touch.
+              <button type="button" className="task-card__go" disabled={props.busy} onClick={props.onPrimary}>
+                {props.busy ? t("tb.working") : words.button}
+                <ChevronRight aria-hidden />
+              </button>
+            )}
+            {action.kind === "approveStep" && action.step.solverAppId && props.onOpenStep ? (
+              // The tool of a step that is all done can still be opened, beside what the card asks for.
+              <Button type="button" size="lg" variant="outline" className="task-card__action" disabled={props.busy} onClick={() => props.onOpenStep!(action.step)}>
+                {stepButton(action.step) || t("tb.continue")}
+              </Button>
+            ) : null}
+            {canFinishStep && stepInHand ? (
+              <Button type="button" size="lg" variant="outline" className="task-card__action" disabled={props.busy} onClick={() => props.onToggleStep(stepInHand)}>
+                {t("tb.stepFinishNamed").replace("{step}", stepName(stepInHand))}
+              </Button>
             ) : null}
           </div>
         ) : null}
       </div>
-      {/* Named by what was asked; the task and the passage it belongs to come under it. */}
-      {card.ownTitle ? <p className="task-card__sub">{title}</p> : null}
-      {/* Not when the card already names the book («Desafíos TPL · Esdras 1:1»): it said Esdras twice. */}
-      {props.projectLabel && !`${card.ownTitle ?? ""} ${title}`.includes(props.projectLabel) ? <span className="task-card__project">{props.projectLabel}</span> : null}
 
-      {path ? <PathBar path={path} /> : null}
-
-      {words.line ? <p className="task-card__line" data-strong={words.strong || undefined}>{words.line}</p> : null}
-      {card.corrections && card.group !== "done" ? (
-        <p className="task-card__asked" data-back={card.corrections.open === 0}>
-          {card.corrections.open
-            ? t("tb.correctionsOpen").replace("{done}", String(card.corrections.total - card.corrections.open)).replace("{total}", String(card.corrections.total))
-            : t("tb.correctionsBack")}
-        </p>
-      ) : null}
-      {card.decisions?.length && props.onOpenDecision && state !== "proposals" ? (
-        <button type="button" className="task-card__decisions" onClick={props.onOpenDecision}>
-          {card.decisions.length === 1 ? t("tb.proposalsLeftOne") : t("tb.proposalsLeft").replace("{n}", String(card.decisions.length))}
-          <ChevronRight size={16} aria-hidden />
-        </button>
-      ) : null}
-      {moved.map(({ step, kinds }) => (
-        <p key={step.id} className="task-card__moved">
-          {t("tb.sourceMoved").replace("{step}", stepName(step)).replace("{sources}", sourceNames(kinds))}
-        </p>
-      ))}
-      {/* What the next step asks is read where the step is done: its tool says it, under its header. The card says
-          it only of a step with no tool of Taller to read it in. */}
-      {card.nextStep && section !== "more" && section !== "waiting" && (!card.nextStep.solverAppId || props.externalTool) && stepAsks(card.nextStep, language) ? (
-        <details className="step-ask">
-          <summary>{t("tb.howStep").replace("{step}", stepName(card.nextStep))}</summary>
-          <StepAskBody step={card.nextStep} />
-          <TeamRuleChecks team={card.task?.orgTeamName} />
-        </details>
-      ) : null}
-
-      {activity ? (
-        <p className="task-card__activity">
-          <span>{activity}</span>
-          {card.activity.latest ? <time dateTime={card.activity.latest.at}>{formatRelativeEs(card.activity.latest.at, now, language)}</time> : null}
-        </p>
-      ) : null}
-
-      {words.button ? (
-        <div className="task-card__actions">
-          {props.lead ? (
-            <Button type="button" size="lg" className="task-card__action" disabled={props.busy} onClick={props.onPrimary}>
-              {props.busy ? t("tb.working") : words.button}
-            </Button>
-          ) : (
-            // Every other card is a way in, not a second thing to do now: a link, its whole height to touch.
-            <button type="button" className="task-card__go" disabled={props.busy} onClick={props.onPrimary}>
-              {props.busy ? t("tb.working") : words.button}
-              <ChevronRight aria-hidden />
-            </button>
-          )}
-          {action.kind === "approveStep" && action.step.solverAppId && props.onOpenStep ? (
-            // The tool of a step that is all done can still be opened, beside what the card asks for.
-            <Button type="button" size="lg" variant="outline" className="task-card__action" disabled={props.busy} onClick={() => props.onOpenStep!(action.step)}>
-              {stepButton(action.step) || t("tb.continue")}
-            </Button>
-          ) : null}
-          {canFinishStep && stepInHand ? (
-            <Button type="button" size="lg" variant="outline" className="task-card__action" disabled={props.busy} onClick={() => props.onToggleStep(stepInHand)}>
-              {t("tb.stepFinishNamed").replace("{step}", stepName(stepInHand))}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-
+      {/* The foot: «Ver detalles» under a hairline, a whole row to touch; open, a faint drawer with the panel. */}
       {hasDetails ? (
-        <button type="button" className="task-card__details" aria-expanded={detailsOpen} onClick={() => setDetailsOpen((v) => !v)}>
-          <span>{detailsOpen ? t("tc.hideDetails") : t("tc.details")}</span>
-          <ChevronDown className="task-card__chev" aria-hidden />
-        </button>
-      ) : null}
-      {detailsOpen ? (
-        <div className="task-card__more-info">
-          {waitingSince ? <p className="task-card__detail">{waitingSince}</p> : null}
-          {arrivals.map((row) => (
-            <p key={row} className="task-card__detail">
-              {row}
-            </p>
-          ))}
-          {goesTo ? <p className="task-card__detail">{goesTo}</p> : null}
-          {showSteps ? (
-            <ol className="task-card__steps">
-              {steps.map((step) => {
-                const done = progress.doneStepIds.includes(step.id);
-                const assignee = assigneeOf(card);
-                const claim = !done && canClaimStep(props.login, steps, progress, step, undefined, assignee);
-                // The author of a draft is part of its review, but has nothing to confirm until somebody takes it.
-                const othersFirst = stepClaimMode(step) !== "none" && !claim && !getStepRuntime(progress, step.id).assignees.length;
-                // Only of a step that has come: the author was offered to approve the review before writing the draft.
-                const approve = !done && !othersFirst && isStepUnlocked(steps, progress, step.id) && canApproveStep(props.login, progress, step, assignee);
-                const seated = !othersFirst && isStepActor(props.login, progress, step, assignee);
-                const isNext = card.nextStep?.id === step.id;
-                // The card's big button already does it: no second button for the same thing.
-                const isPrimary = (action.kind === "claimStep" || action.kind === "approveStep") && action.step.id === step.id;
-                const note = done ? t("tb.stepDone") : !isNext ? t("tb.stepLater") : stepClaimMode(step) === "none" || seated ? t("tb.stepMine") : claim ? t("tb.stepFree") : t("tb.stepOthers");
-                const closed = done ? progress.steps?.[step.id]?.done : undefined;
-                const sources = done ? (progress.steps?.[step.id]?.sources ?? []) : [];
-                // An open step its tool has counted: «6 de 12», and its own bar under its name.
-                const work = done ? undefined : progress.steps?.[step.id]?.work;
-                return (
-                  <li key={step.id} data-done={done || undefined}>
-                    <span className="task-card__step-name">{stepName(step)}</span>
-                    <span className="task-card__step-note">
-                      {closed?.by ? t("tb.stepDoneBy").replace("{who}", nameOf(closed.by)).replace("{when}", day(closed.at)) : note}
-                      {work ? ` · ${t("pg.stepWork").replace("{done}", String(work.done)).replace("{total}", String(work.total))}` : ""}
-                      {/* Against which version of its sources: what tells, later, whether there is anything to look at again. */}
-                      {sources.length ? (
-                        <small className="task-card__step-sources">
-                          {versionsByKind(sources)
-                            .map((row) => `${t(SOURCE_NAME[row.kind])} ${row.version}`)
-                            .join(" · ")}
-                        </small>
-                      ) : null}
-                    </span>
-                    {done && closesInItsTool(step) && props.onOpenStep && card.group !== "done" ? (
-                      // What a step closed in its tool left can be looked at again.
-                      <Button type="button" size="sm" variant="outline" disabled={props.busy} onClick={() => props.onOpenStep!(step)}>
-                        {t("tb.seeStep")}
-                      </Button>
-                    ) : isPrimary ? null : claim ? (
-                      <Button type="button" size="sm" variant="outline" disabled={props.busy} onClick={() => props.onClaimStep(step)}>
-                        {t("tb.joinShort")}
-                      </Button>
-                    ) : approve && !(step.solverAppId && step.checklist?.length) ? (
-                      <Button type="button" size="sm" variant="outline" disabled={props.busy} onClick={() => props.onApproveStep(step)}>
-                        {t(step.closing === "self" ? "tb.stepFinish" : "mt.approve")}
-                      </Button>
-                    ) : mine && finishedHere(step) && card.group !== "done" && (done || isStepUnlocked(steps, progress, step.id)) ? (
-                      <Button type="button" size="sm" variant="outline" disabled={props.busy} onClick={() => props.onToggleStep(step)}>
-                        {done ? t("tb.stepUndo") : t("tb.stepFinish")}
-                      </Button>
-                    ) : null}
-                    {work ? <ProgressBar value={stepFraction(progress, step.id)} label={t("pg.label").replace("{n}", String(percentOf(stepFraction(progress, step.id))))} /> : null}
-                  </li>
-                );
-              })}
-            </ol>
+        <div className="task-card__foot" data-open={detailsOpen || undefined}>
+          <button type="button" className="task-card__details" aria-expanded={detailsOpen} aria-controls={detailsOpen ? detailsId : undefined} onClick={() => setDetailsOpen((v) => !v)}>
+            <span>{detailsOpen ? t("tc.hideDetails") : t("tc.details")}</span>
+            <ChevronDown className="task-card__chev" aria-hidden />
+          </button>
+          {detailsOpen ? (
+            <div className="task-card__more-info" id={detailsId}>
+              {status ? <p className="task-card__detail task-card__detail--status">{status}</p> : null}
+              {waitingSince ? <p className="task-card__detail">{waitingSince}</p> : null}
+              {arrivals.map((row, at) => (
+                <p key={`${at}:${row}`} className="task-card__detail" data-after-list={(at > 0 && at === afterList) || undefined}>
+                  {row}
+                </p>
+              ))}
+              {goesTo ? <p className="task-card__detail">{goesTo}</p> : null}
+              {showSteps ? (
+                <ol className="task-card__steps">
+                  {steps.map((step) => {
+                    const done = progress.doneStepIds.includes(step.id);
+                    const assignee = assigneeOf(card);
+                    const claim = !done && canClaimStep(props.login, steps, progress, step, undefined, assignee);
+                    // The author of a draft is part of its review, but has nothing to confirm until somebody takes it.
+                    const othersFirst = stepClaimMode(step) !== "none" && !claim && !getStepRuntime(progress, step.id).assignees.length;
+                    // Only of a step that has come: the author was offered to approve the review before writing the draft.
+                    const approve = !done && !othersFirst && isStepUnlocked(steps, progress, step.id) && canApproveStep(props.login, progress, step, assignee);
+                    const seated = !othersFirst && isStepActor(props.login, progress, step, assignee);
+                    const isNext = card.nextStep?.id === step.id;
+                    // The card's big button already does it: no second button for the same thing.
+                    const isPrimary = (action.kind === "claimStep" || action.kind === "approveStep") && action.step.id === step.id;
+                    const note = done ? t("tb.stepDone") : !isNext ? t("tb.stepLater") : stepClaimMode(step) === "none" || seated ? t("tb.stepMine") : claim ? t("tb.stepFree") : t("tb.stepOthers");
+                    const closed = done ? progress.steps?.[step.id]?.done : undefined;
+                    const sources = done ? (progress.steps?.[step.id]?.sources ?? []) : [];
+                    // An open step its tool has counted: «6 de 12», and its own bar under its name.
+                    const work = done ? undefined : progress.steps?.[step.id]?.work;
+                    return (
+                      <li key={step.id} data-done={done || undefined}>
+                        {/* Its name, what it is at under it, and its bar: one column of text, its button beside it. */}
+                        <div className="task-card__step-text">
+                          <span className="task-card__step-name">{stepName(step)}</span>
+                          <span className="task-card__step-note">
+                            {closed?.by ? t("tb.stepDoneBy").replace("{who}", nameOf(closed.by)).replace("{when}", day(closed.at)) : note}
+                            {work ? ` · ${t("pg.stepWork").replace("{done}", String(work.done)).replace("{total}", String(work.total))}` : ""}
+                            {/* Against which version of its sources: what tells, later, whether there is anything to look at again. */}
+                            {sources.length ? (
+                              <small className="task-card__step-sources">
+                                {versionsByKind(sources)
+                                  .map((row) => `${t(SOURCE_NAME[row.kind])} ${row.version}`)
+                                  .join(" · ")}
+                              </small>
+                            ) : null}
+                          </span>
+                          {work ? <ProgressBar value={stepFraction(progress, step.id)} label={t("pg.label").replace("{n}", String(percentOf(stepFraction(progress, step.id))))} /> : null}
+                        </div>
+                        {done && closesInItsTool(step) && props.onOpenStep && card.group !== "done" ? (
+                          // What a step closed in its tool left can be looked at again.
+                          <Button type="button" size="sm" variant="outline" disabled={props.busy} onClick={() => props.onOpenStep!(step)}>
+                            {t("tb.seeStep")}
+                          </Button>
+                        ) : isPrimary ? null : claim ? (
+                          <Button type="button" size="sm" variant="outline" disabled={props.busy} onClick={() => props.onClaimStep(step)}>
+                            {t("tb.joinShort")}
+                          </Button>
+                        ) : approve && !(step.solverAppId && step.checklist?.length) ? (
+                          <Button type="button" size="sm" variant="outline" disabled={props.busy} onClick={() => props.onApproveStep(step)}>
+                            {t(step.closing === "self" ? "tb.stepFinish" : "mt.approve")}
+                          </Button>
+                        ) : mine && finishedHere(step) && card.group !== "done" && (done || isStepUnlocked(steps, progress, step.id)) ? (
+                          <Button type="button" size="sm" variant="outline" disabled={props.busy} onClick={() => props.onToggleStep(step)}>
+                            {done ? t("tb.stepUndo") : t("tb.stepFinish")}
+                          </Button>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : null}
+            </div>
           ) : null}
         </div>
       ) : null}
