@@ -7001,8 +7001,9 @@ html[data-text] .task-board__rest { font-size: calc(1rem * var(--ts)); }
   .task-board__rest { grid-column: 1 / -1; justify-self: start; }
 }
 
-/* Three groups instead of a list of loose rows, each at 10 px from the next (proposal C, 30 November): what it is
-   (marks, title, bar), what to do, and «Ver detalles» as the foot. The space is between the groups. */
+/* Three groups instead of a list of loose rows all 10 px apart (proposal C, 30 November): what it is (marks, title,
+   bar), what to do, and «Ver detalles» as the foot. The space is between the groups. A card with no foot keeps its
+   bottom padding; the foot reaches the bottom edge with a negative margin, so the «⋯» menu is never clipped. */
 .task-card {
   display: flex;
   flex-direction: column;

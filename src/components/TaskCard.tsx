@@ -147,7 +147,8 @@ export function TaskCard(props: Props) {
   const lastClosed = Math.max(...Object.values(progress.steps ?? {}).map((row) => Date.parse(row.done?.at ?? "")).filter((at) => !Number.isNaN(at)));
   const waitingSince = section === "waiting" && Number.isFinite(lastClosed) && now.getTime() - lastClosed > WAIT_SAID_AFTER_MS ? fill(t("tc.waitingSince"), { when: formatRelativeEs(new Date(lastClosed).toISOString(), now, language) }) : "";
   const arrivals = card.arrivals ? arrivalDetails(card.arrivals, t, nameOf) : [];
-  // What arrived and what is missing read as one list; who joined and where the chapter goes, apart from it.
+  // What arrived and what is missing read as one list; the first row after it (who joined, or else where the chapter
+  // goes) is set apart.
   const afterList = card.arrivals ? (card.arrivals.arrived.length ? 1 : 0) + card.arrivals.missing.length : 0;
   const after = card.arrivals && card.task && card.bucket ? handOffTarget(card.task.id, card.bucket.board) : undefined;
   if (after?.kind === "phase") arrivals.push(fill(t("tc.arrived.after"), { phase: phaseLabel(after.phase, language) }));
@@ -314,7 +315,7 @@ export function TaskCard(props: Props) {
               {status ? <p className="task-card__detail task-card__detail--status">{status}</p> : null}
               {waitingSince ? <p className="task-card__detail">{waitingSince}</p> : null}
               {arrivals.map((row, at) => (
-                <p key={row} className="task-card__detail" data-after-list={(at > 0 && at === afterList) || undefined}>
+                <p key={`${at}:${row}`} className="task-card__detail" data-after-list={(at > 0 && at === afterList) || undefined}>
                   {row}
                 </p>
               ))}
