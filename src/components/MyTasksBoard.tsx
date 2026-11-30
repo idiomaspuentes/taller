@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { ChevronRight } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { TASK_GROUPS, type TaskGroup } from "../domain/cardSituation";
@@ -18,6 +18,23 @@ const SEARCH_FROM = 12;
 
 /** An open section shows this many cards, and the rest on request: the first screen is what to do, not a list. */
 const SECTION_SHOWN = 3;
+
+/** From this width each group is a column, always open: below it four columns would be too narrow for a card. */
+const COLUMNS = "(min-width: 1280px)";
+
+/** Whether the screen is wide enough for the groups side by side. */
+function useColumns(): boolean {
+  const [wide, setWide] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(COLUMNS).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia(COLUMNS);
+    const on = () => setWide(media.matches);
+    on();
+    media.addEventListener("change", on);
+    return () => media.removeEventListener("change", on);
+  }, []);
+  return wide;
+}
 
 
 export type CardHandlers = {
@@ -90,6 +107,7 @@ export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey }: 
   const t = useT();
   const language = useUiLanguage();
   const [search, setSearch] = useState("");
+  const wide = useColumns();
   const sections = useMemo(() => taskGroups(board), [board]);
   // What the person opened or closed by hand; the rest follows the board as it is now. Decided once, «Para tomar»
   // stayed folded after the last card of the person's was handed in, with the filled button inside it.
@@ -173,12 +191,29 @@ export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey }: 
     );
   };
 
+  // Side by side every group is seen at once, «Libres» last on the right: nothing folds, and the folds kept in the
+  // device are left as they are for the phone.
+  const shownGroups = TASK_GROUPS.filter((g) => filtered[g].length > 0);
+  const columns = wide && shownGroups.length > 1;
   return (
-    <div className="task-board">
+    <div
+      className={columns ? "task-board task-board--columns" : "task-board"}
+      style={columns ? ({ "--columns": shownGroups.length } as CSSProperties) : undefined}
+    >
       {showSearch ? <Input className="task-board__search" placeholder={t("tb.search")} aria-label={t("tb.search")} value={search} onChange={(e) => setSearch(e.target.value)} /> : null}
-      {TASK_GROUPS.map((section) => {
+      {shownGroups.map((section) => {
         const count = filtered[section].length;
-        if (!count) return null;
+        if (wide) {
+          return (
+            <section key={section} className="task-board__group" data-section={section}>
+              <h2 className="task-board__head task-board__head--fixed">
+                <span className="task-board__title">{t(GROUP_TITLE[section])}</span>
+                <span className="task-board__count">{count}</span>
+              </h2>
+              {renderCards(filtered[section], section, SECTION_SHOWN)}
+            </section>
+          );
+        }
         const isOpen = isOpenSection(section) || Boolean(needle);
         return (
           <section key={section} className="task-board__group" data-section={section}>
