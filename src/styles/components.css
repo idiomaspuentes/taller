@@ -7011,6 +7011,9 @@ html[data-text] .task-board__rest { font-size: calc(1rem * var(--ts)); }
     padding-left: max(1rem, calc((100% - 76rem) / 2));
     padding-right: max(1rem, calc((100% - 76rem) / 2));
   }
+  /* The header widens with it (Abel, 30 November), so the logo lines up with the first column: 76rem of content plus
+     the bar's 1rem on each side. */
+  .app-shell:has(.app-main > .task-home) .app-header__bar { max-width: 78rem; }
   .task-board--columns {
     display: grid;
     grid-template-columns: repeat(var(--columns), minmax(0, 30rem));
