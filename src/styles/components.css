@@ -7022,10 +7022,10 @@ html[data-text] .task-board__rest { font-size: calc(1rem * var(--ts)); }
   .task-board--columns .task-board__group { gap: 12px; min-width: 0; }
   .task-board--columns .task-board__cards { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
 }
-/* The title of a group that does not fold. Two lines high with its words at the bottom: a title that wraps does not
-   push its cards below the others', also with larger letters. It stays on top while the page scrolls: the edge it
-   sticks to is inside `.app-main`'s 2rem of top padding, so -2rem puts it right under the app's header (measured: 0 px
-   from the top of the scrolling area). It wears the page's own paper, fixed like the page's, so the cards pass under
+/* The title of a group that does not fold. Tall enough for two lines, its words at the bottom: a title that wraps to
+   two lines does not push its cards below the others', also with larger letters (three lines would). It stays on top
+   while the page scrolls: the edge it sticks to is inside `.app-main`'s top padding (2rem from 640 px), so -2rem puts
+   it right under the app's header (measured: 0 px from the top of the scrolling area); change both together. It wears the page's own paper, fixed like the page's, so the cards pass under
    it without a band. */
 .task-board__head--fixed {
   position: sticky;
