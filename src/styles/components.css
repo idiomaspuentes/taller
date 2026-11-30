@@ -10460,19 +10460,27 @@ html[data-text] .guide__count, html[data-text] .guide__skip { font-size: calc(0.
 .fam__main > .tool-foot { width: auto; margin-inline: calc(var(--fam-gutter) + 1rem); }
 /* Study: the parts, what is read and the way on are one column; on a computer the person's notes stand beside it. */
 .fam__split, .fam__main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.fam__main:has(> .tool-foot) > .fam__body { padding-bottom: 1rem; }
+.fam__main > .fam__body { padding-bottom: 1rem; }
+/* The notes are one panel, kept in one place of the tree. Without the column, the reading's column dissolves into
+   the split, so the panel takes the body's place, between the tabs and the foot, when its tab is open. */
+.fam:not([data-beside="true"]) .fam__main { display: contents; }
+.fam__main > .tool-foot { order: 2; }
+.fam-aside { order: 1; flex: 1 1 auto; min-height: 0; overflow-y: auto; display: grid; gap: 0.875rem; align-content: start; padding: 1rem calc(1rem + var(--fam-gutter)); background: var(--surface); }
+.fam-aside[hidden] { display: none; }
+.fam-aside > .pe-hint { font-size: 0.9375rem; line-height: 1.5; }
+html[data-text] .fam-aside > .pe-hint { font-size: calc(0.9375rem * var(--ts)); }
 /* Each scrolls on its own, so writing a note never takes the paragraph being read out of view. The window's width
    goes to the two of them: the header reaches the edges and the reading keeps its measure inside its column. */
 @media (min-width: 64rem) {
   .fam[data-beside="true"] { --fam-gutter: 0rem; }
-  .fam[data-beside="true"] .fam__split { display: grid; grid-template-columns: minmax(0, 1fr) clamp(19.5rem, 30vw, 26rem); }
-  .fam-aside { display: grid; gap: 0.75rem; align-content: start; min-height: 0; overflow-y: auto; padding: 1.5rem 1.75rem 2.5rem; border-left: 1px solid var(--border); background: var(--surface); }
-  .fam-aside .sn { gap: 2rem; }
-  .fam-aside .sn-form__row { display: grid; gap: 0.5rem; }
+  .fam[data-beside="true"] .fam__split { display: grid; grid-template-columns: minmax(0, 1fr) clamp(19.5rem, 30vw, 26rem); grid-template-rows: minmax(0, 1fr); }
+  .fam[data-beside="true"] .fam-aside { gap: 0.75rem; padding: 1.5rem 1.75rem 2.5rem; border-left: 1px solid var(--border); }
+  .fam[data-beside="true"] .fam-aside .sn { gap: 2rem; }
+  .fam[data-beside="true"] .fam-aside .sn-form__row { display: grid; gap: 0.5rem; }
   /* With the column always in view, the foot's «Leído, seguir» stays the one filled button: these three have an edge. */
-  .fam-aside .sn-form__row > button { width: 100%; min-height: 44px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
-  .fam-aside .sn-form__row > button:hover:not(:disabled) { background: var(--accent-50); }
-  .fam-aside .af-textarea { min-height: 12rem; }
+  .fam[data-beside="true"] .fam-aside .sn-form__row > button { width: 100%; min-height: 44px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
+  .fam[data-beside="true"] .fam-aside .sn-form__row > button:hover:not(:disabled) { background: var(--accent-50); }
+  .fam[data-beside="true"] .fam-aside .af-textarea { min-height: 12rem; }
 }
 /* What is read stands on white: a sheet on a computer, the whole body on a phone. The text is read at 16-17px, not
    at the 13px of a side panel (Abel, 30 November: «negro sobre gris… la letra es muy pequeña»). */
@@ -10487,7 +10495,7 @@ html[data-text] .guide__count, html[data-text] .guide__skip { font-size: calc(0.
 .fam-sheet .scripture-editor__help-md a { color: var(--accent-700); }
 .fam-panel > .pe-hint { font-size: 0.9375rem; line-height: 1.5; }
 @media (max-width: 899px) {
-  :is(.fam, .fam__main) > .fam__body:has(.fam-sheet) { background: var(--surface); }
+  .fam__main > .fam__body { background: var(--surface); }
 }
 @media (min-width: 900px) {
   .fam-sheet { padding: 2.5rem 3rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); font-size: 1.0625rem; line-height: 1.65; }

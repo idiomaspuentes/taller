@@ -320,7 +320,11 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
     );
   }
 
-  const current = open ?? sections[0] ?? null;
+  const canNote = Boolean(ctx?.projectId && ctx.pmOrg && loadSession()?.token);
+  /** On a computer the notes are beside the reading, always in view; on a phone they are a tab, as one more part. */
+  const beside = canNote && wide;
+  // Widening the window with the notes' tab open: the notes are beside now, so the part still to read is shown.
+  const current = (beside && open === "apuntes" ? null : open) ?? sections.find((id) => !isRead(id)) ?? sections[0] ?? null;
   const foot = studyFoot({ parts: sections, read: new Set(sections.filter(isRead)), open: current, done });
   // In the second resource of the same passage, everything is already read on this device: say so, and go on.
   useEffect(() => {
@@ -336,13 +340,6 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
     if (current === "passage" && passageRef.current) passageRef.current.scrollIntoView({ block: "start" });
     else scroller.scrollTo({ top: 0 });
   }, [current]);
-  const canNote = Boolean(ctx?.projectId && ctx.pmOrg && loadSession()?.token);
-  /** On a computer the notes are beside the reading, always in view; on a phone they are a tab, as one more part. */
-  const beside = canNote && wide;
-  useEffect(() => {
-    if (beside && open === "apuntes") setOpen(sections.find((id) => !isRead(id)) ?? sections[0] ?? null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [beside, open]);
   const notesPanel =
     canNote && ctx ? (
       <>
@@ -404,7 +401,7 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
             </button>
           ) : null}
         </div>
-        <div className="fam__body" aria-label={t("fa.readAria")} ref={bodyRef} data-guide="fam-body">
+        <div className="fam__body" aria-label={t("fa.readAria")} ref={bodyRef} data-guide="fam-body" hidden={!beside && current === "apuntes"}>
           {done ? <p className="fam__done">{t("fa.alreadyDone")}</p> : null}
 
           {sections.map((id) =>
@@ -420,13 +417,6 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
               </section>
             ) : null,
           )}
-
-          {notesPanel && !beside ? (
-            // Kept mounted, so that its count shows on the tab and what is being written is not lost by changing tab.
-            <section className="fam-panel" role="tabpanel" hidden={current !== "apuntes"}>
-              {notesPanel}
-            </section>
-          ) : null}
 
         </div>
           <div className="tool-foot">
@@ -451,8 +441,11 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
             )}
           </div>
         </div>
-        {notesPanel && beside ? (
-          <aside className="fam-aside" aria-label={t("sn.title")}>
+        {notesPanel ? (
+          // One panel, always mounted, in one place of the tree: its count shows on the tab, and what is being written
+          // is not lost by changing tab or by the window crossing the width where it moves beside the reading. On a
+          // phone it is the tab's panel, set between the reading and the foot by the styles.
+          <aside className="fam-aside" role={beside ? undefined : "tabpanel"} aria-label={t("sn.title")} hidden={!beside && current !== "apuntes"}>
             {notesPanel}
           </aside>
         ) : null}
