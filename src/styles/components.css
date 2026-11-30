@@ -10452,11 +10452,50 @@ html[data-text] .guide__count, html[data-text] .guide__skip { font-size: calc(0.
 .af:not(.af--round):not(.al) > .th { margin-inline: calc(-1 * var(--af-gutter)); padding-inline: max(0.5rem, var(--af-gutter)); }
 .fam { --fam-gutter: max(0rem, calc((100vw - 60rem) / 2)); max-width: none; }
 .fam > .th { padding-inline: calc(0.5rem + var(--fam-gutter)); }
-.fam > .fam-tabs { padding-inline: calc(0.75rem + var(--fam-gutter)); }
-.fam > .fam__body { padding-inline: calc(1rem + var(--fam-gutter)); }
+:is(.fam, .fam__main) > .fam-tabs { padding-inline: calc(0.75rem + var(--fam-gutter)); }
+:is(.fam, .fam__main) > .fam__body { padding-inline: calc(1rem + var(--fam-gutter)); }
 /* Anything else at the top (the step's bar, an alert) sits between the margins; an alert said `width: 100%` and its margin pushed it past the window. */
 .fam > .step-ask-bar { margin-inline: var(--fam-gutter); }
-.fam > :not(.th):not(.fam-tabs):not(.fam__body):not(.step-ask-bar):not(dialog) { width: auto; margin-inline: calc(var(--fam-gutter) + 1rem); }
+.fam > :not(.th):not(.fam-tabs):not(.fam__body):not(.step-ask-bar):not(.fam__split):not(dialog),
+.fam__main > .tool-foot { width: auto; margin-inline: calc(var(--fam-gutter) + 1rem); }
+/* Study: the parts, what is read and the way on are one column; on a computer the person's notes stand beside it. */
+.fam__split, .fam__main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.fam__main:has(> .tool-foot) > .fam__body { padding-bottom: 1rem; }
+/* Each scrolls on its own, so writing a note never takes the paragraph being read out of view. The window's width
+   goes to the two of them: the header reaches the edges and the reading keeps its measure inside its column. */
+@media (min-width: 64rem) {
+  .fam[data-beside="true"] { --fam-gutter: 0rem; }
+  .fam[data-beside="true"] .fam__split { display: grid; grid-template-columns: minmax(0, 1fr) clamp(19.5rem, 30vw, 26rem); }
+  .fam-aside { display: grid; gap: 0.75rem; align-content: start; min-height: 0; overflow-y: auto; padding: 1.5rem 1.75rem 2.5rem; border-left: 1px solid var(--border); background: var(--surface); }
+  .fam-aside .sn { gap: 2rem; }
+  .fam-aside .sn-form__row { display: grid; gap: 0.5rem; }
+  /* With the column always in view, the foot's «Leído, seguir» stays the one filled button: these three have an edge. */
+  .fam-aside .sn-form__row > button { width: 100%; min-height: 44px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); }
+  .fam-aside .sn-form__row > button:hover:not(:disabled) { background: var(--accent-50); }
+  .fam-aside .af-textarea { min-height: 12rem; }
+}
+/* What is read stands on white: a sheet on a computer, the whole body on a phone. The text is read at 16-17px, not
+   at the 13px of a side panel (Abel, 30 November: «negro sobre gris… la letra es muy pequeña»). */
+.fam-sheet { font-size: 1rem; line-height: 1.6; color: var(--text); }
+/* Heavier than the size rules of the notes (html[data-text] …), so they take the sheet's size, which grows itself. */
+.fam .fam-sheet .scripture-editor__help-md { font-size: inherit; line-height: inherit; }
+.fam .fam-sheet .fam-notes__body { font-size: inherit; color: var(--text); }
+.fam-sheet .fam-notes__quote { font-size: 0.9375rem; }
+.fam-sheet .fam-text { padding: 0; background: none; }
+.fam-sheet .fam-notes li { padding: 0.25rem 0 0.25rem 0.875rem; background: none; border-radius: 0; }
+.fam-sheet--notes { display: grid; gap: 1.5rem; }
+.fam-sheet .scripture-editor__help-md a { color: var(--accent-700); }
+.fam-panel > .pe-hint { font-size: 0.9375rem; line-height: 1.5; }
+@media (max-width: 899px) {
+  :is(.fam, .fam__main) > .fam__body:has(.fam-sheet) { background: var(--surface); }
+}
+@media (min-width: 900px) {
+  .fam-sheet { padding: 2.5rem 3rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); font-size: 1.0625rem; line-height: 1.65; }
+}
+html[data-text] .fam-sheet { font-size: calc(1rem * var(--ts)); }
+html[data-text] .fam-sheet .fam-notes__quote { font-size: calc(0.9375rem * var(--ts)); }
+html[data-text] .fam-panel > .pe-hint { font-size: calc(0.9375rem * var(--ts)); }
+@media (min-width: 900px) { html[data-text] .fam-sheet { font-size: calc(1.0625rem * var(--ts)); } }
 /* The faint hints (5.9:1) and the brown of the yellow notices on cream (5.5:1), a step darker in the tools: 8:1 and 7.5:1. */
 .af, .fam, .scripture-editor, .chat-main.pl { --text-faint: var(--gray-700); --warning-700: #66440a; }
 
@@ -12346,11 +12385,11 @@ html[data-text] .signed-in-as {
 /* Study on a phone: the four parts and «Apuntes» share the width, each a whole target with its mark over its name, so all
    of them are in view and none hides off the edge. */
 @media (max-width: 639px) {
-  .fam > .fam-tabs { gap: 0.125rem; padding: 0.25rem 0.5rem; overflow-x: visible; }
-  .fam > .fam-tabs > .fam-tab { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 0.125rem; min-height: 48px; margin: 0; padding: 0.25rem 0.125rem; border-radius: 0.75rem; font-size: 0.75rem; }
-  .fam > .fam-tabs > .fam-tab .fam-tab__n { width: 1.125rem; height: 1.125rem; font-size: 0.6875rem; }
-  .fam > .fam-tabs > .fam-tab .fam-tab__count { position: absolute; margin: -0.875rem 0 0 1.5rem; }
-  .fam > .fam-tabs > .fam-tab--notes { position: relative; }
+  :is(.fam, .fam__main) > .fam-tabs { gap: 0.125rem; padding: 0.25rem 0.5rem; overflow-x: visible; }
+  :is(.fam, .fam__main) > .fam-tabs > .fam-tab { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 0.125rem; min-height: 48px; margin: 0; padding: 0.25rem 0.125rem; border-radius: 0.75rem; font-size: 0.75rem; }
+  :is(.fam, .fam__main) > .fam-tabs > .fam-tab .fam-tab__n { width: 1.125rem; height: 1.125rem; font-size: 0.6875rem; }
+  :is(.fam, .fam__main) > .fam-tabs > .fam-tab .fam-tab__count { position: absolute; margin: -0.875rem 0 0 1.5rem; }
+  :is(.fam, .fam__main) > .fam-tabs > .fam-tab--notes { position: relative; }
   .fam-scope .pe-seg__opt { min-height: 44px; }
 }
 

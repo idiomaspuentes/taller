@@ -54,6 +54,22 @@ const EMPTY_NOTES: NotesLoadResult = { notes: [], source: "none", owner: "", rep
 type SectionId = "book" | "chapter" | "passage" | "notes";
 const SECTION_TITLE: Record<SectionId, MessageKey> = { book: "fa.bookIntro", chapter: "fa.chapterIntro", passage: "fa.passage", notes: "fa.notesTitle" };
 
+/** From this width the person's notes are a column beside the reading, always in view, instead of a tab. */
+const NOTES_BESIDE = "(min-width: 64rem)";
+
+function useNotesBeside(): boolean {
+  const [beside, setBeside] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(NOTES_BESIDE).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia(NOTES_BESIDE);
+    const on = () => setBeside(media.matches);
+    on();
+    media.addEventListener("change", on);
+    return () => media.removeEventListener("change", on);
+  }, []);
+  return beside;
+}
+
 /** The heading of a group of notes: «1:3» for a verse, the range as written («1:3-4»), or none for a raw code. */
 function verseHeading(chapter: number, key: string): string {
   if (/^\d+$/.test(key)) return `${chapter}:${key}`;
@@ -119,6 +135,7 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
   const [finishing, setFinishing] = useState(false);
   /** Asked once, on opening: is this a chapter already studied? Then it is said, and the way on offered at once. */
   const [studied, setStudied] = useState<"ask" | "open" | "closed">("ask");
+  const wide = useNotesBeside();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const passageRef = useRef<HTMLDivElement | null>(null);
 
@@ -249,7 +266,9 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
       return (
         <>
           {intros.translated && !intros.translated[id] ? <p className="pe-hint">{t("fa.introEnglish")}</p> : null}
-          <HelpMarkdownView content={intros[id]} />
+          <div className="fam-sheet">
+            <HelpMarkdownView content={intros[id]} />
+          </div>
         </>
       );
     }
@@ -267,7 +286,7 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
               </button>
             </div>
           ) : null}
-          <div className="fam-texts">
+          <div className="fam-sheet fam-texts">
             <Text title={t("se.ultEnglish")} range={range} chapter={hasAround && wholeChapter ? chapterRange : null} pane={ult} passageRef={passageRef} />
             <Text title={t("se.ustEnglish")} range={range} chapter={hasAround && wholeChapter ? chapterRange : null} pane={ust} />
           </div>
@@ -277,6 +296,7 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
     return (
       <>
         {notes.source === "en" ? <p className="pe-hint">{t("fa.enFallback")}</p> : null}
+        <div className="fam-sheet fam-sheet--notes">
         {byVerse.map(([verse, rows]) => (
           <div key={verse} className="fam-verse">
             {/* A heading for a verse or a range («1:3-4»); a row's raw code («1:intro · v1fp») is never shown. */}
@@ -295,6 +315,7 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
             </ul>
           </div>
         ))}
+        </div>
       </>
     );
   }
@@ -316,13 +337,27 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
     else scroller.scrollTo({ top: 0 });
   }, [current]);
   const canNote = Boolean(ctx?.projectId && ctx.pmOrg && loadSession()?.token);
+  /** On a computer the notes are beside the reading, always in view; on a phone they are a tab, as one more part. */
+  const beside = canNote && wide;
+  useEffect(() => {
+    if (beside && open === "apuntes") setOpen(sections.find((id) => !isRead(id)) ?? sections[0] ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [beside, open]);
+  const notesPanel =
+    canNote && ctx ? (
+      <>
+        <h2 className="fam-panel__title">{t("sn.title")}</h2>
+        <p className="pe-hint">{t("sn.lede")}</p>
+        <StudyNotesPanel session={loadSession()!} {...studyNotesProps(ctx, language)} onCount={setNoteCount} />
+      </>
+    ) : null;
   /** Short names for the tabs; the panel below carries the full title. */
   const tabName = (id: SectionId) => (id === "book" ? t("fa.tabBook") : id === "chapter" ? t("fa.tabChapter") : id === "passage" ? t("fa.tabPassage") : t("fa.tabNotes"));
   const title = (id: SectionId) => (id === "chapter" && range ? t("fa.chapterIntro").replace("{n}", String(range.chapter)) : id === "notes" ? `${t("fa.notesTitle")} (${studyNotes.length})` : t(SECTION_TITLE[id]));
   const passageName = ctx ? `${bookLabel(ctx.book, language)} ${ctx.ref}` : t("fa.title");
 
   return (
-    <div className="scripture-editor fam">
+    <div className="scripture-editor fam" data-beside={beside && loggedIn && range && !busy ? "true" : undefined}>
       <ToolHeader
         title={passageName}
         onBack={onClose}
@@ -351,6 +386,8 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
         <LoadingState shape="tool" label={t("fa.loading")} />
       ) : loggedIn && range ? (
         <>
+        <div className="fam__split">
+        <div className="fam__main">
         <div className="fam-tabs" role="tablist" aria-label={t("fa.partsAria")}>
           {sections.map((id, index) => (
             <button key={id} type="button" role="tab" className="fam-tab" aria-selected={current === id} data-read={isRead(id) ? "true" : undefined} onClick={() => setOpen(id)}>
@@ -360,7 +397,7 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
               {tabName(id)}
             </button>
           ))}
-          {canNote ? (
+          {canNote && !beside ? (
             <button type="button" role="tab" className="fam-tab fam-tab--notes" aria-selected={current === "apuntes"} onClick={() => setOpen("apuntes")}>
               <NotebookPen size={14} aria-hidden /> {t("sn.tab")}
               {noteCount ? <span className="fam-tab__count">{noteCount}</span> : null}
@@ -384,12 +421,10 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
             ) : null,
           )}
 
-          {canNote && ctx ? (
+          {notesPanel && !beside ? (
             // Kept mounted, so that its count shows on the tab and what is being written is not lost by changing tab.
             <section className="fam-panel" role="tabpanel" hidden={current !== "apuntes"}>
-              <h2 className="fam-panel__title">{t("sn.title")}</h2>
-              <p className="pe-hint">{t("sn.lede")}</p>
-              <StudyNotesPanel session={loadSession()!} {...studyNotesProps(ctx, language)} onCount={setNoteCount} />
+              {notesPanel}
             </section>
           ) : null}
 
@@ -415,6 +450,13 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
               </Button>
             )}
           </div>
+        </div>
+        {notesPanel && beside ? (
+          <aside className="fam-aside" aria-label={t("sn.title")}>
+            {notesPanel}
+          </aside>
+        ) : null}
+        </div>
           {/* The screen's walk, after what the step is for; not over the window that says it was already studied. */}
           <StudyGuide ready={studied === "closed" && !finishing} watch={foot.kind} />
           <StageWindow
