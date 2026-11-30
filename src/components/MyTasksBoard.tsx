@@ -119,8 +119,9 @@ export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey }: 
   const [whole, setWhole] = useState<Set<string>>(() => new Set());
 
   const all = useMemo(() => TASK_GROUPS.flatMap((g) => sections[g]), [sections]);
-  // One filled button on the screen: the card of what to do now. Not in columns: there it can fall in any column and
-  // read as that column's style (Abel, 30-11, the filled «Seguir revisando» only in «Grupales»), so every card is a link.
+  // One filled button on the screen, in the single list: the card of what to do now. Not in columns: there it can fall
+  // in any column and read as that column's style (Abel, 30-11, the filled «Seguir revisando» only in «Grupales»), so
+  // every card is a link. A wide screen with one group left is a single list again, and has it.
   const leadCard = nextCard(board);
   const lead = leadCard?.issue.number;
   // «Le toca a usted» and «Esperan» open; «Para tomar» open when the filled button is there (nothing of the person's
@@ -169,7 +170,7 @@ export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey }: 
             finishesInTool={(step) => handlers.finishesInTool(card, step)}
             projectLabel={projects.size > 1 ? card.bucket?.title : undefined}
             phase={mixed ? phaseOfCard(card) : undefined}
-            lead={!wide && card.issue.number === lead}
+            lead={!columns && card.issue.number === lead}
             onPrimary={() => handlers.onPrimary(card)}
             onOpenThread={handlers.onOpenThread(card)}
             onOpenDecision={card.decisions?.length ? () => handlers.onPrimary({ ...card, action: { kind: "proposals" } }) : undefined}
