@@ -8974,6 +8974,7 @@ html[data-text] .hl-entry__name { font-size: calc(0.875rem * var(--ts)); }
 :root[data-typing="true"] .mde--compact .mde-bar { top: auto; bottom: var(--keyboard, 0px); }
 /* Where the page does not shrink for the keyboard, room is left under the last field so it can be scrolled clear. */
 :root[data-typing="true"] .fam__body,
+:root[data-typing="true"] .fam-aside,
 :root[data-typing="true"] .af { padding-bottom: calc(1.5rem + var(--keyboard, 0px)); }
 /* Refining, one item at a time: what is judged, what it is compared with (one at a time), the answer. */
 /* One column the width of the card: without it the column grew to the widest thing that cannot wrap (the answer
@@ -9620,7 +9621,7 @@ span.ur-word { padding: 0; margin: 0; cursor: default; }
 }
 /* Reading tools on a wide screen: a line of text stays a readable length instead of running the whole column. */
 @media (min-width: 900px) {
-  .fam__body > * { width: 100%; max-width: 46rem; margin-inline: auto; }
+  .fam__body > *, .fam:not([data-beside="true"]) .fam-aside > * { width: 100%; max-width: 46rem; margin-inline: auto; }
 }
 /* A quote inside a quote, in the helps editor: set in a step. */
 blockquote[data-depth="2"] { margin-left: 1.25rem; }
