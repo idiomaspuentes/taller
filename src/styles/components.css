@@ -509,7 +509,7 @@ textarea.input { height: auto; padding: 0.375rem 0.625rem; }
     linear-gradient(180deg, var(--gray-50) 0%, var(--gray-100) 100%);
   background-color: var(--bg);
   background-image: var(--shell-paper);
-  /* No `background-attachment: fixed`: the shell is the window and never scrolls, so its paper stays put anyway. A
+  /* No `background-attachment: fixed`: the shell is the window, so a `scroll` background looks the same. A
      fixed background anywhere made Chrome repaint `.app-main` on the main thread at every scroll step, and while the
      page was busy (loading, drawing the board) the scroll bar moved but the page did not (Abel, 30 November). */
 }
@@ -529,6 +529,8 @@ textarea.input { height: auto; padding: 0.375rem 0.625rem; }
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* No transform, filter, contain or will-change here or on `.task-home`: the fixed titles of «Mis tareas» paint the
+     page's paper fixed to the window (`.task-board__head--fixed::before`). */
   /* What is placed absolutely inside (the hidden texts for screen readers) stays inside: left static, it was placed
      against the page, which grew as tall as the list, and centring a card moved the whole page up, the top menu half
      out of the screen. */
@@ -7030,8 +7032,8 @@ html[data-text] .task-board__rest { font-size: calc(1rem * var(--ts)); }
 /* The title of a group that does not fold. Tall enough for two lines, its words at the bottom: a title that wraps to
    two lines does not push its cards below the others', also with larger letters (three lines would). It stays on top
    while the page scrolls: the edge it sticks to is inside `.app-main`'s top padding (2rem from 640 px), so -2rem puts
-   it right under the app's header (measured: 0 px from the top of the scrolling area); change both together. It wears the page's own paper so the cards pass under
-   it without a band: a window-sized sheet of it fixed behind the title, cut to the title's box by `clip-path`. Not
+   it right under the app's header (measured: 0 px from the top of the scrolling area); change both together. It
+   wears the page's own paper so the cards pass under it without a band: a window-sized sheet of it fixed behind the title, cut to the title's box by `clip-path`. Not
    `background-attachment: fixed`, which puts scrolling back on the main thread (see `.app-shell`). */
 .task-board__head--fixed {
   position: sticky;
@@ -7045,8 +7047,9 @@ html[data-text] .task-board__rest { font-size: calc(1rem * var(--ts)); }
   line-height: 1.3;
   cursor: default;
 }
-/* Fixed to the window like `.app-shell`, so it lines up with the paper around it; nothing between the title and the
-   shell may have a transform, filter or contain, or the sheet would be fixed to that box instead. */
+/* Fixed to the window like `.app-shell`, so it lines up with the paper around it. Nothing between the title and the
+   shell may create a containing block for fixed boxes (transform, filter, backdrop-filter, contain, will-change,
+   perspective, container-type), or the sheet would be fixed to that box instead and stop matching. */
 .task-board__head--fixed::before {
   content: "";
   position: fixed;
