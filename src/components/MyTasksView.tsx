@@ -16,6 +16,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { touchingCards, MyTasksBoard, type CardHandlers } from "./MyTasksBoard";
 import { StageWindow } from "./StageWindow";
 import { cardWords, deliveredNotice } from "./cardWords";
+import { keepCardButtons } from "../domain/cardButtons";
 import { isUrlSolver as isOutsideTool, toolFinishesItsStep } from "../domain/solvers";
 import { hadWorkKey, useHadWork } from "../hadWork";
 import { useT } from "../i18n/messages";
@@ -884,6 +885,25 @@ export function MyTasksView({
   staleNow.current = stale;
   /** What the button of a card does, for what is asked on arrival (`returnTo`, «Mi trabajo»). Set where it is built. */
   const pressNow = useRef<((card: BoardCard) => void) | null>(null);
+  /** Whether a card's tool is outside Taller, as its button says it («se abre aparte»). Set where it is built. */
+  const externalNow = useRef<((card: BoardCard) => boolean) | null>(null);
+  // What each card's button says, for «Mi trabajo» to say the same of a task still open (`cardButtons.ts`). Of the
+  // list read now, not the one kept in the device; only buttons that open the task.
+  useEffect(() => {
+    if (mode !== "lista" || !loaded || busy || stale) return;
+    const now = new Date();
+    const buttons: Record<string, string> = {};
+    for (const group of GROUP_ORDER) {
+      if (group === "done") continue;
+      for (const card of taskBoard[group]) {
+        if (!opensTheTask(card.action)) continue;
+        const button = cardWords(card, { t, language, externalTool: externalNow.current?.(card) ?? false, now, nameOf }).button;
+        if (button) buttons[card.issue.number] = button;
+      }
+    }
+    keepCardButtons({ host: session.host, username: session.username, pmOrg, language }, buttons);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, loaded, busy, stale, taskBoard, language, session.host, session.username, pmOrg]);
 
   // The daily reminder learns what waits here, once the list is the one read now (not the one kept on the device):
   // what is the person's to do, and what is free for their team.
@@ -1055,6 +1075,7 @@ export function MyTasksView({
     // below holds back does nothing, and says nothing either.
     const cardHandlers = onTaskTouched ? touchingCards(handlers, onTaskTouched) : handlers;
     pressNow.current = cardHandlers.onPrimary;
+    externalNow.current = handlers.isExternal;
     const shownHandlers: CardHandlers = stale
       ? {
           ...cardHandlers,

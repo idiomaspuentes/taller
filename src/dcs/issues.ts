@@ -1634,17 +1634,6 @@ export async function listMyClosedIssues(session: GtSession, org: string, days =
 }
 
 /**
- * The subtareas of the space that changed since a moment, open and closed: where a person's finished work and closed
- * steps of a week are (`myWeek.ts`). A step closed on somebody else's subtarea changes that subtarea too.
- */
-export async function listWorkSince(session: GtSession, org: string, since: Date): Promise<DcsIssue[]> {
-  const pmConfig = await loadPmConfig(session, org);
-  // A new plan touches every subtarea of a book: a week can bring more than a few hundred, and a count cut short would
-  // say less than what was done. Two thousand reach every week the team has had.
-  return searchPmIssues(session, org, { state: "all", since: since.toISOString(), maxPages: 40, namespaceId: pmConfig.namespaceId });
-}
-
-/**
  * Every subtarea of the space, open and closed, or only those that changed since a moment: «Mi trabajo» reads them
  * all the first time and then only what changed (`myWork.ts`). The whole space can be thousands (2.771 in es-419_gl
  * on 1 December 2026), so the whole of it is read.

@@ -3,13 +3,13 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import type { GtSession } from "../dcs/auth";
 import { keptWork, refreshMyWork } from "../dcs/myWork";
 import { bookLabel } from "../domain/books";
-import { myWork, workIn, workTotals, type KeptWork, type WorkEntry, type WorkList, type WorkPeriod } from "../domain/myWork";
+import { myWork, workIn, workTotals, type KeptWork, type WorkEntry, type WorkRow, type WorkTotals, type WorkList, type WorkPeriod } from "../domain/myWork";
 import { subtaskName } from "../domain/noticeText";
+import { keptCardButtons } from "../domain/cardButtons";
 import { markThen, rememberReturnTo } from "../domain/returnTo";
 import { useUiLanguage } from "../i18n/language";
 import { useT, type MessageKey } from "../i18n/messages";
 import { useColumns } from "./MyTasksBoard";
-import { MyWeekSection } from "./MyWeekSection";
 
 /**
  * «Mi trabajo» (Abel, 1 December 2026): this week, then what the person did in three lists with their count, by book,
@@ -42,6 +42,26 @@ const TOTAL_COLUMNS = [
   ["group", "mw.sumGroup"],
 ] as const;
 
+/**
+ * On a narrow screen the table is turned (Abel, 1 December: five columns «no se ve muy bien» at 375 px): open,
+ * finished and the total across, whose it is down, with the total last. The same numbers, three columns.
+ */
+const NARROW_ROWS = [...TOTAL_COLUMNS.slice(1), TOTAL_COLUMNS[0]] as const;
+const NARROW = "(max-width: 639px)";
+
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(NARROW).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia(NARROW);
+    const on = () => setNarrow(media.matches);
+    on();
+    media.addEventListener("change", on);
+    return () => media.removeEventListener("change", on);
+  }, []);
+  return narrow;
+}
+
 /** A list shows this many cards, and the rest on request. */
 const SHOWN = 6;
 
@@ -56,6 +76,7 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const wide = useColumns();
+  const narrow = useNarrow();
   const [kept, setKept] = useState<KeptWork | undefined>(() => keptWork(session, pmOrg));
   const [state, setState] = useState<"reading" | "ready" | "failed">("reading");
   const [attempt, setAttempt] = useState(0);
@@ -121,9 +142,20 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
     return entry.dated ? `${said} · ${date(entry.at)}` : said;
   };
 
-  // The arrow stays with the last word when the words wrap.
-  const goOnText = t("mw.goOn");
-  const goOnWords = { head: goOnText.slice(0, goOnText.lastIndexOf(" ") + 1), last: goOnText.slice(goOnText.lastIndexOf(" ") + 1) };
+  // What the card's button says in «Mis tareas» («Seguir revisando el borrador de Bea»), kept there when its list was
+  // read (`cardButtons.ts`); «Entrar a la tarea» when it has not been read in this device yet. Read again whenever
+  // the work is, so it follows «Mis tareas».
+  const buttons = useMemo(
+    () => keptCardButtons({ host: session.host, username: session.username, pmOrg, language }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [kept, session.host, session.username, pmOrg, language],
+  );
+  /** The words of the way in, the arrow kept with the last word when they wrap. */
+  const goOnWords = (entry: WorkEntry) => {
+    const text = buttons[entry.number] ?? t("mw.goOn");
+    const cut = text.lastIndexOf(" ") + 1;
+    return { head: text.slice(0, cut), last: text.slice(cut) };
+  };
 
   // Into the task to do it, as its card in «Mis tareas» does (Abel, 1 December 2026): «Mis tareas» opens at the card
   // and presses its button (the window on what the step is for, the seat, the tool), so it is the same way in.
@@ -137,6 +169,7 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
     const line = lineOf(entry);
     // Still open and the person's to do (theirs, or a step they sit in): it can be entered from here.
     const enters = !entry.closed && (entry.list === "mine" || entry.roles.includes("seated"));
+    const go = enters ? goOnWords(entry) : undefined;
     return (
       <article key={entry.number} className="task-card my-work__card" data-done={entry.closed || undefined}>
         <h4 className="task-card__title">{nameOf(entry)}</h4>
@@ -145,11 +178,11 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
           {stateOf(entry)}
         </p>
         {line ? <p className="task-card__meta">{line}</p> : null}
-        {enters ? (
+        {go ? (
           <button type="button" className="task-card__go my-work__go" onClick={() => goOn(entry)}>
-            {goOnWords.head}
+            {go.head}
             <span className="my-work__go-end">
-              {goOnWords.last}
+              {go.last}
               <ChevronRight aria-hidden />
             </span>
           </button>
@@ -195,7 +228,6 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
   return (
     <div className="task-home my-work">
       <h1 className="hub-title">{t("mw.title")}</h1>
-      <MyWeekSection session={session} pmOrg={pmOrg} />
 
       <div className="my-work__lists">
         <div className="my-work__period" role="group" aria-label={t("mw.periodLabel")}>
@@ -256,12 +288,12 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
               // The same work in numbers, of the dates chosen, as a table (Abel, 1 December): open, finished and both,
               // each with its whole count first and then whose it is.
               <section className="my-work__totals">
-                <table className="my-work__table">
+                <table className="my-work__table" data-narrow={narrow || undefined}>
                   <caption className="sr-only">{t("mw.summaryLabel")}</caption>
                   <thead>
                     <tr>
                       <td />
-                      {TOTAL_COLUMNS.map(([key, label]) => (
+                      {(narrow ? TOTAL_ROWS : TOTAL_COLUMNS).map(([key, label]) => (
                         <th key={key} scope="col" data-col={key}>
                           {t(label)}
                         </th>
@@ -269,12 +301,12 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
                     </tr>
                   </thead>
                   <tbody>
-                    {TOTAL_ROWS.map(([row, label]) => (
+                    {(narrow ? NARROW_ROWS : TOTAL_ROWS).map(([row, label]) => (
                       <tr key={row} data-row={row}>
                         <th scope="row">{t(label)}</th>
-                        {TOTAL_COLUMNS.map(([key]) => (
+                        {(narrow ? TOTAL_ROWS : TOTAL_COLUMNS).map(([key]) => (
                           <td key={key} data-col={key}>
-                            {totals[row][key]}
+                            {narrow ? totals[key as keyof WorkTotals][row as keyof WorkRow] : totals[row as keyof WorkTotals][key as keyof WorkRow]}
                           </td>
                         ))}
                       </tr>
