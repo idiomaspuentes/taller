@@ -36,6 +36,8 @@ export type WorkEntry = {
   projectId: string;
   /** Who has it (for «En las que participé»). */
   owner?: string;
+  /** Their name as Door43 has it, when they wrote one: «Bea», not «bea». */
+  ownerName?: string;
   roles: WorkRole[];
   /** The one thing said of it on its card: what set `at` when it is the person's, else the most telling. */
   role?: WorkRole;
@@ -63,6 +65,7 @@ export function workEntry(issue: DcsIssue, login: string, commentedAt?: string):
   if (progress.brought) return undefined;
   const assignees = assigneesOf(issue);
   const owner = assignees[0] ?? "";
+  const ownerName = [issue.assignee, ...(issue.assignees ?? [])].find((who) => who?.login && same(who.login, owner))?.full_name?.trim();
   const roles = new Set<WorkRole>();
   let lastStep = 0;
   for (const step of Object.values(progress.steps ?? {})) {
@@ -100,7 +103,7 @@ export function workEntry(issue: DcsIssue, login: string, commentedAt?: string):
     ...(closedAt ? { closedAt } : {}),
     dated: Boolean(own) || (list === "mine" && Boolean(closedAt)),
     projectId: issueProjectId(issue),
-    ...(owner && list === "tookPart" ? { owner } : {}),
+    ...(owner && list === "tookPart" ? { owner, ...(ownerName ? { ownerName } : {}) } : {}),
     roles: [...roles],
     ...(role ? { role } : {}),
   };
@@ -188,4 +191,24 @@ export function myWork(entries: WorkEntry[]): MyWork {
     out[list] = { count: books.reduce((n, b) => n + b.entries.length, 0), books };
   }
   return out;
+}
+
+/**
+ * The same work in numbers, as a table (Abel, 1 December 2026): open, finished and both, each with its whole count and
+ * how much of it is the person's own, others' they took part in, and the group's. Of what the dates let through;
+ * never compared with anybody.
+ */
+export type WorkRow = { all: number } & Record<WorkList, number>;
+export type WorkTotals = { open: WorkRow; closed: WorkRow; all: WorkRow };
+
+export function workTotals(entries: WorkEntry[]): WorkTotals {
+  const row = (): WorkRow => ({ all: 0, mine: 0, tookPart: 0, group: 0 });
+  const totals: WorkTotals = { open: row(), closed: row(), all: row() };
+  for (const entry of entries) {
+    for (const r of [totals[entry.closed ? "closed" : "open"], totals.all]) {
+      r.all += 1;
+      r[entry.list] += 1;
+    }
+  }
+  return totals;
 }

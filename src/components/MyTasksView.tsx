@@ -9,13 +9,14 @@ import { waitBlocks, waitReason } from "../domain/waits";
 import { audienceOf, type AudienceHold } from "../domain/audience";
 import type { LevelBook } from "../domain/levels";
 import { listMyClosedIssues, loadPmConfig } from "../dcs/issues";
-import { boardSections, buildBoard, shownCount, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, othersStepLeft, type BoardCard } from "../domain/myTasksBoard";
+import { boardSections, buildBoard, shownCount, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, opensTheTask, othersStepLeft, type BoardCard } from "../domain/myTasksBoard";
 import { browserPushDeps, reportReminder } from "../push";
 import { takeReturnTo } from "../domain/returnTo";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { touchingCards, MyTasksBoard, type CardHandlers } from "./MyTasksBoard";
 import { StageWindow } from "./StageWindow";
 import { cardWords, deliveredNotice } from "./cardWords";
+import { keepCardButtons } from "../domain/cardButtons";
 import { isUrlSolver as isOutsideTool, toolFinishesItsStep } from "../domain/solvers";
 import { hadWorkKey, useHadWork } from "../hadWork";
 import { useT } from "../i18n/messages";
@@ -258,6 +259,8 @@ export function MyTasksView({
   const shownOnce = useRef(false);
   /** The last list read and when it was asked for: the next reading asks only for what changed since. */
   const lastRead = useRef<{ at: string; projects: MyTasksProjectBucket[] } | null>(null);
+  /** Whose list is on screen (server, person, organization), once read now: what is written of it goes under them. */
+  const readFor = useRef("");
   /** `whole`: everything read again («Actualizar» by hand), not only what changed. */
   const reload = useCallback(async (opts: { whole?: boolean } = {}) => {
     const mine = ++reading.current;
@@ -311,6 +314,7 @@ export function MyTasksView({
       setReadAt(startedAt);
       setStale(false);
       lastRead.current = { at, projects: nextProjects };
+      readFor.current = [session.host, session.username.toLowerCase(), pmOrg].join("|");
       void keepTasks(keptKey, { at, projects: nextProjects, catalog, conflicted, closed });
     } catch (err) {
       if (mine === reading.current) setError(explainError(err));
@@ -882,6 +886,30 @@ export function MyTasksView({
   const nameOf = useDoor43Names(Object.values(taskBoard).flatMap((cards) => cards.flatMap((card) => card.situation.who ?? [])));
   const staleNow = useRef(stale);
   staleNow.current = stale;
+  /** What the button of a card does, for what is asked on arrival (`returnTo`, «Mi trabajo»). Set where it is built. */
+  const pressNow = useRef<((card: BoardCard) => void) | null>(null);
+  /** Whether a card's tool is outside Taller, as its button says it («se abre aparte»). Set where it is built. */
+  const externalNow = useRef<((card: BoardCard) => boolean) | null>(null);
+  // What each card's button says, for «Mi trabajo» to say the same of a task still open (`cardButtons.ts`). Of the
+  // list read now, not the one kept in the device; only buttons that open the task.
+  useEffect(() => {
+    if (mode !== "lista" || !loaded || busy || stale || error) return;
+    // Only of the list read for this person and organization: on changing them, the board of the one before is still
+    // on screen for a moment, and its numbers mean other tasks here.
+    if (readFor.current !== [session.host, session.username.toLowerCase(), pmOrg].join("|")) return;
+    const now = new Date();
+    const buttons: Record<string, string> = {};
+    for (const group of GROUP_ORDER) {
+      if (group === "done") continue;
+      for (const card of taskBoard[group]) {
+        if (!opensTheTask(card.action)) continue;
+        const button = cardWords(card, { t, language, externalTool: externalNow.current?.(card) ?? false, now, nameOf }).button;
+        if (button) buttons[card.issue.number] = button;
+      }
+    }
+    keepCardButtons({ host: session.host, username: session.username, pmOrg, language }, buttons);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, loaded, busy, stale, error, taskBoard, language, nameOf, session.host, session.username, pmOrg]);
 
   // The daily reminder learns what waits here, once the list is the one read now (not the one kept on the device):
   // what is the person's to do, and what is free for their team.
@@ -909,6 +937,13 @@ export function MyTasksView({
       }
       if (!number || !back?.then) return;
       const card = GROUP_ORDER.flatMap((group) => boardNow.current[group]).find((c) => c.issue.number === number);
+      // Entered from «Mi trabajo»: its card's button, as if touched, when it opens the task (begins, goes on, hands in
+      // with its question). Not when it would take or approve a step the person has not seen; not on the list kept in
+      // the device, which may be seconds old.
+      if (back.then === "open") {
+        if (card && !staleNow.current && card.group !== "done" && opensTheTask(card.action)) pressNow.current?.(card);
+        return;
+      }
       // A draft was just finished: the next passage is offered, instead of being folded somewhere in the list.
       if (back.then === "finished") {
         if (card) setAfter({ kind: "finished", card });
@@ -1045,6 +1080,8 @@ export function MyTasksView({
     // Whatever the person does with a card says they saw it: its notices are not to tell it again. A tap the list
     // below holds back does nothing, and says nothing either.
     const cardHandlers = onTaskTouched ? touchingCards(handlers, onTaskTouched) : handlers;
+    pressNow.current = cardHandlers.onPrimary;
+    externalNow.current = handlers.isExternal;
     const shownHandlers: CardHandlers = stale
       ? {
           ...cardHandlers,

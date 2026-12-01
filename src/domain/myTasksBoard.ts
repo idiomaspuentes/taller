@@ -241,6 +241,16 @@ export function nextStepOfMine(login: string, steps: TaskStep[], issue: DcsIssue
  * asks to review again goes with them: the text stands on reviews of another text until it is done.
  */
 /** Whether a subtarea has work done in it: a step closed, or some of what a step's tool counts. */
+/**
+ * Whether a card's button opens the task (begins it, goes on with it, opens its tool or its question to hand it in),
+ * and nothing more: what «Mi trabajo» may press for the person (1 December 2026). Taking or approving a step writes
+ * in Door43 something the person has not been shown, so it is left for them to touch on the card.
+ */
+export function opensTheTask(action: CardAction): boolean {
+  if (action.kind === "begin" || action.kind === "continue" || action.kind === "deliver") return true;
+  return action.kind === "none" && (action.why === "othersAnswer" || (action.why === "assigneeDelivers" && Boolean(action.step)));
+}
+
 export function hasWorkDone(issue: Pick<DcsIssue, "body">): boolean {
   const marker = parseTaskProgressMarker(issue.body ?? undefined);
   return marker.doneStepIds.length > 0 || Object.values(marker.steps ?? {}).some((step) => (step.work?.done ?? 0) > 0);

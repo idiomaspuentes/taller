@@ -1724,8 +1724,16 @@ export function App() {
           />
         ) : null}
 
-        {route.name === "mi-trabajo" && session && pmOrg ? (
-          <MyWorkView session={session} pmOrg={pmOrg} onOpenMyTasks={() => navigate({ name: "mis-tareas" })} />
+        {route.name === "mi-trabajo" && session ? (
+          pmOrg ? (
+            <MyWorkView session={session} pmOrg={pmOrg} onOpenMyTasks={() => navigate({ name: "mis-tareas" })} />
+          ) : (
+            // Without a space there is no work to read: said, rather than a blank page.
+            <div className="task-home my-work">
+              <h1 className="hub-title">{t("mw.title")}</h1>
+              <p className="task-board__empty">{t("mw.noSpace")}</p>
+            </div>
+          )
         ) : null}
         {route.name === "perfil" && session ? (
           <ProfileView

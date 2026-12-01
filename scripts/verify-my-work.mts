@@ -5,7 +5,9 @@
  */
 import assert from "node:assert/strict";
 import type { DcsIssue } from "@ip-lms/dcs-client";
-import { commentIssueNumber, mergeWork, myWork, periodBounds, workEntry, workIn } from "../src/domain/myWork";
+import { commentIssueNumber, mergeWork, myWork, periodBounds, workEntry, workIn, workTotals } from "../src/domain/myWork";
+import { opensTheTask } from "../src/domain/myTasksBoard";
+import { markThen, rememberReturnTo, takeReturnTo } from "../src/domain/returnTo";
 import { encodeTaskProgressMarker } from "../src/domain/taskProgress";
 
 let passed = 0;
@@ -161,6 +163,55 @@ test("the card says what set its date: a later comment over an earlier step, and
 test("a subtarea with the person as its second assignee is still theirs", () => {
   const two = { ...issue({ project: "NEH", owner: "ana" }), assignees: [{ login: "ana" }, { login: "carla" }] } as unknown as DcsIssue;
   assert.equal(workEntry(two, "carla")?.list, "mine");
+});
+
+test("whose subtarea it is, by the name they have in Door43, or their login when they wrote none", () => {
+  const named = { ...issue({ project: "NEH", owner: "ana", steps: [{ seated: ["carla"] }] }), assignee: { login: "ana", full_name: " Ana Ruiz " } } as unknown as DcsIssue;
+  const entry = workEntry(named, "carla")!;
+  assert.equal(entry.owner, "ana");
+  assert.equal(entry.ownerName, "Ana Ruiz");
+  assert.equal(workEntry(issue({ project: "NEH", owner: "ana", steps: [{ seated: ["carla"] }] }), "carla")?.ownerName, undefined);
+});
+
+test("in numbers, as a table: open, finished and both, each by the person's own, others' and the group's", () => {
+  const entries = [
+    workEntry(issue({ project: "NEH", owner: "carla" }), "carla")!,
+    workEntry(issue({ project: "NEH", owner: "carla", closedAt: "2026-11-20T10:00:00Z" }), "carla")!,
+    workEntry(issue({ project: "NEH", owner: "ana", closedAt: "2026-11-21T10:00:00Z", steps: [{ doneBy: "carla" }] }), "carla")!,
+    workEntry(issue({ project: "EZR", steps: [{ seated: ["carla"] }] }), "carla")!,
+  ];
+  assert.deepEqual(workTotals(entries), {
+    open: { all: 2, mine: 1, tookPart: 0, group: 1 },
+    closed: { all: 2, mine: 1, tookPart: 1, group: 0 },
+    all: { all: 4, mine: 2, tookPart: 1, group: 1 },
+  });
+  const zero = { all: 0, mine: 0, tookPart: 0, group: 0 };
+  assert.deepEqual(workTotals([]), { open: zero, closed: zero, all: zero });
+});
+
+test("«Entrar a la tarea» presses a card's button only when it opens the task, never to take or approve a step", () => {
+  const step = { id: "pares", name: "Revisión en pares" } as never;
+  assert.equal(opensTheTask({ kind: "begin" }), true);
+  assert.equal(opensTheTask({ kind: "continue", step }), true);
+  assert.equal(opensTheTask({ kind: "deliver" }), true);
+  assert.equal(opensTheTask({ kind: "none", why: "othersAnswer", step }), true);
+  assert.equal(opensTheTask({ kind: "none", why: "assigneeDelivers", step }), true);
+  assert.equal(opensTheTask({ kind: "none", why: "assigneeDelivers" }), false);
+  assert.equal(opensTheTask({ kind: "claimStep", step }), false);
+  assert.equal(opensTheTask({ kind: "approveStep", step }), false);
+  assert.equal(opensTheTask({ kind: "none", why: "hold" }), false);
+});
+
+test("an «open» asked by «Mi trabajo» is forgotten after a minute: a tab left for an hour opens nothing by itself", () => {
+  markThen(7, "open", 1_000);
+  rememberReturnTo(7, 1_500);
+  assert.deepEqual(takeReturnTo(30_000), { issue: 7, then: "open" });
+  markThen(8, "open", 1_000);
+  rememberReturnTo(8, 1_500);
+  assert.deepEqual(takeReturnTo(3_600_000), { issue: 8 }, "still shown at its card, nothing pressed");
+  markThen(9, "deliver", 1_000);
+  rememberReturnTo(9, 1_500);
+  assert.deepEqual(takeReturnTo(3_600_000), { issue: 9, then: "deliver" }, "what a tool asks on its way back is as before");
 });
 
 console.log(`\n${passed} passed`);
