@@ -187,6 +187,54 @@ test("una palabra que el versículo dice dos veces con acentos distintos se marc
   assert.equal(tenOriginal.length, 6);
 });
 
+test("sin el original, una palabra que el versículo dice dos veces con acentos distintos se marca solo en la vez citada (NEH 2:1)", () => {
+  // Nehemiah 2:1 as unfoldingWord's ULT has it aligned (git.door43.org, 30 November). «לְ⁠פָנָ֑י⁠ו» (with atnach) and
+  // «לְ⁠פָנָֽי⁠ו» (with silluq) are both «before his face», each the first of its exact form. The passage in «Estudiar»
+  // and the note under a verse place a help through the alignment alone, and a note about the first lit up both.
+  const neh = tokenizeVersePlainText("And it happened that, in the month of Nisan, in year 20 of Artaxerxes the king, wine was before his face. And I lifted the wine, and I gave it to the king, and I was not unpleasant before his face.");
+  const atnach = "לְ⁠פָנָ֑י⁠ו";
+  const silluq = "לְ⁠פָנָֽי⁠ו";
+  const nehGroups: AlignmentGroup[] = [
+    group(src("וַ⁠יְהִ֣י"), tgt("And", 1, 2), tgt("it", 1, 2), tgt("happened"), tgt("that")),
+    group(src("בְּ⁠חֹ֣דֶשׁ"), tgt("in", 1, 2), tgt("the", 1, 4), tgt("month"), tgt("of", 1, 2)),
+    group(src("נִיסָ֗ן"), tgt("Nisan")),
+    group(src("שְׁנַ֥ת"), tgt("in", 2, 2), tgt("year")),
+    group(src("עֶשְׂרִ֛ים"), tgt("20")),
+    group(src("לְ⁠אַרְתַּחְשַׁ֥סְתְּא"), tgt("of", 2, 2), tgt("Artaxerxes")),
+    group(src("הַ⁠מֶּ֖לֶךְ"), tgt("the", 2, 4), tgt("king", 1, 2)),
+    group(src("יַ֣יִן"), tgt("wine", 1, 2)),
+    group(src(atnach), tgt("was", 1, 2), tgt("before", 1, 2), tgt("his", 1, 2), tgt("face", 1, 2)),
+    group(src("וָ⁠אֶשָּׂ֤א"), tgt("And", 2, 2), tgt("I", 1, 3), tgt("lifted")),
+    { sources: [src("אֶת"), src("הַ⁠יַּ֨יִן֙")], targets: [tgt("the", 3, 4), tgt("wine", 2, 2)] },
+    group(src("וָ⁠אֶתְּנָ֣⁠ה"), tgt("and", 1, 2), tgt("I", 2, 3), tgt("gave"), tgt("it", 2, 2)),
+    group(src("לַ⁠מֶּ֔לֶךְ"), tgt("to"), tgt("the", 4, 4), tgt("king", 2, 2)),
+    group(src("וְ⁠לֹא"), tgt("and", 2, 2)),
+    group(src("הָיִ֥יתִי"), tgt("I", 3, 3), tgt("was", 2, 2)),
+    group(src("וְ⁠לֹא"), tgt("not")),
+    group(src("רַ֖ע"), tgt("unpleasant")),
+    group(src(silluq), tgt("before", 2, 2), tgt("his", 2, 2), tgt("face", 2, 2)),
+  ];
+  const marks = (quote: string, occurrence = 1) => matchHelpEntryToTokenIndicesByAlignment(neh, quote, occurrence, nehGroups).map((i) => neh[i]).join(" ");
+  // The notes a38p («face» as presence) and k1vf, a24b of unfoldingWord's tN for 2:1.
+  assert.equal(marks(atnach), "was before his face.", "«לְ⁠פָנָ֑י⁠ו» es solo el primer «before his face»");
+  assert.equal(marks(`יַ֣יִן ${atnach}`), "wine was before his face.");
+  // A quote of the second one alone is the first of its exact form, and not the first «before his face» of the verse.
+  assert.equal(marks(silluq), "before his face.", "«לְ⁠פָנָֽי⁠ו» es solo el segundo");
+  // Note a31b: the second, after the words it goes with; «וְ⁠לֹא» is aligned in two places and both are marked.
+  assert.equal(marks(`וְ⁠לֹא־הָיִ֥יתִי רַ֖ע ${silluq}`), "and I was not unpleasant before his face.");
+  // A quote whose accents are not the verse's (a help written by hand) is still found, by its bare letters.
+  assert.equal(marks("לְפָנָיו"), "was before his face.");
+  assert.equal(marks("לְפָנָיו", 2), "before his face.");
+  // What the other text says for a touched word goes through the same original word: the second «face» is only the
+  // second «before his face», and not «When it was time to serve the wine» of the first one too.
+  const same = (index: number) => tokensSayingTheSame({ from: { tokens: neh, groups: nehGroups }, indices: [index], to: { tokens: neh, groups: nehGroups } }).map((i) => neh[i]).join(" ");
+  assert.equal(same(neh.lastIndexOf("face.")), "before his face.", "lo que dice el otro texto por el segundo «face»");
+  assert.equal(same(neh.indexOf("face.")), "was before his face.");
+  // A text aligned without the accents is still found, by the bare letters.
+  const bareGroups = nehGroups.map((row) => ({ ...row, sources: row.sources.map((source) => ({ ...source, content: source.content.normalize("NFD").replace(/[֑-֯]/g, "") })) }));
+  assert.equal(tokensSayingTheSame({ from: { tokens: neh, groups: nehGroups }, indices: [neh.indexOf("wine")], to: { tokens: neh, groups: bareGroups } }).map((i) => neh[i]).join(" "), "wine");
+});
+
 test("en la revisión del versículo, la cita de cada nota se marca en el TPL y en el TPS, cada uno por su alineación", () => {
   // The TPS says it in other words, and is aligned on its own: «Θεοῦ» is «Dios» there, without the «de».
   const tps = "Pablo sirve a Dios y es apóstol de Jesucristo";
