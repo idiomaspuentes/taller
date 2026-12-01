@@ -715,7 +715,17 @@ async function handle(req, res) {
   }
   const orgMatch = /^\/orgs\/([^/]+)$/.exec(api);
   if (orgMatch) return json(res, { id: 1, name: decodeURIComponent(orgMatch[1]), username: decodeURIComponent(orgMatch[1]), full_name: decodeURIComponent(orgMatch[1]) });
-  if (api === `/repos/${PM_ORG}/taller/issues/comments`) return json(res, []);
+  // Every comment of the plan repository, as Door43 lists them: since a moment (by `updated_at`), oldest first, paged.
+  if (api === `/repos/${PM_ORG}/taller/issues/comments`) {
+    const since = Date.parse(url.searchParams.get("since") || "") || 0;
+    const limit = Number(url.searchParams.get("limit")) || 50;
+    const page = Number(url.searchParams.get("page")) || 1;
+    const all = [...comments.entries()]
+      .flatMap(([number, list]) => list.map((c) => ({ ...c, updated_at: c.updated_at ?? c.created_at, issue_url: `http://localhost:${PORT}/api/v1/repos/${PM_ORG}/taller/issues/${number}` })))
+      .filter((c) => Date.parse(c.updated_at) >= since)
+      .sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at) || a.id - b.id);
+    return json(res, all.slice((page - 1) * limit, page * limit));
+  }
   if (/^\/orgs\/[^/]+\/teams$/.test(api)) return json(res, [{ id: 10, name: "managers", organization: { name: PM_ORG } }, { id: 11, name: "Equipo", organization: { name: PM_ORG } }]);
   if (/^\/teams\/\d+\/members$/.test(api)) return json(res, Object.values(USERS));
   // What a team works on: here every team has every repository, so giving a phase its team has nothing to hand out.

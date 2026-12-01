@@ -1,15 +1,14 @@
 import { useEffect, useState } from "react";
 import type { GtSession } from "../dcs/auth";
 import { listWorkSince } from "../dcs/issues";
-import { bookLabel } from "../domain/books";
 import { myWeek, weekStart, type MyWeek } from "../domain/myWeek";
-import { subtaskName } from "../domain/noticeText";
 import { useUiLanguage } from "../i18n/language";
 import { useT } from "../i18n/messages";
 
 /**
- * «Lo que hice esta semana» on the profile (#78): what the person finished and the steps they closed, day by day,
- * and their finished work by project. Only this week. Counted in things done, never in time; nothing to keep up.
+ * This week, at the top of «Mi trabajo» (it was on the profile, #78, until Abel moved it on 1 December 2026): what the
+ * person finished and the steps they closed, day by day from Monday. Counted in things done, never in time; nothing
+ * to keep up. What they finished by project is the lists below it now.
  */
 export function MyWeekSection({ session, pmOrg }: { session: GtSession; pmOrg: string }) {
   const t = useT();
@@ -36,16 +35,13 @@ export function MyWeekSection({ session, pmOrg }: { session: GtSession; pmOrg: s
   const today = new Date().toDateString();
 
   return (
-    <section className="profile__card" aria-labelledby="profile-week">
-      <h2 id="profile-week" className="profile__title">
-        {t("wk.title")}
-      </h2>
+    <section className="week" aria-label={t("mw.weekLabel")}>
       {week === undefined ? (
-        <p className="profile__note">{t("wk.loading")}</p>
+        <p className="week__note">{t("wk.loading")}</p>
       ) : week === null ? (
-        <p className="profile__note">{t("wk.failed")}</p>
+        <p className="week__note">{t("wk.failed")}</p>
       ) : !week.tasks && !week.steps ? (
-        <p className="week__empty">{t("wk.empty")}</p>
+        <p className="week__summary">{t("wk.empty")}</p>
       ) : (
         <>
           <p className="week__summary">{t("wk.summary").replace("{tasks}", count(week.tasks, "wk.tasksOne", "wk.tasksMany")).replace("{steps}", count(week.steps, "wk.stepsOne", "wk.stepsMany"))}</p>
@@ -63,24 +59,6 @@ export function MyWeekSection({ session, pmOrg }: { session: GtSession; pmOrg: s
               );
             })}
           </ol>
-          {week.projects.length ? (
-            <div className="week__projects">
-              <h3 className="week__subtitle">{t("wk.byProject")}</h3>
-              {week.projects.map((project) => (
-                <details key={project.projectId} className="week__project">
-                  <summary>
-                    {project.projectId ? bookLabel(project.projectId, language) || project.projectId : t("wk.noProject")} · {count(project.issues.length, "wk.tasksOne", "wk.tasksMany")}
-                  </summary>
-                  <ul>
-                    {project.issues.map((issue) => (
-                      <li key={issue.number}>{subtaskName(issue, language === "pt" ? "pt" : "es")}</li>
-                    ))}
-                  </ul>
-                </details>
-              ))}
-            </div>
-          ) : null}
-          <p className="profile__help week__purpose">{t("wk.purpose")}</p>
         </>
       )}
     </section>

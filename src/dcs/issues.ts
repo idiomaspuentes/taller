@@ -1633,6 +1633,16 @@ export async function listWorkSince(session: GtSession, org: string, since: Date
   return searchPmIssues(session, org, { state: "all", since: since.toISOString(), maxPages: 40, namespaceId: pmConfig.namespaceId });
 }
 
+/**
+ * Every subtarea of the space, open and closed, or only those that changed since a moment: «Mi trabajo» reads them
+ * all the first time and then only what changed (`myWork.ts`). The whole space can be thousands (2.771 in es-419_gl
+ * on 1 December 2026), so the whole of it is read.
+ */
+export async function listSpaceWork(session: GtSession, org: string, since?: Date): Promise<DcsIssue[]> {
+  const pmConfig = await loadPmConfig(session, org);
+  return searchPmIssues(session, org, { state: "all", ...(since ? { since: since.toISOString() } : {}), maxPages: WHOLE_PROJECT_PAGES, namespaceId: pmConfig.namespaceId });
+}
+
 /** Closed within the last `days` days, newest first. */
 export function closedWithin(issues: DcsIssue[], days: number, now: Date): DcsIssue[] {
   const since = now.getTime() - days * 86_400_000;

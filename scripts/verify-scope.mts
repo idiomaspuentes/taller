@@ -2,7 +2,7 @@
 import { teamRulesPath } from "../src/domain/teamRules";
 import { diagramsPath } from "../src/domain/diagrams";
 import assert from "node:assert/strict";
-import { listMyIssues, listPmTouchedSince, listProjectOpenIssues, pmIssueLabelNames } from "../src/dcs/issues";
+import { listMyIssues, listPmTouchedSince, listSpaceWork, listProjectOpenIssues, pmIssueLabelNames } from "../src/dcs/issues";
 import { assignmentsPath, projectsIndexPath, teamsPath, workflowsPath, inventoryPath } from "../src/domain/store";
 import { issueInScope, projectFromMilestone, scopeKey, scopeLabelName, scopedMilestone, setActiveScope } from "../src/domain/scope";
 import { issueProjectId } from "../src/domain/myTasks";
@@ -115,6 +115,16 @@ await test("lo que se movió en el plan se mira solo en el espacio propio: lo de
   assert.ok(urls.some((u) => decodeURIComponent(u).includes("since=2026-10-06T09:58:00Z")), urls.join("\n"));
   setActiveScope("pt");
   assert.deepEqual(await listPmTouchedSince(session, "es-419_gl", "2026-10-06T09:58:00Z"), ["2:2026-10-06T10:01:00Z"]);
+});
+
+await test("«Mi trabajo» lee solo las subtareas del espacio propio, todas o las que cambiaron desde la última vez", async () => {
+  setActiveScope("");
+  const urls = fakeDoor43([legacy, portuguese, spanish]);
+  assert.deepEqual((await listSpaceWork(session, "es-419_gl")).map((i) => i.number), [1], "sin scope: solo las de siempre");
+  assert.ok(urls.some((u) => decodeURIComponent(u).includes("state=all")), urls.join("\n"));
+  setActiveScope("pt");
+  assert.deepEqual((await listSpaceWork(session, "es-419_gl", new Date("2026-10-06T09:58:00Z"))).map((i) => i.number), [2]);
+  assert.ok(urls.some((u) => decodeURIComponent(u).includes("since=2026-10-06T09:58:00")), urls.join("\n"));
 });
 
 console.log(`\nverify-scope: ${passed} checks passed.`);

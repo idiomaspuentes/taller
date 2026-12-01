@@ -1,0 +1,152 @@
+/**
+ * «Mi trabajo» (1 December 2026): the person's subtareas («Mías»), somebody else's where they took part («En las que
+ * participé») and the group's they joined («Grupales»), by book, the newest first; what is kept in the device and
+ * brought up to date with what changed.
+ */
+import assert from "node:assert/strict";
+import type { DcsIssue } from "@ip-lms/dcs-client";
+import { commentIssueNumber, mergeWork, myWork, periodBounds, workEntry, workIn } from "../src/domain/myWork";
+import { encodeTaskProgressMarker } from "../src/domain/taskProgress";
+
+let passed = 0;
+function test(name: string, fn: () => void) {
+  fn();
+  passed++;
+  console.log(`ok  ${name}`);
+}
+
+type Step = { seated?: string[]; approved?: string[]; doneBy?: string; doneAt?: string };
+let n = 0;
+function issue(opts: { project: string; owner?: string; closedAt?: string; updatedAt?: string; steps?: Step[]; brought?: boolean; number?: number }): DcsIssue {
+  n++;
+  const steps = Object.fromEntries(
+    (opts.steps ?? []).map((s, i) => [`s${i}`, { assignees: s.seated ?? [], approvals: s.approved ?? [], ...(s.doneBy ? { done: { by: s.doneBy, at: s.doneAt ?? "2026-11-20T10:00:00Z" } } : {}) }]),
+  );
+  const progress = encodeTaskProgressMarker({ schema: "gateway-task-progress-2", doneStepIds: [], steps, ...(opts.brought ? { brought: { from: "tc", at: "2026-10-01T00:00:00Z" } } : {}) } as never);
+  return {
+    id: opts.number ?? n,
+    number: opts.number ?? n,
+    title: `${opts.project} 1:${n} · TPL`,
+    state: opts.closedAt ? "closed" : "open",
+    closed_at: opts.closedAt ?? null,
+    updated_at: opts.updatedAt ?? opts.closedAt ?? "2026-11-01T10:00:00Z",
+    body: `- Tarea: **Traducir TPL**\n- Fase: **Traducción**\n\n${progress}`,
+    milestone: { title: opts.project },
+    labels: [{ name: "pm/tarea:tpl" }, { name: "pm/estado:en-curso" }],
+    assignee: opts.owner ? { login: opts.owner } : null,
+    assignees: opts.owner ? [{ login: opts.owner }] : [],
+  } as unknown as DcsIssue;
+}
+
+test("a subtarea assigned to the person is «Mías», finished or not, whatever the case of the login", () => {
+  assert.equal(workEntry(issue({ project: "NEH", owner: "Carla" }), "carla")?.list, "mine");
+  const done = workEntry(issue({ project: "NEH", owner: "carla", closedAt: "2026-11-28T10:00:00Z" }), "carla")!;
+  assert.equal(done.list, "mine");
+  assert.equal(done.closed, true);
+  assert.equal(done.at, "2026-11-28T10:00:00Z");
+});
+
+test("somebody else's subtarea counts only when the person sat, approved, closed a step or commented", () => {
+  assert.equal(workEntry(issue({ project: "NEH", owner: "ana" }), "carla"), undefined);
+  assert.deepEqual(workEntry(issue({ project: "NEH", owner: "ana", steps: [{ seated: ["carla"] }] }), "carla")?.roles, ["seated"]);
+  assert.deepEqual(workEntry(issue({ project: "NEH", owner: "ana", steps: [{ approved: ["carla"] }] }), "carla")?.roles, ["approved"]);
+  const closed = workEntry(issue({ project: "NEH", owner: "ana", steps: [{ doneBy: "carla" }] }), "carla")!;
+  assert.equal(closed.list, "tookPart");
+  assert.equal(closed.owner, "ana");
+  assert.deepEqual(workEntry(issue({ project: "NEH", owner: "ana" }), "carla", "2026-11-21T10:00:00Z")?.roles, ["commented"]);
+});
+
+test("a subtarea nobody has is «Grupales» once the person joined it", () => {
+  assert.equal(workEntry(issue({ project: "EZR" }), "carla"), undefined);
+  const group = workEntry(issue({ project: "EZR", steps: [{ seated: ["ana", "carla"] }] }), "carla")!;
+  assert.equal(group.list, "group");
+  assert.equal(group.owner, undefined);
+});
+
+test("the person's own subtarea stays «Mías» even when they also reviewed a step in it", () => {
+  assert.equal(workEntry(issue({ project: "NEH", owner: "carla", steps: [{ seated: ["carla"] }] }), "carla")?.list, "mine");
+});
+
+test("work brought from before Taller is nobody's here", () => {
+  assert.equal(workEntry(issue({ project: "EZR", owner: "carla", brought: true }), "carla"), undefined);
+  assert.equal(workEntry(issue({ project: "EZR", brought: true, steps: [{ seated: ["carla"] }] }), "carla"), undefined);
+});
+
+test("only the lines that name it are kept of the body, not the markers", () => {
+  const entry = workEntry(issue({ project: "NEH", owner: "carla" }), "carla")!;
+  assert.equal(entry.body, "- Tarea: **Traducir TPL**\n- Fase: **Traducción**");
+  assert.deepEqual(entry.labels, []);
+});
+
+test("by book, the book with the newest work first and the newest first in each", () => {
+  const entries = [
+    workEntry(issue({ project: "EZR", owner: "carla", closedAt: "2026-11-10T10:00:00Z" }), "carla")!,
+    workEntry(issue({ project: "NEH", owner: "carla", closedAt: "2026-11-20T10:00:00Z" }), "carla")!,
+    workEntry(issue({ project: "EZR", owner: "carla", closedAt: "2026-11-25T10:00:00Z" }), "carla")!,
+    workEntry(issue({ project: "EST", steps: [{ seated: ["carla"] }] }), "carla")!,
+  ];
+  const work = myWork(entries);
+  assert.equal(work.mine.count, 3);
+  assert.deepEqual(work.mine.books.map((b) => b.projectId), ["EZR", "NEH"]);
+  assert.deepEqual(work.mine.books[0]!.entries.map((e) => e.closedAt), ["2026-11-25T10:00:00Z", "2026-11-10T10:00:00Z"]);
+  assert.equal(work.group.count, 1);
+  assert.equal(work.tookPart.count, 0);
+  assert.deepEqual(work.tookPart.books, []);
+});
+
+test("brought up to date: a subtarea read again replaces what was kept, or drops it when the person left it", () => {
+  const seated = issue({ project: "NEH", number: 500, owner: "ana", steps: [{ seated: ["carla"] }] });
+  const kept = mergeWork(undefined, [seated, issue({ project: "NEH", owner: "ana" })], [], "carla", "2026-11-20T00:00:00Z");
+  assert.deepEqual(kept.entries.map((e) => e.number), [500]);
+  // Carla left the seat: what was kept of it goes.
+  const left = mergeWork(kept, [{ ...seated, body: issue({ project: "NEH", owner: "ana" }).body }], [], "carla", "2026-11-21T00:00:00Z");
+  assert.deepEqual(left.entries, []);
+  assert.equal(left.readAt, "2026-11-21T00:00:00Z");
+  // What did not change is not read again, and stays.
+  const still = mergeWork(kept, [], [], "carla", "2026-11-22T00:00:00Z");
+  assert.deepEqual(still.entries.map((e) => e.number), [500]);
+});
+
+test("a comment is remembered: the subtarea read again later still counts it", () => {
+  const theirs = issue({ project: "NEH", number: 600, owner: "ana" });
+  const first = mergeWork(undefined, [theirs], [{ number: 600, at: "2026-11-19T12:00:00Z" }], "carla", "2026-11-20T00:00:00Z");
+  assert.deepEqual(first.entries.map((e) => [e.number, e.list, e.roles]), [[600, "tookPart", ["commented"]]]);
+  const again = mergeWork(first, [{ ...theirs, updated_at: "2026-11-23T00:00:00Z" }], [], "carla", "2026-11-23T00:00:00Z");
+  assert.deepEqual(again.entries.map((e) => e.number), [600]);
+  assert.deepEqual(again.commented, { 600: "2026-11-19T12:00:00Z" });
+  assert.equal(again.entries[0]!.at, "2026-11-19T12:00:00.000Z", "it counts on the day Carla commented, not the day it changed");
+});
+
+test("the subtarea a comment belongs to comes from its address", () => {
+  assert.equal(commentIssueNumber({ issue_url: "https://git.door43.org/api/v1/repos/es-419_gl/taller/issues/1474" }), 1474);
+  assert.equal(commentIssueNumber({ issue_url: "" }), undefined);
+  assert.equal(commentIssueNumber({}), undefined);
+});
+
+test("the date of the work is the person's: their subtarea closing, their last step or comment, or else its last change", () => {
+  const step = workEntry(issue({ project: "NEH", owner: "ana", updatedAt: "2026-11-30T10:00:00Z", steps: [{ doneBy: "carla", doneAt: "2026-11-12T10:00:00Z" }] }), "carla")!;
+  assert.equal(step.at, "2026-11-12T10:00:00.000Z");
+  const later = workEntry(issue({ project: "NEH", owner: "ana", updatedAt: "2026-11-30T10:00:00Z", steps: [{ doneBy: "carla", doneAt: "2026-11-12T10:00:00Z" }] }), "carla", "2026-11-14T10:00:00Z")!;
+  assert.equal(later.at, "2026-11-14T10:00:00.000Z");
+  const seat = workEntry(issue({ project: "EZR", updatedAt: "2026-11-30T10:00:00Z", steps: [{ seated: ["carla"] }] }), "carla")!;
+  assert.equal(seat.at, "2026-11-30T10:00:00Z");
+  const open = workEntry(issue({ project: "NEH", owner: "carla", updatedAt: "2026-11-29T10:00:00Z" }), "carla")!;
+  assert.equal(open.at, "2026-11-29T10:00:00Z");
+});
+
+test("filtered by dates: this week from Monday, this month from the 1st, or from one day to another, both included", () => {
+  // Tuesday 1 December 2026, 15:00 local.
+  const now = new Date(2026, 11, 1, 15, 0);
+  const on = (m: number, d: number, h = 10) => workEntry(issue({ project: "NEH", owner: "carla", closedAt: new Date(2026, m, d, h).toISOString() }), "carla")!;
+  const entries = [on(10, 29), on(10, 30), on(11, 1), on(9, 15), on(10, 2, 0)];
+  const days = (p: Parameters<typeof workIn>[1]) => workIn(entries, p, now).map((e) => new Date(e.at).getDate()).sort((a, b) => a - b);
+  assert.equal(workIn(entries, { kind: "all" }, now).length, 5);
+  assert.deepEqual(days({ kind: "week" }), [1, 30], "the week started on Monday 30 November");
+  assert.deepEqual(days({ kind: "month" }), [1], "December only");
+  assert.deepEqual(days({ kind: "days", from: "2026-11-02", to: "2026-11-29" }), [2, 29], "both days whole");
+  assert.deepEqual(days({ kind: "days", from: "2026-11-30" }), [1, 30], "only from");
+  assert.deepEqual(days({ kind: "days", to: "2026-10-31" }), [15], "only to");
+  assert.equal(periodBounds({ kind: "days" }, now).from, -Infinity, "no dates yet: everything");
+});
+
+console.log(`\n${passed} passed`);
