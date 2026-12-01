@@ -120,7 +120,9 @@ await test("lo que se movió en el plan se mira solo en el espacio propio: lo de
 await test("«Mi trabajo» lee solo las subtareas del espacio propio, todas o las que cambiaron desde la última vez", async () => {
   setActiveScope("");
   const urls = fakeDoor43([legacy, portuguese, spanish]);
-  assert.deepEqual((await listSpaceWork(session, "es-419_gl")).issues.map((i) => i.number), [1], "sin scope: solo las de siempre");
+  const all = await listSpaceWork(session, "es-419_gl");
+  assert.deepEqual(all.issues.map((i) => i.number), [1], "sin scope: solo las de siempre");
+  assert.equal(all.whole, true, "una página corta: se leyó todo");
   assert.ok(urls.some((u) => decodeURIComponent(u).includes("state=all")), urls.join("\n"));
   setActiveScope("pt");
   assert.deepEqual((await listSpaceWork(session, "es-419_gl", new Date("2026-10-06T09:58:00Z"))).issues.map((i) => i.number), [2]);
