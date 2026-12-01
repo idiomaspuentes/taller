@@ -158,6 +158,8 @@ export function ReviewGuide({ ready, watch, open, mine }: { ready: boolean; watc
   const steps: GuideStep[] = [
     // «Comentar» lives inside an open piece: the guide first has a piece touched, and waits for it.
     { id: "item", seenKey: "review:item", target: "rv-item", kind: "tap", when: !open, done: open, text: t("guide.reviewItem") },
+    // The notes of an open verse are in its band, one at a time; a passage without notes skips the step.
+    { id: "notes", seenKey: "review:notes", target: "rv-notes", flow: true, text: t("guide.reviewNotes") },
     { id: "comment", seenKey: "review:comment", target: "rv-comment", flow: true, text: fill(mine ? "guide.reviewCommentMine" : "guide.reviewComment", { button: t(mine ? "rv.reply" : "rv.notQuite") }) },
     { id: "foot", seenKey: "review:foot", target: "rv-foot", text: fill(mine ? "guide.reviewFootMine" : "guide.reviewFoot", { button: t(mine ? "rv.correct" : "rv.iAgree") }) },
   ];
