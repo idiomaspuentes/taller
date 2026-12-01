@@ -1,12 +1,21 @@
-import { useMemo, useState, type Ref } from "react";
+import { useEffect, useMemo, useState, type ReactNode, type Ref } from "react";
 import { NotebookPen } from "lucide-react";
 import { keywordAtWord, keywordIndices, notesAtWord, originalOfWord, otherSays, phraseOf, studyVerse, type PlacedHelp, type StudyHelp, type StudySource, type VerseStudy } from "../domain/passageHelps";
 import type { RefRange } from "../domain/usfmEdit";
 import { useT } from "../i18n/messages";
 import { HelpMarkdownView } from "./HelpMarkdownView";
 
-/** What is open under a verse: what a touched word is about, all the verse's notes, or its questions. */
-type Open = { verse: number; page: number } & ({ kind: "word"; index: number } | { kind: "notes" } | { kind: "questions" });
+/**
+ * What is open under a verse: what a touched word is about, all the verse's notes, its questions, or what the screen
+ * that reads the passage adds to a verse (the review's comments, in the editor of the draft).
+ */
+export type StudyOpen = { verse: number; page: number } & ({ kind: "word"; index: number } | { kind: "notes" } | { kind: "questions" } | { kind: "extra" });
+
+/** What a screen adds at the end of a verse besides its notes and questions: a button with a count, and what it opens. */
+export type VerseExtra = { label: string; title: string; count: number; body: ReactNode };
+
+/** What a screen adds to the help of a touched word, after what the other text says; `replace` takes the help's place. */
+export type WordPart = { part?: ReactNode; replace?: ReactNode };
 
 type Props<T extends StudyHelp> = {
   /** The two source texts; `read` is the one in view. */
@@ -29,6 +38,20 @@ type Props<T extends StudyHelp> = {
   onJot?: (text: string) => void;
 };
 
+/** «Literal · ULT / Simple · UST»: which of the two texts is read. The same control wherever a passage is read. */
+export function WhichText({ sources, read, onRead }: { sources: { ult: StudySource | null; ust: StudySource | null }; read: "ult" | "ust"; onRead: (kind: "ult" | "ust") => void }) {
+  const t = useT();
+  return (
+    <div className="pe-seg sp-which" role="radiogroup" aria-label={t("fa.whichText")}>
+      {(["ult", "ust"] as const).map((kind) => (
+        <button key={kind} type="button" role="radio" aria-checked={read === kind} className="pe-seg__opt" disabled={!sources[kind]} onClick={() => onRead(kind)}>
+          {t(kind === "ult" ? "fa.literal" : "fa.simple")} · {sources[kind]?.short || kind.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
  * The passage of «Estudiar», read in one text and touched: a word opens, under its verse, what the original says there,
  * what the other text says, and the notes about it; at the end of each verse, all its notes and its questions. One
@@ -37,19 +60,9 @@ type Props<T extends StudyHelp> = {
  */
 export function StudyPassage<T extends StudyHelp>({ sources, read, onRead, book, range, chapter, canWhole, onWhole, notes, keywords, questions, passageRef, onJot }: Props<T>) {
   const t = useT();
-  const [open, setOpen] = useState<Open | null>(null);
-  const [jotted, setJotted] = useState("");
   const source = sources[read];
   const other = sources[read === "ult" ? "ust" : "ult"];
-  const verses = useMemo(() => {
-    if (!source) return [];
-    const out: VerseStudy<T>[] = [];
-    for (let verse = range.from; verse <= range.to; verse++) out.push(studyVerse({ source, book, chapter: range.chapter, verse, notes, keywords, questions }));
-    return out;
-  }, [source, book, range, notes, keywords, questions]);
-
   if (!source) return null;
-  const ref = (verse: number) => `${range.chapter}:${verse}`;
   const around = (from: number, to: number) => {
     const rows = [];
     for (let verse = from; verse <= to; verse++)
@@ -61,31 +74,10 @@ export function StudyPassage<T extends StudyHelp>({ sources, read, onRead, book,
       );
     return rows.length ? <div className="sp-around" lang="en">{rows}</div> : null;
   };
-  const toggle = (next: Open) => {
-    setJotted("");
-    setOpen((now) => (now && now.verse === next.verse && now.kind === next.kind && (next.kind !== "word" || (now.kind === "word" && now.index === next.index)) ? null : next));
-  };
 
   return (
     <div className="sp">
-      <div className="pe-seg sp-which" role="radiogroup" aria-label={t("fa.whichText")}>
-        {(["ult", "ust"] as const).map((kind) => (
-          <button
-            key={kind}
-            type="button"
-            role="radio"
-            aria-checked={read === kind}
-            className="pe-seg__opt"
-            disabled={!sources[kind]}
-            onClick={() => {
-              setOpen(null);
-              onRead(kind);
-            }}
-          >
-            {t(kind === "ult" ? "fa.literal" : "fa.simple")} · {sources[kind]?.short || kind.toUpperCase()}
-          </button>
-        ))}
-      </div>
+      <WhichText sources={sources} read={read} onRead={onRead} />
 
       <div className="sp-text">
         {chapter && range.from > chapter.from ? around(chapter.from, range.from - 1) : null}
@@ -98,31 +90,85 @@ export function StudyPassage<T extends StudyHelp>({ sources, read, onRead, book,
               </button>
             ) : null}
           </div>
-          {verses.map((verse) => (
-            <Verse
-              key={verse.verse}
-              verse={verse}
-              open={open && open.verse === verse.verse ? open : null}
-              where={ref(verse.verse)}
-              onToggle={toggle}
-              onPage={(page) => setOpen((now) => (now ? { ...now, page } : now))}
-              onClose={() => setOpen(null)}
-              card={(at) => ({ source, other, book, chapter: range.chapter, at })}
-              jotted={jotted}
-              onJot={
-                onJot
-                  ? (text) => {
-                      onJot(text);
-                      setJotted(text);
-                    }
-                  : undefined
-              }
-            />
-          ))}
+          {/* Another text read is another reading: what was open in the one before closes. */}
+          <StudyReading key={read} source={source} other={other} book={book} range={range} notes={notes} keywords={keywords} questions={questions} onJot={onJot} />
         </div>
         {chapter && chapter.to > range.to ? around(range.to + 1, chapter.to) : null}
       </div>
     </div>
+  );
+}
+
+type ReadingProps<T extends StudyHelp> = {
+  source: StudySource;
+  other: StudySource | null;
+  book: string;
+  range: RefRange;
+  notes: T[];
+  keywords: T[];
+  questions: T[];
+  onJot?: (text: string) => void;
+  /** The verse the person has in hand elsewhere (the box of the draft): marked, and said. */
+  current?: number;
+  /** What is said over the verse in hand. */
+  currentLabel?: string;
+  /** What a screen adds at the end of a verse. */
+  extra?: (verse: number) => VerseExtra | null;
+  /** What a screen adds to the help of a touched word. */
+  wordPart?: (word: { verse: VerseStudy<T>; index: number; word: string }) => WordPart | null;
+  /** Touches on the words of one verse taken by something else (more words for an expression): they open nothing. */
+  pick?: { verse: number; indices: number[]; onTouch: (index: number) => void } | null;
+  /** What is open when the reading is shown. */
+  initialOpen?: StudyOpen | null;
+  onOpenChange?: (open: StudyOpen | null) => void;
+};
+
+/**
+ * The verses of a passage as «Estudiar» reads them: each word touched, the key words marked, and at the end of each
+ * verse what it has; one help open at a time, under its verse. «Estudiar» and the editor of the draft read the same way.
+ */
+export function StudyReading<T extends StudyHelp>({ source, other, book, range, notes, keywords, questions, onJot, current, currentLabel, extra, wordPart, pick, initialOpen, onOpenChange }: ReadingProps<T>) {
+  const [open, setOpen] = useState<StudyOpen | null>(initialOpen ?? null);
+  const [jotted, setJotted] = useState("");
+  useEffect(() => onOpenChange?.(open), [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const verses = useMemo(() => {
+    const out: VerseStudy<T>[] = [];
+    for (let verse = range.from; verse <= range.to; verse++) out.push(studyVerse({ source, book, chapter: range.chapter, verse, notes, keywords, questions }));
+    return out;
+  }, [source, book, range, notes, keywords, questions]);
+  const ref = (verse: number) => `${range.chapter}:${verse}`;
+  const toggle = (next: StudyOpen) => {
+    setJotted("");
+    setOpen((now) => (now && now.verse === next.verse && now.kind === next.kind && (next.kind !== "word" || (now.kind === "word" && now.index === next.index)) ? null : next));
+  };
+  return (
+    <>
+      {verses.map((verse) => (
+        <Verse
+          key={verse.verse}
+          verse={verse}
+          open={open && open.verse === verse.verse ? open : null}
+          where={ref(verse.verse)}
+          current={current === verse.verse ? (currentLabel ?? "") : null}
+          extra={extra?.(verse.verse) ?? null}
+          wordPart={wordPart}
+          pick={pick && pick.verse === verse.verse ? pick : null}
+          onToggle={toggle}
+          onPage={(page) => setOpen((now) => (now ? { ...now, page } : now))}
+          onClose={() => setOpen(null)}
+          card={(at) => ({ source, other, book, chapter: range.chapter, at })}
+          jotted={jotted}
+          onJot={
+            onJot
+              ? (text) => {
+                  onJot(text);
+                  setJotted(text);
+                }
+              : undefined
+          }
+        />
+      ))}
+    </>
   );
 }
 
@@ -132,6 +178,10 @@ function Verse<T extends StudyHelp>({
   verse,
   open,
   where,
+  current,
+  extra,
+  wordPart,
+  pick,
   onToggle,
   onPage,
   onClose,
@@ -140,9 +190,13 @@ function Verse<T extends StudyHelp>({
   onJot,
 }: {
   verse: VerseStudy<T>;
-  open: Open | null;
+  open: StudyOpen | null;
   where: string;
-  onToggle: (open: Open) => void;
+  current: string | null;
+  extra: VerseExtra | null;
+  wordPart?: ReadingProps<T>["wordPart"];
+  pick: ReadingProps<T>["pick"];
+  onToggle: (open: StudyOpen) => void;
   onPage: (page: number) => void;
   onClose: () => void;
   card: (at: number) => CardContext;
@@ -151,19 +205,25 @@ function Verse<T extends StudyHelp>({
 }) {
   const t = useT();
   const marked = keywordIndices(verse);
-  // What the help in view is about stands out in the verse: the note's words, or the word touched when it has none.
+  // What the help in view is about stands out in the verse: the note's words, or the word touched when it has none;
+  // while more words are taken for an expression, those words.
   const shown = open ? pageOf(verse, open) : null;
-  const lit = new Set(shown?.kind === "note" ? shown.row.at : open?.kind === "word" ? [open.index] : []);
+  const lit = new Set(pick ? pick.indices : shown?.kind === "note" ? shown.row.at : open?.kind === "word" ? [open.index] : []);
   const cardId = `sp-card-${verse.verse}`;
   return (
-    <div className="sp-verse">
+    <div className={current !== null ? "sp-verse sp-verse--current" : "sp-verse"} data-sv={verse.verse}>
+      {current ? <p className="sp-now">{current}</p> : null}
       <p className="sp-vt" lang="en">
         <span className="sp-vn">{verse.verse}</span>
         {verse.words.map((word) => {
           const touched = open?.kind === "word" && open.index === word.index;
           const className = ["sp-w", marked.has(word.index) ? "sp-w--key" : "", lit.has(word.index) ? "sp-w--lit" : "", touched ? "sp-w--touched" : "", word.implied ? "sp-w--implied" : ""].filter(Boolean).join(" ");
           // A double click or a drag to select words on a computer also clicks: it selects, and opens nothing.
-          const touch = () => !window.getSelection()?.toString().trim() && onToggle({ kind: "word", verse: verse.verse, index: word.index, page: 0 });
+          const touch = () => {
+            if (window.getSelection()?.toString().trim()) return;
+            if (pick) pick.onTouch(word.index);
+            else onToggle({ kind: "word", verse: verse.verse, index: word.index, page: 0 });
+          };
           return (
             <span key={word.index}>
               {/* A key word is a button of its own; any other word is touched with the finger or the mouse, and what
@@ -182,7 +242,7 @@ function Verse<T extends StudyHelp>({
           );
         })}
       </p>
-      {verse.notes.length || verse.questions.length ? (
+      {verse.notes.length || verse.questions.length || extra ? (
         <div className="sp-vx">
           {verse.notes.length ? (
             <button type="button" className="sp-vx__b" aria-expanded={open?.kind === "notes"} aria-controls={open?.kind === "notes" ? cardId : undefined} onClick={() => onToggle({ kind: "notes", verse: verse.verse, page: 0 })}>
@@ -196,15 +256,22 @@ function Verse<T extends StudyHelp>({
               <span className="sr-only"> {t("fa.ofVerse").replace("{ref}", where)}</span>
             </button>
           ) : null}
+          {extra ? (
+            <button type="button" className="sp-vx__b" aria-expanded={open?.kind === "extra"} aria-controls={open?.kind === "extra" ? cardId : undefined} onClick={() => onToggle({ kind: "extra", verse: verse.verse, page: 0 })}>
+              {extra.label} <span className="sp-vx__n">{extra.count}</span>
+              <span className="sr-only"> {t("fa.ofVerse").replace("{ref}", where)}</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
-      {open ? <Card id={cardId} verse={verse} open={open} where={where} onPage={onPage} onClose={onClose} context={card(open.kind === "word" ? open.index : -1)} jotted={jotted} onJot={onJot} /> : null}
+      {open ? <Card id={cardId} verse={verse} open={open} where={where} extra={extra} wordPart={wordPart} onPage={onPage} onClose={onClose} context={card(open.kind === "word" ? open.index : -1)} jotted={jotted} onJot={onJot} /> : null}
     </div>
   );
 }
 
 /** The help in view of what is open: a note (of a word, or of the verse) or a question, and how many there are. */
-function pageOf<T extends StudyHelp>(verse: VerseStudy<T>, open: Open): { kind: "note"; row: PlacedHelp<T>; n: number; total: number } | { kind: "question"; row: T; n: number; total: number } | null {
+function pageOf<T extends StudyHelp>(verse: VerseStudy<T>, open: StudyOpen): { kind: "note"; row: PlacedHelp<T>; n: number; total: number } | { kind: "question"; row: T; n: number; total: number } | null {
+  if (open.kind === "extra") return null;
   const list = open.kind === "word" ? notesAtWord(verse, open.index) : open.kind === "notes" ? verse.notes : null;
   if (list) {
     if (!list.length) return null;
@@ -216,7 +283,34 @@ function pageOf<T extends StudyHelp>(verse: VerseStudy<T>, open: Open): { kind: 
   return { kind: "question", row: verse.questions[n]!, n, total: verse.questions.length };
 }
 
-function Card<T extends StudyHelp>({ id, verse, open, where, onPage, onClose, context, jotted, onJot }: { id: string; verse: VerseStudy<T>; open: Open; where: string; onPage: (page: number) => void; onClose: () => void; context: CardContext; jotted: string; onJot?: (text: string) => void }) {
+/** A word as the help names it: without the punctuation around it. */
+export const bareWord = (text: string) => text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+
+function Card<T extends StudyHelp>({
+  id,
+  verse,
+  open,
+  where,
+  extra,
+  wordPart,
+  onPage,
+  onClose,
+  context,
+  jotted,
+  onJot,
+}: {
+  id: string;
+  verse: VerseStudy<T>;
+  open: StudyOpen;
+  where: string;
+  extra: VerseExtra | null;
+  wordPart?: ReadingProps<T>["wordPart"];
+  onPage: (page: number) => void;
+  onClose: () => void;
+  context: CardContext;
+  jotted: string;
+  onJot?: (text: string) => void;
+}) {
   const t = useT();
   const shown = pageOf(verse, open);
   const close = (
@@ -240,10 +334,20 @@ function Card<T extends StudyHelp>({ id, verse, open, where, onPage, onClose, co
         <NotebookPen size={15} aria-hidden /> {jotted === text ? t("fa.jotted") : t("fa.jot")}
       </button>
     ) : null;
+  const label = open.kind === "extra" && extra ? extra.title : t(open.kind === "questions" ? "fa.questionsOfVerse" : "fa.notesOfVerse").replace("{ref}", where);
 
   let head;
   if (open.kind === "word") {
-    const word = verse.words[open.index]!.text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+    const word = bareWord(verse.words[open.index]!.text);
+    const added = wordPart?.({ verse, index: open.index, word }) ?? null;
+    // What the screen puts in the help's place (a question about the word): only that, in the same band.
+    if (added?.replace) {
+      return (
+        <div className="sp-card" id={id} role="region" aria-label={label}>
+          {added.replace}
+        </div>
+      );
+    }
     const original = originalOfWord({ source: context.source, book: context.book, chapter: context.chapter, verse: verse.verse, index: open.index });
     // What the other text says: for the note's words when the word has one (a single word of a phrase seldom has its
     // own counterpart), else for the word.
@@ -271,6 +375,7 @@ function Card<T extends StudyHelp>({ id, verse, open, where, onPage, onClose, co
             {says ? <span lang="en">{says}</span> : <span>{t("fa.implied").replace("{text}", context.source.short).replace("{other}", context.other.short)}</span>}
           </p>
         ) : null}
+        {added?.part ?? null}
         {keyword ? (
           <details className="sp-card__part sp-kw" key={keyword.help.id}>
             <summary>
@@ -288,16 +393,18 @@ function Card<T extends StudyHelp>({ id, verse, open, where, onPage, onClose, co
   } else {
     head = (
       <div className="sp-card__head">
-        <p className="sp-card__title">{t(open.kind === "notes" ? "fa.notesOfVerse" : "fa.questionsOfVerse").replace("{ref}", where)}</p>
+        <p className="sp-card__title">{label}</p>
         {close}
       </div>
     );
   }
 
   return (
-    <div className="sp-card" id={id} role="region" aria-label={t(open.kind === "questions" ? "fa.questionsOfVerse" : "fa.notesOfVerse").replace("{ref}", where)}>
+    <div className="sp-card" id={id} role="region" aria-label={label}>
       {head}
-      {shown?.kind === "note" ? (
+      {open.kind === "extra" && extra ? (
+        <div className="sp-card__part">{extra.body}</div>
+      ) : shown?.kind === "note" ? (
         <div className="sp-card__part">
           <p className="sp-card__count">{shown.total > 1 ? t("fa.noteOf").replace("{n}", String(shown.n + 1)).replace("{total}", String(shown.total)) : t("fa.note")}</p>
           {phraseOf(verse, shown.row.at) ? (

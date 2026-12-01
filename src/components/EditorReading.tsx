@@ -1,0 +1,196 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { ReviewComment } from "../dcs/reviewComments";
+import type { GlossaryEntry } from "../domain/glossary";
+import { glossaryTarget, type GlossaryTarget } from "../domain/glossaryFromDraft";
+import { groupOfWordAt, originalOfWord, type StudyHelp, type StudySource } from "../domain/passageHelps";
+import type { RefRange } from "../domain/usfmEdit";
+import { useUiLanguage } from "../i18n/language";
+import { useT } from "../i18n/messages";
+import { GlossaryAsk, GlossaryDone, GlossaryPart, type GlossaryPlace, type GlossarySaved } from "./GlossaryFromWord";
+import { HelpMarkdownView } from "./HelpMarkdownView";
+import { StudyReading, WhichText, type StudyOpen } from "./StudyPassage";
+
+/** A word whose glossary is being added: the touched word, the words taken with it for an expression, and how it went. */
+type Adding = { verse: number; index: number; indices: number[]; saved?: GlossarySaved };
+
+type Props<T extends StudyHelp> = {
+  sources: { ult: StudySource | null; ust: StudySource | null };
+  /** The text in view, and the one the draft translates. */
+  read: "ult" | "ust";
+  own: "ult" | "ust";
+  /** Changes the text in view; without it, only the one in view is read (the sheet of a word). */
+  onRead?: (kind: "ult" | "ust") => void;
+  book: string;
+  range: RefRange;
+  /** The verse of the box open in the draft. */
+  current?: number;
+  notes: T[];
+  keywords: T[];
+  questions: T[];
+  /** The introduction of the chapter: a line over the passage, as it is of no verse. */
+  intro?: T[];
+  /** The open comments of the review about a verse, and those about none. */
+  commentsAt?: (verse: number) => ReviewComment[];
+  loose?: ReviewComment[];
+  /** What the person wrote in the row of a verse: its words are offered as the answer for the glossary. */
+  draftAt: (verse: number) => string;
+  /** Where to save in the glossary; none: the glossary is not offered (nobody signed in, a trial). */
+  glossary: GlossaryPlace | null;
+  /** «Seguir con mi borrador»: back to the box of a verse. */
+  onDraft: (verse: number) => void;
+  /** What is beside the control of the text (the person's notes). */
+  tools?: ReactNode;
+  initialOpen?: StudyOpen | null;
+  /** Changes when the column may have come into view (a panel of the phone, a layer closed): taken to the verse in hand. */
+  view?: string;
+};
+
+/**
+ * The column beside the draft, read as «Estudiar» reads a passage (Abel, 1 December, variant A): one text, each word
+ * touched, what a verse has at its end, one help open at a time under its verse. The verse being written is marked and
+ * the column follows it; never the other way round. A touched word brings its part of the glossary, and adding to it
+ * is done from there.
+ */
+export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead, book, range, current, notes, keywords, questions, intro, commentsAt, loose, draftAt, glossary, onDraft, tools, initialOpen, view }: Props<T>) {
+  const t = useT();
+  const [adding, setAdding] = useState<Adding | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const source = sources[read];
+  const other = sources[read === "ult" ? "ust" : "ult"];
+  const entries: GlossaryEntry[] = glossary?.entries ?? [];
+
+  // The column follows the verse being written: brought to the top of the column (and not the page: on a computer
+  // that would move the draft too), also when the column comes into view on a phone.
+  useEffect(() => {
+    const scroller = box.current?.closest<HTMLElement>("[data-reading-scroll]") ?? null;
+    const verse = current !== undefined ? box.current?.querySelector<HTMLElement>(`[data-sv="${current}"]`) : null;
+    // Not on screen (the other panel of a phone, the person's notes): nothing to measure until it comes back.
+    if (!scroller || !verse || !scroller.getClientRects().length) return;
+    const top = verse.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 8;
+    scroller.scrollTo({ top: Math.max(0, top), behavior: "auto" });
+  }, [current, view, Boolean(source)]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!source) return null;
+  const tag = (which: "ult" | "ust") => sources[which]?.short || which.toUpperCase();
+  const name = (which: "ult" | "ust") => t(which === "ult" ? "fa.literal" : "fa.simple");
+  /** What touched words are in the glossary; several are said as the verse says them, from the first to the last. */
+  const targetOf = (verse: number, indices: number[], words: string[]): GlossaryTarget => {
+    const sorted = [...indices].sort((a, b) => a - b);
+    const said = sorted.length > 1 ? words.slice(sorted[0], sorted[sorted.length - 1]! + 1).map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean).join(" ") : undefined;
+    return glossaryTarget(entries, sorted.map((index) => ({ word: words[index] ?? "", group: groupOfWordAt({ source, book, chapter: range.chapter, verse, index }) })), said);
+  };
+
+  return (
+    <div className="se-read" ref={box}>
+      {onRead || tools ? (
+        <div className="se-read__bar">
+          {onRead ? <WhichText sources={sources} read={read} onRead={onRead} /> : null}
+          {tools}
+        </div>
+      ) : null}
+      {read !== own ? <p className="se-read__other">{t("se.readingOther").replace("{other}", `${name(read)} (${tag(read)})`).replace("{own}", name(own))}</p> : null}
+      {intro?.length ? (
+        <details className="se-read__intro">
+          <summary>{t("se.chapterIntro").replace("{n}", String(range.chapter))}</summary>
+          {intro.map((row) => (
+            <div key={row.id} className="sp-card__body">
+              <HelpMarkdownView content={row.body} />
+            </div>
+          ))}
+        </details>
+      ) : null}
+      <div className="sp-text se-read__text" data-guide="words">
+        {/* Another text read is another reading: what was open in the one before closes. */}
+        <StudyReading
+          key={read}
+          source={source}
+          other={other}
+          book={book}
+          range={range}
+          notes={notes}
+          keywords={keywords}
+          questions={questions}
+          current={current}
+          currentLabel={t("se.nowInDraft")}
+          initialOpen={initialOpen}
+          onOpenChange={(open) => setAdding((now) => (now && open?.kind === "word" && open.verse === now.verse && open.index === now.index ? now : null))}
+          extra={(verse) => {
+            const rows = commentsAt?.(verse) ?? [];
+            return rows.length ? { label: t("se.verseReview"), title: t("se.reviewOfVerse").replace("{ref}", `${range.chapter}:${verse}`), count: rows.length, body: <Comments rows={rows} /> } : null;
+          }}
+          pick={
+            adding && !adding.saved
+              ? {
+                  verse: adding.verse,
+                  indices: adding.indices,
+                  // Another word of the verse is one more of the expression (touched again, one less); the word asked
+                  // about stays, and a word with nothing of the original under it cannot be one.
+                  onTouch: (index) =>
+                    setAdding((now) => {
+                      if (!now || index === now.index) return now;
+                      if (now.indices.includes(index)) return { ...now, indices: now.indices.filter((at) => at !== index) };
+                      return groupOfWordAt({ source, book, chapter: range.chapter, verse: now.verse, index }) ? { ...now, indices: [...now.indices, index] } : now;
+                    }),
+                }
+              : null
+          }
+          wordPart={
+            glossary
+              ? ({ verse, index }) => {
+                  const words = verse.words.map((word) => word.text);
+                  const mine = adding && adding.verse === verse.verse && adding.index === index ? adding : null;
+                  const back = () => setAdding(null);
+                  if (mine?.saved) {
+                    const target = targetOf(verse.verse, mine.indices, words);
+                    return { replace: <GlossaryDone saved={mine.saved} english={target.kind === "word" ? target.english : (words[index] ?? "")} onDraft={() => { setAdding(null); onDraft(verse.verse); }} onChange={() => setAdding({ ...mine, saved: undefined })} /> };
+                  }
+                  if (mine) {
+                    const target = targetOf(verse.verse, mine.indices, words);
+                    if (target.kind !== "word") return { part: <GlossaryPart target={target} onAdd={back} /> };
+                    const original = [...new Set(mine.indices)].sort((a, b) => a - b).map((at) => originalOfWord({ source, book, chapter: range.chapter, verse: verse.verse, index: at })).filter((word, at, all) => word && all.indexOf(word) === at).join(" ");
+                    return {
+                      replace: (
+                        <GlossaryAsk
+                          key={mine.indices.join(",")}
+                          target={target}
+                          original={original}
+                          draft={draftAt(verse.verse)}
+                          example={`${book.toUpperCase()} ${range.chapter}:${verse.verse}`}
+                          place={glossary}
+                          onBack={back}
+                          onSaved={(saved) => setAdding({ ...mine, saved })}
+                        />
+                      ),
+                    };
+                  }
+                  const target = targetOf(verse.verse, [index], words);
+                  return { part: <GlossaryPart target={target} onAdd={() => setAdding({ verse: verse.verse, index, indices: [index] })} /> };
+                }
+              : undefined
+          }
+        />
+      </div>
+      {loose?.length ? (
+        <section className="se-read__loose" id="se-review-loose">
+          <h3 className="se-read__loose-title">{t("se.reviewNoVerse")}</h3>
+          <Comments rows={loose} />
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+/** Comments of the review, with who made them. */
+function Comments({ rows }: { rows: ReviewComment[] }) {
+  const language = useUiLanguage();
+  return (
+    <ul className="rv-comments se-read__comments">
+      {rows.map((row) => (
+        <li key={row.id} className="rv-comment">
+          <p className="rv-comment__text">{row.text}</p>
+          <p className="rv-comment__meta">{[row.by ? `@${row.by}` : "", row.at ? new Date(row.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ")}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}

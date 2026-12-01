@@ -86,6 +86,8 @@ export function EditorGuide({ ready }: { ready: boolean }) {
     { id: "verse", seenKey: "editor:verse", target: "verse", text: t("guide.editorVerse") },
     { id: "saved", seenKey: "editor:saved", target: "saved", text: t("guide.editorSaved") },
     { id: "resources", seenKey: "editor:resources", target: "resources", text: t("guide.editorResources") },
+    // Where the helps of a word and its glossary are: the text beside the draft, or over the verse on a phone.
+    { id: "words", seenKey: "editor:words", target: "words", text: t("guide.editorWords") },
     { id: "finish", seenKey: "editor:finish", target: "finish", text: t("guide.editorFinish") },
   ];
   return <GuideScreen steps={steps} ready={ready} />;
