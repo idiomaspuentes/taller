@@ -205,13 +205,14 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
 
   async function finish() {
     const sess = loadSession();
-    if (!ctx || !sess?.token) return;
+    // A session gone meanwhile: nothing can be saved or opened, but the button still takes the person somewhere.
+    if (!ctx || !sess?.token) return onClose();
     setFinishing(true);
     setError("");
     try {
       // The mark the rest of the app looks at: this passage was studied.
       markFamiliarizeSeen(ctx.username, ctx.lang, base);
-      if (ctx.stepId && ctx.issueNumber) await completeStepFromTool({ session: sess, pmOrg: ctx.pmOrg, issueNumber: ctx.issueNumber, stepId: ctx.stepId });
+      if (ctx.stepId && ctx.issueNumber && !done) await completeStepFromTool({ session: sess, pmOrg: ctx.pmOrg, issueNumber: ctx.issueNumber, stepId: ctx.stepId });
       // The passage is studied to translate it: whoever has the subtarea is taken on to its draft.
       await goOnAfterStep(sess, ctx, onClose);
     } catch (err) {
@@ -434,8 +435,9 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
             go={t("fa.studiedGo")}
             onGo={() => {
               setStudied("closed");
-              if (foot.kind === "back") onClose();
-              else void finish();
+              // Also when the step was already done: «Seguir» goes on to the draft, not back to the tasks. Finishing
+              // a done step saves nothing again and only goes on.
+              void finish();
             }}
             show={t("fa.studiedAgain")}
             onShow={() => setStudied("closed")}
