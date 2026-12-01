@@ -510,67 +510,6 @@ export function alignedGatewayQuoteForHelpQuote(opts: {
   return { gatewayText, tokenIndices };
 }
 
-function quoteContainsNormalizedWord(haystack: string, word: string): boolean {
-  const want = normalizeHelpsText(word);
-  if (!want) return false;
-  return tokenizeVersePlainText(haystack.replace(/\u2026/g, " ")).some(
-    (t) => normalizeHelpsText(t) === want,
-  );
-}
-
-/**
- * True when this help row’s quote maps to the clicked ULT/UST word
- * (alignment token index, constructed English span, or shared zaln group).
- */
-export function helpQuoteMatchesWord(opts: {
-  verseText: string;
-  quote: string;
-  occurrence: number;
-  alignments?: AlignmentMap;
-  book?: string;
-  chapter?: number;
-  verse?: number;
-  wordIndex: number;
-  word?: string;
-  extraTokenIndices?: number[];
-}): boolean {
-  const quote = opts.quote.trim();
-  if (!quote) return false;
-  const match = alignedGatewayQuoteForHelpQuote(opts);
-  const indices = new Set(match.tokenIndices);
-  if (indices.has(opts.wordIndex)) return true;
-  for (const extra of opts.extraTokenIndices ?? []) {
-    if (indices.has(extra)) return true;
-  }
-  const tokens = tokenizeVersePlainText(opts.verseText);
-  const clicked = opts.word?.trim() || tokens[opts.wordIndex] || "";
-  if (clicked && match.gatewayText && quoteContainsNormalizedWord(match.gatewayText, clicked)) {
-    return true;
-  }
-  if (!opts.book || !opts.chapter || !opts.verse || !clicked) return false;
-  const groups = alignmentGroupsForVerse(opts.alignments, opts.book, opts.chapter, opts.verse);
-  if (!verseHasAlignmentTargets(groups)) return false;
-  const meta = buildGatewayTokenOccurrences(tokens);
-  const touched = new Set<number>();
-  for (let gIdx = 0; gIdx < groups!.length; gIdx++) {
-    for (const t of groups![gIdx]!.targets) {
-      const ti = mapTargetToTokenIndex(meta, t);
-      if (ti === opts.wordIndex || (opts.extraTokenIndices ?? []).includes(ti)) {
-        touched.add(gIdx);
-      }
-    }
-  }
-  if (!touched.size) return false;
-  const quoteNorm = normalizeHelpsText(quote);
-  for (const gIdx of touched) {
-    for (const source of groups![gIdx]!.sources) {
-      const src = normalizeHelpsText(source.content);
-      if (src && quoteNorm.includes(src)) return true;
-    }
-  }
-  return false;
-}
-
 /** Unmatched quotes sort after mapped spans in the same verse. */
 export const HELP_QUOTE_UNMATCHED_TOKEN = Number.MAX_SAFE_INTEGER;
 
