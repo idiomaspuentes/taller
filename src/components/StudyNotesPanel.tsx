@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { GtSession } from "../dcs/auth";
@@ -29,6 +29,8 @@ type Props = {
   issueNumber?: number;
   /** How many notes there are for the passage, once known. */
   onCount?: (count: number) => void;
+  /** Something to write about, from what is being read (a word, a note): it is added to the box, ready to go on. */
+  jot?: { text: string; n: number };
 };
 
 /**
@@ -36,7 +38,7 @@ type Props = {
  * ask the team about it. Below, what the person and the team already wrote about the passage. No kinds, no settings:
  * a note is about the passage in hand, and whether the team sees it is the button pressed.
  */
-export function StudyNotesPanel({ session, pmOrg, lang, projectId, book, chapter, from, to, resource, resourceName, taskName, issueNumber, onCount }: Props) {
+export function StudyNotesPanel({ session, pmOrg, lang, projectId, book, chapter, from, to, resource, resourceName, taskName, issueNumber, onCount, jot }: Props) {
   const t = useT();
   const [notes, setNotes] = useState<StudyNote[] | null>(null);
   const [text, setText] = useState("");
@@ -45,6 +47,21 @@ export function StudyNotesPanel({ session, pmOrg, lang, projectId, book, chapter
   const [said, setSaid] = useState("");
   const [showOthers, setShowOthers] = useState(false);
   const me = session.username.toLowerCase();
+  const box = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (!jot) return;
+    setText((now) => (now.trim() ? `${now.trimEnd()}\n${jot.text}` : jot.text));
+    // Once the box is in view (on a phone its tab opens with it), the cursor waits at the end of what was added.
+    const frame = requestAnimationFrame(() => {
+      const el = box.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jot?.n]);
 
   useEffect(() => {
     let alive = true;
@@ -162,7 +179,7 @@ export function StudyNotesPanel({ session, pmOrg, lang, projectId, book, chapter
   return (
     <div className="sn">
       <div className="sn-form">
-        <textarea className="af-textarea" rows={3} value={text} placeholder={t("sn.placeholder")} aria-label={t("sn.text")} onChange={(e) => setText(e.target.value)} />
+        <textarea ref={box} className="af-textarea" rows={3} value={text} placeholder={t("sn.placeholder")} aria-label={t("sn.text")} onChange={(e) => setText(e.target.value)} />
         <div className="sn-form__row">
           <Button type="button" size="sm" disabled={busy || !text.trim()} onClick={() => keep(false)}>
             {t("sn.keep")}
