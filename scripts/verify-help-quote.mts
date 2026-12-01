@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import type { AlignmentGroup } from "@usfm-tools/types";
+import { notesAtWord, studyVerse, type StudyHelp, type StudySource } from "../src/domain/passageHelps";
 import { alignedGatewayQuoteForHelpQuote, helpQuoteInTexts, matchHelpEntryToTokenIndicesByAlignment, matchHelpQuoteThroughOriginal, matchHelpQuoteToTokenIndices, tokenizeVersePlainText, tokensSayingTheSame } from "../src/domain/helpQuoteMatch";
 
 let passed = 0;
@@ -187,33 +188,35 @@ test("una palabra que el versículo dice dos veces con acentos distintos se marc
   assert.equal(tenOriginal.length, 6);
 });
 
+// Nehemiah 2:1 as unfoldingWord's ULT has it aligned (git.door43.org, 30 November). «לְ⁠פָנָ֑י⁠ו» (with atnach) and
+// «לְ⁠פָנָֽי⁠ו» (with silluq) are both «before his face», each the first of its exact form. The passage in «Estudiar»
+// and the note under a verse place a help through the alignment alone, and a note about the first lit up both.
+const nehText = "And it happened that, in the month of Nisan, in year 20 of Artaxerxes the king, wine was before his face. And I lifted the wine, and I gave it to the king, and I was not unpleasant before his face.";
+const neh = tokenizeVersePlainText(nehText);
+const atnach = "לְ⁠פָנָ֑י⁠ו";
+const silluq = "לְ⁠פָנָֽי⁠ו";
+const nehGroups: AlignmentGroup[] = [
+  group(src("וַ⁠יְהִ֣י"), tgt("And", 1, 2), tgt("it", 1, 2), tgt("happened"), tgt("that")),
+  group(src("בְּ⁠חֹ֣דֶשׁ"), tgt("in", 1, 2), tgt("the", 1, 4), tgt("month"), tgt("of", 1, 2)),
+  group(src("נִיסָ֗ן"), tgt("Nisan")),
+  group(src("שְׁנַ֥ת"), tgt("in", 2, 2), tgt("year")),
+  group(src("עֶשְׂרִ֛ים"), tgt("20")),
+  group(src("לְ⁠אַרְתַּחְשַׁ֥סְתְּא"), tgt("of", 2, 2), tgt("Artaxerxes")),
+  group(src("הַ⁠מֶּ֖לֶךְ"), tgt("the", 2, 4), tgt("king", 1, 2)),
+  group(src("יַ֣יִן"), tgt("wine", 1, 2)),
+  group(src(atnach), tgt("was", 1, 2), tgt("before", 1, 2), tgt("his", 1, 2), tgt("face", 1, 2)),
+  group(src("וָ⁠אֶשָּׂ֤א"), tgt("And", 2, 2), tgt("I", 1, 3), tgt("lifted")),
+  { sources: [src("אֶת"), src("הַ⁠יַּ֨יִן֙")], targets: [tgt("the", 3, 4), tgt("wine", 2, 2)] },
+  group(src("וָ⁠אֶתְּנָ֣⁠ה"), tgt("and", 1, 2), tgt("I", 2, 3), tgt("gave"), tgt("it", 2, 2)),
+  group(src("לַ⁠מֶּ֔לֶךְ"), tgt("to"), tgt("the", 4, 4), tgt("king", 2, 2)),
+  group(src("וְ⁠לֹא"), tgt("and", 2, 2)),
+  group(src("הָיִ֥יתִי"), tgt("I", 3, 3), tgt("was", 2, 2)),
+  group(src("וְ⁠לֹא"), tgt("not")),
+  group(src("רַ֖ע"), tgt("unpleasant")),
+  group(src(silluq), tgt("before", 2, 2), tgt("his", 2, 2), tgt("face", 2, 2)),
+];
+
 test("sin el original, una palabra que el versículo dice dos veces con acentos distintos se marca solo en la vez citada (NEH 2:1)", () => {
-  // Nehemiah 2:1 as unfoldingWord's ULT has it aligned (git.door43.org, 30 November). «לְ⁠פָנָ֑י⁠ו» (with atnach) and
-  // «לְ⁠פָנָֽי⁠ו» (with silluq) are both «before his face», each the first of its exact form. The passage in «Estudiar»
-  // and the note under a verse place a help through the alignment alone, and a note about the first lit up both.
-  const neh = tokenizeVersePlainText("And it happened that, in the month of Nisan, in year 20 of Artaxerxes the king, wine was before his face. And I lifted the wine, and I gave it to the king, and I was not unpleasant before his face.");
-  const atnach = "לְ⁠פָנָ֑י⁠ו";
-  const silluq = "לְ⁠פָנָֽי⁠ו";
-  const nehGroups: AlignmentGroup[] = [
-    group(src("וַ⁠יְהִ֣י"), tgt("And", 1, 2), tgt("it", 1, 2), tgt("happened"), tgt("that")),
-    group(src("בְּ⁠חֹ֣דֶשׁ"), tgt("in", 1, 2), tgt("the", 1, 4), tgt("month"), tgt("of", 1, 2)),
-    group(src("נִיסָ֗ן"), tgt("Nisan")),
-    group(src("שְׁנַ֥ת"), tgt("in", 2, 2), tgt("year")),
-    group(src("עֶשְׂרִ֛ים"), tgt("20")),
-    group(src("לְ⁠אַרְתַּחְשַׁ֥סְתְּא"), tgt("of", 2, 2), tgt("Artaxerxes")),
-    group(src("הַ⁠מֶּ֖לֶךְ"), tgt("the", 2, 4), tgt("king", 1, 2)),
-    group(src("יַ֣יִן"), tgt("wine", 1, 2)),
-    group(src(atnach), tgt("was", 1, 2), tgt("before", 1, 2), tgt("his", 1, 2), tgt("face", 1, 2)),
-    group(src("וָ⁠אֶשָּׂ֤א"), tgt("And", 2, 2), tgt("I", 1, 3), tgt("lifted")),
-    { sources: [src("אֶת"), src("הַ⁠יַּ֨יִן֙")], targets: [tgt("the", 3, 4), tgt("wine", 2, 2)] },
-    group(src("וָ⁠אֶתְּנָ֣⁠ה"), tgt("and", 1, 2), tgt("I", 2, 3), tgt("gave"), tgt("it", 2, 2)),
-    group(src("לַ⁠מֶּ֔לֶךְ"), tgt("to"), tgt("the", 4, 4), tgt("king", 2, 2)),
-    group(src("וְ⁠לֹא"), tgt("and", 2, 2)),
-    group(src("הָיִ֥יתִי"), tgt("I", 3, 3), tgt("was", 2, 2)),
-    group(src("וְ⁠לֹא"), tgt("not")),
-    group(src("רַ֖ע"), tgt("unpleasant")),
-    group(src(silluq), tgt("before", 2, 2), tgt("his", 2, 2), tgt("face", 2, 2)),
-  ];
   const marks = (quote: string, occurrence = 1) => matchHelpEntryToTokenIndicesByAlignment(neh, quote, occurrence, nehGroups).map((i) => neh[i]).join(" ");
   // The notes a38p («face» as presence) and k1vf, a24b of unfoldingWord's tN for 2:1.
   assert.equal(marks(atnach), "was before his face.", "«לְ⁠פָנָ֑י⁠ו» es solo el primer «before his face»");
@@ -244,6 +247,31 @@ test("sin el original, una palabra que el versículo dice dos veces con acentos 
   assert.equal(marks(atnach, 2), "");
   // A quote of two parts, one of them the repeated word.
   assert.equal(marks(`יַ֣יִן & ${silluq}`), "wine before his face.");
+});
+
+test("al tocar el segundo «face» de NEH 2:1 en el editor del borrador salen solo sus notas, no la del primero (#140)", () => {
+  // The draft editor opens a touched word's helps with `studyVerse` and `notesAtWord`, as «Estudiar» does (since #144;
+  // the loose `helpQuoteMatchesWord` of the old filter is no longer on that path). The notes of unfoldingWord's tN for
+  // 2:1 as they are on git.door43.org (1 December), with their quotes and occurrences.
+  const tn: StudyHelp[] = [
+    ["a23b", "וַ⁠יְהִ֣י"],
+    ["a25b", "בְּ⁠חֹ֣דֶשׁ נִיסָ֗ן שְׁנַ֥ת עֶשְׂרִ֛ים לְ⁠אַרְתַּחְשַׁ֥סְתְּא הַ⁠מֶּ֖לֶךְ"],
+    ["h3hu", "בְּ⁠חֹ֣דֶשׁ נִיסָ֗ן"],
+    ["l63f", "שְׁנַ֥ת עֶשְׂרִ֛ים לְ⁠אַרְתַּחְשַׁ֥סְתְּא הַ⁠מֶּ֖לֶךְ"],
+    ["k1vf", `יַ֣יִן ${atnach}`],
+    ["a24b", `יַ֣יִן ${atnach}`],
+    ["a29b", "וָ⁠אֶשָּׂ֤א אֶת־הַ⁠יַּ֨יִן֙ וָ⁠אֶתְּנָ֣⁠ה לַ⁠מֶּ֔לֶךְ"],
+    ["a31b", `וְ⁠לֹא־הָיִ֥יתִי רַ֖ע ${silluq}`],
+    ["a33b", "וְ⁠לֹא־הָיִ֥יתִי"],
+    ["a38p", atnach],
+  ].map(([id, quote]) => ({ id, title: id, body: "", quote, occurrence: 1, verse: 1 }));
+  const ult: StudySource = { short: "ULT", verses: { 1: nehText }, alignments: { "NEH 2:1": nehGroups } };
+  const verse = studyVerse({ source: ult, book: "NEH", chapter: 2, verse: 1, notes: tn, keywords: [], questions: [] });
+  const faces = verse.words.filter((word) => word.text.startsWith("face")).map((word) => word.index);
+  assert.equal(faces.length, 2, "el versículo dice «face» dos veces");
+  const ids = (index: number) => notesAtWord(verse, index).map((row) => row.help.id).join(" ");
+  assert.equal(ids(faces[1]!), "a31b", "el segundo «face» trae solo la nota que lo cita");
+  assert.equal(ids(faces[0]!), "k1vf a24b a38p", "el primero trae las suyas");
 });
 
 test("en la revisión del versículo, la cita de cada nota se marca en el TPL y en el TPS, cada uno por su alineación", () => {
