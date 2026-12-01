@@ -6,8 +6,11 @@
  * A tool may also say what it left to do on the way back (`then`): a draft was just finished, so the list offers
  * the next passage; or the author asked to hand the text to the group, so the list hands it in (one place does).
  * Lost with a reload too: the card then reads «Falta entregar» first in «En curso», so nothing is hidden.
+ *
+ * «Mi trabajo» asks for its button to be pressed (`open`): a task still open is entered from there as from its card
+ * (Abel, 1 December 2026), through the same window, seat and tool the card's button gives.
  */
-export type ReturnThen = "finished" | "deliver";
+export type ReturnThen = "finished" | "deliver" | "open";
 
 let pending: number | null = null;
 let then: { issue: number; then: ReturnThen; at: number } | null = null;

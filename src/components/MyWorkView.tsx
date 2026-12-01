@@ -1,11 +1,11 @@
-import { ChevronRight } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import type { GtSession } from "../dcs/auth";
 import { keptWork, refreshMyWork } from "../dcs/myWork";
 import { bookLabel } from "../domain/books";
 import { myWork, workIn, type KeptWork, type WorkEntry, type WorkList, type WorkPeriod } from "../domain/myWork";
 import { subtaskName } from "../domain/noticeText";
-import { rememberReturnTo } from "../domain/returnTo";
+import { markThen, rememberReturnTo } from "../domain/returnTo";
 import { useUiLanguage } from "../i18n/language";
 import { useT, type MessageKey } from "../i18n/messages";
 import { useColumns } from "./MyTasksBoard";
@@ -94,8 +94,12 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
   };
 
   /** What the person did, in words, and when when it is theirs. */
+  /** Whether it is finished or still open, in words: the colour of the card only goes along with them. */
+  const stateOf = (entry: WorkEntry) => (entry.closed ? (entry.closedAt ? t("mw.finished").replace("{date}", date(entry.closedAt)) : t("mw.finishedNoDate")) : t("mw.open"));
+
+  /** What the person did on somebody else's or the group's task, and when when it is theirs. */
   const lineOf = (entry: WorkEntry) => {
-    if (entry.list === "mine") return entry.closed && entry.closedAt ? t("mw.finished").replace("{date}", date(entry.closedAt)) : "";
+    if (entry.list === "mine") return "";
     const role = entry.role;
     if (!role) return "";
     const key = `mw.${role}${entry.list === "tookPart" ? "Of" : ""}` as MessageKey;
@@ -107,35 +111,35 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
   const goOnText = t("mw.goOn");
   const goOnWords = { head: goOnText.slice(0, goOnText.lastIndexOf(" ") + 1), last: goOnText.slice(goOnText.lastIndexOf(" ") + 1) };
 
+  // Into the task to do it, as its card in «Mis tareas» does (Abel, 1 December 2026): «Mis tareas» opens at the card
+  // and presses its button (the window on what the step is for, the seat, the tool), so it is the same way in.
   const goOn = (entry: WorkEntry) => {
+    markThen(entry.number, "open");
     rememberReturnTo(entry.number);
     onOpenMyTasks();
   };
 
   const renderCard = (entry: WorkEntry) => {
-    const title = <h4 className="task-card__title">{nameOf(entry)}</h4>;
     const line = lineOf(entry);
-    // Still open and the person's to go on with: it leads to its card in «Mis tareas», where its button is.
-    const goes = !entry.closed && (entry.list === "mine" || entry.roles.includes("seated"));
-    if (goes) {
-      return (
-        <a key={entry.number} className="task-card my-work__card" href="#/mis-tareas" onClick={(e) => (e.preventDefault(), goOn(entry))}>
-          {title}
-          <p className="task-card__meta">{line || t("mw.open")}</p>
-          <span className="my-work__go">
+    // Still open and the person's to do (theirs, or a step they sit in): it can be entered from here.
+    const enters = !entry.closed && (entry.list === "mine" || entry.roles.includes("seated"));
+    return (
+      <article key={entry.number} className="task-card my-work__card" data-done={entry.closed || undefined}>
+        <h4 className="task-card__title">{nameOf(entry)}</h4>
+        <p className="my-work__status">
+          {entry.closed ? <Check aria-hidden /> : null}
+          {stateOf(entry)}
+        </p>
+        {line ? <p className="task-card__meta">{line}</p> : null}
+        {enters ? (
+          <button type="button" className="task-card__go my-work__go" onClick={() => goOn(entry)}>
             {goOnWords.head}
             <span className="my-work__go-end">
               {goOnWords.last}
               <ChevronRight aria-hidden />
             </span>
-          </span>
-        </a>
-      );
-    }
-    return (
-      <article key={entry.number} className="task-card my-work__card">
-        {title}
-        {line ? <p className="task-card__meta">{line}</p> : null}
+          </button>
+        ) : null}
       </article>
     );
   };

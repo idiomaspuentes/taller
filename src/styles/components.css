@@ -6322,8 +6322,24 @@ html[data-text] .signin__door43 .signin__link {
 .my-work__book { display: flex; flex-direction: column; gap: 8px; }
 .my-work__book-name { margin: 0; padding: 0 4px; font-size: 0.9375rem; font-weight: 800; color: var(--text); }
 .my-work__cards { gap: 12px; }
-.my-work__card { gap: 8px; text-decoration: none; color: inherit; }
-a.my-work__card:hover { border-color: var(--border-strong); }
+/* Finished or still open is said in words on every card; the card goes along with them (Abel, 1 December): what is
+   open looks like what is the person's move in «Mis tareas» (white, the blue edge), what is finished is set back
+   (grey, no shadow). */
+.my-work__card { gap: 8px; }
+.my-work__card:not([data-done]) { border-left: 4px solid var(--primary); }
+.my-work__card[data-done] { background: var(--surface-muted); box-shadow: none; }
+.my-work__status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--accent-700);
+}
+.my-work__card[data-done] .my-work__status { color: var(--text); }
+.my-work__status svg { width: 1.1em; height: 1.1em; flex: none; color: var(--success-700); }
 .my-work__card .task-card__meta { margin: 0; font-size: 0.9375rem; line-height: 1.4; color: var(--text-muted); }
 /* Words and arrow as one line of text: the arrow follows the last word when it wraps (Portuguese, larger letters). */
 .my-work__go {
@@ -6331,6 +6347,7 @@ a.my-work__card:hover { border-color: var(--border-strong); }
   color: var(--accent-700);
   font-weight: 700;
   line-height: 1.4;
+  text-align: left;
 }
 .my-work__go-end { white-space: nowrap; }
 .my-work__go svg { display: inline; width: 1.1em; height: 1.1em; margin-left: 2px; vertical-align: -0.2em; }
@@ -6341,7 +6358,7 @@ a.my-work__card:hover { border-color: var(--border-strong); }
 html[data-text] .week__summary, html[data-text] .week__note { font-size: calc(1.0625rem * var(--ts)); }
 html[data-text] .week__day-name { font-size: calc(0.8125rem * var(--ts)); }
 html[data-text] .week__day-count { font-size: calc(1.0625rem * var(--ts)); }
-html[data-text] .my-work__period-option, html[data-text] .my-work__day, html[data-text] .my-work__retry, html[data-text] .my-work__stale, html[data-text] .my-work .task-board__empty, html[data-text] .my-work__hint, html[data-text] .my-work__book-name, html[data-text] .my-work__card .task-card__meta, html[data-text] .my-work__purpose { font-size: calc(0.9375rem * var(--ts)); }
+html[data-text] .my-work__period-option, html[data-text] .my-work__day, html[data-text] .my-work__retry, html[data-text] .my-work__stale, html[data-text] .my-work .task-board__empty, html[data-text] .my-work__hint, html[data-text] .my-work__book-name, html[data-text] .my-work__card .task-card__meta, html[data-text] .my-work__status, html[data-text] .my-work__purpose { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] .my-work__go, html[data-text] .my-work__card .task-card__title { font-size: calc(1rem * var(--ts)); }
 .profile__list {
   display: grid;

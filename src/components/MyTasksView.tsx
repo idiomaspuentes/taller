@@ -882,6 +882,8 @@ export function MyTasksView({
   const nameOf = useDoor43Names(Object.values(taskBoard).flatMap((cards) => cards.flatMap((card) => card.situation.who ?? [])));
   const staleNow = useRef(stale);
   staleNow.current = stale;
+  /** What the button of a card does, for what is asked on arrival (`returnTo`, «Mi trabajo»). Set where it is built. */
+  const pressNow = useRef<((card: BoardCard) => void) | null>(null);
 
   // The daily reminder learns what waits here, once the list is the one read now (not the one kept on the device):
   // what is the person's to do, and what is free for their team.
@@ -909,6 +911,12 @@ export function MyTasksView({
       }
       if (!number || !back?.then) return;
       const card = GROUP_ORDER.flatMap((group) => boardNow.current[group]).find((c) => c.issue.number === number);
+      // Entered from «Mi trabajo»: its card's button, as if touched (a card with nothing to open does nothing). Not on
+      // the list kept in the device, which may be seconds old.
+      if (back.then === "open") {
+        if (card && !staleNow.current && card.group !== "done") pressNow.current?.(card);
+        return;
+      }
       // A draft was just finished: the next passage is offered, instead of being folded somewhere in the list.
       if (back.then === "finished") {
         if (card) setAfter({ kind: "finished", card });
@@ -1045,6 +1053,7 @@ export function MyTasksView({
     // Whatever the person does with a card says they saw it: its notices are not to tell it again. A tap the list
     // below holds back does nothing, and says nothing either.
     const cardHandlers = onTaskTouched ? touchingCards(handlers, onTaskTouched) : handlers;
+    pressNow.current = cardHandlers.onPrimary;
     const shownHandlers: CardHandlers = stale
       ? {
           ...cardHandlers,
