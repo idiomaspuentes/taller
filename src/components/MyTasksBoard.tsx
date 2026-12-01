@@ -99,7 +99,7 @@ type Props = {
 };
 
 /**
- * «Mis tareas» in four groups by the kind of work (#79, see `TaskGroup`): «En progreso», «Requieren mi
+ * «Mis tareas» in four groups by the kind of work (#79, see `TaskGroup`): «Mías», «Requieren mi
  * intervención», «Grupales» and «Libres». What waits for others, is held, paused, of the next book or done is not
  * shown. «Libres» opens by itself only when the filled button is there, or when nothing else is.
  */
