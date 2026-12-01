@@ -1473,6 +1473,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       if (row && pieces.pane.current) holdAt(pieces.pane.current, row, top);
       // Opened, the text stops being a button: the focus goes to «Cerrar», where the keyboard can close it again.
       if (openItem !== place) row?.querySelector<HTMLButtonElement>(".rv-piece__close")?.focus({ preventScroll: true });
+      // Closed, the text is a button again and takes the focus back from «Cerrar», which is gone.
+      else if (row) window.setTimeout(() => row.querySelector<HTMLElement>(".rv-piece__read")?.focus({ preventScroll: true }), 0);
     };
 
     const readText = () => {
@@ -1523,7 +1525,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           <div className="rv-piece__head">
             <span className="rv-piece__name">{text ? t("rv.verseRef").replace("{ref}", item.ref) : item.ref}</span>
             {/* Held open by words written in its box, a piece closes once they are sent or cancelled. */}
-            {openItem === place ? (
+            {openItem === place && !boxes.get(`v:${item.key}`)?.trim() && !proposalTouched(`v:${item.key}`) ? (
               <button type="button" className="rv-piece__close" onClick={toggle}>
                 {t("fa.close")}
               </button>
