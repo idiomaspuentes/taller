@@ -175,7 +175,9 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
     // Nothing of the person's to open now (Abel, 1 December): what its card says of it, or that nothing is theirs for
     // now when «Mis tareas» has no card of it, and its conversation, where what happens with it is said.
     const waits = !entry.closed && workCards !== undefined && !go;
-    const where = waits ? (card?.line || t("mw.nothingNow")) : "";
+    // Its card's line, or that nothing is the person's now; nothing said when the cards could not be read, where the
+    // conversation is still offered.
+    const where = waits && workCards ? (card?.line || t("mw.nothingNow")) : "";
     const talk = split(t("mw.openThread"));
     return (
       <article key={entry.number} className="task-card my-work__card" data-done={entry.closed || undefined}>
