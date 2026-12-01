@@ -345,6 +345,16 @@ test("lo que se guarda es una entrada del glosario de siempre: nueva como propue
   assert.equal(changed.before, doors);
   assert.deepEqual([changed.entry.id, changed.entry.rendering, changed.entry.alternatives, changed.entry.note, changed.entry.status], ["pu01", "portones", ["puertas"], "Así en Nehemías", "agreed"]);
   assert.equal(changeNeedsAgreement(changed.before, changed.entry), true, "cambiar una acordada va como propuesta");
+  assert.deepEqual(changed.entry.examples, ["TIT 2:14", "NEH 2:3"], "el versículo de donde se decidió queda como un ejemplo más");
+  const kept = entryFromDraft({ entries: [doors], target: again, rendering: "puertas", note: "", example: "TIT 2:14" });
+  assert.deepEqual([kept.entry.alternatives, kept.entry.examples], [doors.alternatives, ["TIT 2:14"]], "sin tocar el campo, las otras formas quedan como estaban; un ejemplo no se repite");
+  assert.deepEqual(entryFromDraft({ entries: [doors], target: again, rendering: "puertas", alternatives: [], note: "", example: "" }).entry.alternatives, [], "vaciar el campo las quita");
+});
+
+test("una expresión tocada en otro orden encuentra la entrada que ya tiene esas palabras del original", () => {
+  const tomb: GlossaryEntry = { ...redeem, id: "cs01", lemma: "קֶבֶר + בַּיִת", strong: "H6913;H1004", english: ["house of the graves"], rendering: "casa de los sepulcros", status: "proposed" };
+  const found = glossaryTarget([tomb], [{ word: "house", group: house }, { word: "graves", group: graves }], "house of the graves");
+  assert.deepEqual(found.kind === "word" && [found.strong, found.existing?.id], ["H6913;H1004", "cs01"]);
 });
 
 console.log(`\nverify-glossary: ${passed} checks passed.`);

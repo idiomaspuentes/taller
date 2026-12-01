@@ -8069,7 +8069,11 @@ html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__
    written marked with the blue rule, one help open at a time under its verse. The person's notes are a layer of their
    own over it. */
 .se-reading, .se-notes { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+/* Boxes the column scrolls in: what is placed absolutely inside them (the hidden names of the buttons) stays in them. */
+.se-reading { position: relative; overflow: auto; }
+.se-notes { position: relative; overflow: auto; }
 .se-reading[hidden], .se-notes[hidden] { display: none; }
+.se-read__intros { display: grid; margin-top: -0.75rem; }
 /* To the edges of the column, so the rule of the verse in hand, drawn in its margin, is not cut by the scrolling. */
 .scripture-editor--split :is(.se-reading, .se-notes) { margin-inline: -0.9rem; padding-inline: 0.9rem; }
 @media (max-width: 48rem) { .scripture-editor--split :is(.se-reading, .se-notes) { margin-inline: -0.6rem; padding-inline: 0.6rem; } }
@@ -8080,7 +8084,6 @@ html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__
 .se-notes__open { min-height: 44px; display: inline-flex; align-items: center; gap: 0.5rem; padding: 0 0.625rem; border: 0; border-radius: var(--radius-md); background: none; font-family: inherit; font-size: 0.9375rem; font-weight: 700; color: var(--accent-700); cursor: pointer; }
 .se-notes__open:hover { background: var(--accent-50); }
 .se-read__other { margin: -0.75rem 0 0; font-size: 0.9375rem; font-weight: 700; line-height: 1.4; color: var(--accent-800); }
-.se-read__intro { margin-top: -0.75rem; }
 .se-read__intro > summary { min-height: 44px; display: flex; align-items: center; gap: 0.5rem; font-size: 0.9375rem; font-weight: 700; color: var(--accent-700); cursor: pointer; list-style: none; }
 .se-read__intro > summary::-webkit-details-marker { display: none; }
 .se-read__intro > summary::after { content: "›"; font-size: 1.25rem; line-height: 1; }

@@ -121,13 +121,18 @@ type ReadingProps<T extends StudyHelp> = {
   /** What is open when the reading is shown. */
   initialOpen?: StudyOpen | null;
   onOpenChange?: (open: StudyOpen | null) => void;
+  /**
+   * Every word a button, not only the key words: where touching any word leads to something that is nowhere else (its
+   * glossary, in the editor), the keyboard and a screen reader reach every word too.
+   */
+  wordsAsButtons?: boolean;
 };
 
 /**
  * The verses of a passage as «Estudiar» reads them: each word touched, the key words marked, and at the end of each
  * verse what it has; one help open at a time, under its verse. «Estudiar» and the editor of the draft read the same way.
  */
-export function StudyReading<T extends StudyHelp>({ source, other, book, range, notes, keywords, questions, onJot, current, currentLabel, extra, wordPart, pick, initialOpen, onOpenChange }: ReadingProps<T>) {
+export function StudyReading<T extends StudyHelp>({ source, other, book, range, notes, keywords, questions, onJot, current, currentLabel, extra, wordPart, pick, initialOpen, onOpenChange, wordsAsButtons }: ReadingProps<T>) {
   const [open, setOpen] = useState<StudyOpen | null>(initialOpen ?? null);
   const [jotted, setJotted] = useState("");
   useEffect(() => onOpenChange?.(open), [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -152,6 +157,7 @@ export function StudyReading<T extends StudyHelp>({ source, other, book, range, 
           current={current === verse.verse ? (currentLabel ?? "") : null}
           extra={extra?.(verse.verse) ?? null}
           wordPart={wordPart}
+          wordsAsButtons={wordsAsButtons}
           pick={pick && pick.verse === verse.verse ? pick : null}
           onToggle={toggle}
           onPage={(page) => setOpen((now) => (now ? { ...now, page } : now))}
@@ -181,6 +187,7 @@ function Verse<T extends StudyHelp>({
   current,
   extra,
   wordPart,
+  wordsAsButtons,
   pick,
   onToggle,
   onPage,
@@ -189,6 +196,7 @@ function Verse<T extends StudyHelp>({
   jotted,
   onJot,
 }: {
+  wordsAsButtons?: boolean;
   verse: VerseStudy<T>;
   open: StudyOpen | null;
   where: string;
@@ -229,8 +237,8 @@ function Verse<T extends StudyHelp>({
               {/* A key word is a button of its own; any other word is touched with the finger or the mouse, and what
                   it opens is also in «Notas» at the end of the verse, so the keyboard and a screen reader reach it
                   there without a stop on every word. */}
-              {marked.has(word.index) ? (
-                <button type="button" className={className} aria-expanded={touched} aria-controls={touched ? cardId : undefined} onClick={touch}>
+              {marked.has(word.index) || wordsAsButtons || pick ? (
+                <button type="button" className={className} aria-expanded={pick ? undefined : touched} aria-pressed={pick ? lit.has(word.index) : undefined} aria-controls={touched ? cardId : undefined} onClick={touch}>
                   {word.text}
                 </button>
               ) : (

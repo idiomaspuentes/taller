@@ -34,8 +34,13 @@ export function glossaryTarget(entries: GlossaryEntry[], picked: { word: string;
   // The words of the original that carry meaning; an expression of little words only («and the») keeps them all.
   const content = groups.flatMap((group) => group.sources.filter(isContentWord));
   const sources = (content.length ? content : groups.flatMap(contentSources)).filter((source, index, all) => all.findIndex((other) => baseStrong(other.strong) === baseStrong(source.strong)) === index);
-  const strong = sources.map((source) => baseStrong(source.strong)).filter(Boolean).join(";");
+  let strong = sources.map((source) => baseStrong(source.strong)).filter(Boolean).join(";");
   if (!strong) return { kind: "unaligned" };
+  // An expression touched in another order (or in the other English text) is the same words of the original: an
+  // entry filed with them in another order is the one there is.
+  const set = (value: string) => value.split(";").filter(Boolean).sort().join(";");
+  const filed = entries.find((entry) => entry.strong !== strong && set(entry.strong) === set(strong));
+  if (filed) strong = filed.strong;
   const said = english?.trim() || picked.map((row) => plain(row.word)).filter(Boolean).join(" ");
   return { kind: "word", english: said, sources, strong, ...entriesUnder(entries, strong, said) };
 }
@@ -83,12 +88,15 @@ export function formsFrom(text: string): string[] {
  * The entry to save, and the one it changes. A new one is a proposal, as every entry made outside the glossary's
  * screen; a change to one keeps what it had, and `saveGlossaryEntry` sends it as a proposal when it was agreed.
  */
-export function entryFromDraft(params: { entries: GlossaryEntry[]; target: Extract<GlossaryTarget, { kind: "word" }>; rendering: string; alternatives: string[]; note: string; example: string }): { entry: GlossaryEntry; before?: GlossaryEntry } {
+export function entryFromDraft(params: { entries: GlossaryEntry[]; target: Extract<GlossaryTarget, { kind: "word" }>; rendering: string; alternatives?: string[]; note: string; example: string }): { entry: GlossaryEntry; before?: GlossaryEntry } {
   const { target } = params;
   const before = target.existing;
   const base = before ?? entryFromSources({ id: newGlossaryId(params.entries.map((entry) => entry.id)), sources: target.sources, english: target.english, example: params.example });
+  // The verse it was decided from is one more example of an entry there was.
+  const examples = params.example && !base.examples.includes(params.example) ? [...base.examples, params.example] : base.examples;
   return {
-    entry: { ...base, rendering: params.rendering.trim(), alternatives: params.alternatives.length ? params.alternatives : base.alternatives, note: params.note.trim() || base.note },
+    // `alternatives` left out: as they were (the field was not touched); given, even empty, they are what was written.
+    entry: { ...base, rendering: params.rendering.trim(), alternatives: params.alternatives ?? base.alternatives, examples, note: params.note.trim() || base.note },
     before,
   };
 }

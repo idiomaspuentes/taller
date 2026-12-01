@@ -8,7 +8,7 @@ import { useUiLanguage } from "../i18n/language";
 import { useT } from "../i18n/messages";
 import { GlossaryAsk, GlossaryDone, GlossaryPart, type GlossaryPlace, type GlossarySaved } from "./GlossaryFromWord";
 import { HelpMarkdownView } from "./HelpMarkdownView";
-import { StudyReading, WhichText, type StudyOpen } from "./StudyPassage";
+import { bareWord, StudyReading, WhichText, type StudyOpen } from "./StudyPassage";
 
 /** A word whose glossary is being added: the touched word, the words taken with it for an expression, and how it went. */
 type Adding = { verse: number; index: number; indices: number[]; saved?: GlossarySaved };
@@ -27,8 +27,8 @@ type Props<T extends StudyHelp> = {
   notes: T[];
   keywords: T[];
   questions: T[];
-  /** The introduction of the chapter: a line over the passage, as it is of no verse. */
-  intro?: T[];
+  /** The introductions of the book and of the chapter: a line each over the passage, as they are of no verse. */
+  intro?: { book: T[]; chapter: T[] };
   /** The open comments of the review about a verse, and those about none. */
   commentsAt?: (verse: number) => ReviewComment[];
   loose?: ReviewComment[];
@@ -76,7 +76,7 @@ export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead,
   /** What touched words are in the glossary; several are said as the verse says them, from the first to the last. */
   const targetOf = (verse: number, indices: number[], words: string[]): GlossaryTarget => {
     const sorted = [...indices].sort((a, b) => a - b);
-    const said = sorted.length > 1 ? words.slice(sorted[0], sorted[sorted.length - 1]! + 1).map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean).join(" ") : undefined;
+    const said = sorted.length > 1 ? words.slice(sorted[0], sorted[sorted.length - 1]! + 1).map(bareWord).filter(Boolean).join(" ") : undefined;
     return glossaryTarget(entries, sorted.map((index) => ({ word: words[index] ?? "", group: groupOfWordAt({ source, book, chapter: range.chapter, verse, index }) })), said);
   };
 
@@ -89,15 +89,21 @@ export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead,
         </div>
       ) : null}
       {read !== own ? <p className="se-read__other">{t("se.readingOther").replace("{other}", `${name(read)} (${tag(read)})`).replace("{own}", name(own))}</p> : null}
-      {intro?.length ? (
-        <details className="se-read__intro">
-          <summary>{t("se.chapterIntro").replace("{n}", String(range.chapter))}</summary>
-          {intro.map((row) => (
-            <div key={row.id} className="sp-card__body">
-              <HelpMarkdownView content={row.body} />
-            </div>
-          ))}
-        </details>
+      {intro && (intro.book.length || intro.chapter.length) ? (
+        <div className="se-read__intros">
+          {(["book", "chapter"] as const).map((which) =>
+            intro[which].length ? (
+              <details key={which} className="se-read__intro">
+                <summary>{which === "book" ? t("se.bookIntro") : t("se.chapterIntro").replace("{n}", String(range.chapter))}</summary>
+                {intro[which].map((row) => (
+                  <div key={row.id} className="sp-card__body">
+                    <HelpMarkdownView content={row.body} />
+                  </div>
+                ))}
+              </details>
+            ) : null,
+          )}
+        </div>
       ) : null}
       <div className="sp-text se-read__text" data-guide="words">
         {/* Another text read is another reading: what was open in the one before closes. */}
@@ -112,6 +118,7 @@ export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead,
           questions={questions}
           current={current}
           currentLabel={t("se.nowInDraft")}
+          wordsAsButtons={Boolean(glossary && read === own)}
           initialOpen={initialOpen}
           onOpenChange={(open) => setAdding((now) => (now && open?.kind === "word" && open.verse === now.verse && open.index === now.index ? now : null))}
           extra={(verse) => {
@@ -135,7 +142,7 @@ export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead,
               : null
           }
           wordPart={
-            glossary
+            glossary && read === own
               ? ({ verse, index }) => {
                   const words = verse.words.map((word) => word.text);
                   const mine = adding && adding.verse === verse.verse && adding.index === index ? adding : null;
@@ -151,14 +158,13 @@ export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead,
                     return {
                       replace: (
                         <GlossaryAsk
-                          key={mine.indices.join(",")}
                           target={target}
                           original={original}
                           draft={draftAt(verse.verse)}
                           example={`${book.toUpperCase()} ${range.chapter}:${verse.verse}`}
                           place={glossary}
                           onBack={back}
-                          onSaved={(saved) => setAdding({ ...mine, saved })}
+                          onSaved={(saved) => setAdding((now) => (now && now.verse === mine.verse && now.index === mine.index ? { ...now, saved } : now))}
                         />
                       ),
                     };
@@ -170,25 +176,34 @@ export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead,
           }
         />
       </div>
-      {loose?.length ? (
-        <section className="se-read__loose" id="se-review-loose">
-          <h3 className="se-read__loose-title">{t("se.reviewNoVerse")}</h3>
-          <Comments rows={loose} />
-        </section>
-      ) : null}
+      {loose?.length ? <LooseComments rows={loose} /> : null}
     </div>
   );
 }
 
-/** Comments of the review, with who made them. */
-function Comments({ rows }: { rows: ReviewComment[] }) {
+/**
+ * The comments of the review about no verse of the draft (or about a verse it does not have), newest first, with the
+ * place each names: at the foot of the column, and in its place when the texts could not be read.
+ */
+export function LooseComments({ rows }: { rows: ReviewComment[] }) {
+  const t = useT();
+  return (
+    <section className="se-read__loose" id="se-review-loose">
+      <h3 className="se-read__loose-title">{t("se.reviewNoVerse")}</h3>
+      <Comments rows={[...rows].reverse()} withPlace />
+    </section>
+  );
+}
+
+/** Comments of the review, with who made them (and the place they name, when they are not under it). */
+function Comments({ rows, withPlace }: { rows: ReviewComment[]; withPlace?: boolean }) {
   const language = useUiLanguage();
   return (
     <ul className="rv-comments se-read__comments">
       {rows.map((row) => (
         <li key={row.id} className="rv-comment">
           <p className="rv-comment__text">{row.text}</p>
-          <p className="rv-comment__meta">{[row.by ? `@${row.by}` : "", row.at ? new Date(row.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ")}</p>
+          <p className="rv-comment__meta">{[withPlace ? row.ref : "", row.by ? `@${row.by}` : "", row.at ? new Date(row.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ")}</p>
         </li>
       ))}
     </ul>

@@ -110,21 +110,24 @@ export function GlossaryAsk({
   const [range, setRange] = useState<PieceRange | null>(null);
   // Without a draft of the verse there is nothing to touch: the field is there from the start.
   const [typed, setTyped] = useState<string | null>(pieces.length ? null : "");
-  const [others, setOthers] = useState(before?.alternatives.join(", ") ?? "");
+  const initialOthers = before?.alternatives.join("; ") ?? "";
+  const [others, setOthers] = useState(initialOthers);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState("");
   // The draft changed while the question is open (the box beside it): its words are read again.
   useEffect(() => setRange(null), [draft]);
   const rendering = (typed ?? renderingFrom(draft, pieces, range)).trim();
-  const changed = !before || rendering !== before.rendering.trim() || formsFrom(others).join("|") !== before.alternatives.join("|") || Boolean(note.trim());
+  // The other forms as they were, unless the field was touched: an alternative may carry its own comma («rescatar: liberación, física»).
+  const alternatives = others === initialOthers ? undefined : formsFrom(others);
+  const changed = !before || rendering !== before.rendering.trim() || alternatives !== undefined || Boolean(note.trim());
 
   async function save() {
     if (!rendering || saving) return;
     setSaving(true);
     setFailed("");
     try {
-      const { entry } = entryFromDraft({ entries: place.entries, target, rendering, alternatives: formsFrom(others), note, example });
+      const { entry } = entryFromDraft({ entries: place.entries, target, rendering, alternatives, note, example });
       const result = await saveGlossaryEntry({ session: place.session, owner: place.owner, lang: place.lang, entry, before, reason: note.trim() || undefined });
       // A change to an agreed decision waits in a proposal: the glossary everyone reads still says the agreed one.
       if (result.status === "saved") glossaryEntrySaved(place.session, place.owner, place.lang, entry);

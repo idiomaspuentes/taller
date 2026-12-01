@@ -11,8 +11,8 @@ import { boxTextWithProposal, usfmFromBoxes, verseBoxText } from "../domain/vers
 import { ProposalUse } from "./ProposalUse";
 import { studyNotesProps } from "./StudyNotesDrawer";
 import { StudyNotesPanel } from "./StudyNotesPanel";
-import { EditorReading } from "./EditorReading";
-import { useGlossaryEntries } from "../useGlossary";
+import { EditorReading, LooseComments } from "./EditorReading";
+import { glossaryRead, useGlossaryEntries } from "../useGlossary";
 import { notesToStudy } from "../domain/studyFoot";
 import { groupOfWordAt, keywordIndices, notesAtWord, studyVerse, type StudySource } from "../domain/passageHelps";
 import { completeStepFromTool, stepIsDone } from "../dcs/roundClose";
@@ -1180,10 +1180,18 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
    * note whose reference gives no verse of the passage is read with its first verse.
    */
   const studyNotes = useMemo(() => (range ? notesToStudy(notes).map((note) => (note.verse && note.verse >= range.from && note.verse <= range.to ? note : { ...note, verse: range.from })) : []), [notes, range]);
-  const introNotes = useMemo(() => (range ? notes.filter((note) => isIntroHelpRef(note.ref) && !/^front/i.test(note.ref.trim()) && !/^0*:/.test(note.ref.trim())) : []), [notes, range]);
-  /** Where a decision is saved in the glossary: the language's own, for whoever is signed in (not a trial). */
+  const introNotes = useMemo(() => {
+    const intros = notes.filter((note) => isIntroHelpRef(note.ref));
+    const ofBook = (note: ReferenceHelpRow) => /^(front|0+)\s*:/i.test(note.ref.trim());
+    return { book: intros.filter(ofBook), chapter: intros.filter((note) => !ofBook(note)) };
+  }, [notes]);
+  /**
+   * Where a decision is saved in the glossary: the language's own, for whoever is signed in (not a trial). Offered
+   * once the glossary was read: before, no entries would say «not in the glossary» of a word that is, and a new
+   * entry would be made beside the one there is.
+   */
   const glossaryEntries = useGlossaryEntries(session, ctx?.contentOrg, ctx?.lang);
-  const glossaryPlace = session?.token && ctx?.contentOrg && ctx.lang && !lab ? { session, owner: ctx.contentOrg, lang: ctx.lang, entries: glossaryEntries } : null;
+  const glossaryPlace = session?.token && ctx?.contentOrg && ctx.lang && !lab && glossaryRead(session, ctx.contentOrg, ctx.lang) ? { session, owner: ctx.contentOrg, lang: ctx.lang, entries: glossaryEntries } : null;
   /** The text a verse has in the draft: the row it is in (a bridge is one row). */
   const draftAt = (verse: number) => drafts.find((d) => d.from <= verse && verse <= d.to)?.text ?? "";
   const reviewAt = (verse: number) => (range ? commentsOnVerses(reviewComments, range.chapter, verse, verse) : []);
@@ -1205,7 +1213,8 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
    */
   function openWordSheet(info: { verse: number; word: string; gatewayTokenIndex?: number; wordIndex: number }) {
     if (!ownSource || !range || !ctx?.book) return;
-    const index = info.gatewayTokenIndex ?? info.wordIndex;
+    // The pane counts the words of a verse from 1; the reading, from 0.
+    const index = info.gatewayTokenIndex ?? info.wordIndex - 1;
     const book = ctx.book.toUpperCase();
     const verse = studyVerse({ source: ownSource, book, chapter: range.chapter, verse: info.verse, notes: studyNotes, keywords: words, questions: [] });
     const aligned = Boolean(groupOfWordAt({ source: ownSource, book, chapter: range.chapter, verse: info.verse, index }));
@@ -1844,7 +1853,11 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
             ) : ultLoading || ustLoading ? (
               <VerseSkeletonList verses={verseSlots(range)} />
             ) : (
-              <p className="se-reading__hint">{loggedIn ? t("se.loadFailed").replace("{what}", "ULT / UST") : t("se.loginForRefs")}</p>
+              <>
+                <p className="se-reading__hint">{loggedIn ? t("se.loadFailed").replace("{what}", `${ult.meta?.short || "ULT"} / ${ust.meta?.short || "UST"}`) : t("se.loginForRefs")}</p>
+                {/* What the review said is read without the texts too: whoever comes to correct is sent here. */}
+                {reviewComments.length ? <LooseComments rows={reviewComments} /> : null}
+              </>
             )}
             {/* What could not be read is said under the text: the text is still read and touched without it. */}
             {range && (sources.ult || sources.ust) ? (
@@ -1900,7 +1913,12 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                 }
                 setNotesOpen(false);
                 setMobilePanel("recursos");
-                requestAnimationFrame(() => document.getElementById("se-review-loose")?.scrollIntoView({ block: "start" }));
+                // The column is scrolled, not the page: on a computer that would move the draft too.
+                requestAnimationFrame(() => {
+                  const foot = document.getElementById("se-review-loose");
+                  const column = foot?.closest<HTMLElement>("[data-reading-scroll]");
+                  if (foot && column) column.scrollTo({ top: foot.getBoundingClientRect().top - column.getBoundingClientRect().top + column.scrollTop - 8 });
+                });
               }}
             >
               {t(reviewComments.length === 1 ? "se.reviewNoteOne" : "se.reviewNoteMany").replace("{n}", String(reviewComments.length))}
