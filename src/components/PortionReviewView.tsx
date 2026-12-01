@@ -910,7 +910,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             </button>
           ) : null}
           {editable || canRule ? (
-            <button type="button" className="rv-comment__act rv-comment__more" disabled={acting} aria-haspopup="dialog" onClick={() => setMenuFor(row.id)}>
+            <button type="button" className="rv-comment__act rv-comment__more" disabled={acting} aria-label={t("rv.moreTitle")} aria-haspopup="dialog" onClick={() => setMenuFor(row.id)}>
               {t("rv.more")}
             </button>
           ) : null}
@@ -1409,8 +1409,11 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             const target = items.find((item) => item.verse === verse && item.chapter && !item.help);
             const inHand = openVerseItem?.verse === verse;
             const study = inHand ? studyAt(colSource, range.chapter, verse) : null;
-            const page = inHand && study ? notePage(placeOf(openVerseItem!), study.notes.length) : -1;
-            const lit = new Set(page >= 0 ? study!.notes[page]!.at : []);
+            // The note in view is the band's, counted in the text translated: found here by its id, its words in this text.
+            const own = inHand ? studyAt(ownSource, range.chapter, verse) : null;
+            const page = own ? notePage(placeOf(openVerseItem!), own.notes.length) : -1;
+            const shownId = page >= 0 ? own!.notes[page]!.help.id : null;
+            const lit = new Set(study?.notes.find((row) => row.help.id === shownId)?.at ?? []);
             return (
               // Touching a verse of the source opens the same verse of the draft: the column follows the draft.
               <button key={verse} type="button" className="rv-col__verse" data-v={verse} data-in-hand={inHand || undefined} disabled={!target} aria-current={inHand || undefined} onClick={() => target && !inHand && openPiece_(target)}>
@@ -1468,6 +1471,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         setOpenItem(openItem === place ? null : place);
       });
       if (row && pieces.pane.current) holdAt(pieces.pane.current, row, top);
+      // Opened, the text stops being a button: the focus goes to «Cerrar», where the keyboard can close it again.
+      if (openItem !== place) row?.querySelector<HTMLButtonElement>(".rv-piece__close")?.focus({ preventScroll: true });
     };
 
     const readText = () => {
@@ -1517,9 +1522,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         {isOpen ? (
           <div className="rv-piece__head">
             <span className="rv-piece__name">{text ? t("rv.verseRef").replace("{ref}", item.ref) : item.ref}</span>
-            <button type="button" className="rv-piece__close" onClick={toggle}>
-              {t("fa.close")}
-            </button>
+            {/* Held open by words written in its box, a piece closes once they are sent or cancelled. */}
+            {openItem === place ? (
+              <button type="button" className="rv-piece__close" onClick={toggle}>
+                {t("fa.close")}
+              </button>
+            ) : null}
           </div>
         ) : null}
         {/* Open, the text is only read (and its words can be selected): «Cerrar» over it closes it. */}
@@ -1873,7 +1881,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   // Without a draft there is nothing to read yet: the empty state says so, and a second line saying "you can read it" contradicted it.
   const hasFoot = Boolean(statusLine && marker && (fixButton || decideButtons));
   const stateOver = Boolean(statusLine && marker && !hasFoot);
-  const endGroup = Boolean(marker && !hasFoot && (stepDone || approved || canChange));
+  const endGroup = Boolean(marker && !hasFoot);
 
   return (
     <div className="scripture-editor fam rv-screen">
@@ -1921,7 +1929,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 </p>
               ) : null}
               {roundLine}
-              {!everOpened && items.length && !articleFiles.length ? <p className="rv-tap">{t("rv.tapToSee").replace("{piece}", t(pieceWord))}</p> : null}
+              {!everOpened && items.length > 0 && !articleFiles.length ? <p className="rv-tap">{t("rv.tapToSee").replace("{piece}", t(pieceWord))}</p> : null}
               {articleFiles.length ? (
                 // An article is read as an article: each piece opens against its source, with what is said about it.
                 !sourcesRead ? (

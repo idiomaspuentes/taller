@@ -12730,6 +12730,9 @@ html[data-text] .rv-screen .rv-col__text { font-size: calc(1.0625rem * var(--ts)
 .rv-screen .rv-foot .rv-foot__link, .rv-screen .rv-state .rv-foot__link { display: inline; min-height: 0; padding: 0.75rem 0; color: var(--accent-700); font-weight: 700; }
 .rv-screen .rv-toggle { min-height: 44px; font-size: 0.9375rem; }
 .rv-screen .rv-bar { margin-bottom: 1rem; }
+/* With the source in its column, a band left with nothing else is not drawn: no empty grey box. */
+@media (min-width: 64rem) { .rv-screen .rv-split[data-col] .rv-band:not(:has(> :not(.rv-band__src))) { display: none; } }
+html[data-text] .rv-screen .rv-comment__done, html[data-text] .rv-screen .rv-piece__open { font-size: calc(0.875rem * var(--ts)); }
 /* With the letter raised the line beside the button wraps word by word: on a phone it goes over the button instead. */
 @media (max-width: 40rem) { html:is([data-text="large"], [data-text="larger"]) .rv-screen .rv-main > .tool-foot { grid-template-columns: minmax(0, 1fr); } html:is([data-text="large"], [data-text="larger"]) .rv-screen .rv-main > .tool-foot .tool-foot__actions { justify-content: stretch; } html:is([data-text="large"], [data-text="larger"]) .rv-screen .rv-main > .tool-foot .tool-foot__actions > button { flex: 1 1 auto; } }
 .rv-screen .rv-piece[data-open] .rv-piece__read { cursor: auto; }
