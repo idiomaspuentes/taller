@@ -830,7 +830,7 @@ function HelpItem({
           <div className="scripture-editor__help-meta">
             <HelpKindBadge kind={item.kind} />
             {item.ref ? (
-              <span className="text-xs text-muted-foreground">{item.ref}</span>
+              <span className="scripture-editor__help-ref">{item.ref}</span>
             ) : null}
           </div>
           {showQuote ? (

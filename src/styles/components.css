@@ -8426,9 +8426,9 @@ input.pf-name { font-size: 1.625rem; }
   .se-head-state { display: none; }
 }
 .se-sources__whole { margin-left: 0.5rem; padding: 0; border: 0; background: none; color: var(--primary); font-size: 0.8125rem; font-weight: 400; text-decoration: underline; cursor: pointer; }
-/* What is read beside the draft stands on white and is read at 16-17px, as in «Estudiar» (Abel, 1 December: «aquí
-   también hay un problema con el tamaño de la letra»). It was 15px in gray for the source and 13px on gray for the
-   notes and the words, the size of a side panel. The labels are smaller and bold, not paler. */
+/* What is read beside the draft stands on white at 16-17px, as in «Estudiar»: it was 15px gray for the source and
+   13px on gray for the notes and the words, the size of a side panel, and too small to read. Labels are told apart
+   by size and weight, not by a paler gray. */
 .scripture-editor--split .scripture-editor__refs { background: var(--surface); }
 .scripture-editor__refs .se-sources__title { font-size: 0.875rem; color: var(--text); }
 .scripture-editor__refs .se-source__name { font-size: 0.8125rem; color: var(--text); }
@@ -8436,15 +8436,21 @@ input.pf-name { font-size: 1.625rem; }
 .scripture-editor__refs .se-only, .scripture-editor__refs .scripture-editor__help-filter-label { font-size: 0.9375rem; }
 .scripture-editor__refs .se-only { color: var(--text); }
 :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-list { gap: 0.75rem; }
-:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-item { padding-top: 0.75rem; gap: 0.5rem; }
+:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-item { padding-top: 0.75rem; }
+:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-item:not(.scripture-editor__help-item--collapsed) { gap: 0.5rem; }
 :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-item:first-child { padding-top: 0; }
-:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-ref { font-size: 0.8125rem; }
+:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-ref { font-size: 0.8125rem; font-weight: 600; color: var(--text); }
+.scripture-editor__refs .usfm-verse-num { color: var(--text); }
 :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-kind { height: 1.375rem; font-size: 0.75rem; }
 :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-head-title { font-size: 1rem; font-weight: 700; }
 :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-quote { font-size: 1rem; line-height: 1.5; }
+/* Folded, the quote shares its one line with the kind and the place: a step smaller, so more of it fits. */
+:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-quote--head { font-size: 0.9375rem; line-height: 1.3; }
+:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-body { font-size: 1rem; color: var(--text); }
 :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-md { font-size: 1rem; line-height: 1.6; }
-/* The term of a word, over its article: the article's headings are 1.1em of 16px, and the term goes over them. */
-:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-title { font-size: 1.25rem; font-weight: 800; line-height: 1.3; }
+/* The title of a help, over what it says; the term of a word goes over its article, whose headings are 1.1em. */
+:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-title { font-size: 1.0625rem; font-weight: 700; line-height: 1.35; }
+:is(.scripture-editor__refs, .se-word-sheet) [data-kind="palabra"] .scripture-editor__help-title { font-size: 1.25rem; font-weight: 800; line-height: 1.3; }
 @media (min-width: 900px) {
   .scripture-editor--split .scripture-editor__refs .scripture-editor__usfm-ro { font-size: 1.0625rem; }
 }
@@ -8453,11 +8459,14 @@ html[data-text] .scripture-editor__refs .se-source__name, html[data-text] .se-so
 html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-ref { font-size: calc(0.8125rem * var(--ts)); }
 html[data-text] .scripture-editor__refs .se-only, html[data-text] .scripture-editor__refs .scripture-editor__help-filter-label { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-kind { font-size: calc(0.75rem * var(--ts)); }
-html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-title { font-size: calc(1.25rem * var(--ts)); }
+html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-title { font-size: calc(1.0625rem * var(--ts)); }
+html[data-text] :is(.scripture-editor__refs, .se-word-sheet) [data-kind="palabra"] .scripture-editor__help-title { font-size: calc(1.25rem * var(--ts)); }
+html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-quote--head { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] .scripture-editor--split .scripture-editor__refs .usfm-ro-root,
 html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-head-title,
 html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-quote,
-html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-md { font-size: calc(1rem * var(--ts)); }
+html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-md,
+html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-body { font-size: calc(1rem * var(--ts)); }
 @media (min-width: 900px) {
   html[data-text] .scripture-editor--split .scripture-editor__refs .usfm-ro-root { font-size: calc(1.0625rem * var(--ts)); }
 }
