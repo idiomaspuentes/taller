@@ -99,7 +99,7 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
     const role = entry.role;
     if (!role) return "";
     const key = `mw.${role}${entry.list === "tookPart" ? "Of" : ""}` as MessageKey;
-    const said = t(key).replace("{who}", entry.owner ?? "");
+    const said = t(key).replace("{who}", entry.ownerName || entry.owner || "");
     return entry.dated ? `${said} · ${date(entry.at)}` : said;
   };
 

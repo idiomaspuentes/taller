@@ -163,4 +163,12 @@ test("a subtarea with the person as its second assignee is still theirs", () => 
   assert.equal(workEntry(two, "carla")?.list, "mine");
 });
 
+test("whose subtarea it is, by the name they have in Door43, or their login when they wrote none", () => {
+  const named = { ...issue({ project: "NEH", owner: "ana", steps: [{ seated: ["carla"] }] }), assignee: { login: "ana", full_name: " Ana Ruiz " } } as unknown as DcsIssue;
+  const entry = workEntry(named, "carla")!;
+  assert.equal(entry.owner, "ana");
+  assert.equal(entry.ownerName, "Ana Ruiz");
+  assert.equal(workEntry(issue({ project: "NEH", owner: "ana", steps: [{ seated: ["carla"] }] }), "carla")?.ownerName, undefined);
+});
+
 console.log(`\n${passed} passed`);

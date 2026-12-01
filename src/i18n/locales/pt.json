@@ -3284,6 +3284,7 @@
   "mw.stale": "Não foi possível atualizar. Isto é o que foi lido em {date}.",
   "mw.retry": "Tentar de novo",
   "mw.purpose": "O que fez já está no texto com que a equipe continua.",
+  "mw.noSpace": "Escolha primeiro o espaço de trabalho da sua equipe.",
   "ac.title": "Seu trabalho",
   "ac.summary": "Dias trabalhados: {days} · Tempo aproximado: {time}",
   "ac.none": "Sem trabalho salvo nas últimas {weeks} semanas.",

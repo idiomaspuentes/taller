@@ -7,7 +7,7 @@ import { PM_REPO_NAME } from "../domain/types";
 
 const PREFIX = "gt-my-work:";
 // Raised when what is kept of each subtarea changes: what was kept before is read again whole.
-const VERSION = 2;
+const VERSION = 3;
 /** Read a little before the last read: a subtarea changed while it was being read is not missed. */
 const OVERLAP_MS = 10 * 60_000;
 /** Pages of comments (of `COMMENT_PAGE_SIZE`): 20.000. The plan repository of es-419_gl had 70 on 1 December 2026. */

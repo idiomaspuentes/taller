@@ -3284,6 +3284,7 @@
   "mw.stale": "No se pudo poner al día. Esto es lo leído el {date}.",
   "mw.retry": "Intentar de nuevo",
   "mw.purpose": "Lo que hizo ya está en el texto con el que sigue el equipo.",
+  "mw.noSpace": "Elija primero el espacio de trabajo de su equipo.",
   "ac.title": "Tu trabajo",
   "ac.summary": "Días trabajados: {days} · Tiempo aproximado: {time}",
   "ac.none": "Sin trabajo guardado en las últimas {weeks} semanas.",
