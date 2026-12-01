@@ -2847,7 +2847,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       </div>
 
       <Dialog open={Boolean(wordHelps)} onOpenChange={(next) => (next ? undefined : setWordHelps(null))}>
-        <DialogContent className="fix-sheet help-sheet" aria-label={t("se.wordHelps")}>
+        <DialogContent className="fix-sheet help-sheet se-word-sheet" aria-label={t("se.wordHelps")}>
           <header className="fx-head">
             <DialogTitle className="fx-title">«{wordHelps?.word}»</DialogTitle>
             <p className="ws-meta">
