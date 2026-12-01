@@ -66,6 +66,7 @@ import { usePieces } from "./usePieces";
 import { articleFilesOf, introPieceRef, pieceRef, rowsPossible, untranslated, vocabularyOf, type ArticleFile } from "../domain/articleBlocks";
 import { knownWords } from "../domain/helpTexts";
 import { LoadingState } from "./LoadingState";
+import { studyVerse, type StudySource, type VerseStudy } from "../domain/passageHelps";
 
 type Props = {
   ctxEncoded: string;
@@ -196,6 +197,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const [thenFiles, setThenFiles] = useState<{ filename: string; text: string }[] | null>(null);
   /** The other English text, shown as a support only when it is asked for (as in the editor). */
   const [support, setSupport] = useState(false);
+  /** The notes of the open verse, read one at a time under its source: which page, for which place. */
+  const [helpView, setHelpView] = useState<{ place: string; page: number } | null>(null);
+  /** On a computer the source is a column beside the draft: the text it reads (the one translated, or the other). */
+  const [colRead, setColRead] = useState<"own" | "other">("own");
+  /** Whether a piece was opened in this visit: until then a line over the passage says how. */
+  const [everOpened, setEverOpened] = useState(false);
   // Off at the start: the first round reads the text, and marks only where the team already had words (spec 3.5).
   const [showChanges, setShowChanges] = useState(false);
   /**
@@ -871,6 +878,22 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     return (
     <li key={row.id} className="rv-comment" data-comment={row.id} data-resolved={row.resolved ? "true" : undefined} data-proposal={row.proposal ? "true" : undefined} data-used={used ? "true" : undefined}>
       {where ? <p className="rv-comment__where">{where}</p> : null}
+      {/* Who and when first, and what state it is in, said with a word: the text under it reads as what they said. */}
+      <p className="rv-comment__meta">
+        <span className="rv-comment__who">{row.by ? `@${row.by}` : ""}</span>
+        <span className="rv-comment__when">{[when(row.at), row.edited ? t("rv.edited") : ""].filter(Boolean).join(" · ")}</span>
+        {row.resolved ? (
+          <span className="rv-comment__done">
+            <Check size={14} aria-hidden /> {t("rv.resolved")}
+          </span>
+        ) : used ? (
+          <span className="rv-comment__done" data-used="true">
+            <Check size={14} aria-hidden /> {t("rv.usedBy").replace("{who}", draftOwner ? nameOf(draftOwner) : t("rv.theAuthor"))}
+          </span>
+        ) : open.some((other) => other.id === row.id) ? (
+          <span className="rv-comment__state">{t("rv.stateOpen")}</span>
+        ) : null}
+      </p>
       {row.proposal ? proposalRead(row.proposal, row.ref) : <p className="rv-comment__text">{row.text}</p>}
       {row.proposal && mine && !used && !row.resolved && reviewOpen && open.some((other) => other.id === row.id) && (canCorrect || (sentBack && isAuthor && issue)) ? (
         // She answers a proposal by correcting her draft: the editor opens at that place, where she can use the words.
@@ -878,18 +901,6 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           {t("rv.correct")}
         </Button>
       ) : null}
-      <p className="rv-comment__meta">
-        <span>{[row.by ? `@${row.by}` : "", when(row.at), row.edited ? t("rv.edited") : ""].filter(Boolean).join(" · ")}</span>
-        {row.resolved ? (
-          <span className="rv-comment__done">
-            <Check size={12} aria-hidden /> {t("rv.resolved")}
-          </span>
-        ) : used ? (
-          <span className="rv-comment__done" data-used="true">
-            <Check size={12} aria-hidden /> {t("rv.usedBy").replace("{who}", draftOwner ? nameOf(draftOwner) : t("rv.theAuthor"))}
-          </span>
-        ) : null}
-      </p>
       {resolvable || editable || canRule ? (
         <div className="rv-comment__foot">
           {resolvable ? (
@@ -899,8 +910,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             </button>
           ) : null}
           {editable || canRule ? (
-            <button type="button" className="rv-comment__more" disabled={acting} aria-label={t("rv.moreTitle")} aria-haspopup="dialog" onClick={() => setMenuFor(row.id)}>
-              …
+            <button type="button" className="rv-comment__act rv-comment__more" disabled={acting} aria-label={t("rv.moreTitle")} aria-haspopup="dialog" onClick={() => setMenuFor(row.id)}>
+              {t("rv.more")}
             </button>
           ) : null}
         </div>
@@ -932,6 +943,18 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
    */
   const commentList = (rows: Comment[], key: string, render: (row: Comment) => React.ReactNode) => {
     if (!rows.length) return null;
+    // While something here is still open, what is resolved folds to one line: what is left to attend is what is seen.
+    const resolved = rows.filter((row) => row.resolved && row.id !== editing);
+    if (resolved.length && resolved.length < rows.length && !unfolded.has(key)) {
+      return (
+        <>
+          <ul className="rv-comments">{rows.filter((row) => !resolved.includes(row)).map(render)}</ul>
+          <button type="button" className="rv-item__add rv-fold" onClick={() => setUnfolded((now) => new Set(now).add(key))}>
+            <Check size={14} aria-hidden /> {t(resolved.length === 1 ? "rv.resolvedFoldOne" : "rv.resolvedFoldMany").replace("{n}", String(resolved.length))}
+          </button>
+        </>
+      );
+    }
     const folding = rows.length > 2 && !unfolded.has(key);
     let shown = rows;
     if (folding) {
@@ -960,8 +983,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
    * proposal can be made; without it «Comentar» goes straight to the comment. The author does not comment on her own
    * draft: she has her «Responder». The box sends with «Enviar comentario», so the screen never shows «Comentar» twice.
    */
-  const sayUnder = (params: { key: string; ref: string; initial?: PieceText; placeholder: string; guide?: boolean }) => {
-    const { key, ref, initial, placeholder, guide } = params;
+  const sayUnder = (params: { key: string; ref: string; initial?: PieceText; placeholder: string; guide?: boolean; next?: React.ReactNode }) => {
+    const { key, ref, initial, placeholder, guide, next } = params;
     const proposing = proposals.get(key);
     const choose = (on: boolean) => setChoosing((now) => { const next = new Set(now); if (on) next.add(key); else next.delete(key); return next; });
     const which = shown.get(key);
@@ -993,19 +1016,25 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         <>
           {box}
           {box ? null : (
-            <button type="button" className="rv-item__add" data-guide={guide ? "rv-comment" : undefined} onClick={() => openBox(key)}>
-              <MessageSquare size={14} aria-hidden /> {t("rv.reply")}
-            </button>
+            <div className="rv-say__row">
+              <button type="button" className="rv-notquite" data-guide={guide ? "rv-comment" : undefined} onClick={() => openBox(key)}>
+                <MessageSquare size={16} aria-hidden /> {t("rv.reply")}
+              </button>
+              {next}
+            </div>
           )}
         </>
       );
     }
     const choosingNow = choosing.has(key) && Boolean(initial);
+    // While a box is open the way on waits: what is written there is sent or cancelled first.
+    const busyHere = choosingNow || Boolean(box);
     return (
       <>
+        <div className="rv-say__row">
         <button
           type="button"
-          className="rv-item__add rv-notquite"
+          className="rv-notquite"
           data-guide={guide ? "rv-comment" : undefined}
           aria-expanded={initial ? choosingNow : undefined}
           onClick={() => {
@@ -1014,8 +1043,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             show(key, "comment");
           }}
         >
-          {t("rv.notQuite")}
+          <MessageSquare size={16} aria-hidden /> {t("rv.notQuite")}
         </button>
+        {busyHere ? null : next}
+        </div>
         {choosingNow ? (
           <div className="rv-choose">
             <Button
@@ -1043,6 +1074,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             >
               {t("rv.commentSomething")}
             </Button>
+            {/* The way back sits with the answers, last and quiet. */}
+            <button type="button" className="rv-back" onClick={() => choose(false)}>
+              {t("rv.backChoose")}
+            </button>
           </div>
         ) : null}
         {box}
@@ -1241,6 +1276,158 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     );
   };
 
+  const otherSource = sources.find((source) => source !== ownSource);
+  const book = (ctx?.book || "").toUpperCase();
+  /** A verse of a source as «Estudiar» reads it: its words, and the notes placed on them through the alignment. */
+  const studyAt = (source: Source | undefined, chapter: number, verse: number): VerseStudy | null => {
+    if (!source?.verses[verse]) return null;
+    const aligned = helpSources.find((one) => one.short === source.short);
+    const study: StudySource = { short: source.short, verses: source.verses, alignments: aligned?.alignments };
+    return studyVerse({ source: study, book, chapter, verse, notes, keywords: [], questions: [] });
+  };
+  /** The words of a verse, with those the note in view is about marked. */
+  const wordsOf = (study: VerseStudy, lit: ReadonlySet<number>) =>
+    study.words.map((word) => (
+      <span key={word.index}>
+        {/* A phrase is marked whole: the space between two marked words is marked too. */}
+        {lit.has(word.index) ? <mark className="rv-lit">{lit.has(word.index + 1) ? `${word.text} ` : word.text}</mark> : word.text}
+        {lit.has(word.index) && lit.has(word.index + 1) ? null : " "}
+      </span>
+    ));
+  /** The note in view under the verse open at `place`, by its page; `null` when its notes are closed. */
+  const notePage = (place: string, count: number) => (helpView?.place === place && count ? Math.min(helpView.page, count - 1) : -1);
+  /** Open a piece and bring it to the top of what scrolls (the next one, from the foot of the one open). */
+  const openPiece_ = (item: ReviewItem) => {
+    flushSync(() => {
+      pieces.setActive(null);
+      setOpenItem(placeOf(item));
+    });
+    pieces.pane.current?.querySelector(`.rv-item[data-place="${CSS.escape(placeOf(item))}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
+  /**
+   * Under an open verse: the text it translates, by name and in its own letter, and its notes one at a time with their
+   * words marked in it. On a computer the source is the column beside the draft, and the band keeps only the notes.
+   */
+  const sourceBand = (item: ReviewItem, place: string, guide: boolean) => {
+    const own = studyAt(ownSource, item.chapter, item.verse);
+    const placed = own?.notes ?? notesOf(item.verse).map((help) => ({ help, at: [] as number[] }));
+    const page = notePage(place, placed.length);
+    const shown = page >= 0 ? placed[page]! : null;
+    const lit = new Set(shown?.at ?? []);
+    const others = sources.filter((source) => source !== ownSource && source.verses[item.verse]);
+    const phrase = shown && own && shown.at.length ? shown.at.map((index) => own.words[index]?.text ?? "").join(" ") : shown ? noteHeading(helpSources, book, item.chapter, shown.help) : null;
+    return (
+      <>
+        {ownSource?.verses[item.verse] ? (
+          <div className="rv-band__src">
+            <p className="rv-band__tag">{t("rv.sourceOf").replace("{name}", ownSource.short)}</p>
+            <p className="rv-band__text" lang="en">
+              {own ? wordsOf(own, lit) : ownSource.verses[item.verse]}
+            </p>
+            {support
+              ? others.map((source) => (
+                  <div key={source.short} className="rv-band__other">
+                    <p className="rv-band__tag">{source.short}</p>
+                    <p className="rv-band__text" lang="en">
+                      {source.verses[item.verse]}
+                    </p>
+                  </div>
+                ))
+              : null}
+            {others.length ? (
+              <button type="button" className="rv-link" aria-pressed={support} onClick={() => setSupport(!support)}>
+                {t(support ? "se.supportHide" : "se.supportShow").replace("{name}", others.map((source) => source.short).join(", "))}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {placed.length ? (
+          <div className="rv-band__part">
+            <button type="button" className="sp-vx__b rv-band__tab" data-guide={guide ? "rv-notes" : undefined} aria-expanded={Boolean(shown)} onClick={() => setHelpView(shown ? null : { place, page: 0 })}>
+              {t("fa.verseNotes")} <span className="sp-vx__n">{placed.length}</span>
+            </button>
+            {shown ? (
+              <div className="rv-note" role="region" aria-label={t("fa.notesOfVerse").replace("{ref}", item.ref)}>
+                <div className="rv-note__head">
+                  <p className="rv-note__count">{placed.length > 1 ? t("fa.noteOf").replace("{n}", String(page + 1)).replace("{total}", String(placed.length)) : t("fa.note")}</p>
+                  {placed.length > 1 ? (
+                    <div className="rv-note__pager">
+                      <button type="button" className="sp-pg" disabled={page === 0} onClick={() => setHelpView({ place, page: page - 1 })}>
+                        {t("fa.prev")}
+                      </button>
+                      <button type="button" className="sp-pg" disabled={page === placed.length - 1} onClick={() => setHelpView({ place, page: page + 1 })}>
+                        {t("fa.next")}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+                {phrase ? (
+                  <p className="rv-note__quote" lang="en">
+                    {phrase}
+                  </p>
+                ) : null}
+                {shown.help.body && shown.help.body !== shown.help.title ? (
+                  <div className="rv-note__body">
+                    <HelpMarkdownView content={shown.help.body} />
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </>
+    );
+  };
+  // On a computer, the source of a passage of the Bible beside the draft, as the editor has it.
+  const textResource = ctx?.resource === "tpl" || ctx?.resource === "tps";
+  const withColumn = textResource && Boolean(ownSource) && !articleFiles.length && items.some((item) => item.chapter && !item.help);
+  const colSource = colRead === "other" && otherSource ? otherSource : ownSource;
+  const openVerseItem = items.find((item) => placeOf(item) === openItem && item.chapter && !item.help);
+  const sourceColumn = () => {
+    if (!withColumn || !range || !colSource) return null;
+    const verses: number[] = [];
+    for (let verse = range.from; verse <= range.to; verse++) if (colSource.verses[verse]) verses.push(verse);
+    const kindOf = (source: Source) => (/ust|gst|tps/i.test(source.short) ? "fa.simple" : "fa.literal");
+    return (
+      <aside className="rv-col" aria-label={t("rv.sourceOf").replace("{name}", colSource.short)}>
+        {otherSource ? (
+          <div className="rv-col__top">
+            <div className="pe-seg sp-which" role="radiogroup" aria-label={t("fa.whichText")}>
+              {(["own", "other"] as const).map((which) => {
+                const source = which === "own" ? ownSource! : otherSource;
+                return (
+                  <button key={which} type="button" role="radio" aria-checked={colRead === which} className="pe-seg__opt" onClick={() => setColRead(which)}>
+                    {t(kindOf(source))} · {source.short}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+        <div className="rv-col__text" lang="en">
+          {verses.map((verse) => {
+            const target = items.find((item) => item.verse === verse && item.chapter && !item.help);
+            const inHand = openVerseItem?.verse === verse;
+            const study = inHand ? studyAt(colSource, range.chapter, verse) : null;
+            // The note in view is the band's, counted in the text translated: found here by its id, its words in this text.
+            const own = inHand ? studyAt(ownSource, range.chapter, verse) : null;
+            const page = own ? notePage(placeOf(openVerseItem!), own.notes.length) : -1;
+            const shownId = page >= 0 ? own!.notes[page]!.help.id : null;
+            const lit = new Set(study?.notes.find((row) => row.help.id === shownId)?.at ?? []);
+            return (
+              // Touching a verse of the source opens the same verse of the draft: the column follows the draft.
+              <button key={verse} type="button" className="rv-col__verse" data-v={verse} data-in-hand={inHand || undefined} disabled={!target} aria-current={inHand || undefined} onClick={() => target && !inHand && openPiece_(target)}>
+                {inHand ? <span className="rv-col__hand">{t("rv.reviewingNow")}</span> : null}
+                <span className="rv-col__vn">{verse}</span>
+                {study ? wordsOf(study, lit) : colSource.verses[verse]}
+              </button>
+            );
+          })}
+        </div>
+      </aside>
+    );
+  };
+
   /** One piece of what is reviewed that is not an article shown by its own pieces: a verse, a row of a help, a whole file. */
   // The guide points at one verse: the first that changed, where there is one to read.
   const guideItem = (items.find((item) => item.state === "changed") ?? items[0])?.key;
@@ -1269,7 +1456,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     const saidByMe = about.some((row) => !row.resolved && row.by.toLowerCase() === me.toLowerCase());
     // One piece open at a time; one with words written in its box stays open (A1).
     const isOpen = openItem === place || Boolean(boxes.get(`v:${item.key}`)?.trim()) || proposalTouched(`v:${item.key}`);
-    const dots = { talk: about.length > 0, open: about.some((row) => open.includes(row)) };
+    const openHere = about.filter((row) => open.includes(row)).length;
+    const dots = { talk: about.length > 0, open: openHere > 0 };
+    // The piece after this one, to go on to from the foot of what is open here.
+    const nextItem = items.slice(items.indexOf(item) + 1).find((other) => placeOf(other) !== place);
     // Second round: what changed since the draft went back. First round: what the team's text said, if the toggle is on.
     const round = markedAt(place);
     const teamMarks = showChanges && !roundSha;
@@ -1281,6 +1471,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         setOpenItem(openItem === place ? null : place);
       });
       if (row && pieces.pane.current) holdAt(pieces.pane.current, row, top);
+      // Opened, the text stops being a button: the focus goes to «Cerrar», where the keyboard can close it again.
+      if (openItem !== place) row?.querySelector<HTMLButtonElement>(".rv-piece__close")?.focus({ preventScroll: true });
+      // Closed, the text is a button again and takes the focus back from «Cerrar», which is gone.
+      else if (row) window.setTimeout(() => row.querySelector<HTMLElement>(".rv-piece__read")?.focus({ preventScroll: true }), 0);
     };
 
     const readText = () => {
@@ -1327,34 +1521,56 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       <li key={item.key} className="rv-item rv-piece" data-guide={item.key === guideItem ? "rv-item" : undefined} data-piece="" data-ref={item.ref} data-place={place} data-row={help ? item.key : undefined} data-state={pending ? "same" : item.state} data-open={isOpen ? "true" : undefined} data-changed={round ? "true" : undefined}>
         {/* Closed, a piece is its place and its text: touching it opens what goes with it, under. Not a <button>: the
             text is blocks (paragraphs, an article), which a button may not hold (#70). */}
+        {isOpen ? (
+          <div className="rv-piece__head">
+            <span className="rv-piece__name">{text ? t("rv.verseRef").replace("{ref}", item.ref) : item.ref}</span>
+            {/* Held open by words written in its box, a piece closes once they are sent or cancelled. */}
+            {openItem === place && !boxes.get(`v:${item.key}`)?.trim() && !proposalTouched(`v:${item.key}`) ? (
+              <button type="button" className="rv-piece__close" onClick={toggle}>
+                {t("fa.close")}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {/* Open, the text is only read (and its words can be selected): «Cerrar» over it closes it. */}
         <div
-          role="button"
-          tabIndex={0}
+          role={isOpen ? undefined : "button"}
+          tabIndex={isOpen ? undefined : 0}
           className="rv-piece__read"
-          aria-expanded={isOpen}
-          onClick={toggle}
+          aria-expanded={isOpen ? undefined : false}
+          onClick={isOpen ? undefined : toggle}
           onKeyDown={(event) => {
-            if (event.repeat || event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+            if (isOpen || event.repeat || event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
             event.preventDefault();
             toggle(event);
           }}
         >
-          <span className="rv-piece__ref">{item.ref}</span>
+          {isOpen ? null : <span className="rv-piece__ref">{text ? item.verse : item.ref}</span>}
           <div className="rv-piece__text">{readText()}</div>
-          {dots.talk || dots.open ? (
-            <span className="rv-dots">
-              {dots.talk ? <span className="rv-dot" data-kind="talk" role="img" aria-label={t("rv.dotTalk")} /> : null}
-              {dots.open ? <span className="rv-dot" data-kind="open" role="img" aria-label={t("rv.dotOpen")} /> : null}
-            </span>
+          {/* Closed, the end of the piece says with words what is inside: its notes, what was said, what is open. */}
+          {!isOpen && ((text && !help && verseNotes.length) || about.length) ? (
+            <p className="rv-piece__meta">
+              {text && !help && verseNotes.length ? (
+                <span>
+                  {t("fa.verseNotes")} {verseNotes.length}
+                </span>
+              ) : null}
+              {about.length ? <span>{t(about.length === 1 ? "rv.metaCommentsOne" : "rv.metaCommentsMany").replace("{n}", String(about.length))}</span> : null}
+              {dots.open ? <span className="rv-piece__open">{t(openHere === 1 ? "rv.metaOpenOne" : "rv.metaOpenMany").replace("{n}", String(openHere))}</span> : null}
+            </p>
           ) : null}
         </div>
         {isOpen ? (
           <div className="rv-piece__more">
+            {/* What the piece is read against, and what helps to read it: one band, the only box of the piece. */}
+            <div className="rv-band">
             {help?.quote !== undefined ? (
               <NoteQuote sources={helpSources} book={(ctx?.book || "").toUpperCase()} chapter={item.chapter} verse={item.verse} quote={help.quote} occurrence={help.occurrence ?? 1} />
             ) : help ? (
               // Several questions may be of one verse: it is read once, with the first of them.
               firstOfVerse ? versesOf(item.verse) : null
+            ) : text && item.chapter ? (
+              sourceBand(item, place, item.key === guideItem)
             ) : (
               versesOf(item.verse)
             )}
@@ -1379,8 +1595,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 ) : null}
               </>
             ) : null}
-            {/* Under a note the notes of its verse would be itself and its neighbours again. */}
-            {verseNotes.length && help?.quote === undefined ? (
+            {/* Under a note the notes of its verse would be itself and its neighbours again; a verse reads its own one at a time, in the band. */}
+            {verseNotes.length && help?.quote === undefined && !(text && item.chapter && !help) ? (
               <details className="rv-notes">
                 <summary>{t(verseNotes.length === 1 ? "rv.notesOne" : "rv.notesMany").replace("{n}", String(verseNotes.length))}</summary>
                 <ul className="fam-notes">
@@ -1414,6 +1630,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 />
               </div>
             ) : null}
+            </div>
             {commentList(about, `v:${item.key}`, (row) => commentRow(row, itemSource, { chapter: item.chapter, verse: item.verse, text }))}
             {/* «Comentar»: other words for this piece, or a comment. */}
             <div className="rv-say" data-slot="not-quite">
@@ -1423,6 +1640,11 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 initial: item.state === "removed" || item.state === "empty" || pending ? undefined : textAt?.(place),
                 placeholder: t("rv.commentOn").replace("{ref}", item.ref),
                 guide: item.key === guideItem,
+                next: nextItem ? (
+                  <button type="button" className="rv-next" onClick={() => openPiece_(nextItem)}>
+                    {t(text ? "rv.nextVerse" : "rv.nextPiece").replace("{ref}", text ? String(nextItem.verse) : nextItem.ref)}
+                  </button>
+                ) : null,
               })}
             </div>
           </div>
@@ -1548,6 +1770,16 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, intros, articleFiles, pieces.counts, pieces.active, openItem, busy, marker, sourcesRead]);
 
+  // Once a piece was opened, the line over the passage that says how has done its work. The column of the source
+  // brings the verse in hand into view; it never moves the draft.
+  useEffect(() => {
+    if (!openItem) return;
+    setEverOpened(true);
+    const verse = items.find((item) => placeOf(item) === openItem)?.verse;
+    if (verse) document.querySelector(`.rv-col [data-v="${verse}"]`)?.scrollIntoView({ block: "nearest" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openItem]);
+
   // Opened from a comment about a verse: its row is brought to the top.
   const rowFocused = useRef(false);
   useEffect(() => {
@@ -1584,8 +1816,77 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     );
   };
 
+  // The foot is fixed only while there is something to decide in it: one short line and its button. Otherwise what
+  // the person can do now is said over the passage, and nothing stays fixed.
+  const fixButton = canCorrect ? (
+    // What a reviewer says is usually answered by correcting: the author does not wait to be sent back.
+    // While something is open it is the one thing to do, and leads to the first place that is open.
+    <Button type="button" variant={isAuthor && open.length ? "default" : "outline"} disabled={acting} data-fix-draft onClick={() => whenSent(() => void correct(firstOpenPlace), true)}>
+      {t("rv.correct")}
+    </Button>
+  ) : sentBack && isAuthor && issue ? (
+    <Button type="button" disabled={acting} data-fix-draft onClick={() => whenSent(() => void act(() => openDraft(issue, firstOpenPlace)), true)}>
+      {t("rv.openDraft")}
+    </Button>
+  ) : null;
+  const decideButtons = canDeliver ? (
+    <>
+      <Button type="button" disabled={acting} onClick={() => whenSent(deliver, true)}>
+        {t("rv.deliver")}
+      </Button>
+      <Button type="button" variant="ghost" className="tool-foot__back" onClick={() => whenSent(onClose, true)}>
+        {t("fa.back")}
+      </Button>
+    </>
+  ) : stepDone || approved ? null : canApprove && canAsk && !askFinish ? (
+    <Button type="button" disabled={acting} onClick={askNow}>
+      {acting ? t("wf.saving") : t("rv.askChanges")}
+    </Button>
+  ) : canApprove && askFinish ? (
+    <>
+      {/* Something the app takes for untranslated may be right as it is (a name): approving stays possible. */}
+      <Button type="button" variant="outline" disabled={acting} onClick={() => whenSent(() => void approve())}>
+        {t("rv.approveAnyway")}
+      </Button>
+      <Button type="button" disabled={acting} onClick={askFinishNow}>
+        {acting ? t("wf.saving") : t("rv.askFinish")}
+      </Button>
+    </>
+  ) : canApprove ? (
+    mine ? (
+      // Nothing open: «Para mí está bien». With something open it is not offered, not even off: the way on is
+      // «Corregir mi borrador». Under the rule the reviewer's approval hands the work in: her word is not asked. Work a
+      // reviewer approved before the rule still waits for it, and keeps the button.
+      open.length > 0 || (handsIn && !reviewersDone.length) ? null : (
+        <Button type="button" disabled={acting} onClick={() => whenSent(() => void approve())}>
+          <Check size={16} aria-hidden /> {acting ? t("wf.saving") : t("rv.agree")}
+        </Button>
+      )
+    ) : openByOthers ? null : (
+      // With a border until the last piece was seen; touching it then asks, it does not block.
+      <Button type="button" variant={readToEnd ? "default" : "outline"} disabled={acting} data-read={readToEnd} onClick={() => (readToEnd ? whenSent(() => void approve()) : setAgreeAsk(true))}>
+        <Check size={16} aria-hidden /> {acting ? t("wf.saving") : t("rv.iAgree")}
+      </Button>
+    )
+  ) : canTake ? (
+    <Button type="button" disabled={acting} onClick={() => void take()}>
+      {acting ? t("wf.saving") : t("rv.take")}
+    </Button>
+  ) : null;
+  const statusLine = canDeliver ? t("rv.deliverLine") : status;
+  const seeOpen =
+    open.length && step && !stepDone ? (
+      <button type="button" className="tool-foot__link rv-foot__link" onClick={toOpenComment}>
+        {t(open.length === 1 ? "rv.seeOpenOne" : "rv.seeOpenMany")}
+      </button>
+    ) : null;
+  // Without a draft there is nothing to read yet: the empty state says so, and a second line saying "you can read it" contradicted it.
+  const hasFoot = Boolean(statusLine && marker && (fixButton || decideButtons));
+  const stateOver = Boolean(statusLine && marker && !hasFoot);
+  const endGroup = Boolean(marker && !hasFoot);
+
   return (
-    <div className="scripture-editor fam">
+    <div className="scripture-editor fam rv-screen">
       <ToolHeader
         title={passageName}
         onBack={() => whenSent(onClose, true)}
@@ -1611,7 +1912,9 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       {busy ? (
         <LoadingState shape="tool" label={t("pr.loading")} />
       ) : issue && range ? (
-        <>
+        <div className="fam__split rv-split" data-col={withColumn && marker ? "true" : undefined}>
+        {marker ? sourceColumn() : null}
+        <div className="rv-main">
         <div className="fam__body" ref={pieces.pane} data-seen={seen.size} data-open-piece={openPiece ?? undefined}>
           {!marker ? (
             <div className="rv-empty">
@@ -1622,7 +1925,13 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             </div>
           ) : (
             <>
+              {stateOver ? (
+                <p className="rv-state">
+                  {statusLine} {seeOpen}
+                </p>
+              ) : null}
               {roundLine}
+              {!everOpened && items.length > 0 && !articleFiles.length ? <p className="rv-tap">{t("rv.tapToSee").replace("{piece}", t(pieceWord))}</p> : null}
               {articleFiles.length ? (
                 // An article is read as an article: each piece opens against its source, with what is said about it.
                 !sourcesRead ? (
@@ -1724,6 +2033,9 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               )}
 
               <section className="rv-general">
+                {/* What was said about the whole passage, under its own title, before the way to add to it. */}
+                {general.length ? <h3 className="rv-general__title">{t(article ? "rv.generalTitleArticle" : "rv.generalTitle")}</h3> : null}
+                {commentList(general, "g:", (row) => commentRow(row, undefined, undefined, row.ref || undefined))}
                 {boxes.has(GENERAL_BOX) ? (
                   <Composer
                     focus
@@ -1737,103 +2049,46 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                   />
                 ) : (
                   <button type="button" className="rv-item__add" onClick={() => openBox(GENERAL_BOX)}>
-                    <MessageSquare size={14} aria-hidden /> {t(article ? "rv.sayGeneralArticle" : "rv.sayGeneral")}
+                    <MessageSquare size={16} aria-hidden /> {t(article ? "rv.sayGeneralArticle" : "rv.sayGeneral")}
                   </button>
                 )}
-                {commentList(general, "g:", (row) => commentRow(row, undefined, undefined, row.ref || undefined))}
               </section>
+              {endGroup ? (
+                // Nothing left to decide here: the way back, and changing the review where it can be changed.
+                <div className="rv-end">
+                  <button type="button" className="rv-end__back" onClick={() => whenSent(onClose, true)}>
+                    {t("fa.back")}
+                  </button>
+                  {canChange ? (
+                    <button type="button" className="rv-link" disabled={acting} onClick={() => setChanging(true)}>
+                      {t("rv.changeReview")}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </>
           )}
 
         </div>
-          {/* Without a draft there is nothing to read yet: the empty state says so, and a second line saying "you can read it" contradicted it. */}
-          {status && marker ? (
+          {hasFoot ? (
             <div className="tool-foot rv-foot">
               <p className="rv-foot__line">
-                {canDeliver ? t("rv.deliverLine") : status}
-                {open.length && step && !stepDone ? (
-                  <>
-                    {" "}
-                    <button type="button" className="tool-foot__link rv-foot__link" onClick={toOpenComment}>
-                      {t(open.length === 1 ? "rv.seeOpenOne" : "rv.seeOpenMany")}
-                    </button>
-                  </>
-                ) : null}
+                {statusLine} {seeOpen}
               </p>
-              {/* Without a button (the draft is not finished yet), the guide has nothing here to point at. */}
               <div className="tool-foot__actions" data-guide="rv-foot">
-                {canCorrect ? (
-                  // What a reviewer says is usually answered by correcting: the author does not wait to be sent back.
-                  // While something is open it is the one thing to do, and leads to the first place that is open.
-                  <Button type="button" variant={isAuthor && open.length ? "default" : "outline"} disabled={acting} data-fix-draft onClick={() => whenSent(() => void correct(firstOpenPlace), true)}>
-                    {t("rv.correct")}
-                  </Button>
-                ) : sentBack && isAuthor && issue ? (
-                  <Button type="button" disabled={acting} data-fix-draft onClick={() => whenSent(() => void act(() => openDraft(issue, firstOpenPlace)), true)}>
-                    {t("rv.openDraft")}
-                  </Button>
-                ) : null}
+                {fixButton}
                 {canChange ? (
                   // Approved, and something is to be changed: the review opens again for whoever made it.
                   <Button type="button" variant="outline" disabled={acting} onClick={() => setChanging(true)}>
                     {t("rv.changeReview")}
                   </Button>
                 ) : null}
-                {canDeliver ? (
-                  <>
-                    <Button type="button" disabled={acting} onClick={() => whenSent(deliver, true)}>
-                      {t("rv.deliver")}
-                    </Button>
-                    <Button type="button" variant="ghost" className="tool-foot__back" onClick={() => whenSent(onClose, true)}>
-                      {t("fa.back")}
-                    </Button>
-                  </>
-                ) : stepDone || approved ? (
-                  <Button type="button" onClick={() => whenSent(onClose, true)}>
-                    {t("fa.back")}
-                  </Button>
-                ) : canApprove && canAsk && !askFinish ? (
-                  <Button type="button" disabled={acting} onClick={askNow}>
-                    {acting ? t("wf.saving") : t("rv.askChanges")}
-                  </Button>
-                ) : canApprove && askFinish ? (
-                  <>
-                    {/* Something the app takes for untranslated may be right as it is (a name): approving stays possible. */}
-                    <Button type="button" variant="outline" disabled={acting} onClick={() => whenSent(() => void approve())}>
-                      {t("rv.approveAnyway")}
-                    </Button>
-                    <Button type="button" disabled={acting} onClick={askFinishNow}>
-                      {acting ? t("wf.saving") : t("rv.askFinish")}
-                    </Button>
-                  </>
-                ) : canApprove ? (
-                  <>
-                    {mine ? (
-                      // Nothing open: «Para mí está bien». With something open it is not offered, not even off: the way on is
-                      // «Corregir mi borrador».
-                      // Under the rule the reviewer's approval hands the work in: her word is not asked. Work a reviewer
-                      // approved before the rule still waits for it, and keeps the button.
-                      open.length > 0 || (handsIn && !reviewersDone.length) ? null : (
-                        <Button type="button" disabled={acting} onClick={() => whenSent(() => void approve())}>
-                          <Check size={16} aria-hidden /> {acting ? t("wf.saving") : t("rv.agree")}
-                        </Button>
-                      )
-                    ) : openByOthers ? null : (
-                      // With a border until the last piece was seen; touching it then asks, it does not block.
-                      <Button type="button" variant={readToEnd ? "default" : "outline"} disabled={acting} data-read={readToEnd} onClick={() => (readToEnd ? whenSent(() => void approve()) : setAgreeAsk(true))}>
-                        <Check size={16} aria-hidden /> {acting ? t("wf.saving") : t("rv.iAgree")}
-                      </Button>
-                    )}
-                  </>
-                ) : canTake ? (
-                  <Button type="button" disabled={acting} onClick={() => void take()}>
-                    {acting ? t("wf.saving") : t("rv.take")}
-                  </Button>
-                ) : null}
+                {decideButtons}
               </div>
             </div>
           ) : null}
-        </>
+        </div>
+        </div>
       ) : null}
       <ConfirmDialog
         open={agreeAsk}
