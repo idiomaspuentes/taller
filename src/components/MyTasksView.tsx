@@ -259,6 +259,8 @@ export function MyTasksView({
   const shownOnce = useRef(false);
   /** The last list read and when it was asked for: the next reading asks only for what changed since. */
   const lastRead = useRef<{ at: string; projects: MyTasksProjectBucket[] } | null>(null);
+  /** Whose list is on screen (server, person, organization), once read now: what is written of it goes under them. */
+  const readFor = useRef("");
   /** `whole`: everything read again («Actualizar» by hand), not only what changed. */
   const reload = useCallback(async (opts: { whole?: boolean } = {}) => {
     const mine = ++reading.current;
@@ -312,6 +314,7 @@ export function MyTasksView({
       setReadAt(startedAt);
       setStale(false);
       lastRead.current = { at, projects: nextProjects };
+      readFor.current = [session.host, session.username.toLowerCase(), pmOrg].join("|");
       void keepTasks(keptKey, { at, projects: nextProjects, catalog, conflicted, closed });
     } catch (err) {
       if (mine === reading.current) setError(explainError(err));
@@ -890,7 +893,10 @@ export function MyTasksView({
   // What each card's button says, for «Mi trabajo» to say the same of a task still open (`cardButtons.ts`). Of the
   // list read now, not the one kept in the device; only buttons that open the task.
   useEffect(() => {
-    if (mode !== "lista" || !loaded || busy || stale) return;
+    if (mode !== "lista" || !loaded || busy || stale || error) return;
+    // Only of the list read for this person and organization: on changing them, the board of the one before is still
+    // on screen for a moment, and its numbers mean other tasks here.
+    if (readFor.current !== [session.host, session.username.toLowerCase(), pmOrg].join("|")) return;
     const now = new Date();
     const buttons: Record<string, string> = {};
     for (const group of GROUP_ORDER) {
@@ -903,7 +909,7 @@ export function MyTasksView({
     }
     keepCardButtons({ host: session.host, username: session.username, pmOrg, language }, buttons);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, loaded, busy, stale, taskBoard, language, session.host, session.username, pmOrg]);
+  }, [mode, loaded, busy, stale, error, taskBoard, language, nameOf, session.host, session.username, pmOrg]);
 
   // The daily reminder learns what waits here, once the list is the one read now (not the one kept on the device):
   // what is the person's to do, and what is free for their team.
