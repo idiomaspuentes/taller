@@ -37,13 +37,15 @@ export type WorkEntry = {
   /** Who has it (for «En las que participé»). */
   owner?: string;
   roles: WorkRole[];
+  /** The one thing said of it on its card: what set `at` when it is the person's, else the most telling. */
+  role?: WorkRole;
 };
 
 export type WorkBook = { projectId: string; entries: WorkEntry[] };
 export type MyWork = Record<WorkList, { count: number; books: WorkBook[] }>;
 
 const same = (a: string | undefined | null, b: string) => Boolean(a) && a!.trim().toLowerCase() === b.trim().toLowerCase();
-const ownerOf = (issue: DcsIssue) => issue.assignee?.login || issue.assignees?.[0]?.login || "";
+const assigneesOf = (issue: DcsIssue) => [issue.assignee?.login, ...(issue.assignees ?? []).map((a) => a.login)].filter((l): l is string => Boolean(l));
 const time = (at: string | undefined | null) => {
   const t = Date.parse(at ?? "");
   return Number.isFinite(t) ? t : 0;
@@ -59,7 +61,8 @@ export function workEntry(issue: DcsIssue, login: string, commentedAt?: string):
   const progress = parseTaskProgressMarker(issue.body ?? undefined);
   // Work done before the team came to Taller and brought in by a migration: not done here by anybody.
   if (progress.brought) return undefined;
-  const owner = ownerOf(issue);
+  const assignees = assigneesOf(issue);
+  const owner = assignees[0] ?? "";
   const roles = new Set<WorkRole>();
   let lastStep = 0;
   for (const step of Object.values(progress.steps ?? {})) {
@@ -71,7 +74,7 @@ export function workEntry(issue: DcsIssue, login: string, commentedAt?: string):
     }
   }
   if (commentedAt) roles.add("commented");
-  const list: WorkList | undefined = same(owner, login) ? "mine" : !roles.size ? undefined : owner ? "tookPart" : "group";
+  const list: WorkList | undefined = assignees.some((who) => same(who, login)) ? "mine" : !roles.size ? undefined : owner ? "tookPart" : "group";
   if (!list) return undefined;
   const closed = (issue.state ?? "").toLowerCase() === "closed";
   const closedAt = closed ? issue.closed_at ?? undefined : undefined;
@@ -79,6 +82,12 @@ export function workEntry(issue: DcsIssue, login: string, commentedAt?: string):
   // last step they closed or comment they made. A seat keeps no date: then the last time the subtarea changed.
   const own = Math.max(lastStep, time(commentedAt));
   const at = list === "mine" && closedAt ? closedAt : own ? new Date(own).toISOString() : issue.updated_at ?? closedAt ?? "";
+  // What is said of it: what set its date, if the person's own; else the most telling of what they did.
+  const role: WorkRole | undefined = own
+    ? time(commentedAt) > lastStep
+      ? "commented"
+      : "closedStep"
+    : (["approved", "seated", "commented"] as const).find((r) => roles.has(r));
   return {
     number: issue.number,
     list,
@@ -93,6 +102,7 @@ export function workEntry(issue: DcsIssue, login: string, commentedAt?: string):
     projectId: issueProjectId(issue),
     ...(owner && list === "tookPart" ? { owner } : {}),
     roles: [...roles],
+    ...(role ? { role } : {}),
   };
 }
 
@@ -150,7 +160,8 @@ export function periodBounds(period: WorkPeriod, now: Date): { from: number; to:
     case "days": {
       const from = ymd(period.from);
       const to = ymd(period.to);
-      return { from: from?.getTime() ?? -Infinity, to: to ? to.getTime() + 86_400_000 - 1 : Infinity };
+      // The end of the last day, by the calendar: a day when the clocks change is not 24 hours long.
+      return { from: from?.getTime() ?? -Infinity, to: to ? new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1).getTime() - 1 : Infinity };
     }
   }
 }

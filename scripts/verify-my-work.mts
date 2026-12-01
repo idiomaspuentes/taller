@@ -149,4 +149,18 @@ test("filtered by dates: this week from Monday, this month from the 1st, or from
   assert.equal(periodBounds({ kind: "days" }, now).from, -Infinity, "no dates yet: everything");
 });
 
+test("the card says what set its date: a later comment over an earlier step, and the step when it came last", () => {
+  const steps = [{ seated: ["carla"], doneBy: "carla", doneAt: "2026-11-12T10:00:00Z" }];
+  assert.equal(workEntry(issue({ project: "NEH", owner: "ana", steps }), "carla", "2026-11-14T10:00:00Z")?.role, "commented");
+  assert.equal(workEntry(issue({ project: "NEH", owner: "ana", steps }), "carla", "2026-11-10T10:00:00Z")?.role, "closedStep");
+  // No date of the person's: the most telling of what they did.
+  assert.equal(workEntry(issue({ project: "NEH", owner: "ana", steps: [{ seated: ["carla"], approved: ["carla"] }] }), "carla")?.role, "approved");
+  assert.equal(workEntry(issue({ project: "EZR", steps: [{ seated: ["carla"] }] }), "carla")?.role, "seated");
+});
+
+test("a subtarea with the person as its second assignee is still theirs", () => {
+  const two = { ...issue({ project: "NEH", owner: "ana" }), assignees: [{ login: "ana" }, { login: "carla" }] } as unknown as DcsIssue;
+  assert.equal(workEntry(two, "carla")?.list, "mine");
+});
+
 console.log(`\n${passed} passed`);

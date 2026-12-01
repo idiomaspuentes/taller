@@ -6315,6 +6315,8 @@ html[data-text] .signin__door43 .signin__link {
   cursor: pointer;
 }
 .my-work .task-board__empty { margin: 0; padding: 0 4px; font-size: 0.9375rem; line-height: 1.45; color: var(--text-muted); }
+.my-work__fold { margin: 0; font: inherit; }
+.my-work__fold > .task-board__head { width: 100%; }
 .my-work__hint { margin: 0; padding: 0 4px; font-size: 0.9375rem; line-height: 1.4; color: var(--text-muted); }
 .my-work__books { display: flex; flex-direction: column; gap: 28px; }
 .my-work__book { display: flex; flex-direction: column; gap: 8px; }
@@ -6339,7 +6341,7 @@ a.my-work__card:hover { border-color: var(--border-strong); }
 html[data-text] .week__summary, html[data-text] .week__note { font-size: calc(1.0625rem * var(--ts)); }
 html[data-text] .week__day-name { font-size: calc(0.8125rem * var(--ts)); }
 html[data-text] .week__day-count { font-size: calc(1.0625rem * var(--ts)); }
-html[data-text] .my-work__period-option, html[data-text] .my-work__day, html[data-text] .my-work__stale, html[data-text] .my-work .task-board__empty, html[data-text] .my-work__hint, html[data-text] .my-work__book-name, html[data-text] .my-work__card .task-card__meta, html[data-text] .my-work__purpose { font-size: calc(0.9375rem * var(--ts)); }
+html[data-text] .my-work__period-option, html[data-text] .my-work__day, html[data-text] .my-work__retry, html[data-text] .my-work__stale, html[data-text] .my-work .task-board__empty, html[data-text] .my-work__hint, html[data-text] .my-work__book-name, html[data-text] .my-work__card .task-card__meta, html[data-text] .my-work__purpose { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] .my-work__go, html[data-text] .my-work__card .task-card__title { font-size: calc(1rem * var(--ts)); }
 .profile__list {
   display: grid;

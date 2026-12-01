@@ -1638,6 +1638,9 @@ export async function listWorkSince(session: GtSession, org: string, since: Date
  * all the first time and then only what changed (`myWork.ts`). The whole space can be thousands (2.771 in es-419_gl
  * on 1 December 2026), so the whole of it is read.
  */
+/** As many subtareas as `listSpaceWork` reads: a space with this many or more was not read whole. */
+export const SPACE_WORK_LIMIT = WHOLE_PROJECT_PAGES * SAFE_PAGE;
+
 export async function listSpaceWork(session: GtSession, org: string, since?: Date): Promise<DcsIssue[]> {
   const pmConfig = await loadPmConfig(session, org);
   return searchPmIssues(session, org, { state: "all", ...(since ? { since: since.toISOString() } : {}), maxPages: WHOLE_PROJECT_PAGES, namespaceId: pmConfig.namespaceId });

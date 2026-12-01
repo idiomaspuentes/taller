@@ -1,14 +1,18 @@
 import type { GtSession } from "./auth";
 import { listRepoComments } from "./comments";
-import { listSpaceWork } from "./issues";
+import { listSpaceWork, SPACE_WORK_LIMIT } from "./issues";
 import { commentIssueNumber, mergeWork, type KeptWork } from "../domain/myWork";
 import { scopeKey } from "../domain/scope";
 import { PM_REPO_NAME } from "../domain/types";
 
 const PREFIX = "gt-my-work:";
-const VERSION = 1;
+// Raised when what is kept of each subtarea changes: what was kept before is read again whole.
+const VERSION = 2;
 /** Read a little before the last read: a subtarea changed while it was being read is not missed. */
 const OVERLAP_MS = 10 * 60_000;
+/** Pages of comments (of 50, `listRepoComments`): 20.000. The plan repository of es-419_gl had 70 on 1 December 2026. */
+const COMMENT_PAGES = 400;
+const COMMENT_PAGE_SIZE = 50;
 
 const keyOf = (session: GtSession, org: string) => `${PREFIX}${scopeKey()}${[session.host, session.username.toLowerCase(), org].join("|")}`;
 
@@ -41,8 +45,11 @@ export async function refreshMyWork(session: GtSession, org: string): Promise<Ke
   const since = kept ? new Date(Date.parse(kept.readAt) - OVERLAP_MS) : undefined;
   const [issues, comments] = await Promise.all([
     listSpaceWork(session, org, since),
-    listRepoComments(session, org, PM_REPO_NAME, { ...(since ? { since: since.toISOString() } : {}), maxPages: 40 }),
+    listRepoComments(session, org, PM_REPO_NAME, { ...(since ? { since: since.toISOString() } : {}), maxPages: COMMENT_PAGES }),
   ]);
+  // A read cut short at its last page must not be kept as whole: the moment of the read would move on, and what was
+  // left out would never be asked again. It fails instead, and what was kept stays as it was.
+  if (comments.length >= COMMENT_PAGES * COMMENT_PAGE_SIZE || issues.length >= SPACE_WORK_LIMIT) throw new Error("my work: read cut short");
   const mine = comments.filter((c) => (c.user?.login ?? "").toLowerCase() === session.username.toLowerCase());
   const commented = mine.flatMap((c) => {
     const number = commentIssueNumber(c);

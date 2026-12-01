@@ -96,7 +96,7 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
   /** What the person did, in words, and when when it is theirs. */
   const lineOf = (entry: WorkEntry) => {
     if (entry.list === "mine") return entry.closed && entry.closedAt ? t("mw.finished").replace("{date}", date(entry.closedAt)) : "";
-    const role = (["closedStep", "approved", "seated", "commented"] as const).find((r) => entry.roles.includes(r));
+    const role = entry.role;
     if (!role) return "";
     const key = `mw.${role}${entry.list === "tookPart" ? "Of" : ""}` as MessageKey;
     const said = t(key).replace("{who}", entry.owner ?? "");
@@ -254,11 +254,13 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
                 const isOpen = open.has(id);
                 return (
                   <section key={id} className="task-board__group" data-list={id}>
-                    <button type="button" className="task-board__head" aria-expanded={isOpen} onClick={() => toggle(id)}>
-                      <ChevronRight className="task-board__chevron" data-open={isOpen || undefined} aria-hidden />
-                      <span className="task-board__title">{t(title)}</span>
-                      <span className="task-board__count">{count}</span>
-                    </button>
+                    <h2 className="my-work__fold">
+                      <button type="button" className="task-board__head" aria-expanded={isOpen} onClick={() => toggle(id)}>
+                        <ChevronRight className="task-board__chevron" data-open={isOpen || undefined} aria-hidden />
+                        <span className="task-board__title">{t(title)}</span>
+                        <span className="task-board__count">{count}</span>
+                      </button>
+                    </h2>
                     {isOpen ? (
                       <>
                         {hintLine}
