@@ -267,8 +267,9 @@ export function matchHelpEntryToTokenIndicesByAlignment(
       return ordered.length > 0 ? ordered : enumerateMultisetMatches(flatWords, partWords, from);
     };
     // The quote's occurrence is counted over the exact form, as the alignment's is: the n-th time the verse says
-    // those words with those accents. Only a quote written without the verse's accents is looked for bare; one that
-    // has them and asks for a time the verse does not say them marks nothing, rather than the other word.
+    // those words with those accents. A quote with any word not written as the verse writes it is looked for bare,
+    // its occurrence counted bare; one written as the verse writes it that asks for a time the verse does not say it
+    // marks nothing, rather than the other word.
     const hits = quoted.every((word) => alignedExact.has(word.exact)) ? find(exactWords, quoted.map((word) => word.exact)) : find(bareWords, quoted.map((word) => word.bare));
     if (hits.length < occ) return [];
     const matchedFlatIdxs = hits[occ - 1]!;
@@ -383,15 +384,17 @@ export function tokensSayingTheSame(opts: { from: AlignedVerse; indices: number[
   const unaccented = (source: { content: string }) => exactHelpsText(source.content) === normalizeHelpsText(source.content);
   const fromMeta = buildGatewayTokenOccurrences(opts.from.tokens);
   const saidExact = new Set<string>();
-  const saidBare = new Set<string>();
   for (const group of opts.from.groups) {
-    if (!group.targets.some((target) => wanted.has(mapTargetToTokenIndex(fromMeta, target)))) continue;
-    for (const source of group.sources) {
-      saidExact.add(exact(source));
-      saidBare.add(bare(source));
-    }
+    if (group.targets.some((target) => wanted.has(mapTargetToTokenIndex(fromMeta, target)))) group.sources.forEach((source) => saidExact.add(exact(source)));
   }
   if (!saidExact.size) return [];
+  // Bare only for a word the other text does not have with its accents: one it has is found exactly, and does not
+  // also take an unaccented word of the verse with the same letters.
+  const inTo = new Set(opts.to.groups.flatMap((group) => group.sources.map(exact)));
+  const saidBare = new Set<string>();
+  for (const group of opts.from.groups) {
+    for (const source of group.sources) if (saidExact.has(exact(source)) && !inTo.has(exact(source))) saidBare.add(bare(source));
+  }
   const isSaid = (source: { content: string; occurrence: number }) => saidExact.has(exact(source)) || (unaccented(source) && saidBare.has(bare(source)));
   const toMeta = buildGatewayTokenOccurrences(opts.to.tokens);
   const out = new Set<number>();

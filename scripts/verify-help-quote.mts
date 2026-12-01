@@ -236,6 +236,9 @@ test("sin el original, una palabra que el versículo dice dos veces con acentos 
   const mixed = nehGroups.map((row) => (row.sources.some((source) => source.content === silluq) ? { ...row, sources: row.sources.map((source) => ({ ...source, content: strip(source.content) })) } : row));
   assert.equal(tokensSayingTheSame({ from: { tokens: neh, groups: nehGroups }, indices: [neh.lastIndexOf("face.")], to: { tokens: neh, groups: mixed } }).map((i) => neh[i]).join(" "), "before his face.");
   assert.equal(tokensSayingTheSame({ from: { tokens: neh, groups: nehGroups }, indices: [neh.indexOf("face.")], to: { tokens: neh, groups: mixed } }).map((i) => neh[i]).join(" "), "was before his face.");
+  // A word the other text has with its accents does not also take an unaccented word with the same letters.
+  const plainTwin = [...nehGroups, group(src(strip(atnach)), tgt("I", 3, 3))];
+  assert.equal(tokensSayingTheSame({ from: { tokens: neh, groups: nehGroups }, indices: [neh.lastIndexOf("face.")], to: { tokens: neh, groups: plainTwin } }).map((i) => neh[i]).join(" "), "before his face.");
   // A quote with the verse's accents counts its occurrence over that form: the atnach one is said once, so a second
   // one is nowhere, and the silluq one is not taken in its place.
   assert.equal(marks(atnach, 2), "");
