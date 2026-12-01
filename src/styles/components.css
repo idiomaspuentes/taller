@@ -6315,28 +6315,33 @@ html[data-text] .signin__door43 .signin__link {
   cursor: pointer;
 }
 .my-work .task-board__empty { margin: 0; padding: 0 4px; font-size: 0.9375rem; line-height: 1.45; color: var(--text-muted); }
-/* The work in numbers, of the dates chosen (Abel, 1 December): how it stands, then whose it is. One card, two rows. */
+/* The work in numbers, of the dates chosen, as a table (Abel, 1 December): rows open, finished and both; columns the
+   whole count, then the person's own, others' and the group's. The totals weigh more than their parts, by weight and
+   by a line, not by grey. Five columns fit at 375 px. */
 .my-work__totals {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 1rem 1.25rem;
+  padding: 0.5rem 0.5rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   background: var(--surface);
 }
-.my-work__totals-row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin: 0; }
-.my-work__totals-row + .my-work__totals-row { padding-top: 12px; border-top: 1px solid var(--border); }
-.my-work__total { display: flex; flex-direction: column-reverse; gap: 2px; min-width: 0; }
-.my-work__total dt { font-size: 0.875rem; line-height: 1.3; color: var(--text-muted); overflow-wrap: anywhere; }
-.my-work__total dd { margin: 0; font-size: 1.5rem; font-weight: 800; line-height: 1.1; color: var(--text); font-variant-numeric: tabular-nums; }
+.my-work__table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.my-work__table th,
+.my-work__table td { padding: 8px 2px; text-align: right; font-size: 1rem; line-height: 1.3; color: var(--text); }
+.my-work__table thead th { padding-top: 4px; font-size: 0.8125rem; font-weight: 600; color: var(--text-muted); vertical-align: bottom; }
+.my-work__table th[scope="row"] { padding-right: 8px; text-align: left; font-size: 0.875rem; font-weight: 600; }
+.my-work__table [data-col="all"] { font-weight: 800; }
+.my-work__table thead [data-col="all"] { color: var(--text); }
+.my-work__table tbody tr + tr > * { border-top: 1px solid var(--border); }
+.my-work__table tr[data-row="all"] > * { border-top: 2px solid var(--border-strong); font-weight: 800; }
 @media (min-width: 1024px) {
-  .my-work__totals { flex-direction: row; gap: 32px; }
-  .my-work__totals-row { flex: 2; }
-  .my-work__totals-row + .my-work__totals-row { flex: 3; padding-top: 0; padding-left: 32px; border-top: 0; border-left: 1px solid var(--border); }
+  /* As wide as its numbers need: across the whole screen a row's numbers were too far from its name. */
+  .my-work__totals { align-self: flex-start; width: 36rem; max-width: 100%; padding: 0.75rem 1.5rem; }
+  .my-work__table th[scope="row"] { font-size: 0.9375rem; }
+  html[data-text] .my-work__table th[scope="row"] { font-size: calc(0.9375rem * var(--ts)); }
 }
-html[data-text] .my-work__total dt { font-size: calc(0.875rem * var(--ts)); }
-html[data-text] .my-work__total dd { font-size: calc(1.5rem * var(--ts)); }
+html[data-text] .my-work__table th, html[data-text] .my-work__table td { font-size: calc(1rem * var(--ts)); }
+html[data-text] .my-work__table thead th { font-size: calc(0.8125rem * var(--ts)); }
+html[data-text] .my-work__table th[scope="row"] { font-size: calc(0.875rem * var(--ts)); }
 .my-work__fold { margin: 0; font: inherit; }
 .my-work__fold > .task-board__head { width: 100%; }
 .my-work__hint { margin: 0; padding: 0 4px; font-size: 0.9375rem; line-height: 1.4; color: var(--text-muted); }

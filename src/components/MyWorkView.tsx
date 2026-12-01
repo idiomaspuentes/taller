@@ -29,6 +29,19 @@ const PERIODS: { kind: WorkPeriod["kind"]; label: MessageKey }[] = [
   { kind: "days", label: "mw.periodDays" },
 ];
 
+/** The table of numbers: its rows (how the work stands) and columns (the whole count, then whose it is). */
+const TOTAL_ROWS = [
+  ["open", "mw.sumOpen"],
+  ["closed", "mw.sumClosed"],
+  ["all", "mw.sumAll"],
+] as const;
+const TOTAL_COLUMNS = [
+  ["all", "mw.sumAll"],
+  ["mine", "mw.sumMine"],
+  ["tookPart", "mw.sumOthers"],
+  ["group", "mw.sumGroup"],
+] as const;
+
 /** A list shows this many cards, and the rest on request. */
 const SHOWN = 6;
 
@@ -240,35 +253,34 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
               </p>
             ) : null}
             {totals ? (
-              // The same work in numbers, of the dates chosen: two groups, how it stands and whose it is.
-              <section className="my-work__totals" aria-label={t("mw.summaryLabel")}>
-                <dl className="my-work__totals-row">
-                  {(
-                    [
-                      ["open", "mw.sumOpen"],
-                      ["closed", "mw.sumClosed"],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <div key={key} className="my-work__total">
-                      <dt>{t(label)}</dt>
-                      <dd>{totals[key]}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <dl className="my-work__totals-row">
-                  {(
-                    [
-                      ["mine", "mw.sumMine"],
-                      ["tookPart", "mw.sumOthers"],
-                      ["group", "mw.sumGroup"],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <div key={key} className="my-work__total">
-                      <dt>{t(label)}</dt>
-                      <dd>{totals[key]}</dd>
-                    </div>
-                  ))}
-                </dl>
+              // The same work in numbers, of the dates chosen, as a table (Abel, 1 December): open, finished and both,
+              // each with its whole count first and then whose it is.
+              <section className="my-work__totals">
+                <table className="my-work__table">
+                  <caption className="sr-only">{t("mw.summaryLabel")}</caption>
+                  <thead>
+                    <tr>
+                      <td />
+                      {TOTAL_COLUMNS.map(([key, label]) => (
+                        <th key={key} scope="col" data-col={key}>
+                          {t(label)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {TOTAL_ROWS.map(([row, label]) => (
+                      <tr key={row} data-row={row}>
+                        <th scope="row">{t(label)}</th>
+                        {TOTAL_COLUMNS.map(([key]) => (
+                          <td key={key} data-col={key}>
+                            {totals[row][key]}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </section>
             ) : null}
             <div className={wide ? "task-board task-board--columns" : "task-board"} style={wide ? ({ "--columns": LISTS.length } as CSSProperties) : undefined}>

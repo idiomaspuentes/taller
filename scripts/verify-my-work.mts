@@ -173,15 +173,20 @@ test("whose subtarea it is, by the name they have in Door43, or their login when
   assert.equal(workEntry(issue({ project: "NEH", owner: "ana", steps: [{ seated: ["carla"] }] }), "carla")?.ownerName, undefined);
 });
 
-test("in numbers: open and finished, and the person's own, others' and the group's, of what is shown", () => {
+test("in numbers, as a table: open, finished and both, each by the person's own, others' and the group's", () => {
   const entries = [
     workEntry(issue({ project: "NEH", owner: "carla" }), "carla")!,
     workEntry(issue({ project: "NEH", owner: "carla", closedAt: "2026-11-20T10:00:00Z" }), "carla")!,
     workEntry(issue({ project: "NEH", owner: "ana", closedAt: "2026-11-21T10:00:00Z", steps: [{ doneBy: "carla" }] }), "carla")!,
     workEntry(issue({ project: "EZR", steps: [{ seated: ["carla"] }] }), "carla")!,
   ];
-  assert.deepEqual(workTotals(entries), { open: 2, closed: 2, mine: 2, tookPart: 1, group: 1 });
-  assert.deepEqual(workTotals([]), { open: 0, closed: 0, mine: 0, tookPart: 0, group: 0 });
+  assert.deepEqual(workTotals(entries), {
+    open: { all: 2, mine: 1, tookPart: 0, group: 1 },
+    closed: { all: 2, mine: 1, tookPart: 1, group: 0 },
+    all: { all: 4, mine: 2, tookPart: 1, group: 1 },
+  });
+  const zero = { all: 0, mine: 0, tookPart: 0, group: 0 };
+  assert.deepEqual(workTotals([]), { open: zero, closed: zero, all: zero });
 });
 
 test("«Entrar a la tarea» presses a card's button only when it opens the task, never to take or approve a step", () => {

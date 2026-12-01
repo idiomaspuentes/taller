@@ -194,16 +194,21 @@ export function myWork(entries: WorkEntry[]): MyWork {
 }
 
 /**
- * The same work in numbers (Abel, 1 December 2026): how much is still open and how much finished, and how much is the
- * person's own, somebody else's they took part in, and the group's. Of what the dates let through; never compared.
+ * The same work in numbers, as a table (Abel, 1 December 2026): open, finished and both, each with its whole count and
+ * how much of it is the person's own, others' they took part in, and the group's. Of what the dates let through;
+ * never compared with anybody.
  */
-export type WorkTotals = { open: number; closed: number } & Record<WorkList, number>;
+export type WorkRow = { all: number } & Record<WorkList, number>;
+export type WorkTotals = { open: WorkRow; closed: WorkRow; all: WorkRow };
 
 export function workTotals(entries: WorkEntry[]): WorkTotals {
-  const totals: WorkTotals = { open: 0, closed: 0, mine: 0, tookPart: 0, group: 0 };
+  const row = (): WorkRow => ({ all: 0, mine: 0, tookPart: 0, group: 0 });
+  const totals: WorkTotals = { open: row(), closed: row(), all: row() };
   for (const entry of entries) {
-    totals[entry.closed ? "closed" : "open"] += 1;
-    totals[entry.list] += 1;
+    for (const r of [totals[entry.closed ? "closed" : "open"], totals.all]) {
+      r.all += 1;
+      r[entry.list] += 1;
+    }
   }
   return totals;
 }

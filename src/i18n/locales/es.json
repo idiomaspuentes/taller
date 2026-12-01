@@ -3292,6 +3292,7 @@
   "mw.sumMine": "Propias",
   "mw.sumOthers": "De otros",
   "mw.sumGroup": "Grupales",
+  "mw.sumAll": "Total",
   "ac.title": "Tu trabajo",
   "ac.summary": "Días trabajados: {days} · Tiempo aproximado: {time}",
   "ac.none": "Sin trabajo guardado en las últimas {weeks} semanas.",
