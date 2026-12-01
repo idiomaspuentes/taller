@@ -27,7 +27,8 @@ const SCREEN_BOXES = [
   ".af",
   ".fam__body",
   ".scripture-editor--split .scripture-editor__draft",
-  ".scripture-editor--split .scripture-editor__tab-pane",
+  ".se-reading",
+  ".se-notes",
 ];
 
 let passed = 0;

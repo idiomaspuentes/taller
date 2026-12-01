@@ -3229,100 +3229,6 @@ textarea.input { height: auto; padding: 0.375rem 0.625rem; }
   color: var(--text-faint);
 }
 
-/* Resource tabs: underline, calmer than the draft. */
-.scripture-editor--split .scripture-editor__ref-tabs {
-  flex: 1 1 auto;
-  min-height: 0;
-  height: 100%;
-  gap: 0;
-}
-
-.scripture-editor--split .scripture-editor__ref-tablist {
-  flex-shrink: 0;
-  flex-wrap: nowrap;
-  width: 100%;
-  height: auto;
-  padding: 0;
-  gap: 0.25rem;
-  overflow-x: auto;
-  scrollbar-width: none;
-  border-radius: 0;
-  background: transparent;
-  border-bottom: 1px solid var(--border);
-}
-
-.scripture-editor--split .scripture-editor__ref-tablist .tabs-trigger {
-  gap: 0.35rem;
-  height: 2.5rem;
-  margin-bottom: -1px;
-  padding: 0 0.6rem;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--text-muted);
-  border-radius: 0;
-  box-shadow: none;
-  background: transparent;
-  border-bottom: 2px solid transparent;
-  white-space: nowrap;
-}
-
-.scripture-editor--split .scripture-editor__ref-tablist .tabs-trigger:hover {
-  color: var(--text);
-}
-
-.scripture-editor--split .scripture-editor__ref-tablist .tabs-trigger[data-active="true"] {
-  color: var(--text);
-  font-weight: 600;
-  background: transparent;
-  box-shadow: none;
-  border-bottom-color: var(--primary);
-}
-
-.scripture-editor--split .scripture-editor__tab-short {
-  display: none;
-}
-
-.scripture-editor--split .scripture-editor__tab-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 1.25rem;
-  height: 1.125rem;
-  padding: 0 0.3rem;
-  border-radius: var(--radius-full);
-  background: var(--surface-muted);
-  font-size: 0.6875rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
-}
-
-.scripture-editor--split .tabs-trigger[data-active="true"] .scripture-editor__tab-count {
-  background: var(--accent-100);
-  color: var(--accent-700);
-}
-
-.scripture-editor--split .scripture-editor__tab-pane {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  /* Holds what is placed absolutely inside it (its hidden titles among them), as `.app-main` does. */
-  position: relative;
-  padding: 0.85rem 0.15rem 1.25rem 0;
-}
-
-.scripture-editor--split .scripture-editor__help-section > .scripture-editor__ref-title {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
 /* Reference scripture: verse number in its own hanging column. */
 .scripture-editor--split .scripture-editor__usfm-ro {
   font-size: 0.9375rem;
@@ -3348,19 +3254,6 @@ textarea.input { height: auto; padding: 0.375rem 0.625rem; }
   line-height: inherit;
   font-variant-numeric: tabular-nums;
   color: var(--text-faint);
-}
-
-.scripture-editor--split .scripture-editor__tab-body,
-.scripture-editor--split .scripture-editor__help-section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-}
-
-.scripture-editor--split .scripture-editor__help-section + .scripture-editor__help-section {
-  margin-top: 1rem;
-  padding-top: 0.85rem;
-  border-top: 1px solid var(--border);
 }
 
 .scripture-editor--split .scripture-editor__help-body {
@@ -3537,25 +3430,6 @@ textarea.input { height: auto; padding: 0.375rem 0.625rem; }
     padding: 0 0.4rem;
   }
 
-  .scripture-editor--split .scripture-editor__tab-full {
-    display: none;
-  }
-
-  .scripture-editor--split .scripture-editor__tab-short {
-    display: inline;
-  }
-
-  .scripture-editor--split .scripture-editor__ref-tablist .tabs-trigger {
-    flex: 1 1 0;
-    min-height: 2.75rem;
-    height: 2.75rem;
-    padding: 0 0.25rem;
-  }
-
-  .scripture-editor--split .scripture-editor__tab-pane {
-    padding-top: 0.65rem;
-  }
-
   .scripture-editor--split .scripture-editor__usfm-ro {
     font-size: 1rem;
   }
@@ -3566,41 +3440,6 @@ textarea.input { height: auto; padding: 0.375rem 0.625rem; }
 
   .scripture-editor--split .scripture-editor__usfm-ro .usfm-verse-num {
     padding-right: 0.5rem;
-  }
-
-  .scripture-editor--split .scripture-editor__help-section {
-    gap: 0.4rem;
-  }
-
-  .scripture-editor--split .scripture-editor__help-section + .scripture-editor__help-section {
-    margin-top: 0.65rem;
-    padding-top: 0.55rem;
-  }
-
-  .scripture-editor--split .scripture-editor__ref-title {
-    font-size: 0.875rem;
-  }
-
-  .scripture-editor--split .scripture-editor__help-item {
-    padding-top: 0.4rem;
-    gap: 0.15rem;
-  }
-
-  .scripture-editor--split .scripture-editor__help-item--collapsed {
-    gap: 0;
-  }
-
-  .scripture-editor--split .scripture-editor__help-fold {
-    width: 2.75rem;
-    height: 2.75rem;
-  }
-
-  .scripture-editor--split .scripture-editor__help-head-main {
-    min-height: 2.75rem;
-  }
-
-  .scripture-editor--split .scripture-editor__help-quote--head {
-    padding: 0.2rem 0.4rem;
   }
 
   .scripture-editor--split[data-panel="editor"] .scripture-editor__refs {
@@ -3760,13 +3599,6 @@ textarea.input { height: auto; padding: 0.375rem 0.625rem; }
   background: color-mix(in srgb, var(--surface) 82%, transparent);
 }
 
-.scripture-editor__ref-title {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 650;
-  color: var(--text);
-}
-
 .scripture-editor__usfm-ro {
   font-size: 0.9375rem;
   line-height: 1.55;
@@ -3825,199 +3657,11 @@ textarea.input { height: auto; padding: 0.375rem 0.625rem; }
   text-decoration-color: var(--primary);
 }
 
-.scripture-editor__help-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-}
-
-.scripture-editor__help-item {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  padding-top: 0.55rem;
-  border-top: 1px solid var(--border);
-  cursor: pointer;
-}
-
-.scripture-editor__help-item--fold {
-  cursor: default;
-}
-
-.scripture-editor__help-item--collapsed {
-  gap: 0;
-}
-
-.scripture-editor__help-head {
-  display: flex;
-  align-items: center;
-  gap: 0.2rem;
-  min-width: 0;
-}
-
-.scripture-editor__help-fold {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 1.75rem;
-  height: 1.75rem;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.scripture-editor__help-fold:hover {
-  color: var(--text);
-  background: color-mix(in srgb, var(--primary) 8%, transparent);
-}
-
-.scripture-editor__help-fold:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
-.scripture-editor__help-chevron {
-  width: 1rem;
-  height: 1rem;
-  flex-shrink: 0;
-  transition: transform 120ms ease;
-}
-
-.scripture-editor__help-chevron--collapsed {
-  transform: rotate(-90deg);
-}
-
-.scripture-editor__help-head-main {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-width: 0;
-  flex: 1 1 auto;
-  cursor: pointer;
-  border-radius: var(--radius-md);
-}
-
-.scripture-editor__help-head-main:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
-.scripture-editor__help-ref {
-  flex-shrink: 0;
-  font-size: 0.75rem;
-  line-height: 1.2;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.scripture-editor__help-kind {
-  flex-shrink: 0;
-  height: 1.1rem;
-  padding: 0 0.35rem;
-  font-size: 0.65rem;
-  letter-spacing: 0.02em;
-}
-
-.scripture-editor__help-head-title,
-.scripture-editor__help-quote--head {
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.scripture-editor__help-head-title {
-  font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--text);
-}
-
-.scripture-editor__help-quote--head {
-  padding: 0.15rem 0.45rem;
-  font-size: 0.8125rem;
-  line-height: 1.3;
-}
-
-.scripture-editor__help-item[data-active] {
-  border-radius: var(--radius-md);
-  outline: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
-  outline-offset: 4px;
-}
-
-.scripture-editor__help-item:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 3px;
-}
-
-.scripture-editor__help-item:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-
-.scripture-editor__help-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.scripture-editor__help-title {
-  margin: 0;
-  font-size: 0.875rem;
-  font-weight: 650;
-  line-height: 1.4;
-}
-
 .scripture-editor__help-body {
   margin: 0;
   font-size: 0.8125rem;
   line-height: 1.45;
   color: var(--muted);
-}
-
-.scripture-editor__help-filter {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.4rem 0.75rem;
-  margin-bottom: 0.75rem;
-  padding: 0.35rem 0.5rem;
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--primary) 8%, var(--surface-muted));
-}
-
-.scripture-editor__help-filter-label {
-  margin: 0;
-  font-size: 0.8125rem;
-  color: var(--text);
-}
-
-.scripture-editor__help-quote {
-  margin: 0;
-  padding: 0.4rem 0.65rem;
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--primary) 7%, var(--surface-muted));
-  color: var(--text);
-  font-size: 0.875rem;
-  font-style: italic;
-  line-height: 1.45;
-  cursor: pointer;
-}
-
-.scripture-editor__help-quote-mark {
-  font-style: normal;
-  color: var(--text-muted);
 }
 
 .scripture-editor__help-md {
@@ -7451,7 +7095,6 @@ html[data-text] .task-card__details, html[data-text] .task-card__detail { font-s
 .hint-sheet__text p { font-size: 1rem; line-height: 1.5; }
 .hint-sheet .step-hints { font-size: 0.9375rem; }
 .hint-sheet .step-hints li + li { margin-top: 0.25rem; }
-.help-sheet .scripture-editor__help-list { margin: 0; padding: 0; }
 .step-hints__lead { flex: none; font-size: 0.75rem; font-weight: 700; color: var(--text-muted); }
 .step-hints__n { flex: none; min-width: 1.25rem; padding: 0 0.375rem; border-radius: 999px; background: var(--accent-100); color: var(--accent-700); font-size: 0.6875rem; font-weight: 700; line-height: 1.125rem; text-align: center; }
 /* No width of its own: a line that does not wrap would otherwise widen the card it is in past the screen. */
@@ -8383,11 +8026,6 @@ input.pf-name { font-size: 1.625rem; }
 
 /* ---------- Draft editor: the source texts stay on screen, the helps follow the verse in hand ---------- */
 .scripture-editor--split .scripture-editor__refs { display: flex; flex-direction: column; min-height: 0; gap: 0.5rem; }
-.se-sources { display: grid; gap: 0.375rem; flex: 0 1 auto; min-height: 0; max-height: 46%; padding-top: 0.5rem; }
-.se-sources__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.375rem; }
-.se-sources__title { font-size: 0.8125rem; font-weight: 700; color: var(--text-muted); }
-/* The other English text, opened as a support: set apart from the one that is translated. */
-.se-source[data-support] { background: var(--surface-muted); border-style: dashed; }
 /* The source of the verse being written, with its words: sized as the text beside it, and without the number the
    verse already shows. */
 .se-peek :is(.se-peek__own, .se-peek__support) .usfm-verse--marker { display: none; }
@@ -8400,12 +8038,6 @@ input.pf-name { font-size: 1.625rem; }
 .se-peek :is(.se-peek__own, .se-peek__support) > b { display: block; }
 .se-peek__support { margin-top: 0.25rem; color: var(--text-muted); }
 .se-peek__more { justify-self: start; min-height: 40px; padding: 0; border: 0; background: none; font-family: inherit; font-size: 0.8125rem; font-weight: 600; color: var(--primary); cursor: pointer; }
-.se-sources__texts { display: grid; gap: 0.5rem; min-height: 0; overflow: auto; }
-.se-source { padding: 0.5rem 0.625rem; border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--border); }
-.se-source__name { margin: 0 0 0.25rem; font-size: 0.75rem; font-weight: 700; color: var(--text-muted); }
-.se-source .scripture-editor__tab-body { padding: 0; }
-.scripture-editor--split .se-helps { flex: 1 1 0; min-height: 8rem; height: auto; }
-.se-only { display: flex; align-items: center; gap: 0.375rem; padding: 0.375rem 0.125rem 0; font-size: 0.8125rem; color: var(--text-muted); }
 .se-head-state { margin: 0; white-space: nowrap; }
 .se-written { margin: 0; font-size: 0.8125rem; color: var(--text-muted); }
 .se-peek { display: none; gap: 0.25rem; margin-bottom: 0.375rem; padding: 0.5rem 0.625rem; border-radius: var(--radius-sm); background: var(--surface-muted); font-size: 0.875rem; color: var(--text-muted); }
@@ -8422,54 +8054,103 @@ input.pf-name { font-size: 1.625rem; }
 /* One panel at a time (a phone): the verse being written brings its own source texts. */
 @media (max-width: 48rem) {
   .se-peek { display: grid; }
-  .se-sources { max-height: none; }
   .se-head-state { display: none; }
 }
-.se-sources__whole { margin-left: 0.5rem; padding: 0; border: 0; background: none; color: var(--primary); font-size: 0.8125rem; font-weight: 400; text-decoration: underline; cursor: pointer; }
 /* What is read beside the draft stands on white at 16-17px, as in «Estudiar»: it was 15px gray for the source and
    13px on gray for the notes and the words, the size of a side panel, and too small to read. Labels are told apart
    by size and weight, not by a paler gray. */
 .scripture-editor--split .scripture-editor__refs { background: var(--surface); }
-.scripture-editor__refs .se-sources__title { font-size: 0.875rem; color: var(--text); }
-.scripture-editor__refs .se-source__name { font-size: 0.8125rem; color: var(--text); }
-.scripture-editor--split .scripture-editor__refs .scripture-editor__usfm-ro { font-size: 1rem; line-height: 1.65; color: var(--text); }
-.scripture-editor__refs .se-only, .scripture-editor__refs .scripture-editor__help-filter-label { font-size: 0.9375rem; }
-.scripture-editor__refs .se-only { color: var(--text); }
-:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-list { gap: 0.75rem; }
-:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-item { padding-top: 0.75rem; }
-:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-item:not(.scripture-editor__help-item--collapsed) { gap: 0.5rem; }
-:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-item:first-child { padding-top: 0; }
-:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-ref { font-size: 0.8125rem; font-weight: 600; color: var(--text); }
-.scripture-editor--split .scripture-editor__refs .scripture-editor__usfm-ro .usfm-verse-num { color: var(--text); }
-:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-kind { height: 1.375rem; font-size: 0.75rem; }
-:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-head-title { font-size: 1rem; font-weight: 700; }
-:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-quote { font-size: 1rem; line-height: 1.5; }
-/* Folded, the quote shares its one line with the kind and the place: a step smaller, so more of it fits. */
-:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-quote--head { font-size: 0.9375rem; line-height: 1.3; }
 :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-body { font-size: 1rem; color: var(--text); }
 :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-md { font-size: 1rem; line-height: 1.6; }
-/* The title of a help, over what it says; the term of a word goes over its article, whose headings are 1.1em. */
-:is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-title { font-size: 1.0625rem; font-weight: 700; line-height: 1.35; }
-:is(.scripture-editor__refs, .se-word-sheet) [data-kind="palabra"] .scripture-editor__help-title { font-size: 1.25rem; font-weight: 800; line-height: 1.3; }
-@media (min-width: 900px) {
-  .scripture-editor--split .scripture-editor__refs .scripture-editor__usfm-ro { font-size: 1.0625rem; }
-}
-html[data-text] .scripture-editor__refs .se-sources__title { font-size: calc(0.875rem * var(--ts)); }
-html[data-text] .scripture-editor__refs .se-source__name, html[data-text] .se-sources__whole,
-html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-ref { font-size: calc(0.8125rem * var(--ts)); }
-html[data-text] .scripture-editor__refs .se-only, html[data-text] .scripture-editor__refs .scripture-editor__help-filter-label { font-size: calc(0.9375rem * var(--ts)); }
-html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-kind { font-size: calc(0.75rem * var(--ts)); }
-html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-title { font-size: calc(1.0625rem * var(--ts)); }
-html[data-text] :is(.scripture-editor__refs, .se-word-sheet) [data-kind="palabra"] .scripture-editor__help-title { font-size: calc(1.25rem * var(--ts)); }
-html[data-text] .scripture-editor--split .scripture-editor__refs .usfm-ro-root,
-html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-head-title,
-html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-quote,
 html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-md,
 html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-body { font-size: calc(1rem * var(--ts)); }
-html[data-text] :is(.scripture-editor__refs, .se-word-sheet) .scripture-editor__help-quote.scripture-editor__help-quote--head { font-size: calc(0.9375rem * var(--ts)); }
-@media (min-width: 900px) {
-  html[data-text] .scripture-editor--split .scripture-editor__refs .usfm-ro-root { font-size: calc(1.0625rem * var(--ts)); }
+
+/* The column read as «Estudiar» (Abel, 1 December, variant A): one text that scrolls in the column, the verse being
+   written marked with the blue rule, one help open at a time under its verse. The person's notes are a layer of their
+   own over it. */
+.se-reading, .se-notes { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+/* Boxes the column scrolls in: what is placed absolutely inside them (the hidden names of the buttons) stays in them. */
+.se-reading { position: relative; overflow: auto; }
+.se-notes { position: relative; overflow: auto; }
+.se-reading[hidden], .se-notes[hidden] { display: none; }
+.se-read__intros { display: grid; margin-top: -0.75rem; }
+/* To the edges of the column, so the rule of the verse in hand, drawn in its margin, is not cut by the scrolling. */
+.scripture-editor--split :is(.se-reading, .se-notes) { margin-inline: -0.9rem; padding-inline: 0.9rem; }
+@media (max-width: 48rem) { .scripture-editor--split :is(.se-reading, .se-notes) { margin-inline: -0.6rem; padding-inline: 0.6rem; } }
+.se-notes { display: grid; align-content: start; gap: 0.5rem; padding: 0.5rem 0 2rem; }
+.se-notes__back { min-height: 44px; font-size: 0.9375rem; font-weight: 700; text-decoration: none; }
+.se-read { display: grid; gap: 1.5rem; padding: 0.75rem 0 2rem; }
+.se-read__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+.se-notes__open { min-height: 44px; display: inline-flex; align-items: center; gap: 0.5rem; padding: 0 0.625rem; border: 0; border-radius: var(--radius-md); background: none; font-family: inherit; font-size: 0.9375rem; font-weight: 700; color: var(--accent-700); cursor: pointer; }
+.se-notes__open:hover { background: var(--accent-50); }
+.se-read__other { margin: -0.75rem 0 0; font-size: 0.9375rem; font-weight: 700; line-height: 1.4; color: var(--accent-800); }
+.se-read__intro > summary { min-height: 44px; display: flex; align-items: center; gap: 0.5rem; font-size: 0.9375rem; font-weight: 700; color: var(--accent-700); cursor: pointer; list-style: none; }
+.se-read__intro > summary::-webkit-details-marker { display: none; }
+.se-read__intro > summary::after { content: "›"; font-size: 1.25rem; line-height: 1; }
+.se-read__intro[open] > summary::after { transform: rotate(90deg); }
+.se-read__text { display: grid; gap: 0.75rem; font-size: 1rem; line-height: 1.75; color: var(--text); }
+@media (min-width: 900px) { .se-read__text { font-size: 1.0625rem; } }
+/* The verse being written: the rule Taller draws beside what is in hand, and said in words. */
+.sp-verse--current { margin-left: -0.75rem; padding-left: 0.625rem; border-left: 3px solid var(--accent-500); }
+.sp-now { margin: 0 0 0.125rem; font-size: 0.8125rem; font-weight: 800; line-height: 1.3; color: var(--accent-700); }
+.se-read__loose { display: grid; gap: 0.5rem; }
+.se-read__loose-title { margin: 0; font-size: 0.875rem; font-weight: 800; color: var(--text); }
+.se-read__comments { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.75rem; }
+.se-reading__hint { margin: 0.75rem 0; font-size: 0.9375rem; color: var(--text); }
+/* The sheet of a word over the editor: the verse and its help, at the size of the column. */
+.se-word-sheet .fx-body.sp-text { display: grid; gap: 0.75rem; font-size: 1rem; line-height: 1.7; }
+.se-word-sheet .se-read { padding: 0; }
+@media (max-width: 899px) {
+  .se-read__bar .sp-which { flex: 1 1 100%; }
+  .sp-verse--current { margin-left: -0.5rem; padding-left: 0.375rem; }
 }
+html[data-text] .se-read__text, html[data-text] .se-word-sheet .fx-body.sp-text { font-size: calc(1rem * var(--ts)); }
+@media (min-width: 900px) { html[data-text] .se-read__text { font-size: calc(1.0625rem * var(--ts)); } }
+html[data-text] .sp-now { font-size: calc(0.8125rem * var(--ts)); }
+html[data-text] .se-read__loose-title { font-size: calc(0.875rem * var(--ts)); }
+html[data-text] .se-notes__back, html[data-text] .se-notes__open, html[data-text] .se-read__other, html[data-text] .se-read__intro > summary, html[data-text] .se-reading__hint { font-size: calc(0.9375rem * var(--ts)); }
+
+/* The glossary in the help of a word, and «¿Cómo se traduce?»: the answer is touched in the person's own draft, in
+   pieces a finger can take (44px); the keyboard is the last resort. One full button; the way back under it. */
+.gw-part { display: grid; gap: 0.5rem; justify-items: start; }
+.gw-line { font-weight: 700; }
+.gw-status { font-size: 0.8125rem; font-weight: 700; color: var(--text-muted); white-space: nowrap; }
+.gw-none { color: var(--text); }
+.sp-card .gw-add { min-height: 44px; font-size: 0.9375rem; }
+.gw-ask { display: grid; gap: 1.5rem; padding: 0.375rem 0 0.75rem; }
+.gw-q:focus { outline: none; }
+.gw-q { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; font-size: 1.125rem; font-weight: 800; line-height: 1.3; }
+.gw-ask > .gw-line + .gw-hint, .gw-q + .gw-line { margin-top: -1rem; }
+.gw-hint { font-size: 0.9375rem; line-height: 1.45; color: var(--text); }
+.gw-group { display: grid; gap: 0.75rem; }
+.gw-pieces { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+.gw-piece { min-height: 44px; min-width: 44px; padding: 0 0.625rem; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); font-family: var(--font-scripture); font-size: 1rem; color: var(--text); cursor: pointer; }
+.gw-piece[aria-pressed="true"] { background: var(--accent-100); border-color: var(--accent-500); color: var(--accent-800); font-weight: 700; }
+.gw-piece[data-edge="true"] { box-shadow: inset 0 0 0 1px var(--accent-600); }
+.gw-piece:focus-visible { outline: 2px solid var(--accent-600); outline-offset: 1px; }
+.gw-type { min-height: 44px; font-size: 0.9375rem; font-weight: 700; }
+.gw-field { display: grid; gap: 0.375rem; }
+.gw-label { font-size: 0.875rem; font-weight: 700; color: var(--text); }
+.gw-input { width: 100%; min-height: 44px; padding: 0.5rem 0.75rem; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); font-family: inherit; font-size: 1rem; color: var(--text); }
+.gw-input:focus-visible { outline: 2px solid var(--accent-600); outline-offset: 1px; }
+.gw-more > summary { min-height: 44px; display: flex; align-items: center; font-size: 0.9375rem; font-weight: 700; color: var(--accent-700); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; list-style: none; }
+.gw-more > summary::-webkit-details-marker { display: none; }
+.gw-more[open] { display: grid; gap: 1rem; }
+.gw-more[open] > summary { text-decoration: none; }
+.gw-foot { display: grid; gap: 0.5rem; }
+.gw-what { font-size: 0.9375rem; line-height: 1.45; }
+.gw-failed { font-size: 0.9375rem; font-weight: 700; color: var(--danger-700); }
+.sp-card .gw-save { min-height: 44px; justify-content: center; font-size: 1rem; }
+.gw-back { justify-self: start; min-height: 44px; font-size: 0.9375rem; font-weight: 700; text-decoration: none; }
+/* In the sheet of a phone the draft's words take half the screen: what happens on saving and the button stay in view. */
+.se-reading .gw-foot { position: sticky; bottom: 0; margin: 0 -1.25rem -0.5rem; padding: 0.75rem 1.25rem; border-top: 1px solid var(--border); background: var(--surface-muted); }
+@media (max-width: 899px) { .se-reading .gw-foot { margin: 0 -0.875rem -0.375rem; padding: 0.75rem 0.875rem; } }
+.se-word-sheet .gw-foot { position: sticky; bottom: 0; margin: 0 -0.875rem -0.375rem; padding: 0.75rem 0.875rem; border-top: 1px solid var(--border); background: var(--surface-muted); }
+html[data-text] .gw-q { font-size: calc(1.125rem * var(--ts)); }
+html[data-text] .gw-piece, html[data-text] .gw-input, html[data-text] .sp-card .gw-save { font-size: calc(1rem * var(--ts)); }
+html[data-text] .gw-hint, html[data-text] .gw-type, html[data-text] .gw-more > summary, html[data-text] .gw-what, html[data-text] .gw-failed, html[data-text] .gw-back, html[data-text] .sp-card .gw-add { font-size: calc(0.9375rem * var(--ts)); }
+html[data-text] .gw-label { font-size: calc(0.875rem * var(--ts)); }
+html[data-text] .gw-status { font-size: calc(0.8125rem * var(--ts)); }
 .se-finish-short { display: none; }
 /* Whether the draft is saved: in the header on a wide screen, over the verses on a phone (the header has room for «Terminé» alone). */
 .scripture-editor--split .scripture-editor__save-state.se-draft-state { display: none; }
@@ -9726,7 +9407,6 @@ html[data-text] .hc-hint--quiet .hc-hint__toggle, html[data-text] .hc-hint--quie
 /* In the line at the foot of a tool: the way to what the line speaks of. */
 .tool-foot__link { display: inline; padding: 0.25rem 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--primary); text-decoration: underline; cursor: pointer; }
 
-
 /* How the team stands on a challenge opens and closes: it says so. */
 .af-team > summary { list-style: none; }
 .af-team > summary::-webkit-details-marker { display: none; }
@@ -10147,7 +9827,6 @@ button.cr-note:hover { background: var(--primary-100); }
 @media (max-width: 1023.98px) {
   .af-reason:not([data-whole]) .af-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 }
-
 
 /* The rule the answer of a tuning point is measured against, where the answer is given. */
 .af-criterion { margin: 0; padding-left: 0.75rem; border-left: 3px solid var(--accent-300); color: var(--text); font-size: calc(0.9375rem * var(--ts, 1)); line-height: 1.5; }
@@ -12362,9 +12041,6 @@ html[data-text] .af--round .af-study-article__go { font-size: calc(0.9375rem * v
 .af--round .af-work > .af-draft > .af-ref__extra { margin-top: 4px; }
 .af--round .af-work[data-cols="2"] > .af-decide { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--border); }
 
-@media (min-width: 64rem) {
-}
-
 /*
  * Decidir as Estudiar and Marcar (12 November): the way back first, at the left; the card in reading order, the
  * original, a fine line, the verse's name over it; the chapter folded at its foot; what is answered under a line.
@@ -12461,7 +12137,6 @@ html[data-text] .ab[data-part="title"] .ab-text { font-size: calc(1.375rem * var
 html[data-text] .ab[data-part="title"] .ab-read { font-size: calc(1.25rem * var(--ts)); }
 html[data-text] .fam-notes__body { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] .fam-notes__quote, html[data-text] .rv-comment__text { font-size: calc(0.875rem * var(--ts)); }
-html[data-text] .scripture-editor__help-head-title, html[data-text] .scripture-editor__help-title, html[data-text] .scripture-editor__help-quote { font-size: calc(0.875rem * var(--ts)); }
 html[data-text] .scripture-editor__help-body { font-size: calc(0.8125rem * var(--ts)); }
 /* The headings of an introduction are read with it, in the editor of the helps and in its box. */
 html[data-text] .ab-text :is(h1, h2, h3, h4, h5, h6), html[data-text] .ab-read :is(h1, h2, h3, h4, h5, h6), html[data-text] .mde-box :is(h1, h2, h3, h4, h5, h6) { font-size: calc(1.0625rem * var(--ts)); }

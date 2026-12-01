@@ -936,6 +936,14 @@ Lo que cambió:
 - **El comentario lo dice desde entonces a todos:** «Está en el glosario». Se escribe en la revisión como un
   evento, igual que «resuelto», así que el autor del borrador se entera donde lee lo que se dijo de su trabajo:
   en su tarjeta sale «valeska: En el glosario: «call» → «llamar»».
+- **Se agrega desde el editor del borrador, tocando la palabra** (1-12-2026). La columna de recursos se lee como
+  «Estudiar»; la ayuda de una palabra inglesa trae su parte «Glosario»: lo decidido, o «Agregar al glosario». La
+  pregunta «¿Cómo se traduce «gates»?» se contesta tocando las palabras del propio borrador de ese versículo (la
+  primera y la última, para varias); el teclado queda al final. Una expresión se arma tocando más palabras del
+  versículo inglés («house of the graves»). La entrada es la de siempre, en el mismo TSV, y queda como propuesta;
+  un cambio a una acordada va como propuesta de cambio. Las palabras pequeñas («and», «the») solas no se ofrecen.
+  Lo pueden hacer todos los que traducen. En el teléfono, la misma ayuda se abre en una hoja al tocar el texto
+  inglés sobre el versículo que se escribe.
 - **Agregar una entrada es una pregunta:** «¿Cómo se traduce?». El sentido, las otras traducciones, lo que se evita,
   dónde vale y el porqué quedan a un toque («Más sobre esta decisión»), para quien la acuerda. 282 px.
 - **El glosario se abre desde «Qué se pide en …»**, junto a las reglas, en todas las herramientas («Glosario: las
