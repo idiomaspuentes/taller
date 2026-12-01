@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import type { GtSession } from "../dcs/auth";
 import { keptWork, refreshMyWork } from "../dcs/myWork";
 import { bookLabel } from "../domain/books";
-import { myWork, workIn, type KeptWork, type WorkEntry, type WorkList, type WorkPeriod } from "../domain/myWork";
+import { myWork, workIn, workTotals, type KeptWork, type WorkEntry, type WorkList, type WorkPeriod } from "../domain/myWork";
 import { subtaskName } from "../domain/noticeText";
 import { markThen, rememberReturnTo } from "../domain/returnTo";
 import { useUiLanguage } from "../i18n/language";
@@ -68,7 +68,9 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.host, session.username, session.token, pmOrg, attempt]);
 
-  const work = useMemo(() => (kept ? myWork(workIn(kept.entries, period)) : undefined), [kept, period]);
+  const shownEntries = useMemo(() => (kept ? workIn(kept.entries, period) : undefined), [kept, period]);
+  const work = useMemo(() => (shownEntries ? myWork(shownEntries) : undefined), [shownEntries]);
+  const totals = useMemo(() => (shownEntries ? workTotals(shownEntries) : undefined), [shownEntries]);
   const filtered = period.kind !== "all";
   const lang = language === "pt" ? "pt" : "es";
 
@@ -93,7 +95,6 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
     return [...rest, first.includes(":") ? first : t("mw.chapter").replace("{n}", first)].join(" · ");
   };
 
-  /** What the person did, in words, and when when it is theirs. */
   /** Whether it is finished or still open, in words: the colour of the card only goes along with them. */
   const stateOf = (entry: WorkEntry) => (entry.closed ? (entry.closedAt ? t("mw.finished").replace("{date}", date(entry.closedAt)) : t("mw.finishedNoDate")) : t("mw.open"));
 
@@ -237,6 +238,38 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
                   {t("mw.retry")}
                 </button>
               </p>
+            ) : null}
+            {totals ? (
+              // The same work in numbers, of the dates chosen: two groups, how it stands and whose it is.
+              <section className="my-work__totals" aria-label={t("mw.summaryLabel")}>
+                <dl className="my-work__totals-row">
+                  {(
+                    [
+                      ["open", "mw.sumOpen"],
+                      ["closed", "mw.sumClosed"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <div key={key} className="my-work__total">
+                      <dt>{t(label)}</dt>
+                      <dd>{totals[key]}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <dl className="my-work__totals-row">
+                  {(
+                    [
+                      ["mine", "mw.sumMine"],
+                      ["tookPart", "mw.sumOthers"],
+                      ["group", "mw.sumGroup"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <div key={key} className="my-work__total">
+                      <dt>{t(label)}</dt>
+                      <dd>{totals[key]}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
             ) : null}
             <div className={wide ? "task-board task-board--columns" : "task-board"} style={wide ? ({ "--columns": LISTS.length } as CSSProperties) : undefined}>
               {LISTS.map(({ id, title, empty, hint }) => {

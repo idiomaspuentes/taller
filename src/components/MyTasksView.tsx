@@ -9,7 +9,7 @@ import { waitBlocks, waitReason } from "../domain/waits";
 import { audienceOf, type AudienceHold } from "../domain/audience";
 import type { LevelBook } from "../domain/levels";
 import { listMyClosedIssues, loadPmConfig } from "../dcs/issues";
-import { boardSections, buildBoard, shownCount, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, othersStepLeft, type BoardCard } from "../domain/myTasksBoard";
+import { boardSections, buildBoard, shownCount, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, opensTheTask, othersStepLeft, type BoardCard } from "../domain/myTasksBoard";
 import { browserPushDeps, reportReminder } from "../push";
 import { takeReturnTo } from "../domain/returnTo";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -911,10 +911,11 @@ export function MyTasksView({
       }
       if (!number || !back?.then) return;
       const card = GROUP_ORDER.flatMap((group) => boardNow.current[group]).find((c) => c.issue.number === number);
-      // Entered from «Mi trabajo»: its card's button, as if touched (a card with nothing to open does nothing). Not on
-      // the list kept in the device, which may be seconds old.
+      // Entered from «Mi trabajo»: its card's button, as if touched, when it opens the task (begins, goes on, hands in
+      // with its question). Not when it would take or approve a step the person has not seen; not on the list kept in
+      // the device, which may be seconds old.
       if (back.then === "open") {
-        if (card && !staleNow.current && card.group !== "done") pressNow.current?.(card);
+        if (card && !staleNow.current && card.group !== "done" && opensTheTask(card.action)) pressNow.current?.(card);
         return;
       }
       // A draft was just finished: the next passage is offered, instead of being folded somewhere in the list.

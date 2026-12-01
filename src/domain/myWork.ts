@@ -192,3 +192,18 @@ export function myWork(entries: WorkEntry[]): MyWork {
   }
   return out;
 }
+
+/**
+ * The same work in numbers (Abel, 1 December 2026): how much is still open and how much finished, and how much is the
+ * person's own, somebody else's they took part in, and the group's. Of what the dates let through; never compared.
+ */
+export type WorkTotals = { open: number; closed: number } & Record<WorkList, number>;
+
+export function workTotals(entries: WorkEntry[]): WorkTotals {
+  const totals: WorkTotals = { open: 0, closed: 0, mine: 0, tookPart: 0, group: 0 };
+  for (const entry of entries) {
+    totals[entry.closed ? "closed" : "open"] += 1;
+    totals[entry.list] += 1;
+  }
+  return totals;
+}
