@@ -120,11 +120,26 @@ await test("lo que se movió en el plan se mira solo en el espacio propio: lo de
 await test("«Mi trabajo» lee solo las subtareas del espacio propio, todas o las que cambiaron desde la última vez", async () => {
   setActiveScope("");
   const urls = fakeDoor43([legacy, portuguese, spanish]);
-  assert.deepEqual((await listSpaceWork(session, "es-419_gl")).map((i) => i.number), [1], "sin scope: solo las de siempre");
+  assert.deepEqual((await listSpaceWork(session, "es-419_gl")).issues.map((i) => i.number), [1], "sin scope: solo las de siempre");
   assert.ok(urls.some((u) => decodeURIComponent(u).includes("state=all")), urls.join("\n"));
   setActiveScope("pt");
-  assert.deepEqual((await listSpaceWork(session, "es-419_gl", new Date("2026-10-06T09:58:00Z"))).map((i) => i.number), [2]);
+  assert.deepEqual((await listSpaceWork(session, "es-419_gl", new Date("2026-10-06T09:58:00Z"))).issues.map((i) => i.number), [2]);
   assert.ok(urls.some((u) => decodeURIComponent(u).includes("since=2026-10-06T09:58:00")), urls.join("\n"));
+});
+
+await test("«Mi trabajo» sabe cuando la lectura se cortó en su última página, aunque lo de otros espacios se aparte", async () => {
+  setActiveScope("es");
+  // Every page comes back full, and none of it is of this space: the count that says «cut» is of what Door43 answered.
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    const limit = Number(url.searchParams.get("limit")) || 50;
+    const page = Number(url.searchParams.get("page")) || 1;
+    const rows = Array.from({ length: limit }, (_, i) => ({ ...(portuguese as object), number: page * 1000 + i, id: page * 1000 + i }));
+    return new Response(JSON.stringify(rows), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  const read = await listSpaceWork(session, "es-419_gl");
+  assert.equal(read.issues.length, 0);
+  assert.equal(read.whole, false);
 });
 
 console.log(`\nverify-scope: ${passed} checks passed.`);

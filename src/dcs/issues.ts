@@ -208,6 +208,14 @@ function searchPmIssues(session: GtSession, org: string, opts: PmSearch): Promis
 }
 
 async function searchPmIssuesNow(session: GtSession, org: string, opts: PmSearch): Promise<DcsIssue[]> {
+  return (await readPmIssues(session, org, opts)).issues;
+}
+
+/**
+ * The search itself, and whether it reached the end: `whole` is false when its last page came back full, so there may
+ * be more than was read. Counted on what Door43 answered, before what is not of the space is set aside.
+ */
+async function readPmIssues(session: GtSession, org: string, opts: PmSearch): Promise<{ issues: DcsIssue[]; whole: boolean }> {
   const config = dcsConfig(session.host);
   const namespaceId = opts.namespaceId ?? DEFAULT_PM_NAMESPACE;
   // `maxPages` counts pages of 50, as it always did; with bigger pages, fewer of them reach as far.
@@ -231,10 +239,13 @@ async function searchPmIssuesNow(session: GtSession, org: string, opts: PmSearch
     // Four pages of 500 at once after the first would mostly come back empty: a book rarely passes 1.500.
     { limit: size, maxPages, window: size > SAFE_PAGE ? 2 : 4 },
   );
-  return issuesOfMilestones(
-    issues.filter((issue) => isPmNamespacedIssue(issue, namespaceId) && isGatewayTasksRepo(issue) && issueInScope(issue)),
-    opts.milestones,
-  );
+  return {
+    issues: issuesOfMilestones(
+      issues.filter((issue) => isPmNamespacedIssue(issue, namespaceId) && isGatewayTasksRepo(issue) && issueInScope(issue)),
+      opts.milestones,
+    ),
+    whole: issues.length < maxPages * size,
+  };
 }
 
 /**
@@ -1638,12 +1649,9 @@ export async function listWorkSince(session: GtSession, org: string, since: Date
  * all the first time and then only what changed (`myWork.ts`). The whole space can be thousands (2.771 in es-419_gl
  * on 1 December 2026), so the whole of it is read.
  */
-/** As many subtareas as `listSpaceWork` reads: a space with this many or more was not read whole. */
-export const SPACE_WORK_LIMIT = WHOLE_PROJECT_PAGES * SAFE_PAGE;
-
-export async function listSpaceWork(session: GtSession, org: string, since?: Date): Promise<DcsIssue[]> {
+export async function listSpaceWork(session: GtSession, org: string, since?: Date): Promise<{ issues: DcsIssue[]; whole: boolean }> {
   const pmConfig = await loadPmConfig(session, org);
-  return searchPmIssues(session, org, { state: "all", ...(since ? { since: since.toISOString() } : {}), maxPages: WHOLE_PROJECT_PAGES, namespaceId: pmConfig.namespaceId });
+  return readPmIssues(session, org, { state: "all", ...(since ? { since: since.toISOString() } : {}), maxPages: WHOLE_PROJECT_PAGES, namespaceId: pmConfig.namespaceId });
 }
 
 /** Closed within the last `days` days, newest first. */

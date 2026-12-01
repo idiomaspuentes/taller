@@ -14,7 +14,9 @@ export type DcsRepoComment = {
   updated_at?: string;
 };
 
-const PAGE_SIZE = 50;
+/** Comments asked per page; a read of `maxPages` pages that brings this many on each may have stopped short. */
+export const COMMENT_PAGE_SIZE = 50;
+const PAGE_SIZE = COMMENT_PAGE_SIZE;
 
 /**
  * Every comment in a repo updated since `since` (DCS filters by `updated_at`,
