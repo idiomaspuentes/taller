@@ -82,11 +82,12 @@ const bare = (word: string) => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")
  * (its title lists them: «fear, afraid, terror»), else on what is left without the little words.
  */
 export function keywordMarked(verse: VerseStudy, row: PlacedHelp): number[] {
-  const terms = row.help.title.split(/[,;/]/).flatMap((term) => term.trim().split(/\s+/)).map(bare).filter((term) => term.length > 2);
+  const terms = row.help.title.split(/[,;/]/).flatMap((term) => term.trim().split(/\s+/)).map(bare).filter((term) => term.length > 2 && !LITTLE.has(term));
   const stem = (term: string) => term.slice(0, Math.max(3, term.length - 2));
   const named = row.at.filter((index) => {
     const word = bare(verse.words[index]?.text ?? "");
-    return word.length > 2 && terms.some((term) => word.startsWith(stem(term)) || term.startsWith(stem(word)));
+    // The same word, or one of its forms («afraid», «fears»); a short term only as itself, so «sin» is not «single».
+    return word.length > 2 && terms.some((term) => word === term || (term.length > 4 && word.startsWith(stem(term))) || (word.length > 4 && term.startsWith(stem(word))));
   });
   if (named.length) return named;
   const plain = row.at.filter((index) => !LITTLE.has(bare(verse.words[index]?.text ?? "")));

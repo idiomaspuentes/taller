@@ -162,7 +162,8 @@ function Verse<T extends StudyHelp>({
         {verse.words.map((word) => {
           const touched = open?.kind === "word" && open.index === word.index;
           const className = ["sp-w", marked.has(word.index) ? "sp-w--key" : "", lit.has(word.index) ? "sp-w--lit" : "", touched ? "sp-w--touched" : "", word.implied ? "sp-w--implied" : ""].filter(Boolean).join(" ");
-          const touch = () => onToggle({ kind: "word", verse: verse.verse, index: word.index, page: 0 });
+          // A double click or a drag to select words on a computer also clicks: it selects, and opens nothing.
+          const touch = () => !window.getSelection()?.toString().trim() && onToggle({ kind: "word", verse: verse.verse, index: word.index, page: 0 });
           return (
             <span key={word.index}>
               {/* A key word is a button of its own; any other word is touched with the finger or the mouse, and what
@@ -271,7 +272,7 @@ function Card<T extends StudyHelp>({ id, verse, open, where, onPage, onClose, co
           </p>
         ) : null}
         {keyword ? (
-          <details className="sp-card__part sp-kw">
+          <details className="sp-card__part sp-kw" key={keyword.help.id}>
             <summary>
               <span className="sp-tag">{t("fa.keyword")}</span> {keyword.help.title}
             </summary>

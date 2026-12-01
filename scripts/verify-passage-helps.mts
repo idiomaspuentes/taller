@@ -71,6 +71,12 @@ test("solo las palabras clave llevan marca, y se encuentran por la alineación",
   // An article whose title is not in the text («face» said as «your face» for «presence»): the little words go.
   const other = studyVerse({ source: ult, book: "NEH", chapter: 2, verse: 2, notes: [], keywords: [{ id: "kw2", title: "presence", body: "", quote: "פָּנֶיךָ", occurrence: 1, verse: 2 }], questions: [] });
   assert.deepEqual([...keywordIndices(other)], [index(other, "face")], "sin «your»");
+  // A title with a little word («the king») does not mark every «the»; a short term is only itself («sin» ≠ «single»).
+  const titled = studyVerse({ source: ult, book: "NEH", chapter: 2, verse: 2, notes: [], keywords: [{ id: "kw3", title: "the king", body: "", quote: "הַמֶּלֶךְ", occurrence: 1, verse: 2 }], questions: [] });
+  assert.deepEqual([...keywordIndices(titled)], [index(titled, "king")]);
+  const single: StudySource = { short: "ULT", verses: { 1: "A single sin" }, alignments: { "NEH 2:1": [group(["חַטָּאת"], ["single", "sin"])] } };
+  const short = studyVerse({ source: single, book: "NEH", chapter: 2, verse: 1, notes: [], keywords: [{ id: "kw4", title: "sin", body: "", quote: "חַטָּאת", occurrence: 1, verse: 1 }], questions: [] });
+  assert.deepEqual([...keywordIndices(short)], [2], "solo «sin»");
 });
 
 test("en el simple, las mismas notas caen sobre sus palabras; lo que añade se muestra sin llaves", () => {

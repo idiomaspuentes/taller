@@ -114,6 +114,7 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
   const wide = useNotesBeside();
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const passageRef = useRef<HTMLDivElement | null>(null);
+  const loads = useRef(0);
 
   const load = useCallback(async () => {
     const decoded = decodeSolverLaunchContext(ctxEncoded);
@@ -138,8 +139,11 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
     setLoggedIn(true);
     setBusy(true);
     setError("");
-    void loadEnglishQuestionsForRange(sess, decoded, refRange).then((loaded) => setQuestions(loaded.items), () => setQuestions([]));
-    void loadEnglishWordsForRange(sess, decoded, refRange).then((loaded) => setKeywords(loaded.items), () => setKeywords([]));
+    // Only the passage still in hand takes them: a passage opened after this one is not given these.
+    const asked = ++loads.current;
+    const take = <T,>(set: (rows: T[]) => void) => (rows: T[]) => asked === loads.current && set(rows);
+    void loadEnglishQuestionsForRange(sess, decoded, refRange).then((loaded) => take(setQuestions)(loaded.items), () => take(setQuestions)([]));
+    void loadEnglishWordsForRange(sess, decoded, refRange).then((loaded) => take(setKeywords)(loaded.items), () => take(setKeywords)([]));
     try {
       const pmConfig = decoded.pmOrg ? await loadPmConfig(sess, decoded.pmOrg).catch(() => DEFAULT_PM_CONFIG) : DEFAULT_PM_CONFIG;
       const [ultLoaded, ustLoaded, notesLoaded, introsLoaded, already] = await Promise.all([
@@ -238,7 +242,7 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
     };
     return { ult: of(ult), ust: of(ust) };
   }, [range, ult, ust]);
-  // A note that gives a range («1:3-4») and no verse is read with the first verse of the passage it is in.
+  // A note whose reference gives no verse that can be read is shown with the first verse of the passage.
   const placedNotes = useMemo(() => (range ? studyNotes.map((note) => (note.verse ? note : { ...note, verse: range.from })) : []), [studyNotes, range]);
   /** The text in view: the one the task translates, unless it could not be read and the other could. */
   const shownKind = sources[readKind] ? readKind : sources.ult ? "ult" : "ust";
