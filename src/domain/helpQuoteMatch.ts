@@ -267,9 +267,9 @@ export function matchHelpEntryToTokenIndicesByAlignment(
       return ordered.length > 0 ? ordered : enumerateMultisetMatches(flatWords, partWords, from);
     };
     // The quote's occurrence is counted over the exact form, as the alignment's is: the n-th time the verse says
-    // those words with those accents. Only a quote written without the verse's accents is looked for bare.
-    let hits = quoted.every((word) => alignedExact.has(word.exact)) ? find(exactWords, quoted.map((word) => word.exact)) : [];
-    if (hits.length < occ) hits = find(bareWords, quoted.map((word) => word.bare));
+    // those words with those accents. Only a quote written without the verse's accents is looked for bare; one that
+    // has them and asks for a time the verse does not say them marks nothing, rather than the other word.
+    const hits = quoted.every((word) => alignedExact.has(word.exact)) ? find(exactWords, quoted.map((word) => word.exact)) : find(bareWords, quoted.map((word) => word.bare));
     if (hits.length < occ) return [];
     const matchedFlatIdxs = hits[occ - 1]!;
     if (!multiSegment) minFlat = Math.max(...matchedFlatIdxs) + 1;
@@ -376,9 +376,11 @@ export function tokensSayingTheSame(opts: { from: AlignedVerse; indices: number[
   if (!wanted.size || !opts.from.groups?.length || !opts.to.groups?.length) return [];
   // A word of the original is named by its exact form and which time the verse says that form: «לְ⁠פָנָ֑י⁠ו» and
   // «לְ⁠פָנָֽי⁠ו» of Nehemiah 2:1 are each the first of theirs, and bare they were one word, so the second «face»
-  // brought what the other text says for both. Bare only when the other text is not aligned with the accents.
+  // brought what the other text says for both. A word the other text has aligned without its accents is taken bare
+  // (its occurrence then may not be the one meant: without the original, two forms cannot be told apart).
   const exact = (source: { content: string; occurrence: number }) => `${exactHelpsText(source.content)}\x00${source.occurrence}`;
   const bare = (source: { content: string; occurrence: number }) => `${normalizeHelpsText(source.content)}\x00${source.occurrence}`;
+  const unaccented = (source: { content: string }) => exactHelpsText(source.content) === normalizeHelpsText(source.content);
   const fromMeta = buildGatewayTokenOccurrences(opts.from.tokens);
   const saidExact = new Set<string>();
   const saidBare = new Set<string>();
@@ -390,8 +392,7 @@ export function tokensSayingTheSame(opts: { from: AlignedVerse; indices: number[
     }
   }
   if (!saidExact.size) return [];
-  const byExact = opts.to.groups.some((group) => group.sources.some((source) => saidExact.has(exact(source))));
-  const isSaid = (source: { content: string; occurrence: number }) => (byExact ? saidExact.has(exact(source)) : saidBare.has(bare(source)));
+  const isSaid = (source: { content: string; occurrence: number }) => saidExact.has(exact(source)) || (unaccented(source) && saidBare.has(bare(source)));
   const toMeta = buildGatewayTokenOccurrences(opts.to.tokens);
   const out = new Set<number>();
   for (const group of opts.to.groups) {

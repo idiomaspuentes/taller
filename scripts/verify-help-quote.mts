@@ -230,9 +230,17 @@ test("sin el original, una palabra que el versículo dice dos veces con acentos 
   const same = (index: number) => tokensSayingTheSame({ from: { tokens: neh, groups: nehGroups }, indices: [index], to: { tokens: neh, groups: nehGroups } }).map((i) => neh[i]).join(" ");
   assert.equal(same(neh.lastIndexOf("face.")), "before his face.", "lo que dice el otro texto por el segundo «face»");
   assert.equal(same(neh.indexOf("face.")), "was before his face.");
-  // A text aligned without the accents is still found, by the bare letters.
-  const bareGroups = nehGroups.map((row) => ({ ...row, sources: row.sources.map((source) => ({ ...source, content: source.content.normalize("NFD").replace(/[֑-֯]/g, "") })) }));
-  assert.equal(tokensSayingTheSame({ from: { tokens: neh, groups: nehGroups }, indices: [neh.indexOf("wine")], to: { tokens: neh, groups: bareGroups } }).map((i) => neh[i]).join(" "), "wine");
+  // A word the other text has aligned without its accents is still found, by its bare letters, and the words it has
+  // with them keep telling the two apart.
+  const strip = (content: string) => content.normalize("NFD").replace(/[֑-֯]/g, "");
+  const mixed = nehGroups.map((row) => (row.sources.some((source) => source.content === silluq) ? { ...row, sources: row.sources.map((source) => ({ ...source, content: strip(source.content) })) } : row));
+  assert.equal(tokensSayingTheSame({ from: { tokens: neh, groups: nehGroups }, indices: [neh.lastIndexOf("face.")], to: { tokens: neh, groups: mixed } }).map((i) => neh[i]).join(" "), "before his face.");
+  assert.equal(tokensSayingTheSame({ from: { tokens: neh, groups: nehGroups }, indices: [neh.indexOf("face.")], to: { tokens: neh, groups: mixed } }).map((i) => neh[i]).join(" "), "was before his face.");
+  // A quote with the verse's accents counts its occurrence over that form: the atnach one is said once, so a second
+  // one is nowhere, and the silluq one is not taken in its place.
+  assert.equal(marks(atnach, 2), "");
+  // A quote of two parts, one of them the repeated word.
+  assert.equal(marks(`יַ֣יִן & ${silluq}`), "wine before his face.");
 });
 
 test("en la revisión del versículo, la cita de cada nota se marca en el TPL y en el TPS, cada uno por su alineación", () => {
