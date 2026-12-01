@@ -39,7 +39,7 @@ export function glossaryTarget(entries: GlossaryEntry[], picked: { word: string;
   // An expression touched in another order (or in the other English text) is the same words of the original: an
   // entry filed with them in another order is the one there is.
   const set = (value: string) => value.split(";").filter(Boolean).sort().join(";");
-  const filed = entries.find((entry) => entry.strong !== strong && set(entry.strong) === set(strong));
+  const filed = entries.some((entry) => entry.strong === strong) ? undefined : entries.find((entry) => set(entry.strong) === set(strong));
   if (filed) strong = filed.strong;
   const said = english?.trim() || picked.map((row) => plain(row.word)).filter(Boolean).join(" ");
   return { kind: "word", english: said, sources, strong, ...entriesUnder(entries, strong, said) };
@@ -76,10 +76,13 @@ export function renderingFrom(text: string, pieces: DraftPiece[], range: PieceRa
   return plain(text.slice(first.start, last.end).replace(/\s+/g, " "));
 }
 
-/** Other ways it is translated, as the person writes them: «sepulcros, tumbas». */
+/**
+ * Other ways it is translated, as the field asks for them: separated by semicolons («sepulcros; tumbas»). A comma
+ * belongs to the form («rescatar: liberación, física»).
+ */
 export function formsFrom(text: string): string[] {
   return text
-    .split(/[;,]/)
+    .split(";")
     .map((form) => form.trim())
     .filter(Boolean);
 }

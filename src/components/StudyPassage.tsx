@@ -236,7 +236,8 @@ function Verse<T extends StudyHelp>({
             <span key={word.index}>
               {/* A key word is a button of its own; any other word is touched with the finger or the mouse, and what
                   it opens is also in «Notas» at the end of the verse, so the keyboard and a screen reader reach it
-                  there without a stop on every word. */}
+                  there without a stop on every word. Where a word leads to more than its notes (the glossary, in the
+                  editor) and while words are taken for an expression, every word is a button. */}
               {marked.has(word.index) || wordsAsButtons || pick ? (
                 <button type="button" className={className} aria-expanded={pick ? undefined : touched} aria-pressed={pick ? lit.has(word.index) : undefined} aria-controls={touched ? cardId : undefined} onClick={touch}>
                   {word.text}

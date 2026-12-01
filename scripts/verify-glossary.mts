@@ -325,7 +325,8 @@ test("la traducción se toca en el borrador: la primera y la última palabra, co
   assert.equal(touchPiece({ from: 2, to: 2 }, 2), null, "tocar la elegida la suelta");
   assert.equal(renderingFrom(text, pieces, null), "");
   assert.equal(renderingFrom("", [], { from: 0, to: 0 }), "");
-  assert.deepEqual(formsFrom("sepulcros, tumbas; ;"), ["sepulcros", "tumbas"]);
+  assert.deepEqual(formsFrom("sepulcros; tumbas; ;"), ["sepulcros", "tumbas"]);
+  assert.deepEqual(formsFrom("rescatar: liberación, física"), ["rescatar: liberación, física"], "una coma es de la forma");
 });
 
 test("lo que se guarda es una entrada del glosario de siempre: nueva como propuesta, o la que ya había con su cambio", () => {
@@ -355,6 +356,10 @@ test("una expresión tocada en otro orden encuentra la entrada que ya tiene esas
   const tomb: GlossaryEntry = { ...redeem, id: "cs01", lemma: "קֶבֶר + בַּיִת", strong: "H6913;H1004", english: ["house of the graves"], rendering: "casa de los sepulcros", status: "proposed" };
   const found = glossaryTarget([tomb], [{ word: "house", group: house }, { word: "graves", group: graves }], "house of the graves");
   assert.deepEqual(found.kind === "word" && [found.strong, found.existing?.id], ["H6913;H1004", "cs01"]);
+  // An entry filed with exactly those words, in that order, is the one looked in first.
+  const other: GlossaryEntry = { ...tomb, id: "cs02", strong: "H1004;H6913", english: ["tomb house"], rendering: "sepulcro" };
+  const exact = glossaryTarget([tomb, other], [{ word: "house", group: house }, { word: "graves", group: graves }], "tomb house");
+  assert.deepEqual(exact.kind === "word" && [exact.strong, exact.existing?.id], ["H1004;H6913", "cs02"]);
 });
 
 console.log(`\nverify-glossary: ${passed} checks passed.`);

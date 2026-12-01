@@ -110,8 +110,13 @@ export function GlossaryAsk({
   const [range, setRange] = useState<PieceRange | null>(null);
   // Without a draft of the verse there is nothing to touch: the field is there from the start.
   const [typed, setTyped] = useState<string | null>(pieces.length ? null : "");
-  const initialOthers = before?.alternatives.join("; ") ?? "";
-  const [others, setOthers] = useState(initialOthers);
+  const [others, setOthers] = useState(before?.alternatives.join("; ") ?? "");
+  // Whether the person wrote in the field of the other forms: if not, the entry keeps the ones it has.
+  const [othersTouched, setOthersTouched] = useState(false);
+  // More English words may lead to another entry: its other forms are the ones shown, until the person writes.
+  useEffect(() => {
+    if (!othersTouched) setOthers(before?.alternatives.join("; ") ?? "");
+  }, [before?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState("");
@@ -119,7 +124,7 @@ export function GlossaryAsk({
   useEffect(() => setRange(null), [draft]);
   const rendering = (typed ?? renderingFrom(draft, pieces, range)).trim();
   // The other forms as they were, unless the field was touched: an alternative may carry its own comma («rescatar: liberación, física»).
-  const alternatives = others === initialOthers ? undefined : formsFrom(others);
+  const alternatives = othersTouched ? formsFrom(others) : undefined;
   const changed = !before || rendering !== before.rendering.trim() || alternatives !== undefined || Boolean(note.trim());
 
   async function save() {
@@ -201,7 +206,10 @@ export function GlossaryAsk({
         <summary>{t("gl.more")}</summary>
         <label className="gw-field">
           <span className="gw-label">{t("gl.fAlternatives")}</span>
-          <input className="gw-input" value={others} onChange={(e) => setOthers(e.target.value)} />
+          <input className="gw-input" value={others} onChange={(e) => {
+              setOthers(e.target.value);
+              setOthersTouched(true);
+            }} />
           <span className="gw-hint">{t("gl.fAlternativesHint")}</span>
         </label>
         <label className="gw-field">
