@@ -114,6 +114,7 @@ import { useMentions } from "./useMentions";
 import { GuideOverlay } from "./components/GuideOverlay";
 import { GuideButton } from "./components/GuideButton";
 import { ProfileView } from "./components/ProfileView";
+import { MyWorkView } from "./components/MyWorkView";
 import { guide, setGuidePerson, useGuideRun } from "./guide";
 import { clearNotices, clearTaskNotices } from "./clearNotices";
 import { QaAdminDialog } from "./components/QaAdminDialog";
@@ -139,7 +140,7 @@ import { explainError } from "./dcs/userError";
 import { LoadingState } from "./components/LoadingState";
 
 /** Pages that keep the phone's bottom bar: the daily places and the personal ones. */
-const BOTTOM_NAV_ROUTES: string[] = ["avisos", "mis-tareas", "perfil", "hoy", "proyectos", "organizacion", "plantillas", "glosario"];
+const BOTTOM_NAV_ROUTES: string[] = ["avisos", "mis-tareas", "mi-trabajo", "perfil", "hoy", "proyectos", "organizacion", "plantillas", "glosario"];
 
 const SETUP_DONE_KEY = "gt-context-confirmed";
 
@@ -374,6 +375,8 @@ export function App() {
   const showQaAdmin = canShowQaAdmin({ host: session?.host, canManage, viewMode: roleView });
   const myTasksActive =
     route.name === "mis-tareas" || route.name === "conversacion" || route.name === "propuestas" || route.name === "conflicto-prueba" || route.name === "equipo";
+  /** «Mi trabajo», right after «Mis tareas» for everybody (Abel, 1 December 2026). */
+  const myWorkLink = { id: "mi-trabajo", label: t("nav.myWork"), active: route.name === "mi-trabajo", onSelect: () => navigate({ name: "mi-trabajo" }) };
   const [qaAdminOpen, setQaAdminOpen] = useState(false);
   const [draft, setDraft] = useState<AssignmentsDoc | null>(() => loadProjectDraft(lang, contentOrg, pmOrg));
   // A draft that was created stays on screen (its summary) until the person leaves; elsewhere it is gone.
@@ -1335,6 +1338,7 @@ export function App() {
                       active: myTasksActive,
                       onSelect: () => navigate({ name: "mis-tareas" }),
                     },
+                    myWorkLink,
                     {
                       id: "avisos",
                       label: t("nav.alerts"),
@@ -1365,6 +1369,7 @@ export function App() {
                       active: myTasksActive,
                       onSelect: () => navigate({ name: "mis-tareas" }),
                     },
+                    myWorkLink,
                     {
                       id: "avisos",
                       label: t("nav.alerts"),
@@ -1719,6 +1724,9 @@ export function App() {
           />
         ) : null}
 
+        {route.name === "mi-trabajo" && session && pmOrg ? (
+          <MyWorkView session={session} pmOrg={pmOrg} onOpenMyTasks={() => navigate({ name: "mis-tareas" })} />
+        ) : null}
         {route.name === "perfil" && session ? (
           <ProfileView
             session={session}

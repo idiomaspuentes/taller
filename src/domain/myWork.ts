@@ -1,0 +1,191 @@
+import type { DcsIssue } from "@ip-lms/dcs-client";
+import { issueProjectId } from "./myTasks";
+import { parseTaskProgressMarker } from "./taskProgress";
+
+/**
+ * «Mi trabajo» (Abel, 1 December 2026): what a person did or is doing, in three lists, each with its count.
+ *  - «Mías»: subtareas assigned to the person, finished or not;
+ *  - «En las que participé»: somebody else's subtareas where the person sat in a step, approved it, closed it or
+ *    commented;
+ *  - «Grupales»: subtareas nobody has (a group reading, aligning a chapter) that the person joined the same way.
+ * All of it, by book, the newest first. Nothing compares people, and nothing is counted as a pace.
+ *
+ * Reading every subtarea of a space each time is heavy (2.771 in es-419_gl on 1 December, nearly 10 MB), so what
+ * matters of each is kept in the device as a `WorkEntry` and only what changed since is read again (`mergeWork`).
+ */
+export type WorkList = "mine" | "tookPart" | "group";
+
+/** What the person did on a subtarea of somebody else or of the group. */
+export type WorkRole = "seated" | "approved" | "closedStep" | "commented";
+
+export type WorkEntry = {
+  number: number;
+  list: WorkList;
+  /** What names the subtarea (`subtaskName`): its title, milestone, book label and the lines of its order. */
+  title: string;
+  milestone?: string;
+  labels: string[];
+  /** Only the «- Tarea:» and «- Fase:» lines of the body: enough for its name, without the markers. */
+  body: string;
+  closed: boolean;
+  /** The last moment that matters to the person: when it closed, the last step they closed, or when it changed. */
+  at: string;
+  closedAt?: string;
+  /** Whether `at` is the person's own moment (closing, a step, a comment) and can be shown as theirs. */
+  dated: boolean;
+  projectId: string;
+  /** Who has it (for «En las que participé»). */
+  owner?: string;
+  roles: WorkRole[];
+  /** The one thing said of it on its card: what set `at` when it is the person's, else the most telling. */
+  role?: WorkRole;
+};
+
+export type WorkBook = { projectId: string; entries: WorkEntry[] };
+export type MyWork = Record<WorkList, { count: number; books: WorkBook[] }>;
+
+const same = (a: string | undefined | null, b: string) => Boolean(a) && a!.trim().toLowerCase() === b.trim().toLowerCase();
+const assigneesOf = (issue: DcsIssue) => [issue.assignee?.login, ...(issue.assignees ?? []).map((a) => a.login)].filter((l): l is string => Boolean(l));
+const time = (at: string | undefined | null) => {
+  const t = Date.parse(at ?? "");
+  return Number.isFinite(t) ? t : 0;
+};
+const NAME_LINES = /^- (?:Tarea|Fase): .*$/gm;
+
+/**
+ * What a subtarea is to the person, or nothing if they had no part in it. `commentedAt` is when the person last
+ * commented on it, if they did (comments are not in the subtarea: they are read apart).
+ */
+export function workEntry(issue: DcsIssue, login: string, commentedAt?: string): WorkEntry | undefined {
+  if ((issue as { pull_request?: unknown }).pull_request) return undefined;
+  const progress = parseTaskProgressMarker(issue.body ?? undefined);
+  // Work done before the team came to Taller and brought in by a migration: not done here by anybody.
+  if (progress.brought) return undefined;
+  const assignees = assigneesOf(issue);
+  const owner = assignees[0] ?? "";
+  const roles = new Set<WorkRole>();
+  let lastStep = 0;
+  for (const step of Object.values(progress.steps ?? {})) {
+    if (step.assignees.some((who) => same(who, login))) roles.add("seated");
+    if (step.approvals.some((who) => same(who, login))) roles.add("approved");
+    if (step.done && same(step.done.by, login)) {
+      roles.add("closedStep");
+      lastStep = Math.max(lastStep, time(step.done.at));
+    }
+  }
+  if (commentedAt) roles.add("commented");
+  const list: WorkList | undefined = assignees.some((who) => same(who, login)) ? "mine" : !roles.size ? undefined : owner ? "tookPart" : "group";
+  if (!list) return undefined;
+  const closed = (issue.state ?? "").toLowerCase() === "closed";
+  const closedAt = closed ? issue.closed_at ?? undefined : undefined;
+  // When the person worked on it (Abel, 1 December: the date filter goes by it): when their subtarea closed, or the
+  // last step they closed or comment they made. A seat keeps no date: then the last time the subtarea changed.
+  const own = Math.max(lastStep, time(commentedAt));
+  const at = list === "mine" && closedAt ? closedAt : own ? new Date(own).toISOString() : issue.updated_at ?? closedAt ?? "";
+  // What is said of it: what set its date, if the person's own; else the most telling of what they did.
+  const role: WorkRole | undefined = own
+    ? time(commentedAt) > lastStep
+      ? "commented"
+      : "closedStep"
+    : (["approved", "seated", "commented"] as const).find((r) => roles.has(r));
+  return {
+    number: issue.number,
+    list,
+    title: issue.title ?? "",
+    ...(issue.milestone?.title ? { milestone: issue.milestone.title } : {}),
+    labels: (issue.labels ?? []).map((l) => l.name).filter((name) => name.startsWith("pm/libro:") || name.includes("/libro:")),
+    body: (issue.body ?? "").match(NAME_LINES)?.join("\n") ?? "",
+    closed,
+    at,
+    ...(closedAt ? { closedAt } : {}),
+    dated: Boolean(own) || (list === "mine" && Boolean(closedAt)),
+    projectId: issueProjectId(issue),
+    ...(owner && list === "tookPart" ? { owner } : {}),
+    roles: [...roles],
+    ...(role ? { role } : {}),
+  };
+}
+
+/** The issue number a comment of the repository belongs to (`…/issues/12`). */
+export function commentIssueNumber(comment: { issue_url?: string }): number | undefined {
+  const n = Number(/\/issues\/(\d+)$/.exec(comment.issue_url ?? "")?.[1]);
+  return Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+export type KeptWork = {
+  /** When the subtareas were last read (what changed after it is read next time). */
+  readAt: string;
+  entries: WorkEntry[];
+  /** The subtareas the person commented on, with their last comment: kept apart, as a comment is not in the subtarea. */
+  commented: Record<string, string>;
+};
+
+/**
+ * What is kept, brought up to date with the subtareas that changed (`fresh`, every one of them, the person's or not)
+ * and the comments made since. A subtarea read again replaces what was kept of it, or drops it when the person no
+ * longer has a part in it (taken back, a seat left).
+ */
+export function mergeWork(kept: KeptWork | undefined, fresh: DcsIssue[], commentedNow: { number: number; at: string }[], login: string, readAt: string): KeptWork {
+  const commented: Record<string, string> = { ...(kept?.commented ?? {}) };
+  for (const { number, at } of commentedNow) if (time(at) > time(commented[number])) commented[number] = at;
+  const entries = new Map((kept?.entries ?? []).map((e) => [e.number, e]));
+  for (const issue of fresh) {
+    const entry = workEntry(issue, login, commented[issue.number]);
+    if (entry) entries.set(issue.number, entry);
+    else entries.delete(issue.number);
+  }
+  return { readAt, entries: [...entries.values()], commented };
+}
+
+/** The dates the person picks: everything, this week (from Monday), this month, or from one day to another. */
+export type WorkPeriod = { kind: "all" } | { kind: "week" } | { kind: "month" } | { kind: "days"; from?: string; to?: string };
+
+/** The moments a period covers, local time: from its first day at 00:00 to the end of its last day (or now). */
+export function periodBounds(period: WorkPeriod, now: Date): { from: number; to: number } {
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const ymd = (s: string | undefined) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s ?? "");
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : undefined;
+  };
+  switch (period.kind) {
+    case "all":
+      return { from: -Infinity, to: Infinity };
+    case "week": {
+      const start = day(now);
+      start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+      return { from: start.getTime(), to: Infinity };
+    }
+    case "month":
+      return { from: new Date(now.getFullYear(), now.getMonth(), 1).getTime(), to: Infinity };
+    case "days": {
+      const from = ymd(period.from);
+      const to = ymd(period.to);
+      // The end of the last day, by the calendar: a day when the clocks change is not 24 hours long.
+      return { from: from?.getTime() ?? -Infinity, to: to ? new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1).getTime() - 1 : Infinity };
+    }
+  }
+}
+
+/** What the person worked on within a period. */
+export function workIn(entries: WorkEntry[], period: WorkPeriod, now: Date = new Date()): WorkEntry[] {
+  if (period.kind === "all") return entries;
+  const { from, to } = periodBounds(period, now);
+  return entries.filter((e) => {
+    const at = time(e.at);
+    return at >= from && at <= to;
+  });
+}
+
+/** The three lists, each by book: the book with the newest work first, and in each book the newest first. */
+export function myWork(entries: WorkEntry[]): MyWork {
+  const out = {} as MyWork;
+  for (const list of ["mine", "tookPart", "group"] as const) {
+    const byBook = new Map<string, WorkEntry[]>();
+    for (const entry of entries) if (entry.list === list) byBook.set(entry.projectId, [...(byBook.get(entry.projectId) ?? []), entry]);
+    const books = [...byBook.entries()]
+      .map(([projectId, rows]) => ({ projectId, entries: rows.sort((a, b) => time(b.at) - time(a.at) || b.number - a.number) }))
+      .sort((a, b) => time(b.entries[0]!.at) - time(a.entries[0]!.at));
+    out[list] = { count: books.reduce((n, b) => n + b.entries.length, 0), books };
+  }
+  return out;
+}

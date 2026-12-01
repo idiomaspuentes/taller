@@ -1,0 +1,280 @@
+import { ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import type { GtSession } from "../dcs/auth";
+import { keptWork, refreshMyWork } from "../dcs/myWork";
+import { bookLabel } from "../domain/books";
+import { myWork, workIn, type KeptWork, type WorkEntry, type WorkList, type WorkPeriod } from "../domain/myWork";
+import { subtaskName } from "../domain/noticeText";
+import { rememberReturnTo } from "../domain/returnTo";
+import { useUiLanguage } from "../i18n/language";
+import { useT, type MessageKey } from "../i18n/messages";
+import { useColumns } from "./MyTasksBoard";
+import { MyWeekSection } from "./MyWeekSection";
+
+/**
+ * «Mi trabajo» (Abel, 1 December 2026): this week, then what the person did in three lists with their count, by book,
+ * the newest first: «Mías», «En las que participé» and «Grupales». Filtered by dates. Nothing here is to be done, so
+ * nothing is filled: what is still open leads to its card in «Mis tareas». No streaks, points or comparisons.
+ */
+const LISTS: { id: WorkList; title: MessageKey; empty: MessageKey; hint?: MessageKey }[] = [
+  { id: "mine", title: "mw.mine", empty: "mw.emptyMine" },
+  { id: "tookPart", title: "mw.tookPart", empty: "mw.emptyTookPart" },
+  { id: "group", title: "mw.group", empty: "mw.emptyGroup", hint: "mw.groupHint" },
+];
+
+const PERIODS: { kind: WorkPeriod["kind"]; label: MessageKey }[] = [
+  { kind: "all", label: "mw.periodAll" },
+  { kind: "week", label: "mw.periodWeek" },
+  { kind: "month", label: "mw.periodMonth" },
+  { kind: "days", label: "mw.periodDays" },
+];
+
+/** A list shows this many cards, and the rest on request. */
+const SHOWN = 6;
+
+type Props = {
+  session: GtSession;
+  pmOrg: string;
+  /** Opens «Mis tareas» (at the card asked for, see `returnTo.ts`). */
+  onOpenMyTasks: () => void;
+};
+
+export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
+  const t = useT();
+  const language = useUiLanguage();
+  const wide = useColumns();
+  const [kept, setKept] = useState<KeptWork | undefined>(() => keptWork(session, pmOrg));
+  const [state, setState] = useState<"reading" | "ready" | "failed">("reading");
+  const [attempt, setAttempt] = useState(0);
+  const [period, setPeriod] = useState<WorkPeriod>({ kind: "all" });
+  const [open, setOpen] = useState<Set<WorkList>>(() => new Set());
+  const [whole, setWhole] = useState<Set<WorkList>>(() => new Set());
+
+  useEffect(() => {
+    let live = true;
+    setKept(keptWork(session, pmOrg));
+    setState("reading");
+    refreshMyWork(session, pmOrg)
+      .then((work) => {
+        if (!live) return;
+        setKept(work);
+        setState("ready");
+      })
+      .catch(() => live && setState("failed"));
+    return () => {
+      live = false;
+    };
+    // By what the session is, not the object: the app passes a new one on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.host, session.username, session.token, pmOrg, attempt]);
+
+  const work = useMemo(() => (kept ? myWork(workIn(kept.entries, period)) : undefined), [kept, period]);
+  const filtered = period.kind !== "all";
+  const lang = language === "pt" ? "pt" : "es";
+
+  const date = (at: string) => {
+    const d = new Date(at);
+    const sameYear = d.getFullYear() === new Date().getFullYear();
+    return d.toLocaleDateString(language, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
+  };
+
+  /**
+   * The name without its book, which is the title above it, nor its phase, which the task already says (as the cards
+   * of «Mis tareas» do with one team): «Traducir TPL · capítulo 3».
+   */
+  const nameOf = (entry: WorkEntry) => {
+    const body = entry.body.replace(/^- Fase: .*$/m, "");
+    const full = subtaskName({ number: entry.number, title: entry.title, body, milestone: entry.milestone ? { title: entry.milestone } : null, labels: entry.labels.map((name) => ({ name })) }, lang);
+    const book = entry.projectId ? bookLabel(entry.projectId, lang) : "";
+    if (!book || !full.startsWith(book)) return full;
+    const [first = "", ...rest] = full.slice(book.length).replace(/^\s*·?\s*/, "").split(" · ");
+    if (!rest.length) return full;
+    if (!/^\d/.test(first)) return [first, ...rest].join(" · ");
+    return [...rest, first.includes(":") ? first : t("mw.chapter").replace("{n}", first)].join(" · ");
+  };
+
+  /** What the person did, in words, and when when it is theirs. */
+  const lineOf = (entry: WorkEntry) => {
+    if (entry.list === "mine") return entry.closed && entry.closedAt ? t("mw.finished").replace("{date}", date(entry.closedAt)) : "";
+    const role = entry.role;
+    if (!role) return "";
+    const key = `mw.${role}${entry.list === "tookPart" ? "Of" : ""}` as MessageKey;
+    const said = t(key).replace("{who}", entry.owner ?? "");
+    return entry.dated ? `${said} · ${date(entry.at)}` : said;
+  };
+
+  // The arrow stays with the last word when the words wrap.
+  const goOnText = t("mw.goOn");
+  const goOnWords = { head: goOnText.slice(0, goOnText.lastIndexOf(" ") + 1), last: goOnText.slice(goOnText.lastIndexOf(" ") + 1) };
+
+  const goOn = (entry: WorkEntry) => {
+    rememberReturnTo(entry.number);
+    onOpenMyTasks();
+  };
+
+  const renderCard = (entry: WorkEntry) => {
+    const title = <h4 className="task-card__title">{nameOf(entry)}</h4>;
+    const line = lineOf(entry);
+    // Still open and the person's to go on with: it leads to its card in «Mis tareas», where its button is.
+    const goes = !entry.closed && (entry.list === "mine" || entry.roles.includes("seated"));
+    if (goes) {
+      return (
+        <a key={entry.number} className="task-card my-work__card" href="#/mis-tareas" onClick={(e) => (e.preventDefault(), goOn(entry))}>
+          {title}
+          <p className="task-card__meta">{line || t("mw.open")}</p>
+          <span className="my-work__go">
+            {goOnWords.head}
+            <span className="my-work__go-end">
+              {goOnWords.last}
+              <ChevronRight aria-hidden />
+            </span>
+          </span>
+        </a>
+      );
+    }
+    return (
+      <article key={entry.number} className="task-card my-work__card">
+        {title}
+        {line ? <p className="task-card__meta">{line}</p> : null}
+      </article>
+    );
+  };
+
+  const renderList = (id: WorkList) => {
+    const list = work![id];
+    const all = list.books.flatMap((b) => b.entries);
+    const cut = !whole.has(id) && all.length > SHOWN + 1;
+    const shown = new Set((cut ? all.slice(0, SHOWN) : all).map((e) => e.number));
+    return (
+      <div className="my-work__books">
+        {list.books.map((book) => {
+          const entries = book.entries.filter((e) => shown.has(e.number));
+          if (!entries.length) return null;
+          return (
+            <section key={book.projectId || "-"} className="my-work__book">
+              <h3 className="my-work__book-name">{book.projectId ? bookLabel(book.projectId, lang) || book.projectId : ""}</h3>
+              <div className="task-board__cards my-work__cards">{entries.map(renderCard)}</div>
+            </section>
+          );
+        })}
+        {cut ? (
+          <button type="button" className="task-board__rest" onClick={() => setWhole((prev) => new Set(prev).add(id))}>
+            {t("tc.showRest").replace("{n}", String(all.length - SHOWN))}
+          </button>
+        ) : null}
+      </div>
+    );
+  };
+
+  const toggle = (id: WorkList) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  return (
+    <div className="task-home my-work">
+      <h1 className="hub-title">{t("mw.title")}</h1>
+      <MyWeekSection session={session} pmOrg={pmOrg} />
+
+      <div className="my-work__lists">
+        <div className="my-work__period" role="group" aria-label={t("mw.periodLabel")}>
+          <div className="my-work__period-options">
+            {PERIODS.map((p) => (
+              <button
+                key={p.kind}
+                type="button"
+                className="my-work__period-option"
+                aria-pressed={period.kind === p.kind}
+                onClick={() => setPeriod(p.kind === "days" ? { kind: "days", ...(period.kind === "days" ? period : {}) } : ({ kind: p.kind } as WorkPeriod))}
+              >
+                {t(p.label)}
+              </button>
+            ))}
+          </div>
+          {period.kind === "days" ? (
+            <div className="my-work__days">
+              <label className="my-work__day">
+                <span>{t("mw.from")}</span>
+                <input type="date" value={period.from ?? ""} max={period.to || undefined} onChange={(e) => setPeriod({ ...period, from: e.target.value || undefined })} />
+              </label>
+              <label className="my-work__day">
+                <span>{t("mw.to")}</span>
+                <input type="date" value={period.to ?? ""} min={period.from || undefined} onChange={(e) => setPeriod({ ...period, to: e.target.value || undefined })} />
+              </label>
+            </div>
+          ) : null}
+        </div>
+
+        {!work ? (
+          <div className="my-work__state">
+            {state === "failed" ? (
+              <>
+                <p className="task-board__empty">{t("mw.failed")}</p>
+                <button type="button" className="task-board__rest" onClick={() => setAttempt((n) => n + 1)}>
+                  {t("mw.retry")}
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="task-board__empty">{t("mw.loading")}</p>
+                <p className="task-board__empty">{t("mw.firstRead")}</p>
+              </>
+            )}
+          </div>
+        ) : (
+          <>
+            {state === "failed" && kept ? (
+              <p className="my-work__stale">
+                {t("mw.stale").replace("{date}", date(kept.readAt))}{" "}
+                <button type="button" className="my-work__retry" onClick={() => setAttempt((n) => n + 1)}>
+                  {t("mw.retry")}
+                </button>
+              </p>
+            ) : null}
+            <div className={wide ? "task-board task-board--columns" : "task-board"} style={wide ? ({ "--columns": LISTS.length } as CSSProperties) : undefined}>
+              {LISTS.map(({ id, title, empty, hint }) => {
+                const count = work[id].count;
+                const body = count ? renderList(id) : <p className="task-board__empty">{t(filtered ? "mw.emptyPeriod" : empty)}</p>;
+                const hintLine = hint ? <p className="my-work__hint">{t(hint)}</p> : null;
+                if (wide) {
+                  return (
+                    <section key={id} className="task-board__group" data-list={id}>
+                      <h2 className="task-board__head task-board__head--fixed">
+                        <span className="task-board__title">{t(title)}</span>
+                        <span className="task-board__count">{count}</span>
+                      </h2>
+                      {hintLine}
+                      {body}
+                    </section>
+                  );
+                }
+                const isOpen = open.has(id);
+                return (
+                  <section key={id} className="task-board__group" data-list={id}>
+                    <h2 className="my-work__fold">
+                      <button type="button" className="task-board__head" aria-expanded={isOpen} onClick={() => toggle(id)}>
+                        <ChevronRight className="task-board__chevron" data-open={isOpen || undefined} aria-hidden />
+                        <span className="task-board__title">{t(title)}</span>
+                        <span className="task-board__count">{count}</span>
+                      </button>
+                    </h2>
+                    {isOpen ? (
+                      <>
+                        {hintLine}
+                        {body}
+                      </>
+                    ) : null}
+                  </section>
+                );
+              })}
+            </div>
+            <p className="my-work__purpose">{t("mw.purpose")}</p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

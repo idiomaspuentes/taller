@@ -6209,16 +6209,32 @@ html[data-text] .signin__door43 .signin__link {
   font-size: 1rem;
   font-weight: 700;
 }
-/* «Lo que hiciste esta semana» (#78): a line, the seven days, and what was finished by project. */
-.week__summary,
-.week__empty {
-  margin: 0;
-  font-size: 0.9375rem;
-  line-height: 1.45;
+/* «Mi trabajo» (Abel, 1 December 2026): this week, the dates, and three lists of cards by book, as «Mis tareas».
+   Nothing here is to be decided, so nothing is filled. Its secondary words a shade darker than the app's muted grey,
+   for 7:1. The groups 28 px apart, the parts of each 8–12 px. */
+.my-work {
+  --text-muted: var(--gray-700);
+  gap: 28px;
 }
-.week__empty { color: var(--text-muted); }
-.week__summary { margin-bottom: 0.75rem; }
-.week__purpose { margin-top: 0.75rem; }
+.my-work > .hub-title { margin: 0; }
+.week {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 1.125rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+.week__summary,
+.week__note {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.week__note { font-weight: 400; color: var(--text-muted); }
 .week__days {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -6230,48 +6246,103 @@ html[data-text] .signin__door43 .signin__link {
 .week__day {
   display: grid;
   justify-items: center;
-  gap: 0.25rem;
-  padding: 0.4rem 0;
+  gap: 0.125rem;
+  padding: 0.25rem 0;
   border-radius: var(--radius-md);
 }
 .week__day[data-today] { background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
 .week__day-name {
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   color: var(--text-muted);
   text-transform: capitalize;
 }
+.week__day[data-today] .week__day-name { font-weight: 800; color: var(--text); }
 .week__day-count {
-  font-size: 1rem;
-  font-weight: 600;
+  font-size: 1.0625rem;
+  font-weight: 700;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 .week__day[data-done] .week__day-count { color: var(--text); }
-.week__projects {
-  display: grid;
-  gap: 0.5rem;
-  margin-top: 1rem;
+@media (min-width: 1024px) {
+  .week { flex-direction: row; align-items: center; justify-content: space-between; gap: 32px; }
+  .week__days { width: 30rem; flex: none; }
 }
-.week__subtitle {
-  margin: 0;
+.my-work__lists { display: flex; flex-direction: column; gap: 20px; }
+.my-work__period { display: flex; flex-direction: column; gap: 12px; }
+.my-work__period-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.my-work__period-option {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
   font-size: 0.9375rem;
   font-weight: 600;
-}
-.week__project summary {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  font-size: 0.9375rem;
   cursor: pointer;
 }
-.week__project ul {
-  margin: 0 0 0.5rem;
-  padding-left: 1.25rem;
-  font-size: 0.9375rem;
-  line-height: 1.5;
+/* The dates chosen: marked by its edge and weight, not filled (a filled button is for deciding). */
+.my-work__period-option[aria-pressed="true"] {
+  border: 2px solid var(--accent-700);
+  color: var(--accent-700);
+  font-weight: 800;
 }
-html[data-text] .week__summary, html[data-text] .week__empty, html[data-text] .week__subtitle, html[data-text] .week__project summary, html[data-text] .week__project ul { font-size: calc(0.9375rem * var(--ts)); }
-html[data-text] .week__day-name { font-size: calc(0.75rem * var(--ts)); }
-html[data-text] .week__day-count { font-size: calc(1rem * var(--ts)); }
+.my-work__days { display: flex; flex-wrap: wrap; gap: 12px; }
+.my-work__day { display: flex; flex-direction: column; gap: 4px; font-size: 0.9375rem; font-weight: 600; }
+.my-work__day input {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+}
+.my-work__state { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.my-work__stale { margin: 0; font-size: 0.9375rem; line-height: 1.45; color: var(--text-muted); }
+.my-work__retry {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--accent-700);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.my-work .task-board__empty { margin: 0; padding: 0 4px; font-size: 0.9375rem; line-height: 1.45; color: var(--text-muted); }
+.my-work__fold { margin: 0; font: inherit; }
+.my-work__fold > .task-board__head { width: 100%; }
+.my-work__hint { margin: 0; padding: 0 4px; font-size: 0.9375rem; line-height: 1.4; color: var(--text-muted); }
+.my-work__books { display: flex; flex-direction: column; gap: 28px; }
+.my-work__book { display: flex; flex-direction: column; gap: 8px; }
+.my-work__book-name { margin: 0; padding: 0 4px; font-size: 0.9375rem; font-weight: 800; color: var(--text); }
+.my-work__cards { gap: 12px; }
+.my-work__card { gap: 8px; text-decoration: none; color: inherit; }
+a.my-work__card:hover { border-color: var(--border-strong); }
+.my-work__card .task-card__meta { margin: 0; font-size: 0.9375rem; line-height: 1.4; color: var(--text-muted); }
+/* Words and arrow as one line of text: the arrow follows the last word when it wraps (Portuguese, larger letters). */
+.my-work__go {
+  display: block;
+  color: var(--accent-700);
+  font-weight: 700;
+  line-height: 1.4;
+}
+.my-work__go-end { white-space: nowrap; }
+.my-work__go svg { display: inline; width: 1.1em; height: 1.1em; margin-left: 2px; vertical-align: -0.2em; }
+.my-work__purpose { margin: 4px 0 0; text-align: center; font-size: 0.9375rem; line-height: 1.45; color: var(--text-muted); }
+@media (min-width: 1024px) {
+  .my-work .my-work__cards { display: flex; flex-direction: column; }
+}
+html[data-text] .week__summary, html[data-text] .week__note { font-size: calc(1.0625rem * var(--ts)); }
+html[data-text] .week__day-name { font-size: calc(0.8125rem * var(--ts)); }
+html[data-text] .week__day-count { font-size: calc(1.0625rem * var(--ts)); }
+html[data-text] .my-work__period-option, html[data-text] .my-work__day, html[data-text] .my-work__retry, html[data-text] .my-work__stale, html[data-text] .my-work .task-board__empty, html[data-text] .my-work__hint, html[data-text] .my-work__book-name, html[data-text] .my-work__card .task-card__meta, html[data-text] .my-work__purpose { font-size: calc(0.9375rem * var(--ts)); }
+html[data-text] .my-work__go, html[data-text] .my-work__card .task-card__title { font-size: calc(1rem * var(--ts)); }
 .profile__list {
   display: grid;
   gap: 0.6rem;

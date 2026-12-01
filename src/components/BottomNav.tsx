@@ -1,7 +1,7 @@
-import { Bell, FolderKanban, ListChecks, UserRound, Users } from "lucide-react";
+import { Bell, BookCheck, FolderKanban, ListChecks, UserRound, Users } from "lucide-react";
 import { useT, type MessageKey } from "../i18n/messages";
 
-export type BottomNavId = "mis-tareas" | "avisos" | "hoy" | "proyectos" | "perfil";
+export type BottomNavId = "mis-tareas" | "mi-trabajo" | "avisos" | "hoy" | "proyectos" | "perfil";
 
 /** Who the navigation is for: whoever manages, whoever coordinates a team (without managing), or the team. */
 export type NavRole = "manage" | "coordinate" | "team";
@@ -16,8 +16,10 @@ type Props = {
 
 type Item = { id: BottomNavId; label: MessageKey; Icon: typeof Bell };
 
+// «Mi trabajo» right after «Mis tareas»: what is left to do, and what was done (Abel, 1 December 2026).
 const TEAM: Item[] = [
   { id: "mis-tareas", label: "nav.myTasks", Icon: ListChecks },
+  { id: "mi-trabajo", label: "nav.myWork", Icon: BookCheck },
   { id: "avisos", label: "nav.alerts", Icon: Bell },
   { id: "perfil", label: "nav.me", Icon: UserRound },
 ];
@@ -25,6 +27,7 @@ const TEAM: Item[] = [
 const COORDINATION: Item[] = [
   { id: "hoy", label: "nav.teamToday", Icon: Users },
   { id: "mis-tareas", label: "nav.myTasks", Icon: ListChecks },
+  { id: "mi-trabajo", label: "nav.myWork", Icon: BookCheck },
   { id: "avisos", label: "nav.alerts", Icon: Bell },
   { id: "proyectos", label: "nav.projects", Icon: FolderKanban },
 ];
@@ -32,6 +35,7 @@ const COORDINATION: Item[] = [
 /** Whoever coordinates a team: their tasks first, as anybody in the team, and the day of their team beside them. */
 const TEAM_COORDINATION: Item[] = [
   { id: "mis-tareas", label: "nav.myTasks", Icon: ListChecks },
+  { id: "mi-trabajo", label: "nav.myWork", Icon: BookCheck },
   { id: "hoy", label: "nav.teamToday", Icon: Users },
   { id: "avisos", label: "nav.alerts", Icon: Bell },
   { id: "perfil", label: "nav.me", Icon: UserRound },

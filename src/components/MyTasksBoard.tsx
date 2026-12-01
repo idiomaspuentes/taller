@@ -23,7 +23,7 @@ const SECTION_SHOWN = 3;
 const COLUMNS = "(min-width: 1280px)";
 
 /** Whether the screen is wide enough for the groups side by side. */
-function useColumns(): boolean {
+export function useColumns(): boolean {
   const [wide, setWide] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(COLUMNS).matches);
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;

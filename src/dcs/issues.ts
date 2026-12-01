@@ -208,6 +208,14 @@ function searchPmIssues(session: GtSession, org: string, opts: PmSearch): Promis
 }
 
 async function searchPmIssuesNow(session: GtSession, org: string, opts: PmSearch): Promise<DcsIssue[]> {
+  return (await readPmIssues(session, org, opts)).issues;
+}
+
+/**
+ * The search itself, and whether it reached the end: `whole` is false when its last page came back full, so there may
+ * be more than was read. Counted on what Door43 answered, before what is not of the space is set aside.
+ */
+async function readPmIssues(session: GtSession, org: string, opts: PmSearch): Promise<{ issues: DcsIssue[]; whole: boolean }> {
   const config = dcsConfig(session.host);
   const namespaceId = opts.namespaceId ?? DEFAULT_PM_NAMESPACE;
   // `maxPages` counts pages of 50, as it always did; with bigger pages, fewer of them reach as far.
@@ -231,10 +239,13 @@ async function searchPmIssuesNow(session: GtSession, org: string, opts: PmSearch
     // Four pages of 500 at once after the first would mostly come back empty: a book rarely passes 1.500.
     { limit: size, maxPages, window: size > SAFE_PAGE ? 2 : 4 },
   );
-  return issuesOfMilestones(
-    issues.filter((issue) => isPmNamespacedIssue(issue, namespaceId) && isGatewayTasksRepo(issue) && issueInScope(issue)),
-    opts.milestones,
-  );
+  return {
+    issues: issuesOfMilestones(
+      issues.filter((issue) => isPmNamespacedIssue(issue, namespaceId) && isGatewayTasksRepo(issue) && issueInScope(issue)),
+      opts.milestones,
+    ),
+    whole: issues.length < maxPages * size,
+  };
 }
 
 /**
@@ -1631,6 +1642,16 @@ export async function listWorkSince(session: GtSession, org: string, since: Date
   // A new plan touches every subtarea of a book: a week can bring more than a few hundred, and a count cut short would
   // say less than what was done. Two thousand reach every week the team has had.
   return searchPmIssues(session, org, { state: "all", since: since.toISOString(), maxPages: 40, namespaceId: pmConfig.namespaceId });
+}
+
+/**
+ * Every subtarea of the space, open and closed, or only those that changed since a moment: «Mi trabajo» reads them
+ * all the first time and then only what changed (`myWork.ts`). The whole space can be thousands (2.771 in es-419_gl
+ * on 1 December 2026), so the whole of it is read.
+ */
+export async function listSpaceWork(session: GtSession, org: string, since?: Date): Promise<{ issues: DcsIssue[]; whole: boolean }> {
+  const pmConfig = await loadPmConfig(session, org);
+  return readPmIssues(session, org, { state: "all", ...(since ? { since: since.toISOString() } : {}), maxPages: WHOLE_PROJECT_PAGES, namespaceId: pmConfig.namespaceId });
 }
 
 /** Closed within the last `days` days, newest first. */
