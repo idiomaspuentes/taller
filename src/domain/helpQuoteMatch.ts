@@ -7,9 +7,19 @@ import type { AlignmentGroup, AlignmentMap } from "@usfm-tools/types";
 import type { OriginalToken } from "./quoteFromSelection";
 
 export function normalizeHelpsText(s: string): string {
+  return cleanHelpsText(s.normalize("NFD").replace(/[\u0591-\u05AF\u05BD]/g, ""));
+}
+
+/**
+ * A word as `normalizeHelpsText` leaves it, but with its accents: the form an alignment counts occurrences over.
+ * \u00AB\u05DC\u05B0\u2060\u05E4\u05B8\u05E0\u05B8\u0591\u05D9\u2060\u05D5\u00BB and \u00AB\u05DC\u05B0\u2060\u05E4\u05B8\u05E0\u05B8\u05BD\u05D9\u2060\u05D5\u00BB of Nehemiah 2:1 are each the first of theirs.
+ */
+function exactHelpsText(s: string): string {
+  return cleanHelpsText(s.normalize("NFD"));
+}
+
+function cleanHelpsText(s: string): string {
   return s
-    .normalize("NFD")
-    .replace(/[\u0591-\u05AF\u05BD]/g, "")
     .replace(/\u05BE/g, " ")
     .replace(/\u200B|\u200C|\u200D|\u2060|\uFEFF/g, "")
     .normalize("NFC")
@@ -105,13 +115,13 @@ export function matchHelpQuoteToTokenIndices(
   return [...allTokenIdx].sort((a, b) => a - b);
 }
 
-type FlatSource = { gIdx: number; contentNorm: string; occurrence: number };
+type FlatSource = { gIdx: number; contentNorm: string; contentExact: string; occurrence: number };
 
 function flattenSources(groups: AlignmentGroup[]): FlatSource[] {
   const out: FlatSource[] = [];
   for (let gIdx = 0; gIdx < groups.length; gIdx++) {
     for (const w of groups[gIdx]!.sources) {
-      out.push({ gIdx, contentNorm: normalizeHelpsText(w.content), occurrence: w.occurrence });
+      out.push({ gIdx, contentNorm: normalizeHelpsText(w.content), contentExact: exactHelpsText(w.content), occurrence: w.occurrence });
     }
   }
   return out;
@@ -133,7 +143,7 @@ export function buildGatewayTokenOccurrences(tokens: string[]): Array<{ norm: st
 }
 
 function matchPhraseSubsequenceFrom(
-  flat: FlatSource[],
+  flat: string[],
   partWords: string[],
   startFlatIdx: number,
 ): number[] | null {
@@ -142,7 +152,7 @@ function matchPhraseSubsequenceFrom(
   const matchedIdx: number[] = [];
   for (let pw = 0; pw < partWords.length; pw++) {
     const want = partWords[pw]!;
-    while (fp < flat.length && flat[fp]!.contentNorm !== want) fp += 1;
+    while (fp < flat.length && flat[fp] !== want) fp += 1;
     if (fp >= flat.length) return null;
     matchedIdx.push(fp);
     fp += 1;
@@ -155,7 +165,7 @@ function matchPhraseSubsequenceFrom(
  * every position before a match finds that same match: counted each time, the second occurrence of a quote was the
  * first one again, and a help about the second «de Dios» of a verse was marked on the first.
  */
-function enumerateSubsequenceMatches(flat: FlatSource[], partWords: string[], minFlatIdx: number): number[][] {
+function enumerateSubsequenceMatches(flat: string[], partWords: string[], minFlatIdx: number): number[][] {
   const hits: number[][] = [];
   const seen = new Set<string>();
   const lo = Math.max(0, minFlatIdx);
@@ -169,20 +179,20 @@ function enumerateSubsequenceMatches(flat: FlatSource[], partWords: string[], mi
 }
 
 function matchPhraseMultisetFromStart(
-  flat: FlatSource[],
+  flat: string[],
   partWords: string[],
   startFlatIdx: number,
 ): number[] | null {
   if (partWords.length === 0) return [];
   const need = new Map<string, number>();
   for (const w of partWords) need.set(w, (need.get(w) ?? 0) + 1);
-  const first = flat[startFlatIdx]!.contentNorm;
+  const first = flat[startFlatIdx]!;
   if ((need.get(first) ?? 0) === 0) return null;
   need.set(first, need.get(first)! - 1);
   const matchedIdx: number[] = [startFlatIdx];
   let remaining = partWords.length - 1;
   for (let i = startFlatIdx + 1; i < flat.length && remaining > 0; i++) {
-    const w = flat[i]!.contentNorm;
+    const w = flat[i]!;
     const left = need.get(w) ?? 0;
     if (left > 0) {
       need.set(w, left - 1);
@@ -193,7 +203,7 @@ function matchPhraseMultisetFromStart(
   return remaining > 0 ? null : matchedIdx;
 }
 
-function enumerateMultisetMatches(flat: FlatSource[], partWords: string[], minFlatIdx: number): number[][] {
+function enumerateMultisetMatches(flat: string[], partWords: string[], minFlatIdx: number): number[][] {
   const hits: number[][] = [];
   const lo = Math.max(0, minFlatIdx);
   for (let s = lo; s < flat.length; s++) {
@@ -223,43 +233,58 @@ export function matchHelpEntryToTokenIndicesByAlignment(
 ): number[] {
   const raw = (quote ?? "").trim();
   if (!raw || tokens.length === 0 || !verseHasAlignmentTargets(groups)) return [];
+  // Each word of a part of the quote with its accents, and bare: «לְ⁠פָנָ֑י⁠ו» and «לְ⁠פָנָֽי⁠ו» are one bare word.
   const rawParts = raw
     .split("&")
-    .map((p) => normalizeHelpsText(p))
-    .filter(Boolean);
+    .map((p) =>
+      exactHelpsText(p)
+        .split(/\s+/)
+        .map((word) => ({ exact: exactHelpsText(word), bare: normalizeHelpsText(word) }))
+        .filter((word) => word.bare),
+    )
+    .filter((part) => part.length);
   if (rawParts.length === 0) return [];
   const flat = flattenSources(groups);
-  const aligned = new Set(flat.map((source) => source.contentNorm));
+  const bareWords = flat.map((source) => source.contentNorm);
+  const exactWords = flat.map((source) => source.contentExact);
+  const aligned = new Set(bareWords);
+  const alignedExact = new Set(exactWords);
   const meta = buildGatewayTokenOccurrences(tokens);
   const multiSegment = rawParts.length > 1;
   let minFlat = 0;
   const tokenIdx = new Set<number>();
   for (let pi = 0; pi < rawParts.length; pi++) {
-    const quoted = rawParts[pi]!
-      .split(/\s+/)
-      .map((w) => normalizeHelpsText(w))
-      .filter(Boolean);
-    if (quoted.length === 0) return [];
     // A word of the quote the text has no word for (an article it does not say, a pronoun inside its verb) marks
     // nothing, and does not hide what the rest of the quote points at. All of them were asked for: in Jude 1:3 the
     // literal text has nothing tied to «τῆς», and the two notes and the key term about «τῆς … σωτηρίας» had no
     // place in it at all, so «salvación» read as a word with no help.
-    const partWords = quoted.filter((word) => aligned.has(word));
-    if (partWords.length === 0) continue;
+    const quoted = rawParts[pi]!.filter((word) => aligned.has(word.bare));
+    if (quoted.length === 0) continue;
     const occ = pi === 0 ? Math.max(1, occurrence || 1) : 1;
-    const ordered = enumerateSubsequenceMatches(flat, partWords, multiSegment ? 0 : minFlat);
-    const hits = ordered.length > 0 ? ordered : enumerateMultisetMatches(flat, partWords, multiSegment ? 0 : minFlat);
+    const from = multiSegment ? 0 : minFlat;
+    const find = (flatWords: string[], partWords: string[]) => {
+      const ordered = enumerateSubsequenceMatches(flatWords, partWords, from);
+      return ordered.length > 0 ? ordered : enumerateMultisetMatches(flatWords, partWords, from);
+    };
+    // The quote's occurrence is counted over the exact form, as the alignment's is: the n-th time the verse says
+    // those words with those accents. A quote with any word not written as the verse writes it is looked for bare,
+    // its occurrence counted bare; one written as the verse writes it that asks for a time the verse does not say it
+    // marks nothing, rather than the other word.
+    const hits = quoted.every((word) => alignedExact.has(word.exact)) ? find(exactWords, quoted.map((word) => word.exact)) : find(bareWords, quoted.map((word) => word.bare));
     if (hits.length < occ) return [];
     const matchedFlatIdxs = hits[occ - 1]!;
     if (!multiSegment) minFlat = Math.max(...matchedFlatIdxs) + 1;
+    // The words found are told apart by their exact form and its occurrence, which is how the alignment names a word
+    // of the original. By the bare form, both «לְ⁠פָנָ֑י⁠ו» and «לְ⁠פָנָֽי⁠ו» of Nehemiah 2:1 were «the first», and a
+    // note about one marked the words of both. A word aligned in two places (the «וְ⁠לֹא» of «and … not») keeps both.
     const primaryKeys = new Set<string>();
     for (const k of matchedFlatIdxs) {
       const f = flat[k]!;
-      primaryKeys.add(`${f.contentNorm}\x00${f.occurrence}`);
+      primaryKeys.add(`${f.contentExact}\x00${f.occurrence}`);
     }
     const touchedGroups = new Set<number>();
     for (const f of flat) {
-      if (primaryKeys.has(`${f.contentNorm}\x00${f.occurrence}`)) touchedGroups.add(f.gIdx);
+      if (primaryKeys.has(`${f.contentExact}\x00${f.occurrence}`)) touchedGroups.add(f.gIdx);
     }
     for (const gIdx of touchedGroups) {
       for (const t of groups[gIdx]!.targets) {
@@ -350,17 +375,31 @@ export type AlignedVerse = { tokens: string[]; groups?: AlignmentGroup[] };
 export function tokensSayingTheSame(opts: { from: AlignedVerse; indices: number[]; to: AlignedVerse }): number[] {
   const wanted = new Set(opts.indices);
   if (!wanted.size || !opts.from.groups?.length || !opts.to.groups?.length) return [];
-  const original = (source: { content: string; occurrence: number }) => `${normalizeHelpsText(source.content)}\x00${source.occurrence}`;
+  // A word of the original is named by its exact form and which time the verse says that form: «לְ⁠פָנָ֑י⁠ו» and
+  // «לְ⁠פָנָֽי⁠ו» of Nehemiah 2:1 are each the first of theirs, and bare they were one word, so the second «face»
+  // brought what the other text says for both. A word the other text has aligned without its accents is taken bare
+  // (its occurrence then may not be the one meant: without the original, two forms cannot be told apart).
+  const exact = (source: { content: string; occurrence: number }) => `${exactHelpsText(source.content)}\x00${source.occurrence}`;
+  const bare = (source: { content: string; occurrence: number }) => `${normalizeHelpsText(source.content)}\x00${source.occurrence}`;
+  const unaccented = (source: { content: string }) => exactHelpsText(source.content) === normalizeHelpsText(source.content);
   const fromMeta = buildGatewayTokenOccurrences(opts.from.tokens);
-  const said = new Set<string>();
+  const saidExact = new Set<string>();
   for (const group of opts.from.groups) {
-    if (group.targets.some((target) => wanted.has(mapTargetToTokenIndex(fromMeta, target)))) group.sources.forEach((source) => said.add(original(source)));
+    if (group.targets.some((target) => wanted.has(mapTargetToTokenIndex(fromMeta, target)))) group.sources.forEach((source) => saidExact.add(exact(source)));
   }
-  if (!said.size) return [];
+  if (!saidExact.size) return [];
+  // Bare only for a word the other text does not have with its accents: one it has is found exactly, and does not
+  // also take an unaccented word of the verse with the same letters.
+  const inTo = new Set(opts.to.groups.flatMap((group) => group.sources.map(exact)));
+  const saidBare = new Set<string>();
+  for (const group of opts.from.groups) {
+    for (const source of group.sources) if (saidExact.has(exact(source)) && !inTo.has(exact(source))) saidBare.add(bare(source));
+  }
+  const isSaid = (source: { content: string; occurrence: number }) => saidExact.has(exact(source)) || (unaccented(source) && saidBare.has(bare(source)));
   const toMeta = buildGatewayTokenOccurrences(opts.to.tokens);
   const out = new Set<number>();
   for (const group of opts.to.groups) {
-    if (!group.sources.some((source) => said.has(original(source)))) continue;
+    if (!group.sources.some(isSaid)) continue;
     for (const target of group.targets) {
       const index = mapTargetToTokenIndex(toMeta, target);
       if (index >= 0) out.add(index);
