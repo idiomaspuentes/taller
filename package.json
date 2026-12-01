@@ -161,6 +161,7 @@
     "verify:tc-import": "tsx --tsconfig tsconfig.scripts.json scripts/verify-tc-import.mts",
     "verify:redo-after-correction": "tsx --tsconfig tsconfig.scripts.json scripts/verify-redo-after-correction.mts",
     "verify:study-foot": "tsx --tsconfig tsconfig.scripts.json scripts/verify-study-foot.mts",
+    "verify:passage-helps": "tsx --tsconfig tsconfig.scripts.json scripts/verify-passage-helps.mts",
     "verify:user-error": "tsx --tsconfig tsconfig.scripts.json scripts/verify-user-error.mts",
     "verify:quote-selection": "tsx --tsconfig tsconfig.scripts.json scripts/verify-quote-selection.mts",
     "verify:second-process": "tsx --tsconfig tsconfig.scripts.json scripts/verify-second-process.mts",
