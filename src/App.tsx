@@ -1726,7 +1726,7 @@ export function App() {
 
         {route.name === "mi-trabajo" && session ? (
           pmOrg ? (
-            <MyWorkView session={session} pmOrg={pmOrg} onOpenMyTasks={() => navigate({ name: "mis-tareas" })} />
+            <MyWorkView session={session} pmOrg={pmOrg} lang={lang} contentOrg={contentOrg} cursor={activity.cursor} onOpenMyTasks={() => navigate({ name: "mis-tareas" })} onOpenThread={(issue) => navigate({ name: "conversacion", issue })} />
           ) : (
             // Without a space there is no work to read: said, rather than a blank page.
             <div className="task-home my-work">

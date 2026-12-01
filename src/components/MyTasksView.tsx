@@ -16,8 +16,8 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { touchingCards, MyTasksBoard, type CardHandlers } from "./MyTasksBoard";
 import { StageWindow } from "./StageWindow";
 import { cardWords, deliveredNotice } from "./cardWords";
-import { keepCardButtons } from "../domain/cardButtons";
-import { isUrlSolver as isOutsideTool, toolFinishesItsStep } from "../domain/solvers";
+import { cardOpensOutside, cardTool } from "../domain/cardTool";
+import { toolFinishesItsStep } from "../domain/solvers";
 import { hadWorkKey, useHadWork } from "../hadWork";
 import { useT } from "../i18n/messages";
 import { useUiLanguage } from "../i18n/language";
@@ -259,8 +259,6 @@ export function MyTasksView({
   const shownOnce = useRef(false);
   /** The last list read and when it was asked for: the next reading asks only for what changed since. */
   const lastRead = useRef<{ at: string; projects: MyTasksProjectBucket[] } | null>(null);
-  /** Whose list is on screen (server, person, organization), once read now: what is written of it goes under them. */
-  const readFor = useRef("");
   /** `whole`: everything read again («Actualizar» by hand), not only what changed. */
   const reload = useCallback(async (opts: { whole?: boolean } = {}) => {
     const mine = ++reading.current;
@@ -314,7 +312,6 @@ export function MyTasksView({
       setReadAt(startedAt);
       setStale(false);
       lastRead.current = { at, projects: nextProjects };
-      readFor.current = [session.host, session.username.toLowerCase(), pmOrg].join("|");
       void keepTasks(keptKey, { at, projects: nextProjects, catalog, conflicted, closed });
     } catch (err) {
       if (mine === reading.current) setError(explainError(err));
@@ -888,28 +885,6 @@ export function MyTasksView({
   staleNow.current = stale;
   /** What the button of a card does, for what is asked on arrival (`returnTo`, «Mi trabajo»). Set where it is built. */
   const pressNow = useRef<((card: BoardCard) => void) | null>(null);
-  /** Whether a card's tool is outside Taller, as its button says it («se abre aparte»). Set where it is built. */
-  const externalNow = useRef<((card: BoardCard) => boolean) | null>(null);
-  // What each card's button says, for «Mi trabajo» to say the same of a task still open (`cardButtons.ts`). Of the
-  // list read now, not the one kept in the device; only buttons that open the task.
-  useEffect(() => {
-    if (mode !== "lista" || !loaded || busy || stale || error) return;
-    // Only of the list read for this person and organization: on changing them, the board of the one before is still
-    // on screen for a moment, and its numbers mean other tasks here.
-    if (readFor.current !== [session.host, session.username.toLowerCase(), pmOrg].join("|")) return;
-    const now = new Date();
-    const buttons: Record<string, string> = {};
-    for (const group of GROUP_ORDER) {
-      if (group === "done") continue;
-      for (const card of taskBoard[group]) {
-        if (!opensTheTask(card.action)) continue;
-        const button = cardWords(card, { t, language, externalTool: externalNow.current?.(card) ?? false, now, nameOf }).button;
-        if (button) buttons[card.issue.number] = button;
-      }
-    }
-    keepCardButtons({ host: session.host, username: session.username, pmOrg, language }, buttons);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, loaded, busy, stale, error, taskBoard, language, nameOf, session.host, session.username, pmOrg]);
 
   // The daily reminder learns what waits here, once the list is the one read now (not the one kept on the device):
   // what is the person's to do, and what is free for their team.
@@ -979,11 +954,7 @@ export function MyTasksView({
   }, [mode, loaded, busy]);
 
   if (mode === "lista") {
-    const toolOf = (card: BoardCard) => {
-      const step = card.action.kind === "begin" || card.action.kind === "continue" ? card.action.step : undefined;
-      const id = step?.solverAppId ?? card.task?.solverAppId;
-      return id ? findSolverApp(solversCatalog, id) : card.bucket ? resolveSolverForIssue(solversCatalog, card.bucket.board, card.issue) : undefined;
-    };
+    const toolOf = (card: BoardCard) => cardTool(card, solversCatalog);
     /** Opens what the card's button says: its tool, its conversation, or the step it asks to join or approve. */
     const openCard = (card: BoardCard) => {
       const board = card.bucket?.board;
@@ -1027,10 +998,7 @@ export function MyTasksView({
       return step;
     };
     const handlers: CardHandlers = {
-      isExternal: (card) => {
-        const app = toolOf(card);
-        return Boolean(app && (app.openMode === "external" || isOutsideTool(app)));
-      },
+      isExternal: (card) => cardOpensOutside(card, solversCatalog),
       finishesInTool: (card, step) => toolFinishesItsStep(findSolverApp(solversCatalog, step.solverAppId ?? card.task?.solverAppId)),
       onPrimary: (card) => {
         // The first time a step of a task is opened here, what it is about comes first.
@@ -1081,7 +1049,6 @@ export function MyTasksView({
     // below holds back does nothing, and says nothing either.
     const cardHandlers = onTaskTouched ? touchingCards(handlers, onTaskTouched) : handlers;
     pressNow.current = cardHandlers.onPrimary;
-    externalNow.current = handlers.isExternal;
     const shownHandlers: CardHandlers = stale
       ? {
           ...cardHandlers,

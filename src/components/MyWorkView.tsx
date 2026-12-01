@@ -5,7 +5,8 @@ import { keptWork, refreshMyWork } from "../dcs/myWork";
 import { bookLabel } from "../domain/books";
 import { myWork, workIn, workTotals, type KeptWork, type WorkEntry, type WorkRow, type WorkTotals, type WorkList, type WorkPeriod } from "../domain/myWork";
 import { subtaskName } from "../domain/noticeText";
-import { keptCardButtons } from "../domain/cardButtons";
+import type { ReadCursorDoc } from "../domain/readCursor";
+import { useWorkCards } from "./useWorkCards";
 import { markThen, rememberReturnTo } from "../domain/returnTo";
 import { useUiLanguage } from "../i18n/language";
 import { useT, type MessageKey } from "../i18n/messages";
@@ -68,11 +69,17 @@ const SHOWN = 6;
 type Props = {
   session: GtSession;
   pmOrg: string;
+  /** The space's language and content organization, to read the cards of «Mis tareas» as that screen does. */
+  lang: string;
+  contentOrg: string;
+  cursor: ReadCursorDoc;
   /** Opens «Mis tareas» (at the card asked for, see `returnTo.ts`). */
   onOpenMyTasks: () => void;
+  /** Opens the conversation of a task. */
+  onOpenThread: (issue: number) => void;
 };
 
-export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
+export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor, onOpenMyTasks, onOpenThread }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const wide = useColumns();
@@ -142,17 +149,10 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
     return entry.dated ? `${said} · ${date(entry.at)}` : said;
   };
 
-  // What the card's button says in «Mis tareas» («Seguir revisando el borrador de Bea»), kept there when its list was
-  // read (`cardButtons.ts`); «Entrar a la tarea» when it has not been read in this device yet. Read again whenever
-  // the work is, so it follows «Mis tareas».
-  const buttons = useMemo(
-    () => keptCardButtons({ host: session.host, username: session.username, pmOrg, language }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [kept, session.host, session.username, pmOrg, language],
-  );
+  // Each task still open as its card in «Mis tareas» says it: the same reading and rules (`useWorkCards`).
+  const workCards = useWorkCards({ session, pmOrg, lang: spaceLang, contentOrg, cursor });
   /** The words of the way in, the arrow kept with the last word when they wrap. */
-  const goOnWords = (entry: WorkEntry) => {
-    const text = buttons[entry.number] ?? t("mw.goOn");
+  const split = (text: string) => {
     const cut = text.lastIndexOf(" ") + 1;
     return { head: text.slice(0, cut), last: text.slice(cut) };
   };
@@ -167,9 +167,18 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
 
   const renderCard = (entry: WorkEntry) => {
     const line = lineOf(entry);
-    // Still open and the person's to do (theirs, or a step they sit in): it can be entered from here.
-    const enters = !entry.closed && (entry.list === "mine" || entry.roles.includes("seated"));
-    const go = enters ? goOnWords(entry) : undefined;
+    // Still open: its card in «Mis tareas» says how it stands for the person, and its button, when it opens the task,
+    // is the way in from here with the same words. Nothing while the cards are read: a button that changes words a
+    // moment later is worse than one that comes.
+    const card = entry.closed ? undefined : workCards?.get(entry.number);
+    const go = card?.button ? split(card.button) : undefined;
+    // Nothing of the person's to open now (Abel, 1 December): what its card says of it, or that nothing is theirs for
+    // now when «Mis tareas» has no card of it, and its conversation, where what happens with it is said.
+    const waits = !entry.closed && workCards !== undefined && !go;
+    // Its card's line, or that nothing is the person's now; nothing said when the cards could not be read, where the
+    // conversation is still offered.
+    const where = waits && workCards ? (card?.line || t("mw.nothingNow")) : "";
+    const talk = split(t("mw.openThread"));
     return (
       <article key={entry.number} className="task-card my-work__card" data-done={entry.closed || undefined}>
         <h4 className="task-card__title">{nameOf(entry)}</h4>
@@ -178,6 +187,16 @@ export function MyWorkView({ session, pmOrg, onOpenMyTasks }: Props) {
           {stateOf(entry)}
         </p>
         {line ? <p className="task-card__meta">{line}</p> : null}
+        {where ? <p className="task-card__meta my-work__where">{where}</p> : null}
+        {waits ? (
+          <button type="button" className="task-card__go my-work__go" onClick={() => onOpenThread(entry.number)}>
+            {talk.head}
+            <span className="my-work__go-end">
+              {talk.last}
+              <ChevronRight aria-hidden />
+            </span>
+          </button>
+        ) : null}
         {go ? (
           <button type="button" className="task-card__go my-work__go" onClick={() => goOn(entry)}>
             {go.head}
