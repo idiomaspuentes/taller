@@ -87,7 +87,7 @@ export function keywordMarked(verse: VerseStudy, row: PlacedHelp): number[] {
   const named = row.at.filter((index) => {
     const word = bare(verse.words[index]?.text ?? "");
     // The same word, or one of its forms («afraid», «fears»); a short term only as itself, so «sin» is not «single».
-    return word.length > 2 && terms.some((term) => word === term || (term.length > 4 && word.startsWith(stem(term))) || (word.length > 4 && term.startsWith(stem(word))));
+    return word.length > 2 && terms.some((term) => word === term || word === `${term}s` || word === `${term}es` || (term.length > 4 && word.startsWith(stem(term))) || (word.length > 4 && term.startsWith(stem(word))));
   });
   if (named.length) return named;
   const plain = row.at.filter((index) => !LITTLE.has(bare(verse.words[index]?.text ?? "")));

@@ -117,6 +117,8 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
   const loads = useRef(0);
 
   const load = useCallback(async () => {
+    // Each load, even one that stops early, makes what an earlier one still brings no longer wanted.
+    const asked = ++loads.current;
     const decoded = decodeSolverLaunchContext(ctxEncoded);
     if (!decoded) {
       setError(tNow("se.badContext"));
@@ -140,7 +142,6 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
     setBusy(true);
     setError("");
     // Only the passage still in hand takes them: a passage opened after this one is not given these.
-    const asked = ++loads.current;
     const take = <T,>(set: (rows: T[]) => void) => (rows: T[]) => asked === loads.current && set(rows);
     void loadEnglishQuestionsForRange(sess, decoded, refRange).then((loaded) => take(setQuestions)(loaded.items), () => take(setQuestions)([]));
     void loadEnglishWordsForRange(sess, decoded, refRange).then((loaded) => take(setKeywords)(loaded.items), () => take(setKeywords)([]));

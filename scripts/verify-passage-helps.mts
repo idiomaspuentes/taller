@@ -77,6 +77,8 @@ test("solo las palabras clave llevan marca, y se encuentran por la alineación",
   const single: StudySource = { short: "ULT", verses: { 1: "A single sin" }, alignments: { "NEH 2:1": [group(["חַטָּאת"], ["single", "sin"])] } };
   const short = studyVerse({ source: single, book: "NEH", chapter: 2, verse: 1, notes: [], keywords: [{ id: "kw4", title: "sin", body: "", quote: "חַטָּאת", occurrence: 1, verse: 1 }], questions: [] });
   assert.deepEqual([...keywordIndices(short)], [2], "solo «sin»");
+  const plural = studyVerse({ ...{ book: "NEH", chapter: 2, verse: 1, notes: [], questions: [] }, source: { short: "ULT", verses: { 1: "A single sins" }, alignments: { "NEH 2:1": [group(["חַטָּאת"], ["single", "sins"])] } }, keywords: [{ id: "kw4", title: "sin", body: "", quote: "חַטָּאת", occurrence: 1, verse: 1 }] });
+  assert.deepEqual([...keywordIndices(plural)], [2], "«sins» es «sin»");
 });
 
 test("en el simple, las mismas notas caen sobre sus palabras; lo que añade se muestra sin llaves", () => {
