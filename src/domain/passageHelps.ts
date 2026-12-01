@@ -103,11 +103,16 @@ function groupsOf(source: StudySource, book: string, chapter: number, verse: num
   return alignmentGroupsForVerse(source.alignments, book, chapter, verse) ?? [];
 }
 
-/** The words of the original a word of the text is tied to, as the original writes them; empty when not aligned. */
-export function originalOfWord(p: { source: StudySource; book: string; chapter: number; verse: number; index: number }): string {
+/** The alignment group a word of the text belongs to: the word(s) of the original under it; none when not aligned. */
+export function groupOfWordAt(p: { source: StudySource; book: string; chapter: number; verse: number; index: number }): AlignmentGroup | undefined {
   const text = p.source.verses[p.verse] ?? "";
   const meta = buildGatewayTokenOccurrences(tokenizeVersePlainText(text));
-  const group = groupsOf(p.source, p.book, p.chapter, p.verse).find((row) => row.targets.some((target) => mapTargetToTokenIndex(meta, target) === p.index));
+  return groupsOf(p.source, p.book, p.chapter, p.verse).find((row) => row.targets.some((target) => mapTargetToTokenIndex(meta, target) === p.index));
+}
+
+/** The words of the original a word of the text is tied to, as the original writes them; empty when not aligned. */
+export function originalOfWord(p: { source: StudySource; book: string; chapter: number; verse: number; index: number }): string {
+  const group = groupOfWordAt(p);
   return group ? group.sources.map((source) => source.content).join(" ") : "";
 }
 

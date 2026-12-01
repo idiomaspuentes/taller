@@ -11,6 +11,10 @@ import { boxTextWithProposal, usfmFromBoxes, verseBoxText } from "../domain/vers
 import { ProposalUse } from "./ProposalUse";
 import { studyNotesProps } from "./StudyNotesDrawer";
 import { StudyNotesPanel } from "./StudyNotesPanel";
+import { EditorReading, LooseComments } from "./EditorReading";
+import { glossaryRead, useGlossaryEntries } from "../useGlossary";
+import { notesToStudy } from "../domain/studyFoot";
+import { groupOfWordAt, keywordIndices, notesAtWord, studyVerse, type StudySource } from "../domain/passageHelps";
 import { completeStepFromTool, stepIsDone } from "../dcs/roundClose";
 import { useStepWork } from "../dcs/stepWork";
 import { goOnAfterStep } from "../dcs/nextStep";
@@ -87,25 +91,16 @@ import { chapterShape, expectedLines, lineShapes, shownLines, typedOffset } from
 import { lineOfOffset } from "../domain/verseLines";
 import { VerseLines, lineFieldId } from "./VerseLines";
 import { VerseShown, type ShownPlace } from "./VerseShown";
-import { extractDraftVerses, parseSourceUsfm, type VerseTextMap } from "../domain/usfmAst";
+import { extractDraftVerses, parseSourceUsfm, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
 import {
   englishScriptureKindRef,
   loadEnglishQuestionsForRange,
   loadEnglishScriptureChapterUsfm,
   loadEnglishWordsForRange,
   loadNotesForRange,
-  looksLikeMarkdown,
   type EnglishScriptureRef,
   type ReferenceHelpRow,
 } from "../domain/referenceResources";
-import {
-  alignedGatewayQuoteForHelpQuote,
-  compareHelpQuoteScriptureOrder,
-  helpQuoteMatchesWord,
-  helpQuoteScriptureOrderKey,
-  isOriginalLanguageScript,
-  tokenIndicesForHelpQuote,
-} from "../domain/helpQuoteMatch";
 import type { AlignmentMap } from "@usfm-tools/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -118,10 +113,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Check,
-  ChevronDown,
   ChevronLeft,
   ExternalLink,
   Info,
@@ -131,9 +124,7 @@ import {
   Save,
   Unlink2,
 } from "lucide-react";
-import { HelpMarkdownView } from "./HelpMarkdownView";
-import { UsfmReferencePane, type QuoteHighlight } from "./UsfmReferencePane";
-import { cn } from "@/lib/utils";
+import { UsfmReferencePane } from "./UsfmReferencePane";
 
 type ScripturePane = {
   usfm: string;
@@ -211,7 +202,6 @@ function keptInLines(kept: VerseDraft[], remote: VerseDraft[], marked: Record<nu
   });
 }
 /** The helps beside the draft. The source texts are no longer a tab: they stay on screen above the helps. */
-type ResourceTab = "notas" | "preguntas" | "apuntes" | "revision";
 /** Which source text is shown above the helps. */
 type MobilePanel = "editor" | "recursos";
 function bootBranchHint(err: unknown, fallback: string): string {
@@ -278,93 +268,7 @@ function RecreatePlanDetails({ plan }: { plan: RecreateBookWorkspacePlan }) {
   );
 }
 
-type WordClickInfo = {
-  verse: number;
-  wordIndex: number;
-  word: string;
-  gatewayTokenIndex?: number;
-};
-type WordFilter = WordClickInfo & { source: "ult" | "ust" };
 
-function helpKindKey(kind: ReferenceHelpRow["kind"]): "se.kindNote" | "se.kindWord" | "se.kindQuestion" {
-  if (kind === "nota") return "se.kindNote";
-  if (kind === "palabra") return "se.kindWord";
-  return "se.kindQuestion";
-}
-
-function helpKindRank(kind: ReferenceHelpRow["kind"]): number {
-  if (kind === "nota") return 0;
-  if (kind === "palabra") return 1;
-  return 2;
-}
-
-function helpChapter(item: ReferenceHelpRow, range: RefRange | null): number {
-  if (item.chapter != null) return item.chapter;
-  const match = /^(\d+)\s*:/.exec(item.ref.trim());
-  if (match) return Number(match[1]);
-  return range?.chapter ?? 0;
-}
-
-function firstGatewayTokenIndex(
-  item: ReferenceHelpRow,
-  ult: ScripturePane,
-  ust: ScripturePane,
-  range: RefRange | null,
-): number | null {
-  if (!item.quote?.trim() || !range) return null;
-  if (paneHasText(ult)) {
-    const idxs = gatewayMatchForHelp(item, ult, range).tokenIndices;
-    if (idxs.length) return idxs[0]!;
-  }
-  if (paneHasText(ust)) {
-    const idxs = gatewayMatchForHelp(item, ust, range).tokenIndices;
-    if (idxs.length) return idxs[0]!;
-  }
-  return null;
-}
-
-function scriptureOrderKeyForHelp(
-  item: ReferenceHelpRow,
-  ult: ScripturePane,
-  ust: ScripturePane,
-  range: RefRange | null,
-) {
-  return helpQuoteScriptureOrderKey({
-    chapter: helpChapter(item, range),
-    verse: item.verse,
-    hasQuote: Boolean(item.quote?.trim()),
-    firstTokenIndex: firstGatewayTokenIndex(item, ult, ust, range),
-    occurrence: item.occurrence,
-  });
-}
-
-function sortHelpByScriptureOrder(
-  items: ReferenceHelpRow[],
-  ult: ScripturePane,
-  ust: ScripturePane,
-  range: RefRange | null,
-): ReferenceHelpRow[] {
-  return [...items].sort((a, b) => {
-    const byQuote = compareHelpQuoteScriptureOrder(
-      scriptureOrderKeyForHelp(a, ult, ust, range),
-      scriptureOrderKeyForHelp(b, ult, ust, range),
-    );
-    return byQuote || helpKindRank(a.kind) - helpKindRank(b.kind);
-  });
-}
-
-function HelpKindBadge({ kind }: { kind: ReferenceHelpRow["kind"] }) {
-  const t = useT();
-  return (
-    <Badge variant="outline" className="scripture-editor__help-kind">
-      {t(helpKindKey(kind))}
-    </Badge>
-  );
-}
-
-function paneHasText(pane: ScripturePane): boolean {
-  return Boolean(pane.usfm.trim() || Object.keys(pane.verses).length);
-}
 
 function rangeFromLaunch(decoded: SolverLaunchContext | null): RefRange | null {
   if (!decoded) return null;
@@ -497,437 +401,10 @@ function paneFromLoaded(
   };
 }
 
-function helpKey(item: ReferenceHelpRow): string {
-  return `${item.kind}-${item.id}`;
-}
-
 function isIntroHelpRef(ref: string): boolean {
   return /(?:^|:)intro(?:$|[^a-z])/i.test(ref.trim());
 }
 
-/** TW articles and chapter/book intros start folded so the list stays scannable. */
-function helpStartsCollapsed(item: ReferenceHelpRow): boolean {
-  return item.kind === "palabra" || (item.kind === "nota" && isIntroHelpRef(item.ref));
-}
-
-function gatewayMatchForHelp(
-  item: ReferenceHelpRow,
-  pane: ScripturePane,
-  range: RefRange,
-) {
-  const quote = item.quote?.trim() ?? "";
-  if (!quote) return { gatewayText: null as string | null, tokenIndices: [] as number[] };
-  const verse = item.verse ?? range.from;
-  return alignedGatewayQuoteForHelpQuote({
-    verseText: pane.verses[verse] ?? "",
-    quote,
-    occurrence: item.occurrence ?? 1,
-    alignments: pane.alignments,
-    book: pane.bookCode || item.ref,
-    chapter: item.chapter ?? range.chapter,
-    verse,
-  });
-}
-
-/** ULT English span first; UST if ULT has no alignment hit; never raw Hebrew. */
-function displayQuoteForHelp(
-  item: ReferenceHelpRow,
-  ult: ScripturePane,
-  ust: ScripturePane,
-  range: RefRange | null,
-): string | null {
-  const raw = item.quote?.trim() ?? "";
-  if (!raw || !range) return null;
-  const fromUlt = paneHasText(ult) ? gatewayMatchForHelp(item, ult, range).gatewayText : null;
-  const fromUst =
-    !fromUlt && paneHasText(ust) ? gatewayMatchForHelp(item, ust, range).gatewayText : null;
-  const gateway = fromUlt || fromUst;
-  if (gateway && !isOriginalLanguageScript(gateway)) return gateway;
-  if (!isOriginalLanguageScript(raw) && !looksLikeMarkdown(raw)) return raw;
-  return null;
-}
-
-function helpMatchesWordFilter(
-  item: ReferenceHelpRow,
-  pane: ScripturePane,
-  range: RefRange | null,
-  filter: WordFilter,
-): boolean {
-  const quote = item.quote?.trim() ?? "";
-  if (!quote || !range) return false;
-  const verse = item.verse ?? range.from;
-  if (verse !== filter.verse) return false;
-  return helpQuoteMatchesWord({
-    verseText: pane.verses[verse] ?? "",
-    quote,
-    occurrence: item.occurrence ?? 1,
-    alignments: pane.alignments,
-    book: pane.bookCode || item.ref,
-    chapter: item.chapter ?? range.chapter,
-    verse,
-    wordIndex: filter.wordIndex,
-    word: filter.word,
-    extraTokenIndices: [
-      ...(filter.gatewayTokenIndex != null ? [filter.gatewayTokenIndex] : []),
-      Math.max(0, filter.wordIndex - 1),
-    ],
-  });
-}
-
-function highlightForHelp(
-  item: ReferenceHelpRow | null,
-  pane: ScripturePane,
-  range: RefRange | null,
-  active: boolean,
-): QuoteHighlight | null {
-  if (!item?.quote?.trim() || !range) return null;
-  const verse = item.verse ?? range.from;
-  const tokenIndices = tokenIndicesForHelpQuote({
-    verseText: pane.verses[verse] ?? "",
-    quote: item.quote,
-    occurrence: item.occurrence ?? 1,
-    alignments: pane.alignments,
-    book: pane.bookCode || item.ref,
-    chapter: item.chapter ?? range.chapter,
-    verse,
-  });
-  if (!tokenIndices.length) return null;
-  return { verse, tokenIndices, active };
-}
-
-function ScriptureTab({
-  title,
-  range,
-  pane,
-  activeVerse,
-  loggedIn,
-  loading,
-  highlight,
-  linked,
-  phrases,
-  onWordClick,
-}: {
-  title: string;
-  range: RefRange | null;
-  pane: ScripturePane;
-  activeVerse?: number;
-  loggedIn: boolean;
-  loading?: boolean;
-  highlight?: QuoteHighlight | null;
-  linked?: Record<number, number[]>;
-  phrases?: Record<number, number[][]>;
-  onWordClick?: (info: WordClickInfo) => void;
-}) {
-  const t = useT();
-  return (
-    <div className="scripture-editor__tab-body" aria-busy={loading || undefined}>
-      {loading ? (
-        <VerseSkeletonList verses={verseSlots(range)} />
-      ) : paneHasText(pane) && range ? (
-        <UsfmReferencePane
-          usfm={pane.usfm}
-          range={range}
-          label={pane.meta?.label || title}
-          activeVerse={activeVerse}
-          fallbackVerses={pane.verses}
-          highlight={highlight}
-          linked={linked}
-          phrases={phrases}
-          onWordClick={onWordClick}
-        />
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          {loggedIn
-            ? t("se.loadFailed").replace("{what}", pane.meta?.short || title)
-            : t("se.loginForRefs")}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function HelpQuote({
-  quote,
-  origTooltip,
-  compact,
-  onActivate,
-}: {
-  quote: string;
-  origTooltip?: string;
-  compact?: boolean;
-  onActivate?: () => void;
-}) {
-  return (
-    <p
-      className={cn(
-        "scripture-editor__help-quote",
-        compact && "scripture-editor__help-quote--head",
-      )}
-      title={origTooltip}
-      dir="ltr"
-      onClick={(event) => {
-        if (!onActivate) return;
-        event.stopPropagation();
-        onActivate();
-      }}
-    >
-      <span className="scripture-editor__help-quote-mark">“</span>
-      {quote}
-      <span className="scripture-editor__help-quote-mark">”</span>
-    </p>
-  );
-}
-
-/**
- * The same words as the phrases each help is about. Marked word by word, a verse with four notes had sixteen
- * short lines under it, each a place to touch no wider than its word; a phrase is one line, and one place.
- */
-function linkedPhrases(helps: ReferenceHelpRow[], pane: ScripturePane, range: RefRange | null): Record<number, number[][]> {
-  if (!range || !paneHasText(pane)) return {};
-  const found: Record<number, number[][]> = {};
-  for (const item of helps) {
-    const hit = highlightForHelp(item, pane, range, false);
-    if (hit?.tokenIndices.length) (found[hit.verse] ??= []).push(hit.tokenIndices);
-  }
-  return found;
-}
-
-/** The words of a source that some help is about, by verse (as positions among the words of the verse). */
-function linkedWords(helps: ReferenceHelpRow[], pane: ScripturePane, range: RefRange | null): Record<number, number[]> {
-  if (!range || !paneHasText(pane)) return {};
-  const found = new Map<number, Set<number>>();
-  for (const item of helps) {
-    const hit = highlightForHelp(item, pane, range, false);
-    if (!hit) continue;
-    const set = found.get(hit.verse) ?? new Set<number>();
-    hit.tokenIndices.forEach((index) => set.add(index));
-    found.set(hit.verse, set);
-  }
-  return Object.fromEntries([...found].map(([verse, set]) => [verse, [...set]]));
-}
-
-function HelpItem({
-  item,
-  displayQuotes,
-  active,
-  onHover,
-  onActivate,
-}: {
-  item: ReferenceHelpRow;
-  displayQuotes: Map<string, string>;
-  active: boolean;
-  onHover?: (item: ReferenceHelpRow | null) => void;
-  onActivate?: (item: ReferenceHelpRow) => void;
-}) {
-  const t = useT();
-  const key = helpKey(item);
-  const collapsible = helpStartsCollapsed(item);
-  const [open, setOpen] = useState(!collapsible);
-  const rawQuote = item.quote?.trim() ?? "";
-  const quote = displayQuotes.get(key) ?? "";
-  const title = item.title.trim();
-  const showQuote = Boolean(quote);
-  const origTooltip =
-    rawQuote && rawQuote !== quote && isOriginalLanguageScript(rawQuote)
-      ? rawQuote
-      : undefined;
-  const showTitle = Boolean(
-    title &&
-      title !== rawQuote &&
-      title !== quote &&
-      !looksLikeMarkdown(title) &&
-      !isOriginalLanguageScript(title) &&
-      !item.body.includes(`# ${title}`),
-  );
-  const headerLabel = showQuote ? quote : title || item.ref;
-  const canActivate = Boolean(rawQuote || quote);
-
-  function toggleOpen() {
-    setOpen((prev) => !prev);
-  }
-
-  function activate() {
-    onActivate?.(item);
-  }
-
-  return (
-    <li
-      className={cn(
-        "scripture-editor__help-item",
-        collapsible && "scripture-editor__help-item--fold",
-        collapsible && !open && "scripture-editor__help-item--collapsed",
-      )}
-      data-kind={item.kind}
-      data-active={active || undefined}
-      data-open={collapsible ? (open ? "true" : "false") : undefined}
-      tabIndex={!collapsible && canActivate ? 0 : undefined}
-      onMouseEnter={() => onHover?.(item)}
-      onMouseLeave={() => onHover?.(null)}
-      onFocus={!collapsible ? activate : undefined}
-      onClick={!collapsible ? activate : undefined}
-      onKeyDown={
-        !collapsible
-          ? (event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                activate();
-              }
-            }
-          : undefined
-      }
-    >
-      {collapsible ? (
-        <div className="scripture-editor__help-head">
-          <button
-            type="button"
-            className="scripture-editor__help-fold"
-            aria-expanded={open}
-            aria-label={open ? t("se.hide") : t("se.show")}
-            onClick={(event) => {
-              event.stopPropagation();
-              toggleOpen();
-            }}
-          >
-            <ChevronDown
-              className={cn(
-                "scripture-editor__help-chevron",
-                !open && "scripture-editor__help-chevron--collapsed",
-              )}
-              aria-hidden
-            />
-          </button>
-          <div
-            className="scripture-editor__help-head-main"
-            role="button"
-            tabIndex={0}
-            aria-expanded={open}
-            onClick={toggleOpen}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                toggleOpen();
-              }
-            }}
-          >
-            <HelpKindBadge kind={item.kind} />
-            {item.ref ? (
-              <span className="scripture-editor__help-ref">{item.ref}</span>
-            ) : null}
-            {showQuote ? (
-              <HelpQuote
-                quote={quote}
-                origTooltip={origTooltip}
-                compact
-                onActivate={activate}
-              />
-            ) : headerLabel ? (
-              <span className="scripture-editor__help-head-title">{headerLabel}</span>
-            ) : null}
-          </div>
-        </div>
-      ) : (
-        <>
-          <div className="scripture-editor__help-meta">
-            <HelpKindBadge kind={item.kind} />
-            {item.ref ? (
-              <span className="scripture-editor__help-ref">{item.ref}</span>
-            ) : null}
-          </div>
-          {showQuote ? (
-            <HelpQuote quote={quote} origTooltip={origTooltip} onActivate={activate} />
-          ) : null}
-          {showTitle ? <p className="scripture-editor__help-title">{title}</p> : null}
-        </>
-      )}
-      {open && showTitle && collapsible && showQuote ? (
-        <p className="scripture-editor__help-title">{title}</p>
-      ) : null}
-      {open && item.body ? <HelpMarkdownView content={item.body} /> : null}
-    </li>
-  );
-}
-
-function HelpList({
-  items,
-  displayQuotes,
-  activeId,
-  onHover,
-  onActivate,
-}: {
-  items: ReferenceHelpRow[];
-  displayQuotes: Map<string, string>;
-  activeId?: string | null;
-  onHover?: (item: ReferenceHelpRow | null) => void;
-  onActivate?: (item: ReferenceHelpRow) => void;
-}) {
-  return (
-    <ul className="scripture-editor__help-list">
-      {items.map((item) => {
-        const key = helpKey(item);
-        return (
-          <HelpItem
-            key={key}
-            item={item}
-            displayQuotes={displayQuotes}
-            active={activeId === key}
-            onHover={onHover}
-            onActivate={onActivate}
-          />
-        );
-      })}
-    </ul>
-  );
-}
-
-function HelpBlock({
-  title,
-  items,
-  displayQuotes,
-  loggedIn,
-  failed,
-  loading,
-  loginHint,
-  emptyHint,
-  errorHint,
-  activeId,
-  onHover,
-  onActivate,
-}: {
-  title: string;
-  items: ReferenceHelpRow[];
-  displayQuotes: Map<string, string>;
-  loggedIn: boolean;
-  failed: boolean;
-  loading?: boolean;
-  loginHint: string;
-  emptyHint: string;
-  errorHint: string;
-  activeId?: string | null;
-  onHover?: (item: ReferenceHelpRow | null) => void;
-  onActivate?: (item: ReferenceHelpRow) => void;
-}) {
-  let hint = emptyHint;
-  if (!loggedIn) hint = loginHint;
-  else if (failed) hint = errorHint;
-  return (
-    <section className="scripture-editor__help-section" aria-busy={loading || undefined}>
-      <h2 className="scripture-editor__ref-title">{title}</h2>
-      {loading && !items.length ? (
-        <HelpSkeletonList />
-      ) : items.length ? (
-        <HelpList
-          items={items}
-          displayQuotes={displayQuotes}
-          activeId={activeId}
-          onHover={onHover}
-          onActivate={onActivate}
-        />
-      ) : (
-        <p className="text-sm text-muted-foreground">{hint}</p>
-      )}
-    </section>
-  );
-}
 
 export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const t = useT();
@@ -985,17 +462,16 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [wordsFailed, setWordsFailed] = useState(false);
   const [questionsFailed, setQuestionsFailed] = useState(false);
   const [studyNoteCount, setStudyNoteCount] = useState(0);
-  const [resourceTab, setResourceTab] = useState<ResourceTab>("notas");
+  /** The person's notes, a layer of their own over the reading of the column. */
+  const [notesOpen, setNotesOpen] = useState(false);
+  /** The text read in the column: the one translated, unless the person chose the other one. */
+  const [readKind, setReadKind] = useState<"ult" | "ust" | null>(null);
   /**
-   * The text being translated is shown alone. The two English texts used to be shown together, one over the other,
-   * and whoever translated did not know which of them was theirs to translate. The other one is a support the
-   * person opens if they want it.
+   * Over the verse being written, the text being translated is shown alone. The two English texts used to be shown
+   * together, one over the other, and whoever translated did not know which of them was theirs to translate. The
+   * other one is a support the person opens if they want it.
    */
   const [support, setSupport] = useState(false);
-  /** Show the source of the whole passage instead of only the verse being written. */
-  const [wholeSource, setWholeSource] = useState(false);
-  /** Show only the helps of the verse being written; off = the whole passage. */
-  const [onlyVerse, setOnlyVerse] = useState(true);
   const [stepDone, setStepDone] = useState(false);
   const [finishing, setFinishing] = useState(false);
   /** «Terminé» was pressed with verses still to write: asked first (see `versesLeft`). */
@@ -1009,11 +485,8 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
    */
   const unsaved = useRef<boolean | undefined>(undefined);
   const typedOver = useRef<Record<string, string> | undefined>(undefined);
-  const [hoveredHelp, setHoveredHelp] = useState<ReferenceHelpRow | null>(null);
-  const [activeHelp, setActiveHelp] = useState<ReferenceHelpRow | null>(null);
-  const [wordFilter, setWordFilter] = useState<WordFilter | null>(null);
-  /** The helps about a word touched in the source of the verse being written, shown over the editor. */
-  const [wordHelps, setWordHelps] = useState<{ word: string; verse: number; items: ReferenceHelpRow[] } | null>(null);
+  /** A word touched in the source over the verse being written: its help opens over the editor, as in the column. */
+  const [wordSheet, setWordSheet] = useState<{ verse: number; index: number; word: string } | null>(null);
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>("editor");
   const [draftVia, setDraftVia] = useState<"ast" | "plain">("plain");
   const [activeVerse, setActiveVerse] = useState<number | undefined>();
@@ -1100,8 +573,6 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   useEffect(() => {
     if (openedForComments.current || !reviewComments.length || !drafts.length || !range) return;
     openedForComments.current = true;
-    // A comment about a verse this draft does not show (another chapter, an old range) is only in the tab.
-    if (reviewComments.some((comment) => !drafts.some((d) => commentsOnVerses([comment], range.chapter, d.from, d.to).length))) setResourceTab("revision");
     // The review may name the place to correct (`focus`, from «Corregir mi borrador»): that verse, if it is still
     // commented; otherwise the first commented one, in the order of the draft.
     const asked = ctx?.focus ? commentsOnVerses([{ ref: ctx.focus }], range.chapter, 0, 1000)[0] : undefined;
@@ -1172,7 +643,6 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       return;
     }
     setCtx(decoded);
-    setWordFilter(null);
     const refRange = rangeFromLaunch(decoded);
     if (!refRange) {
       setError(tNow("se.badRef").replace("{ref}", decoded.ref));
@@ -1568,9 +1038,6 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                   setReviewOwner(owner);
                   setReviewAuthor(author);
                   setReviewAll(all);
-                  // The comments about a verse are shown over it (B5); the tab is for those about no verse, or about a
-                  // verse this draft does not have (see the effect that opens the first commented verse).
-                  if (openComments(all, owner).some((row) => !row.ref.trim())) setResourceTab("revision");
                 })
                 .catch(() => undefined);
               setBranch(head);
@@ -1642,9 +1109,6 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const written = drafts.filter((d) => d.text.trim()).length;
   // How far the draft is, for the card of its subtarea and for whoever coordinates.
   useStepWork(session, ctx, written, drafts.length, { on: !draftLoading && !stepDone && !finishing });
-  // The source shown follows the verse being written (a bridge shows all its verses); with none in hand, the passage.
-  const activeRow = drafts.find((d) => d.from === activeVerse);
-  const sourceRange = range && activeVerse && !wholeSource ? { chapter: range.chapter, from: activeVerse, to: activeRow?.to ?? activeVerse } : range;
   /** The same passage in the study tool, without the step: reading it again completes nothing. */
   const studyHref = ctx && !isLabLaunch(ctx) ? `#/solver/familiarize?ctx=${encodeURIComponent(encodeSolverLaunchContext({ ...ctx, stepId: undefined, stepName: undefined }))}` : "";
 
@@ -1700,71 +1164,62 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       : write?.mode === "blocked"
         ? loc(write.reason)
         : t("se.labLocal");
-  const focusedHelp = activeHelp ?? hoveredHelp;
-  const pinned = Boolean(activeHelp && focusedHelp && activeHelp.id === focusedHelp.id);
-  // Both source texts are on screen, so the phrase a help is about is marked in each.
-  const ultHighlight = highlightForHelp(focusedHelp, ult, range, pinned);
-  const ustHighlight = highlightForHelp(focusedHelp, ust, range, pinned);
-  // The words of each source that a note or a key term of the passage is about: underlined wherever the source is
-  // shown, so it is seen which of them give something when touched.
-  const ultLinked = useMemo(() => linkedWords([...notes, ...words], ult, range), [notes, words, ult, range]);
-  const ustLinked = useMemo(() => linkedWords([...notes, ...words], ust, range), [notes, words, ust, range]);
-  const ultPhrases = useMemo(() => linkedPhrases([...notes, ...words], ult, range), [notes, words, ult, range]);
-  const ustPhrases = useMemo(() => linkedPhrases([...notes, ...words], ust, range), [notes, words, ust, range]);
-  const activeHelpKey = activeHelp ? helpKey(activeHelp) : null;
-  const displayQuotes = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const item of [...notes, ...words, ...questions]) {
-      const text = displayQuoteForHelp(item, ult, ust, range);
-      if (text) map.set(helpKey(item), text);
-    }
-    return map;
-  }, [notes, words, questions, ult, ust, range]);
-  const filterPane = wordFilter?.source === "ust" ? ust : ult;
-  const mixedHelps = useMemo(() => {
-    const notesShown = wordFilter
-      ? notes.filter((item) => helpMatchesWordFilter(item, filterPane, range, wordFilter))
-      : notes;
-    const wordsShown = wordFilter
-      ? words.filter((item) => helpMatchesWordFilter(item, filterPane, range, wordFilter))
-      : words;
-    return sortHelpByScriptureOrder([...notesShown, ...wordsShown], ult, ust, range);
-  }, [notes, words, wordFilter, filterPane, range, ult, ust]);
-  /** The helps of the verse in hand (a help of no verse, like a chapter note, is of every verse). */
-  const ofVerse = <T extends ReferenceHelpRow>(items: T[]): T[] => (onlyVerse && activeVerse && !wordFilter ? items.filter((item) => !item.verse || item.verse === activeVerse) : items);
-  const shownHelps = ofVerse(mixedHelps);
-  const shownQuestions = ofVerse(questions);
-
-  function activateHelp(item: ReferenceHelpRow) {
-    setActiveHelp(item);
-    setActiveVerse(item.verse);
-  }
-
-  function selectHelpFromWord(info: WordClickInfo, source: "ult" | "ust") {
-    const pane = source === "ust" ? ust : ult;
-    const next: WordFilter = { ...info, source };
-    const matches = [...notes, ...words].filter((item) =>
-      helpMatchesWordFilter(item, pane, range, next),
-    );
-    setWordFilter(next);
-    setActiveVerse(info.verse);
-    setResourceTab("notas");
-    setMobilePanel("recursos");
-    setActiveHelp(matches[0] ?? null);
-  }
-
-  function clearWordFilter() {
-    setWordFilter(null);
-  }
+  /** Each English text as the column reads it: the chapter's verses, and how its words are tied to the original. */
+  const sources = useMemo(() => {
+    const of = (pane: ScripturePane): StudySource | null => {
+      if (!range || !pane.usfm.trim()) return null;
+      const parsed = parseSourceUsfm(pane.usfm);
+      const verses = parsed ? verseTextsFromUsj(parsed.usj, { chapter: range.chapter, from: 1, to: 200 }) : null;
+      return verses ? { short: pane.meta?.short || "", verses, alignments: parsed?.alignments } : null;
+    };
+    return { ult: of(ult), ust: of(ust) };
+  }, [range, ult, ust]);
+  const read = readKind && sources[readKind] ? readKind : sources[own] ? own : sources.ult ? "ult" : "ust";
+  /**
+   * The notes as the column reads them: the introduction of the chapter is a line of its own over the passage, and a
+   * note whose reference gives no verse of the passage is read with its first verse.
+   */
+  const studyNotes = useMemo(() => (range ? notesToStudy(notes).map((note) => (note.verse && note.verse >= range.from && note.verse <= range.to ? note : { ...note, verse: range.from })) : []), [notes, range]);
+  const introNotes = useMemo(() => {
+    const intros = notes.filter((note) => isIntroHelpRef(note.ref));
+    const ofBook = (note: ReferenceHelpRow) => /^(front|0+)\s*:/i.test(note.ref.trim());
+    return { book: intros.filter(ofBook), chapter: intros.filter((note) => !ofBook(note)) };
+  }, [notes]);
+  /**
+   * Where a decision is saved in the glossary: the language's own, for whoever is signed in (not a trial). Offered
+   * once the glossary was read: before, no entries would say «not in the glossary» of a word that is, and a new
+   * entry would be made beside the one there is.
+   */
+  const glossaryEntries = useGlossaryEntries(session, ctx?.contentOrg, ctx?.lang);
+  const glossaryPlace = session?.token && ctx?.contentOrg && ctx.lang && !lab && glossaryRead(session, ctx.contentOrg, ctx.lang) ? { session, owner: ctx.contentOrg, lang: ctx.lang, entries: glossaryEntries } : null;
+  /** The text a verse has in the draft: the row it is in (a bridge is one row). */
+  const draftAt = (verse: number) => drafts.find((d) => d.from <= verse && verse <= d.to)?.text ?? "";
+  const reviewAt = (verse: number) => (range ? commentsOnVerses(reviewComments, range.chapter, verse, verse) : []);
+  /** The comments of the review about no verse of this draft (or about a verse it does not have): at the foot of the column. */
+  const looseComments = range ? reviewComments.filter((row) => !drafts.some((d) => commentsOnVerses([row], range.chapter, d.from, d.to).length)) : [];
+  /** The key words of the text over the verse being written: marked there as in the column. */
+  const ownSource = sources[own];
+  const keyWords = useMemo(() => {
+    if (!ownSource || !range || !ctx?.book) return {};
+    const out: Record<number, number[]> = {};
+    for (let verse = range.from; verse <= range.to; verse++) out[verse] = [...keywordIndices(studyVerse({ source: ownSource, book: ctx.book.toUpperCase(), chapter: range.chapter, verse, notes: [], keywords: words, questions: [] }))];
+    return out;
+  }, [ownSource, range, ctx?.book, words]);
 
   /**
-   * A word touched in the source of the verse being written: its helps open over the editor. On a phone they were
-   * on another panel, so reading a note meant leaving the verse.
+   * A word touched in the source over the verse being written: its help opens over the editor, the same as in the
+   * column, glossary included. Every word with something of the original under it opens it (it has its glossary, at
+   * least); a word with nothing under it and no note opens nothing.
    */
-  function openWordHelps(info: WordClickInfo, source: "ult" | "ust") {
-    const pane = source === "ust" ? ust : ult;
-    const items = sortHelpByScriptureOrder([...notes, ...words].filter((item) => helpMatchesWordFilter(item, pane, range, { ...info, source })), ult, ust, range);
-    if (items.length) setWordHelps({ word: info.word, verse: info.verse, items });
+  function openWordSheet(info: { verse: number; word: string; gatewayTokenIndex?: number; wordIndex: number }) {
+    if (!ownSource || !range || !ctx?.book) return;
+    // The pane counts the words of a verse from 1; the reading, from 0.
+    const index = info.gatewayTokenIndex ?? info.wordIndex - 1;
+    const book = ctx.book.toUpperCase();
+    const verse = studyVerse({ source: ownSource, book, chapter: range.chapter, verse: info.verse, notes: studyNotes, keywords: words, questions: [] });
+    const aligned = Boolean(groupOfWordAt({ source: ownSource, book, chapter: range.chapter, verse: info.verse, index }));
+    if (!verse.words[index] || (!aligned && !notesAtWord(verse, index).length)) return;
+    setWordSheet({ verse: info.verse, index, word: info.word });
   }
 
   function persistLocal(nextDrafts: VerseDraft[], nextBranch: string) {
@@ -2351,140 +1806,72 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
 
       <div className="scripture-editor__workspace">
         <aside className="scripture-editor__refs" aria-label={t("se.refsAria")} data-guide="resources">
-          <div className="se-sources">
-            <div className="se-sources__head">
-              <span className="se-sources__title">
-                {activeVerse && range && !wholeSource ? t("se.sourceOfVerse").replace("{ref}", `${range.chapter}:${activeVerse}`) : t("se.source")}
-                {activeVerse && range ? (
-                  <button type="button" className="se-sources__whole" onClick={() => setWholeSource(!wholeSource)}>
-                    {t(wholeSource ? "se.sourceVerseOnly" : "se.sourceWhole")}
-                  </button>
-                ) : null}
-              </span>
-              <button type="button" className="se-sources__whole" aria-pressed={support} onClick={() => setSupport(!support)}>
-                {t(support ? "se.supportHide" : "se.supportShow").replace("{name}", supportTag)}
+          {/* The person's notes: a layer of their own, with the way back to the text. Kept mounted, so that its count is
+              on its button before it is opened. */}
+          {session && ctx?.projectId && ctx.pmOrg && range ? (
+            <div className="se-notes" hidden={!notesOpen}>
+              <button type="button" className="pe-link se-notes__back" onClick={() => setNotesOpen(false)}>
+                {t("se.backToText")}
               </button>
+              <StudyNotesPanel session={session} {...studyNotesProps(ctx, language)} onCount={setStudyNoteCount} />
             </div>
-            <div className="se-sources__texts">
-              {(support ? ([own, own === "ult" ? "ust" : "ult"] as const) : ([own] as const)).map((which) => (
-                <div key={which} className="se-source" data-support={which !== own || undefined}>
-                  {/* Said in so many words which one is translated: the two look alike. */}
-                  <p className="se-source__name">{t(which === own ? "se.translateThis" : "se.supportName").replace("{name}", t(which === "ult" ? "se.literal" : "se.simple"))}</p>
-                  {which === "ult" ? (
-                    <ScriptureTab title={t("se.ultEnglish")} range={sourceRange} pane={ult} activeVerse={activeVerse} loggedIn={loggedIn} loading={ultLoading} highlight={ultHighlight} linked={ultLinked} phrases={ultPhrases} onWordClick={(info) => selectHelpFromWord(info, "ult")} />
-                  ) : (
-                    <ScriptureTab title={t("se.ustEnglish")} range={sourceRange} pane={ust} activeVerse={activeVerse} loggedIn={loggedIn} loading={ustLoading} highlight={ustHighlight} linked={ustLinked} phrases={ustPhrases} onWordClick={(info) => selectHelpFromWord(info, "ust")} />
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-          <Tabs
-            value={resourceTab}
-            onValueChange={(value) => setResourceTab(value as ResourceTab)}
-            className="scripture-editor__ref-tabs se-helps"
-          >
-            <TabsList className="scripture-editor__ref-tablist">
-              <TabsTrigger value="notas">
-                <span className="scripture-editor__tab-full">{t("se.tabNotesFull")}</span>
-                <span className="scripture-editor__tab-short">{t("se.tabNotesShort")}</span>
-                {shownHelps.length ? <span className="scripture-editor__tab-count">{shownHelps.length}</span> : null}
-              </TabsTrigger>
-              <TabsTrigger value="preguntas">
-                <span className="scripture-editor__tab-full">{t("se.tabQuestionsFull")}</span>
-                <span className="scripture-editor__tab-short">{t("se.tabQuestionsShort")}</span>
-                {shownQuestions.length ? <span className="scripture-editor__tab-count">{shownQuestions.length}</span> : null}
-              </TabsTrigger>
-              {reviewComments.length ? (
-                <TabsTrigger value="revision">
-                  {t("se.tabReview")}
-                  <span className="scripture-editor__tab-count">{reviewComments.length}</span>
-                </TabsTrigger>
-              ) : null}
-              {session && ctx?.projectId && ctx.pmOrg && range ? (
-                <TabsTrigger value="apuntes">
-                  {t("sn.tab")}
-                  {studyNoteCount ? <span className="scripture-editor__tab-count">{studyNoteCount}</span> : null}
-                </TabsTrigger>
-              ) : null}
-            </TabsList>
-            {activeVerse && range && resourceTab !== "apuntes" && resourceTab !== "revision" && !wordFilter ? (
-              <label className="se-only">
-                <input type="checkbox" checked={onlyVerse} onChange={(e) => setOnlyVerse(e.target.checked)} />
-                <span>{t("se.onlyVerse").replace("{ref}", `${range.chapter}:${activeVerse}`)}</span>
-              </label>
-            ) : null}
-            <TabsContent value="revision" className="scripture-editor__tab-pane">
-              <p className="pe-hint">{t("se.reviewLede")}</p>
-              <ul className="rv-comments">
-                {[...reviewComments].reverse().map((row) => (
-                  <li key={row.id} className="rv-comment">
-                    <p className="rv-comment__text">{row.text}</p>
-                    <p className="rv-comment__meta">{[row.ref, row.by ? `@${row.by}` : "", row.at ? new Date(row.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ")}</p>
-                  </li>
-                ))}
-              </ul>
-            </TabsContent>
-            {session && ctx?.projectId && ctx.pmOrg && range ? (
-              // Kept mounted so that its count shows on the tab before it is opened.
-              <div role="tabpanel" hidden={resourceTab !== "apuntes"} className="scripture-editor__tab-pane">
-                <StudyNotesPanel session={session} {...studyNotesProps(ctx, language)} onCount={setStudyNoteCount} />
-              </div>
-            ) : null}
-            <TabsContent value="notas" className="scripture-editor__tab-pane">
-              {wordFilter ? (
-                <div className="scripture-editor__help-filter">
-                  <p className="scripture-editor__help-filter-label">
-                    {wordFilter.word
-                      ? t("se.filteredBy").replace("{w}", wordFilter.word)
-                      : t("se.filteredBySel")}
-                  </p>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={clearWordFilter}
-                  >
-                    {t("se.seeAll")}
-                  </Button>
-                </div>
-              ) : null}
-              <HelpBlock
-                title={t("se.notesAndWords")}
-                items={shownHelps}
-                displayQuotes={displayQuotes}
-                loggedIn={loggedIn}
-                failed={notesFailed && wordsFailed}
-                loading={notesLoading || wordsLoading}
-                loginHint={t("se.loginNotes")}
-                emptyHint={
-                  wordFilter
-                    ? t("se.noMatchNotes")
-                    : t("se.noNotes")
+          ) : null}
+          <div className="se-reading" hidden={notesOpen} data-reading-scroll>
+            {range && ctx?.book && (sources.ult || sources.ust) ? (
+              <EditorReading
+                sources={sources}
+                read={read}
+                own={own}
+                onRead={setReadKind}
+                book={ctx.book.toUpperCase()}
+                range={range}
+                current={activeVerse}
+                notes={studyNotes}
+                keywords={words}
+                questions={questions}
+                intro={introNotes}
+                commentsAt={reviewAt}
+                loose={looseComments}
+                draftAt={draftAt}
+                glossary={glossaryPlace}
+                onDraft={(verse) => {
+                  const row = drafts.find((d) => d.from <= verse && verse <= d.to);
+                  if (!row) return;
+                  setMobilePanel("editor");
+                  editRow(row, null, true);
+                }}
+                tools={
+                  session && ctx.projectId && ctx.pmOrg ? (
+                    <button type="button" className="se-notes__open" onClick={() => setNotesOpen(true)}>
+                      {t("sn.tab")}
+                      {studyNoteCount ? <span className="sp-vx__n">{studyNoteCount}</span> : null}
+                    </button>
+                  ) : null
                 }
-                errorHint={t("se.notesError")}
-                activeId={activeHelpKey}
-                onHover={setHoveredHelp}
-                onActivate={activateHelp}
+                view={`${notesOpen}-${mobilePanel}`}
               />
-            </TabsContent>
-            <TabsContent value="preguntas" className="scripture-editor__tab-pane">
-              <HelpBlock
-                title={t("se.questions")}
-                items={shownQuestions}
-                displayQuotes={displayQuotes}
-                loggedIn={loggedIn}
-                failed={questionsFailed}
-                loading={questionsLoading}
-                loginHint={t("se.loginQuestions")}
-                emptyHint={t("se.noQuestions")}
-                errorHint={t("se.questionsError")}
-                activeId={activeHelpKey}
-                onHover={setHoveredHelp}
-                onActivate={activateHelp}
-              />
-            </TabsContent>
-          </Tabs>
+            ) : ultLoading || ustLoading ? (
+              <VerseSkeletonList verses={verseSlots(range)} />
+            ) : (
+              <>
+                <p className="se-reading__hint">{loggedIn ? t("se.loadFailed").replace("{what}", `${ult.meta?.short || "ULT"} / ${ust.meta?.short || "UST"}`) : t("se.loginForRefs")}</p>
+                {/* What the review said is read without the texts too: whoever comes to correct is sent here. */}
+                {reviewComments.length ? <LooseComments rows={reviewComments} /> : null}
+              </>
+            )}
+            {/* What could not be read is said under the text: the text is still read and touched without it. */}
+            {range && (sources.ult || sources.ust) ? (
+              !loggedIn ? (
+                <p className="se-reading__hint">{t("se.loginNotes")}</p>
+              ) : notesLoading || wordsLoading || questionsLoading ? (
+                <HelpSkeletonList />
+              ) : notesFailed && wordsFailed ? (
+                <p className="se-reading__hint">{t("se.notesError")}</p>
+              ) : questionsFailed ? (
+                <p className="se-reading__hint">{t("se.questionsError")}</p>
+              ) : null
+            ) : null}
+          </div>
         </aside>
 
         <section
@@ -2524,8 +1911,14 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                   showRow(first);
                   return;
                 }
-                setResourceTab("revision");
+                setNotesOpen(false);
                 setMobilePanel("recursos");
+                // The column is scrolled, not the page: on a computer that would move the draft too.
+                requestAnimationFrame(() => {
+                  const foot = document.getElementById("se-review-loose");
+                  const column = foot?.closest<HTMLElement>("[data-reading-scroll]");
+                  if (foot && column) column.scrollTo({ top: foot.getBoundingClientRect().top - column.getBoundingClientRect().top + column.scrollTop - 8 });
+                });
               }}
             >
               {t(reviewComments.length === 1 ? "se.reviewNoteOne" : "se.reviewNoteMany").replace("{n}", String(reviewComments.length))}
@@ -2617,7 +2010,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                         <div className="se-peek">
                           {english.verses[d.from] && range ? (
                             // Its words that a note or a key term is about are underlined: touching one opens them.
-                            <div className="se-peek__own">
+                            <div className="se-peek__own" data-guide="words">
                               <div className="se-peek__head">
                                 <b>
                                   <span className="se-peek__num">{label}</span>
@@ -2634,9 +2027,8 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                                 range={{ chapter: range.chapter, from: d.from, to: d.to }}
                                 label={t(own === "ult" ? "se.ultEnglish" : "se.ustEnglish")}
                                 fallbackVerses={english.verses}
-                                linked={own === "ult" ? ultLinked : ustLinked}
-                                phrases={own === "ult" ? ultPhrases : ustPhrases}
-                                onWordClick={(info) => openWordHelps(info, own)}
+                                linked={keyWords}
+                                onWordClick={openWordSheet}
                               />
                             </div>
                           ) : null}
@@ -2846,16 +2238,36 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         </button>
       </div>
 
-      <Dialog open={Boolean(wordHelps)} onOpenChange={(next) => (next ? undefined : setWordHelps(null))}>
+      <Dialog open={Boolean(wordSheet)} onOpenChange={(next) => (next ? undefined : setWordSheet(null))}>
         <DialogContent className="fix-sheet help-sheet se-word-sheet" aria-label={t("se.wordHelps")}>
           <header className="fx-head">
-            <DialogTitle className="fx-title">«{wordHelps?.word}»</DialogTitle>
-            <p className="ws-meta">
-              {range && wordHelps ? `${bookLabel(ctx?.book ?? "", language)} ${range.chapter}:${wordHelps.verse} · ` : ""}
-              {t(wordHelps?.items.length === 1 ? "se.wordHelpsOne" : "se.wordHelpsMany").replace("{n}", String(wordHelps?.items.length ?? 0))}
-            </p>
+            <DialogTitle className="fx-title">«{wordSheet?.word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")}»</DialogTitle>
+            <p className="ws-meta">{range && wordSheet ? `${bookLabel(ctx?.book ?? "", language)} ${range.chapter}:${wordSheet.verse}` : ""}</p>
           </header>
-          <div className="fx-body">{wordHelps ? <HelpList items={wordHelps.items} displayQuotes={displayQuotes} /> : null}</div>
+          {/* The same piece of the column, in another layer: the verse, and under it the help of the word. */}
+          <div className="fx-body sp-text">
+            {wordSheet && range && ctx?.book && sources[own] ? (
+              <EditorReading
+                key={`${wordSheet.verse}-${wordSheet.index}`}
+                sources={sources}
+                read={own}
+                own={own}
+                book={ctx.book.toUpperCase()}
+                range={{ chapter: range.chapter, from: wordSheet.verse, to: wordSheet.verse }}
+                notes={studyNotes}
+                keywords={words}
+                questions={questions}
+                draftAt={draftAt}
+                glossary={glossaryPlace}
+                onDraft={(verse) => {
+                  setWordSheet(null);
+                  const row = drafts.find((d) => d.from <= verse && verse <= d.to);
+                  if (row) window.setTimeout(() => editRow(row, null, true), 0);
+                }}
+                initialOpen={{ kind: "word", verse: wordSheet.verse, index: wordSheet.index, page: 0 }}
+              />
+            ) : null}
+          </div>
         </DialogContent>
       </Dialog>
       <Dialog

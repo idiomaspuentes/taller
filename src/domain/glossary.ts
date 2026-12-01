@@ -324,9 +324,9 @@ export function isContentWord(word: Pick<OriginalWord, "morph">): boolean {
   if (!morph) return true; // no morphology: it cannot be told apart, so it is offered
   const [language, ...rest] = morph.split(",");
   if (/^Gr/i.test(language ?? "")) return /^[NVA]/.test((rest[0] ?? "").trim());
-  // Hebrew and Aramaic: `He,R:Td:Ncmsa` has prefixes before the word itself.
-  const base = (rest.join(",").split(":").pop() ?? "").trim();
-  return /^[NVA]/.test(base);
+  // Hebrew and Aramaic: `He,R:Td:Ncmsa` has prefixes before the word itself, and `He,C:Ncfpc:Sp3fs` («its gates») a
+  // pronoun after it: the word is the part that is a noun, a verb or an adjective, wherever it stands.
+  return rest.join(",").split(":").some((part) => /^[NVA]/.test(part.trim()));
 }
 
 /**

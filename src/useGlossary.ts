@@ -53,6 +53,11 @@ export function useGlossaryEntries(session: GtSession | null | undefined, owner:
   return session && owner && lang ? (entries.get(keyOf({ session, owner, lang })) ?? []) : [];
 }
 
+/** Whether the glossary of a language was read: until then no entries does not mean an empty glossary. */
+export function glossaryRead(session: GtSession | null | undefined, owner: string | undefined, lang: string | undefined): boolean {
+  return Boolean(session && owner && lang && entries.has(keyOf({ session, owner, lang })));
+}
+
 /** An entry was saved from this tab: every place that shows the glossary has it at once. */
 export function glossaryEntrySaved(session: GtSession, owner: string, lang: string, entry: GlossaryEntry): void {
   const key = keyOf({ session, owner, lang });

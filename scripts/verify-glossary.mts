@@ -21,6 +21,7 @@ import {
   groupOfWord,
   groupsOfVerse,
   indexRenderings,
+  isContentWord,
   namedWordings,
   renderingsAcross,
   newGlossaryId,
@@ -32,6 +33,7 @@ import {
   upsertGlossaryEntry,
   type GlossaryEntry,
 } from "../src/domain/glossary";
+import { draftPieces, entryFromDraft, formsFrom, glossaryTarget, renderingFrom, touchPiece } from "../src/domain/glossaryFromDraft";
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -104,6 +106,9 @@ test("al tocar una palabra alineada se toma la de contenido y se dejan las peque
   assert.deepEqual(contentSources(group).map((s) => s.lemma), ["χάρις"]);
   const hebrew: AlignmentGroup = { sources: [src("b:H1004", "בַּיִת", "He,R:Ncmsa")], targets: [tgt("in"), tgt("house")] };
   assert.deepEqual(contentSources(hebrew).map((s) => s.lemma), ["בַּיִת"], "el prefijo va con la palabra base");
+  const suffixed: AlignmentGroup = { sources: [src("c:H8179", "שַׁעַר", "He,C:Ncfpc:Sp3fs")], targets: [tgt("and"), tgt("its"), tgt("gates")] };
+  assert.equal(isContentWord(suffixed.sources[0]!), true, "un sufijo pronominal (sus puertas) no hace pequeña a la palabra");
+  assert.equal(isContentWord(src("H0853", "אֵת", "He,To:Sp3ms")), false, "una partícula con sufijo sigue siendo pequeña");
   const small: AlignmentGroup = { sources: [src("G25320", "καί", "Gr,CC,,,,,,,,")], targets: [tgt("and")] };
   assert.deepEqual(contentSources(small).map((s) => s.lemma), ["καί"], "si solo hay pequeñas, se ofrecen");
   assert.equal(groupOfWord([group], "grace,", 1), group);
@@ -258,6 +263,103 @@ test("de un comentario sobre una nota o un artículo también sale una entrada: 
   // The entry that names the word already is the one there is, whichever way it was filed.
   assert.equal(filedUnder([james], ["James"], [], true)?.existing?.id, "ja01");
   assert.equal(filedUnder([james], ["James"], [judeUlt], false)?.existing?.id, "ja01");
+});
+
+// ---------------------------------------------------------------- from the editor of the draft
+
+const gates: AlignmentGroup = { sources: [src("H8179", "שַׁעַר", "He,Ncfpc")], targets: [tgt("gates")] };
+const andThe: AlignmentGroup = { sources: [src("H0853", "אֵת", "He,To")], targets: [tgt("and")] };
+const house: AlignmentGroup = { sources: [src("H1004", "בַּיִת", "He,Ncmsc")], targets: [tgt("house")] };
+const graves: AlignmentGroup = { sources: [src("H6913", "קֶבֶר", "He,Ncmpc")], targets: [tgt("graves")] };
+
+test("una palabra tocada en el editor cuelga del original que tiene debajo; sin alineación o sola y pequeña, no va al glosario", () => {
+  const word = glossaryTarget([], [{ word: "gates,", group: gates }]);
+  assert.equal(word.kind, "word");
+  if (word.kind === "word") assert.deepEqual([word.english, word.strong, word.existing, word.other], ["gates", "H8179", undefined, undefined]);
+  assert.deepEqual(glossaryTarget([], [{ word: "unpleasant" }]), { kind: "unaligned" }, "sin grupo de alineación");
+  assert.deepEqual(glossaryTarget([], [{ word: "and", group: andThe }]), { kind: "little" }, "una palabra pequeña sola no tiene glosario");
+  assert.deepEqual(glossaryTarget([], []), { kind: "unaligned" });
+  // «and its gates» is one word of the original: «and» alone still is no entry.
+  const andItsGates: AlignmentGroup = { sources: [src("c:H8179", "שַׁעַר", "He,C:Ncfpc:Sp3fs")], targets: [tgt("and"), tgt("its"), tgt("gates")] };
+  assert.deepEqual(glossaryTarget([], [{ word: "and", group: andItsGates }]), { kind: "little" }, "una palabra pequeña del inglés sola no va al glosario");
+  assert.equal(glossaryTarget([], [{ word: "gates", group: andItsGates }]).kind, "word");
+});
+
+test("una expresión junta sus palabras en el orden del versículo, y ahí las pequeñas sí cuentan", () => {
+  const expr = glossaryTarget([], [{ word: "house", group: house }, { word: "of", group: andThe }, { word: "graves", group: graves }]);
+  assert.equal(expr.kind, "word");
+  if (expr.kind === "word") assert.deepEqual([expr.english, expr.strong], ["house of graves", "H1004;H6913"]);
+  const said = glossaryTarget([], [{ word: "house", group: house }, { word: "graves", group: graves }], "house of the graves");
+  assert.equal(said.kind === "word" && said.english, "house of the graves", "se dice como el versículo, con las palabras de en medio");
+  // The same group under two touched words is one word of the original.
+  const twice = glossaryTarget([], [{ word: "the", group }, { word: "grace", group }]);
+  assert.equal(twice.kind === "word" && twice.strong, "G54850");
+});
+
+test("si la palabra ya tiene entrada se muestra esa; si solo la tiene otra palabra inglesa del mismo original, se dice", () => {
+  const doors: GlossaryEntry = { ...redeem, id: "pu01", lemma: "שַׁעַר", strong: "H8179", english: ["gates"], rendering: "puertas", status: "proposed" };
+  const found = glossaryTarget([doors], [{ word: "gates", group: gates }]);
+  assert.equal(found.kind === "word" && found.existing?.id, "pu01");
+  // «gate» and «gates» are the same word with an ending: its entry is this word's.
+  const gate: GlossaryEntry = { ...doors, id: "pu02", english: ["gate"], rendering: "puerta" };
+  const same = glossaryTarget([gate], [{ word: "gates", group: gates }]);
+  assert.equal(same.kind === "word" && same.existing?.id, "pu02");
+  const portal: GlossaryEntry = { ...doors, id: "pu03", english: ["doorway"], rendering: "portal" };
+  const elsewhere = glossaryTarget([portal], [{ word: "gates", group: gates }]);
+  assert.deepEqual(elsewhere.kind === "word" && [elsewhere.existing, elsewhere.other?.id], [undefined, "pu03"]);
+});
+
+test("la traducción se toca en el borrador: la primera y la última palabra, como en «Marcar»", () => {
+  const text = "y las puertas de la ciudad, consumidas por el fuego.";
+  const pieces = draftPieces(text);
+  assert.equal(pieces.length, 10);
+  assert.deepEqual(draftPieces("  — ¿y?  "), [{ text: "¿y?", start: 4, end: 7 }], "una raya sola no se ofrece");
+  let range = touchPiece(null, 2);
+  assert.deepEqual(range, { from: 2, to: 2 });
+  assert.equal(renderingFrom(text, pieces, range), "puertas");
+  range = touchPiece(range, 5);
+  assert.deepEqual(range, { from: 2, to: 5 });
+  assert.equal(renderingFrom(text, pieces, range), "puertas de la ciudad", "sin la coma del final");
+  assert.deepEqual(touchPiece(range, 7), { from: 7, to: 7 }, "un toque más empieza de nuevo");
+  assert.deepEqual(touchPiece({ from: 5, to: 5 }, 2), { from: 2, to: 5 }, "la última antes que la primera también vale");
+  assert.equal(touchPiece({ from: 2, to: 2 }, 2), null, "tocar la elegida la suelta");
+  assert.equal(renderingFrom(text, pieces, null), "");
+  assert.equal(renderingFrom("", [], { from: 0, to: 0 }), "");
+  assert.deepEqual(formsFrom("sepulcros; tumbas; ;"), ["sepulcros", "tumbas"]);
+  assert.deepEqual(formsFrom("rescatar: liberación, física"), ["rescatar: liberación, física"], "una coma es de la forma");
+});
+
+test("lo que se guarda es una entrada del glosario de siempre: nueva como propuesta, o la que ya había con su cambio", () => {
+  const target = glossaryTarget([redeem], [{ word: "gates", group: gates }]);
+  assert.equal(target.kind, "word");
+  if (target.kind !== "word") return;
+  const { entry, before } = entryFromDraft({ entries: [redeem], target, rendering: " puertas ", alternatives: [], note: "", example: "NEH 2:3" });
+  assert.equal(before, undefined);
+  assert.deepEqual([entry.lemma, entry.strong, entry.english, entry.rendering, entry.status, entry.scope, entry.examples], ["שַׁעַר", "H8179", ["gates"], "puertas", "proposed", "all", ["NEH 2:3"]]);
+  assert.notEqual(entry.id, redeem.id);
+  assert.equal(parseGlossary(serializeGlossary([entry]))[0]?.rendering, "puertas", "se escribe en el TSV de siempre");
+  const doors: GlossaryEntry = { ...redeem, id: "pu01", lemma: "שַׁעַר", strong: "H8179", english: ["gates"], rendering: "puertas", status: "agreed", note: "Así en Nehemías" };
+  const again = glossaryTarget([doors], [{ word: "gates", group: gates }]);
+  assert.equal(again.kind, "word");
+  if (again.kind !== "word") return;
+  const changed = entryFromDraft({ entries: [doors], target: again, rendering: "portones", alternatives: ["puertas"], note: "", example: "NEH 2:3" });
+  assert.equal(changed.before, doors);
+  assert.deepEqual([changed.entry.id, changed.entry.rendering, changed.entry.alternatives, changed.entry.note, changed.entry.status], ["pu01", "portones", ["puertas"], "Así en Nehemías", "agreed"]);
+  assert.equal(changeNeedsAgreement(changed.before, changed.entry), true, "cambiar una acordada va como propuesta");
+  assert.deepEqual(changed.entry.examples, ["TIT 2:14", "NEH 2:3"], "el versículo de donde se decidió queda como un ejemplo más");
+  const kept = entryFromDraft({ entries: [doors], target: again, rendering: "puertas", note: "", example: "TIT 2:14" });
+  assert.deepEqual([kept.entry.alternatives, kept.entry.examples], [doors.alternatives, ["TIT 2:14"]], "sin tocar el campo, las otras formas quedan como estaban; un ejemplo no se repite");
+  assert.deepEqual(entryFromDraft({ entries: [doors], target: again, rendering: "puertas", alternatives: [], note: "", example: "" }).entry.alternatives, [], "vaciar el campo las quita");
+});
+
+test("una expresión tocada en otro orden encuentra la entrada que ya tiene esas palabras del original", () => {
+  const tomb: GlossaryEntry = { ...redeem, id: "cs01", lemma: "קֶבֶר + בַּיִת", strong: "H6913;H1004", english: ["house of the graves"], rendering: "casa de los sepulcros", status: "proposed" };
+  const found = glossaryTarget([tomb], [{ word: "house", group: house }, { word: "graves", group: graves }], "house of the graves");
+  assert.deepEqual(found.kind === "word" && [found.strong, found.existing?.id], ["H6913;H1004", "cs01"]);
+  // An entry filed with exactly those words, in that order, is the one looked in first.
+  const other: GlossaryEntry = { ...tomb, id: "cs02", strong: "H1004;H6913", english: ["tomb house"], rendering: "sepulcro" };
+  const exact = glossaryTarget([tomb, other], [{ word: "house", group: house }, { word: "graves", group: graves }], "tomb house");
+  assert.deepEqual(exact.kind === "word" && [exact.strong, exact.existing?.id], ["H1004;H6913", "cs02"]);
 });
 
 console.log(`\nverify-glossary: ${passed} checks passed.`);
