@@ -78,10 +78,10 @@ export function openTaskTool(
   if (!app) throw new Error(t("mt.noTool"));
   const ctx = buildSolverLaunchContext({ username: session.username, lang, pmOrg, contentOrg, board, issue, stepId: opts.step?.id, stepName: opts.step?.name });
   if (!ctx) throw new Error(t("mt.noContext"));
-  openSolverApp(app, ctx, { newTab: opts.newTab });
+  const opened = openSolverApp(app, ctx, { newTab: opts.newTab });
   // Once it opened (a tool that cannot open leaves nothing noted). In this window its «Cerrar» goes back there; one in
-  // its own window closes with it, and nothing older is left for this one.
-  if (opts.newTab) forgetOpenedFrom();
+  // its own window (asked for, or a tool that always opens outside) closes with it, and nothing older is left here.
+  if (opts.newTab || opened !== window) forgetOpenedFrom();
   else noteOpenedFrom(issue.number, opts.from);
   const n = subtaskName(issue, language);
   const said = opts.step
