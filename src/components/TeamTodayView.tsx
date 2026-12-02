@@ -26,6 +26,7 @@ import { ActivityCalendar, ActivityStrip, useWorkLine, WORK_WEEKS } from "./Acti
 import { BooksPanel } from "./BooksPanel";
 import { LoadingState } from "./LoadingState";
 import { PersonPhoto } from "./PersonPhoto";
+import { useDoor43Names } from "../useDoor43Names";
 
 type Props = {
   session: GtSession;
@@ -53,14 +54,14 @@ const GROUPS: { id: TodayGroup; title: MessageKey; empty: MessageKey }[] = [
 ];
 
 /** One person: what they did these weeks in a line, and their calendar when it is asked for. */
-function PersonRow({ login, slots, plan, open, onToggle }: { login: string; slots: HeatSlot[] | null | undefined; plan: string; open: boolean; onToggle: () => void }) {
+function PersonRow({ login, name, slots, plan, open, onToggle }: { login: string; name: string; slots: HeatSlot[] | null | undefined; plan: string; open: boolean; onToggle: () => void }) {
   const line = useWorkLine(slots);
   return (
     <li className="today-person">
       <button type="button" className="today-person__head" aria-expanded={open} onClick={onToggle}>
         <span className="today-person__name">
           <PersonPhoto login={login} size="sm" />
-          @{login}
+          {name}
           <ChevronRight aria-hidden />
         </span>
         <span className="today-person__line">{line}</span>
@@ -176,6 +177,10 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
     const since = new Date(Date.now() - WORK_WEEKS * 7 * 86_400_000);
     return mergePeople(shown.map((project) => peopleWork(project.issues, project.board, since)));
   }, [shown]);
+  const nameOf = useDoor43Names([
+    ...people.map((row) => row.login),
+    ...Object.values(rows).flat().flatMap((row) => [row.assignee, ...(row.seated ?? []), ...row.candidates]),
+  ]);
   // Asked of Door43 only when the list is opened: one small answer per person.
   const heat = useHeatmaps(session, peopleOpen ? people.map((row) => row.login) : []);
 
@@ -184,7 +189,7 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
     try {
       await commentOnIssue(session, pmOrg, row.issue.number, whileOpen(t("td.pingText").replace("{who}", row.assignee)));
       setReminded((prev) => new Set(prev).add(row.issue.number));
-      announce(t("td.didRemind").replace("{who}", row.assignee));
+      announce(t("td.didRemind").replace("{who}", nameOf(row.assignee)));
     } catch (err) {
       setError(explainError(err));
     }
@@ -194,7 +199,7 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
     try {
       const who = await remindDecisionVoters({ session, pmOrg, issue: row.issue.number, team: row.candidates });
       setReminded((prev) => new Set(prev).add(row.issue.number));
-      announce(who.length ? t("td.didRemindMany").replace("{who}", who.map((w) => `@${w}`).join(", ")) : t("td.allVoted"));
+      announce(who.length ? t("td.didRemindMany").replace("{who}", who.map(nameOf).join(", ")) : t("td.allVoted"));
     } catch (err) {
       setError(explainError(err));
     }
@@ -206,7 +211,7 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
     setError("");
     try {
       await reassignIssue(session, pmOrg, row.issue, pick, row.taskName || shortTitle(row));
-      announce(t("td.didAssign").replace("{who}", pick));
+      announce(t("td.didAssign").replace("{who}", nameOf(pick)));
       setAssigning(null);
       setPick("");
       await reload();
@@ -283,6 +288,7 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
                   <PersonRow
                     key={row.login}
                     login={row.login}
+                    name={nameOf(row.login)}
                     slots={heat[row.login.toLowerCase()]}
                     plan={t("ac.plan").replace("{steps}", String(row.steps)).replace("{finished}", String(row.finished)).replace("{inHand}", String(row.inHand))}
                     open={person === row.login}
@@ -328,7 +334,7 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
                               <ChevronRight aria-hidden />
                             </button>
                             <p className="today-row__meta">
-                              {[multiProject ? row.project : "", localizeName(row.phaseName, language), row.assignee ? `@${row.assignee}` : row.seated?.length ? row.seated.map((login) => `@${login}`).join(", ") : t("td.noPerson")]
+                              {[multiProject ? row.project : "", localizeName(row.phaseName, language), row.assignee ? nameOf(row.assignee) : row.seated?.length ? row.seated.map(nameOf).join(", ") : t("td.noPerson")]
                                 .filter(Boolean)
                                 .join(" · ")}
                             </p>
@@ -349,7 +355,7 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
                                   <option value="">{t("td.choosePerson")}</option>
                                   {row.candidates.map((login) => (
                                     <option key={login} value={login}>
-                                      @{login}
+                                      {nameOf(login)}
                                     </option>
                                   ))}
                                 </select>

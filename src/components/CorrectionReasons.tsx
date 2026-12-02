@@ -6,6 +6,7 @@ import { CORRECTION_REASONS, correctionsOfVerse, type Correction, type Correctio
 import { diffWords } from "../domain/reviewItems";
 import { useUiLanguage } from "../i18n/language";
 import { useT, type MessageKey } from "../i18n/messages";
+import { useDoor43Names } from "../useDoor43Names";
 
 const LABEL: Record<CorrectionReason, MessageKey> = {
   spelling: "fx.rSpelling",
@@ -68,6 +69,7 @@ export function VerseCorrections({ session, target, book, chapter, verse }: { se
   }, [session?.token, key]);
 
   const mine = correctionsOfVerse(all, chapter, verse);
+  const nameOf = useDoor43Names(mine.map((row) => row.by));
   if (!mine.length) return null;
   const day = (iso: string) => (Number.isNaN(Date.parse(iso)) ? "" : new Date(iso).toLocaleDateString(language, { day: "numeric", month: "short" }));
   return (
@@ -77,7 +79,7 @@ export function VerseCorrections({ session, target, book, chapter, verse }: { se
         {mine.map((row) => (
           <li key={`${row.by}-${row.at}`}>
             <p className="fix-log__who">
-              <strong>@{row.by}</strong> · {day(row.at)} · {reasonLine(row.reasons, row.note ?? "", t) || t("cx.noReason")}
+              <strong>{nameOf(row.by)}</strong> · {day(row.at)} · {reasonLine(row.reasons, row.note ?? "", t) || t("cx.noReason")}
             </p>
             <p className="al-diff">{diffWords(row.before, row.after).map((part, index) => (part.kind === "same" ? part.text : part.kind === "added" ? <ins key={index}>{part.text}</ins> : <del key={index}>{part.text}</del>))}</p>
             {row.from?.label ? <p className="fix-log__from">{t("cx.from").replace("{label}", row.from.label)}</p> : null}

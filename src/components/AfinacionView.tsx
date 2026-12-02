@@ -82,6 +82,7 @@ import { localizeAfinacion } from "../domain/afinacionNames";
 import { explainError } from "../dcs/userError";
 import { LoadingState } from "./LoadingState";
 import { PersonPhoto } from "./PersonPhoto";
+import { useDoor43Names } from "../useDoor43Names";
 
 type Props = {
   ctxEncoded: string;
@@ -539,6 +540,10 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
   /** The first proposal and the first objection: the ones that can be seconded. Under «De acuerdo con @ana» there was a second «Pienso lo mismo». */
   const firstOf = (status: string) => others.find((a) => a.status === status && a.note);
   const staleMine = tally?.stale.find((a) => a.reviewer.trim().toLowerCase() === me);
+  const answered = [...(tally?.answers ?? []), ...(tally?.stale ?? [])];
+  const personName = useDoor43Names([...answered.map((a) => a.reviewer), ...answered.map((a) => tcCheckerOf(a) ?? undefined), ...(tally?.open ?? []), ...(tally?.doubted ?? []).map((d) => d.by)]);
+  /** Taking what a colleague said as one's own: it names them, and the comment that tells the team mentions them. */
+  const second = (a: ReviewDecision) => void answer(a.status as ReviewStance, t("af.secondNote").replace("{who}", personName(a.reviewer)), t("af.secondNote").replace("{who}", `@${a.reviewer}`));
   /** What the others had answered before the verse was corrected. */
   const saidBefore = (tally?.stale ?? []).filter((a) => a.reviewer.trim().toLowerCase() !== me);
   /**
@@ -553,7 +558,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
   const whoSaid = (a: ReviewDecision) => {
     if (a.reviewer.trim().toLowerCase() === me) return t("af.you");
     const checker = tcCheckerOf(a);
-    return checker ? t("af.inTc").replace("{who}", `@${checker}`) : `@${a.reviewer}`;
+    return checker ? t("af.inTc").replace("{who}", personName(checker)) : personName(a.reviewer);
   };
   /** The point is shown closed, with the one way to open it again; the team's box then only says who answered. */
   const closedView = Boolean(tally?.decided) && !reopened && !fixing;
@@ -1013,7 +1018,8 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
    * `said`: what goes with the answer when it is not what was typed in the box. Taking a colleague's proposal as
    * one's own is said by a touch («Pienso lo mismo»): whoever agreed with it had to write a proposal of their own.
    */
-  async function answer(status: ReviewStance, said?: string) {
+  /** `told`: how `said` is written to the conversation of the subtarea, when it is not the same words. */
+  async function answer(status: ReviewStance, said?: string, told?: string) {
     if (!session || !data || !item || !ctx) return;
     // An agreement carries no note: what stays in the box from an earlier objection is not sent with it.
     const words = (said ?? (status === "approved" ? "" : note)).trim();
@@ -1039,7 +1045,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
       };
       await appendMyDecision(session, { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, data.book, decision);
       setDecisions((prev) => [...prev, decision]);
-      if (status !== "approved") await tellTeam(said === undefined && status === "revise" ? `${stanceLabel(status)}: ${words}` : words);
+      if (status !== "approved") await tellTeam(told ?? (said === undefined && status === "revise" ? `${stanceLabel(status)}: ${words}` : words));
       // With this answer everything is agreed, and this person may not close the review: whoever coordinates is
       // told. Nobody was: the round stood at «30 de 30» until somebody who may close it happened to open the tool.
       if (status === "approved" && closesHere && !canConfirm && !stepDone && summary && !summary.allAgreed && ctx.pmOrg && ctx.issueNumber) {
@@ -1915,7 +1921,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
               ? openUntilText(tally.openUntil)
               : tally.state === "agreed"
               ? t("af.teamAgreed").replace("{n}", String(tally.agree))
-              : [t("af.teamCount").replace("{n}", String(tally.agree)).replace("{of}", String(thresholds.minAgree)), tally.open.length ? t(tally.open.length === 1 ? "af.teamOpenOne" : "af.teamOpenMany").replace("{who}", tally.open.map((who) => `@${who}`).join(", ")) : ""].filter(Boolean).join(" · ")}
+              : [t("af.teamCount").replace("{n}", String(tally.agree)).replace("{of}", String(thresholds.minAgree)), tally.open.length ? t(tally.open.length === 1 ? "af.teamOpenOne" : "af.teamOpenMany").replace("{who}", tally.open.map(personName).join(", ")) : ""].filter(Boolean).join(" · ")}
           </summary>
           {listed.length ? (
             <ul className="af-others" aria-label={t("af.teamAria")}>
@@ -1954,7 +1960,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
                       className="af-second" data-guide="af-second"
                       disabled={saving || needsWords}
                       title={needsWords ? t("af.pickFirst") : undefined}
-                      onClick={() => void answer(a.status as ReviewStance, t("af.secondNote").replace("{who}", a.reviewer))}
+                      onClick={() => second(a)}
                     >
                       {t("af.second")}
                     </button>
@@ -2651,7 +2657,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
                       .filter((d) => d.by.trim().toLowerCase() !== me)
                       .map((d) => (
                         <li key={d.by}>
-                          <b>@{d.by}</b>
+                          <b>{personName(d.by)}</b>
                           {d.note ? `: ${d.note}` : ` ${t("af.doubtNoReason")}`}
                         </li>
                       ))}
@@ -2966,7 +2972,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
                         <span className="af-msg__acts">
                           {/* Taking a colleague's objection or proposal as one's own, by a touch. */}
                           {a.status !== "approved" && a.note && mine?.status !== a.status && firstOf(a.status) === a ? (
-                            <button type="button" className="af-see" data-guide="af-second" disabled={saving || needsWords} onClick={() => void answer(a.status as ReviewStance, t("af.secondNote").replace("{who}", a.reviewer))}>
+                            <button type="button" className="af-see" data-guide="af-second" disabled={saving || needsWords} onClick={() => second(a)}>
                               {t("af.second")}
                             </button>
                           ) : null}
@@ -3013,7 +3019,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
               {teamBox(true)}
               {(!mine || changing) && otherWords && !needsWords && !pending ? (
                 <p className="af-stale af-other-words">
-                  {t(otherWords.who.length === 1 ? "af.otherWordsWarn" : "af.otherWordsWarnMany").replace("{who}", otherWords.who.map((who) => `@${who}`).join(", ")).replace("{words}", otherWords.words)}
+                  {t(otherWords.who.length === 1 ? "af.otherWordsWarn" : "af.otherWordsWarnMany").replace("{who}", otherWords.who.map(personName).join(", ")).replace("{words}", otherWords.words)}
                 </p>
               ) : null}
               {/* Somebody who is not yet «habilitada» agreed and read «0 de 3 de acuerdo» over their own answer. */}

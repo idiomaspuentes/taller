@@ -76,6 +76,7 @@ import { peersOn, presenceRoom, type Peer } from "../domain/presence";
 import { nextNeeding, rosterOf, sectionsOf } from "../domain/chapterRoster";
 import { helpLinkHash } from "../domain/helpLink";
 import { QuoteVerse as Verse } from "./QuoteVerse";
+import { useDoor43Names } from "../useDoor43Names";
 
 type Props = {
   ctxEncoded: string;
@@ -310,6 +311,12 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [consulting, session?.token, ctx?.pmOrg, ctx?.issueNumber]);
   const replyTo = (answer: CheckAnswer | undefined) => (answer?.outcome === "consult" && !answer.resolved ? consultReply(answer, thread) : null);
+  /** Everybody who answered, proposed or replied here, by the name they go by. */
+  const personName = useDoor43Names([
+    ...answers.map((row) => row.by),
+    ...proposals.flatMap((view) => [view.by, ...view.inFavour, ...view.against, ...(view.noBy ?? []), view.proposal.adjustedBy, view.declinedBy]),
+    ...thread.map((row) => row.by),
+  ]);
   /** Where the walk is: a help, or the stop of a verse. */
   const entry = checkItems[Math.min(position, Math.max(checkItems.length - 1, 0))];
   /** The stop of a verse in view, where its questions are answered with every help of it read. */
@@ -1040,7 +1047,6 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
   const reasons = useMemo(() => {
     const out = new Map<string, string>();
     if (!people) return out;
-    const name = (login: string) => data?.board?.people?.find((person) => person.id.toLowerCase() === login.toLowerCase())?.name ?? login;
     for (const row of summary.items) {
       if (row.turn !== "mine") continue;
       const help = checkItems.find((one) => one.id === row.itemId);
@@ -1052,23 +1058,23 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
       const pending = s.kind === "ownProposal" ? proposals.find((view) => view.adjusts === (s.head.option ?? s.head.proposal.id) && view.adjustment === "pending") : undefined;
       const text =
         s.kind === "asked"
-          ? t(wrote ? "ck.whyAnswered" : "ck.whyAsked").replace("{who}", name(s.by))
+          ? t(wrote ? "ck.whyAnswered" : "ck.whyAsked").replace("{who}", personName(s.by))
           : s.kind === "proposal"
-            ? t("ck.whyProposal").replace("{who}", name(s.author))
+            ? t("ck.whyProposal").replace("{who}", personName(s.author))
             : s.kind === "ownProposal"
               ? pending
-                ? t("ck.whyAdjustment").replace("{who}", name(pending.by))
+                ? t("ck.whyAdjustment").replace("{who}", personName(pending.by))
                 : s.doubts.length
-                  ? t("ck.whyDoubt").replace("{who}", name(s.doubts[0]!))
+                  ? t("ck.whyDoubt").replace("{who}", personName(s.doubts[0]!))
                   : ""
               : s.kind === "confirm"
-                ? t("ck.whyReviewed").replace("{who}", name(s.by[0]!))
+                ? t("ck.whyReviewed").replace("{who}", personName(s.by[0]!))
                 : "";
       if (text) out.set(help.id, text);
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [people, summary, checkItems, proposals, answers, questions, me, language]);
+  }, [people, summary, checkItems, proposals, answers, questions, me, language, personName]);
   const roster = useMemo(() => rosterOf({ items: checkItems, summary, sections, me, reasons }), [checkItems, summary, sections, me, reasons]);
   const openedList = useRef(false);
   useEffect(() => {
@@ -1354,11 +1360,11 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
     disputeHere && myStand !== "none" && !decideHere
       ? myStand === "against"
         ? t("ck.disputeAgainst")
-        : t(disputeHere.against.length > 1 ? "ck.disputeForMany" : "ck.disputeFor").replace("{who}", disputeHere.against.map((who) => `@${who}`).join(", "))
+        : t(disputeHere.against.length > 1 ? "ck.disputeForMany" : "ck.disputeFor").replace("{who}", disputeHere.against.map(personName).join(", "))
       : openHere.length === 1 && !decideHere
         ? agreedBefore(openHere[0]!)
           ? t("ck.staleAsk").replace("{n}", String(chainOf(proposals, openHere[0]!.proposal.id).length))
-          : t("ck.proposalAsk").replace("{who}", `@${openHere[0]!.by}`)
+          : t("ck.proposalAsk").replace("{who}", personName(openHere[0]!.by))
         : undefined;
   /**
    * The options for the help in view, decided together: each proposal made for it, with its versions, and what each
@@ -1399,8 +1405,6 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [people, item?.id, verseStop, answers, optionsHere, stepKey, me, Boolean(tally?.agreedApart)]);
   const collab = situation && situation.kind !== "options" ? situation : null;
-  /** A person by the name the project knows them by. */
-  const personName = (login: string) => data?.board?.people?.find((person) => person.id.toLowerCase() === login.toLowerCase())?.name ?? login;
   const peopleNames = (list: string[]) => {
     const all = list.map(personName);
     return all.length < 2 ? (all[0] ?? "") : t("ck.sitAnd").replace("{a}", all.slice(0, -1).join(", ")).replace("{b}", all[all.length - 1]!);
@@ -1458,7 +1462,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
     const yesBy = tally?.slots?.[questionId]?.yesBy ?? [];
     return yesBy.length ? (
       <span className="ck-said">
-        <Check size={13} aria-hidden /> {yesBy.map((who) => (isMe(who) ? t("ck.talkYou") : `@${who}`)).join(", ")} · {Math.min(yesBy.length, people)}/{people}
+        <Check size={13} aria-hidden /> {yesBy.map((who) => (isMe(who) ? t("ck.talkYou") : personName(who))).join(", ")} · {Math.min(yesBy.length, people)}/{people}
       </span>
     ) : null;
   };
@@ -1492,7 +1496,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
     const adjusted = [...new Set((option?.versions ?? []).map((view) => view.proposal.adjustedBy).filter((by): by is string => Boolean(by)))];
     const title = isMe(author) ? t("ck.cardProposalMine") : adjusted.length ? t("ck.cardProposalAdjusted").replace("{who}", personName(author)).replace("{names}", peopleNames(adjusted)) : t("ck.cardProposal").replace("{who}", personName(author));
     const reason = head.reason || option?.versions[0]?.reason || "";
-    const who = (by: string) => (isMe(by) ? t("ck.talkYou") : `@${by}`);
+    const who = (by: string) => (isMe(by) ? t("ck.talkYou") : personName(by));
     return (
       <>
         <ProposalCard head={head} original={item.body} title={title} reason={reason} reasonBy={who(author)} hint={checksOf(head)} />
@@ -1710,19 +1714,19 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
    */
   const barNews =
     optionsHere && adjustmentForMe?.adjustment === "pending"
-      ? t("ck.barAdjustment").replace("{who}", `@${adjustmentForMe.by}`)
+      ? t("ck.barAdjustment").replace("{who}", personName(adjustmentForMe.by))
       : optionsHere && !myChoice
       ? optionsHere.options.length > 1
         ? t("ck.barOptions").replace("{n}", String(optionsHere.options.length)).replace("{what}", what)
         : isMe(optionsHere.options[0]!.versions[0]!.by)
           ? t("ck.barOwnCheck").replace("{what}", what)
-          : t("ck.barProposal").replace("{who}", `@${optionsHere.options[0]!.versions[0]!.by}`).replace("{what}", what)
+          : t("ck.barProposal").replace("{who}", personName(optionsHere.options[0]!.versions[0]!.by)).replace("{what}", what)
       : optionsHere && myStale
         ? t("ck.barStale").replace("{what}", what)
         : optionsHere
           ? t("ck.barNews").replace("{what}", what)
           : openHere.length === 1 && !agreedBefore(openHere[0]!)
-      ? t("ck.barProposal").replace("{who}", `@${openHere[0]!.by}`).replace("{what}", what)
+      ? t("ck.barProposal").replace("{who}", personName(openHere[0]!.by)).replace("{what}", what)
       : openHere.length === 1
         ? t("ck.barStale").replace("{what}", what)
         : t("ck.barNews").replace("{what}", what);
@@ -1835,7 +1839,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
         <p className="ck-versions__lead">{t(termVersions.length > 1 ? "ck.versionsLead" : "ck.versionOne").replace("{n}", String(termVersions.length))}</p>
         {termVersions.map((view) => (
           <div key={view.proposal.id} className="ck-version">
-            <b className="ck-proposed__label">{isMine(view.by) ? t("ag.optMine") : t("ag.optBy").replace("{who}", view.by)}</b>
+            <b className="ck-proposed__label">{isMine(view.by) ? t("ag.optMine") : t("ag.optBy").replace("{who}", personName(view.by))}</b>
             {/* An article is pages long: what each version changes in it, a touch away, a few words around each change. */}
             <details className="ck-version__fold">
               <summary>{t("ag.showChange")}</summary>
@@ -1857,7 +1861,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
           <p className="ck-versions__lead">{t("ck.versionsLead").replace("{n}", String(helpVersions.length))}</p>
           {helpVersions.map((view) => (
             <div key={view.proposal.id} className="ck-version">
-              <b className="ck-proposed__label">{isMine(view.by) ? t("ag.optMine") : t("ag.optBy").replace("{who}", view.by)}</b>
+              <b className="ck-proposed__label">{isMine(view.by) ? t("ag.optMine") : t("ag.optBy").replace("{who}", personName(view.by))}</b>
               {view.proposal.split ? (
                 <span className="ck-version__text">
                   {readable(view.proposal.after ?? "")}
@@ -1879,7 +1883,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
       // in marked: the steps that follow check that version. It was shown under the help as well, a third
       // time counting the one under its question, and the help no longer fitted over its questions.
       <p className="af-note ck-proposed">
-        <b className="ck-proposed__label">{isMine(proposedHelp.by) ? t("ck.proposedHere") : t("ck.proposedBy").replace("{who}", proposedHelp.by)}</b>{" "}
+        <b className="ck-proposed__label">{isMine(proposedHelp.by) ? t("ck.proposedHere") : t("ck.proposedBy").replace("{who}", personName(proposedHelp.by))}</b>{" "}
         {proposedHelp.proposal.split ? (
           // Parted in two, each note is read as it would be. Struck out in the first, what goes to the
           // second was read twice, and a note of five lines took fourteen over its questions.
@@ -2124,7 +2128,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
           onNext={goWhereNeeded}
           nothingLeft={nothingLeft}
           presentOn={(itemId) => peersOn(peers, itemId).map((peer) => ({ login: peer.login, name: peer.name, writing: peer.focus?.doing === "writing" }))}
-          nameOf={(login) => data.board?.people?.find((person) => person.id.toLowerCase() === login.toLowerCase())?.name ?? login}
+          nameOf={personName}
         />
       ) : data && item ? (
         <>
@@ -2346,7 +2350,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                         {answer.note && answer.note !== articleNote ? `: ${answer.note}` : ""}
                         {replyTo(answer) ? (
                           <span className="ck-question__reply">
-                            {t("ck.replied").replace("{who}", replyTo(answer)!.by)} «{replyTo(answer)!.text}»
+                            {t("ck.replied").replace("{who}", personName(replyTo(answer)!.by))} «{replyTo(answer)!.text}»
                           </span>
                         ) : null}
                         {answer.outcome === "consult" && !answer.resolved ? (
@@ -2400,7 +2404,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                 </Button>
                 <p className="ck-article-card__who">
                   <Check size={14} aria-hidden />{" "}
-                  {articleBy.some(isMe) ? t("ck.articleYouChecked") : t("ck.articleOthersChecked").replace("{who}", articleBy.map((one) => `@${one}`).join(", "))}
+                  {articleBy.some(isMe) ? t("ck.articleYouChecked") : t("ck.articleOthersChecked").replace("{who}", articleBy.map(personName).join(", "))}
                   {people ? ` · ${Math.min(articleBy.length, people)}/${people}` : ""}
                 </p>
               </section>
@@ -2581,7 +2585,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                     <p className="ck-ask">
                       {myStand === "against"
                         ? t("ck.disputeAgainst")
-                        : t(disputeHere.against.length > 1 ? "ck.disputeForMany" : "ck.disputeFor").replace("{who}", disputeHere.against.map((who) => `@${who}`).join(", "))}
+                        : t(disputeHere.against.length > 1 ? "ck.disputeForMany" : "ck.disputeFor").replace("{who}", disputeHere.against.map(personName).join(", "))}
                     </p>
                     <div className="ck-go__buttons">
                       <Button type="button" size="lg" disabled={saving || stepDone} onClick={answerInTalk}>
@@ -2619,7 +2623,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                         ? t("ck.proposalsAsk").replace("{n}", String(openHere.length))
                         : agreedBefore(openHere[0]!)
                           ? t("ck.staleAsk").replace("{n}", String(chainOf(proposals, openHere[0]!.proposal.id).length))
-                          : t("ck.proposalAsk").replace("{who}", `@${openHere[0]!.by}`)}
+                          : t("ck.proposalAsk").replace("{who}", personName(openHere[0]!.by))}
                     </p>
                   ) : pendingHere.length ? (
                     <p className="ck-ask" data-wait={(!allTicked && !commenting) || undefined}>{commenting
@@ -2631,7 +2635,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                         : optionsHere
                           ? t("ck.restAsk")
                           : othersSaid.length
-                            ? t(people ? "ck.agreeWithSaid" : "ck.agreeWith").replace("{who}", othersSaid.map((who) => `@${who}`).join(", "))
+                            ? t(people ? "ck.agreeWithSaid" : "ck.agreeWith").replace("{who}", othersSaid.map(personName).join(", "))
                             : people && !rowsShown.some(({ question }) => tally?.slots?.[question.id]?.voices.length)
                               ? `${t("ck.firstToReview")} ${asking}`
                               : asking}</p>
@@ -2854,7 +2858,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
         onClose={() => setProposing(null)}
         targets={proposing?.adjust ? targets.filter((target) => target.resource === proposing.adjust!.proposal.resource && (target.rowId ?? "") === (proposing.adjust!.proposal.rowId ?? "") && (target.path ?? "") === (proposing.adjust!.proposal.path ?? "")).concat(targets).slice(0, 1) : targets}
         startFrom={proposing?.start ?? proposing?.adjust?.proposal.after}
-        lead={proposing?.adjust && people && !isMe(authorOfOption(proposing.adjust)) ? t("pr.adjustingOf").replaceAll("{who}", `@${authorOfOption(proposing.adjust)}`) : proposing?.adjust ? t("pr.adjusting").replace("{n}", String(chainOf(proposals, proposing.adjust.proposal.id).length)).replace("{who}", isMe(proposing.adjust.by) ? t("ck.talkYou") : `@${proposing.adjust.by}`) : undefined}
+        lead={proposing?.adjust && people && !isMe(authorOfOption(proposing.adjust)) ? t("pr.adjustingOf").replaceAll("{who}", personName(authorOfOption(proposing.adjust))) : proposing?.adjust ? t("pr.adjusting").replace("{n}", String(chainOf(proposals, proposing.adjust.proposal.id).length)).replace("{who}", isMe(proposing.adjust.by) ? t("ck.talkYou") : personName(proposing.adjust.by)) : undefined}
         // What the step reads the help against, beside the help: in the TPL's step the note, or the TPL itself, may be
         // what needs the change.
         primary={aboutArticle ? ["article", "help"] : group?.about && texts.includes(group.about as ChecklistText) ? ["help", group.about] : undefined}

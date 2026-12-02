@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import type { ItemTally, RoundSummary } from "../domain/reviewRound";
 import { useT } from "../i18n/messages";
 import { useSayUntil } from "../useOpenWindow";
+import { useDoor43Names } from "../useDoor43Names";
 
 /**
  * How a round of review stands, for any tool that reviews item by item: what is still without agreement (the agenda
@@ -34,6 +35,7 @@ export function RoundPanel(props: {
   // Folded: it is the agenda of whoever settles the points, and it stood open, some two hundred pixels of it, over
   // every point of everybody else.
   const [open, setOpen] = useState(false);
+  const nameOf = useDoor43Names(summary.meeting.flatMap((item) => item.open));
   if (!summary.items.length) return null;
   // Nothing to say yet (no meeting needed, nothing to close): no empty box taking room.
   const meeting = props.meetingElsewhere ? [] : summary.meeting;
@@ -87,7 +89,7 @@ export function RoundPanel(props: {
                   <li key={item.itemId}>
                     <button type="button" className="round__item" onClick={() => props.onJump(item.itemId)}>
                       <span>{props.labelOf(item.itemId)}</span>
-                      <span className="round__who">{item.open.map((who) => `@${who}`).join(", ")}</span>
+                      <span className="round__who">{item.open.map(nameOf).join(", ")}</span>
                     </button>
                   </li>
                 ))}
@@ -109,6 +111,8 @@ export function MeetingChip(props: { summary: RoundSummary; labelOf: (itemId: st
   const t = useT();
   const [open, setOpen] = useState(false);
   const { meeting } = props.summary;
+  const whoOf = (item: ItemTally) => (item.open.length ? item.open : (item.selections ?? []).flatMap((group) => group.by));
+  const nameOf = useDoor43Names(meeting.flatMap(whoOf));
   if (!meeting.length) return null;
   return (
     <>
@@ -131,7 +135,7 @@ export function MeetingChip(props: { summary: RoundSummary; labelOf: (itemId: st
                 >
                   <span>{props.labelOf(item.itemId)}</span>
                   {/* Who disagrees: an objection, or agreements on different words. */}
-                  <span className="round__who">{(item.open.length ? item.open : (item.selections ?? []).flatMap((group) => group.by)).map((who) => `@${who}`).join(", ")}</span>
+                  <span className="round__who">{whoOf(item).map(nameOf).join(", ")}</span>
                 </button>
               </li>
             ))}
@@ -151,11 +155,12 @@ export function FinalDecision(props: { tally: ItemTally; canConfirm: boolean; bu
   const [note, setNote] = useState("");
   const [writing, setWriting] = useState(false);
   const { tally } = props;
+  const nameOf = useDoor43Names([tally.decided?.by]);
 
   if (tally.decided) {
     return (
       <p className="round__decided">
-        {t(tally.decided.inTc ? "round.checkedInTc" : "round.decidedBy").replace("{who}", tally.decided.by)}
+        {t(tally.decided.inTc ? "round.checkedInTc" : "round.decidedBy").replace("{who}", nameOf(tally.decided.by))}
         {tally.decided.note ? ` ${tally.decided.note}` : ""}
       </p>
     );

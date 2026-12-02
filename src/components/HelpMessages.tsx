@@ -8,6 +8,7 @@ import { explainError } from "../dcs/userError";
 import { uid } from "../domain/assignment";
 import { attendedMessages, canEditMessage, editStudyNote, messageRef, messagesAbout, type StudyNote } from "../domain/studyNotes";
 import { useT } from "../i18n/messages";
+import { useDoor43Names } from "../useDoor43Names";
 
 type Props = {
   session: GtSession;
@@ -94,6 +95,7 @@ export function HelpMessages({ session, pmOrg, lang, projectId, book, chapter, v
 
   const here = useMemo(() => messagesAbout(notes ?? [], book, about), [notes, book, about]);
   const attended = useMemo(() => attendedMessages(notes ?? [], book, about), [notes, book, about]);
+  const nameOf = useDoor43Names([...(notes ?? []).map((note) => note.by), ...[...attended.values()].map((row) => row.by)]);
 
   /** Says a message was looked at: a note of this person's own that names it, so its writer finds it answered. */
   async function attend(message: StudyNote) {
@@ -214,14 +216,14 @@ export function HelpMessages({ session, pmOrg, lang, projectId, book, chapter, v
             ) : (
             <li key={`${note.by}-${note.id}`} className="rv-comment">
               <p className="rv-comment__text">{note.text}</p>
-              <p className="rv-comment__meta">{[`@${note.by}`, asked ? new Date(note.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : (note.task ?? ""), note.edited ? t("hm.edited") : ""].filter(Boolean).join(" · ")}</p>
+              <p className="rv-comment__meta">{[nameOf(note.by), asked ? new Date(note.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : (note.task ?? ""), note.edited ? t("hm.edited") : ""].filter(Boolean).join(" · ")}</p>
               {canEditMessage(note, session.username, attended) ? (
                 <button type="button" className="af-link hm-edit" disabled={busy} onClick={() => setEditing({ id: note.id, text: note.text })}>
                   {t("hm.edit")}
                 </button>
               ) : null}
               {attended.has(messageRef(note)) ? (
-                <p className="rv-comment__meta hm-attended">{t("hm.attendedBy").replace("{who}", `@${attended.get(messageRef(note))!.by}`)}</p>
+                <p className="rv-comment__meta hm-attended">{t("hm.attendedBy").replace("{who}", nameOf(attended.get(messageRef(note))!.by))}</p>
               ) : canAttend && note.by.toLowerCase() !== session.username.toLowerCase() ? (
                 <button type="button" className="af-link hm-attend" disabled={busy} onClick={() => void attend(note)}>
                   {t("hm.attend")}

@@ -44,6 +44,7 @@ import { explainError } from "../dcs/userError";
 import { deliverSharedSubtask } from "../dcs/deliverShared";
 import { refComment } from "../domain/commentPlace";
 import { LoadingState } from "./LoadingState";
+import { useDoor43Names } from "../useDoor43Names";
 
 type Props = {
   ctxEncoded: string;
@@ -204,6 +205,7 @@ export function EndorsementView({ ctxEncoded, mode, onClose, announce }: Props) 
     [reports, questions, reportStep, decisionStep],
   );
   const canDecide = Boolean(session) && (session!.canManage || canConfirmForTeam(data?.levelBook, data?.task?.orgTeamName, me));
+  const nameOf = useDoor43Names([...reports.map((report) => report.by), ...tally.objections.map((c) => c.by)]);
 
   async function saveMine(next: EndorsementReport, said: string) {
     if (!session || !data || !ctx) return;
@@ -358,7 +360,7 @@ export function EndorsementView({ ctxEncoded, mode, onClose, announce }: Props) 
       const said = `@${who} ${tNow("en.askObjectorSaid")}`;
       await commentOnIssue(session, ctx.pmOrg, ctx.issueNumber, where && data ? refComment(data.book, where, said) : said);
       setAskedOf((prev) => [...prev, who]);
-      announce(t("en.askedObjector").replace("{who}", who));
+      announce(t("en.askedObjector").replace("{who}", nameOf(who)));
     } catch (err) {
       setError(explainError(err));
     } finally {
@@ -629,7 +631,7 @@ export function EndorsementView({ ctxEncoded, mode, onClose, announce }: Props) 
           </p>
           {(mode === "decision" ? tally.delivered : others).map((report) => (
             <div key={report.by} className="en-report">
-              <b>@{report.by}</b>
+              <b>{nameOf(report.by)}</b>
               <span>
                 {questions.map((q) => `${questionText(q, language, ctx?.lang)} ${report.answers[q.id] ? t("ck.yes") : t("ck.no")}`).join(" · ")}
               </span>
@@ -649,11 +651,11 @@ export function EndorsementView({ ctxEncoded, mode, onClose, announce }: Props) 
                 ? [...new Set(tally.objections.map((c) => c.by ?? "").filter((who) => who && who.toLowerCase() !== (session?.username ?? "").toLowerCase()))].map((who) =>
                     askedOf.includes(who) ? (
                       <p key={who} className="af-hint" role="status">
-                        {t("en.askedObjector").replace("{who}", who)}
+                        {t("en.askedObjector").replace("{who}", nameOf(who))}
                       </p>
                     ) : (
                       <Button key={who} type="button" size="lg" variant="outline" disabled={saving} onClick={() => void askObjector(who)}>
-                        {t("en.askObjector").replace("{who}", who)}
+                        {t("en.askObjector").replace("{who}", nameOf(who))}
                       </Button>
                     ),
                   )
