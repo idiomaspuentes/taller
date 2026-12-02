@@ -502,6 +502,11 @@ await test("los votos, los acuerdos, los cierres y los recordatorios dichos como
     ["Se aceptó la objeción de @bea: hay que ajustar la alineación de NEH 1:1. Lo confirmó @carla por el equipo. @ana, por favor ajústala.", "A objeção de @bea foi aceita: é preciso ajustar o alinhamento de NEH 1:1. @carla confirmou pela equipe. @ana, por favor ajuste."],
     ["Se aceptó la objeción de @bea: hay que ajustar la alineación de NEH 1:1. Lo confirmó @carla por el equipo. @ana y @dora, por favor ajústenla.", "A objeção de @bea foi aceita: é preciso ajustar o alinhamento de NEH 1:1. @carla confirmou pela equipe. @ana e @dora, por favor ajustem."],
     ["Objeción de @ana en NEH 1:1. Digan aquí si están de acuerdo, antes del 4 de octubre.", "Objeção de @ana em NEH 1:1. Digam aqui se concordam, antes de 4 de outubro."],
+    // #183: a proposal past its first version
+    ["Versión 2 de la propuesta para NEH 1:1, de @ana", "Versão 2 da proposta para NEH 1:1, de @ana"],
+    ["Versión 2 de la propuesta para 1JN 3:16, de @a-b_c", "Versão 2 da proposta para 1JN 3:16, de @a-b_c"],
+    ["Versión 3 de la propuesta para NEH 1:1, de @ana. Digan aquí si están de acuerdo, antes del 4 de octubre.", "Versão 3 da proposta para NEH 1:1, de @ana. Digam aqui se concordam, antes de 4 de outubro."],
+    ["Versión 2 de la propuesta para 1JN 3:16, de @a.b. Diga aquí si está de acuerdo, antes del 4 de octubre.", "Versão 2 da proposta para 1JN 3:16, de @a.b. Diga aqui se concorda, antes de 4 de outubro."],
   ];
   for (const [es, pt] of cases) assert.equal(localizeThread(es, "pt"), pt);
 });
