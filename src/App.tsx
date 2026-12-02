@@ -127,7 +127,7 @@ import { ProjectWorkView } from "./components/ProjectWorkView";
 import { landingRoute, useHashRoute } from "./router";
 import { decodeSolverLaunchContext } from "./domain/solverLaunch";
 import { isLabLaunch } from "./domain/solverLab";
-import { rememberReturnTo } from "./domain/returnTo";
+import { forgetOpenedFrom, returnFromTool } from "./domain/returnTo";
 import {
   effectiveCanManage as computeEffectiveCanManage,
   loadViewMode,
@@ -191,6 +191,12 @@ export function App() {
   setActiveScope(workspace?.scope);
   setWorkspaceBranchNames(workspace?.branchNames);
   const { route, navigate } = useHashRoute();
+  // Out of a tool by any other way than its «Cerrar» (Back, the menu, the Lab): where it was opened from is no longer
+  // where the next tool of that subtarea should close to.
+  const inTool = "ctx" in route;
+  useEffect(() => {
+    if (!inTool) forgetOpenedFrom();
+  }, [inTool, route.name]);
   // The server of the session kept on this device (expired or not, it is signed into again there). With none, the
   // default one: a device that once opened QA offered QA at the sign-in, and production people were sent to QA.
   const [host, setHost] = useState(forcedHost() ?? (loadSession() ? saved?.host : undefined) ?? DEFAULT_HOST);
@@ -1147,9 +1153,9 @@ export function App() {
         window.close();
         return;
       }
-      // The list is shown at the card of the subtarea that was being worked on.
-      if (launched?.issueNumber) rememberReturnTo(launched.issueNumber);
-      navigate({ name: "mis-tareas" });
+      // Back to the screen it was opened from: «Mi trabajo», or «Mis tareas» at the card of the subtarea that was
+      // being worked on (`returnTo.ts`).
+      navigate({ name: returnFromTool(launched?.issueNumber ?? 0) });
     };
     return (
       <div className="app-shell app-shell--solver">
@@ -1726,7 +1732,21 @@ export function App() {
 
         {route.name === "mi-trabajo" && session ? (
           pmOrg ? (
-            <MyWorkView session={session} pmOrg={pmOrg} lang={lang} contentOrg={contentOrg} cursor={activity.cursor} onOpenMyTasks={() => navigate({ name: "mis-tareas" })} onOpenThread={(issue) => navigate({ name: "conversacion", issue })} />
+            <MyWorkView
+              session={session}
+              pmOrg={pmOrg}
+              lang={lang}
+              contentOrg={contentOrg}
+              cursor={activity.cursor}
+              announce={announce}
+              onTaskTouched={(issue) => {
+                // As a card of «Mis tareas» touched: what was said of it is seen (#84).
+                activity.markSeen(issue);
+                void clearTaskNotices(issue);
+              }}
+              onOpenThread={(issue) => navigate({ name: "conversacion", issue })}
+              onOpenProposals={(issue) => navigate({ name: "propuestas", issue })}
+            />
           ) : (
             // Without a space there is no work to read: said, rather than a blank page.
             <div className="task-home my-work">

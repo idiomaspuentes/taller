@@ -7,18 +7,29 @@ import { myWork, workIn, workTotals, type KeptWork, type WorkEntry, type WorkRow
 import { subtaskName } from "../domain/noticeText";
 import type { ReadCursorDoc } from "../domain/readCursor";
 import { useWorkCards } from "./useWorkCards";
-import { markThen, rememberReturnTo } from "../domain/returnTo";
 import { retakeUnopened } from "../dcs/retakeDraft";
+import { saveOnceSteps } from "../dcs/listStepActions";
 import { explainError } from "../dcs/userError";
 import type { WorkCard } from "./useWorkCards";
+import type { BoardCard } from "../domain/myTasksBoard";
+import { parsePortionPrMarker } from "../domain/portionPr";
+import { readersOfMyDraft, reviewedStepId } from "../domain/stepClaim";
+import { parseTaskProgressMarker } from "../domain/taskProgress";
+import type { DcsIssue } from "@ip-lms/dcs-client";
+import type { TaskStep } from "../domain/types";
+import { markGuideSeen, taskGuideKeys } from "../guide";
 import { useUiLanguage } from "../i18n/language";
 import { useT, type MessageKey } from "../i18n/messages";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { useColumns } from "./MyTasksBoard";
+import { cardStep, handInCard, introStepOf, markStarted, openTaskTool, takeIfFree } from "./openFromCard";
+import { TaskIntro } from "./TaskIntro";
 
 /**
  * «Mi trabajo» (Abel, 1 December 2026): this week, then what the person did in three lists with their count, by book,
- * the newest first: «Mías», «En las que participé» and «Grupales». Filtered by dates. Nothing here is to be done, so
- * nothing is filled: what is still open leads to its card in «Mis tareas». No streaks, points or comparisons.
+ * the newest first: «Mías», «De otros» and «Grupales». Filtered by dates. Nothing here is to be done, so
+ * nothing is filled: what is still open opens from here as its card in «Mis tareas» does. No streaks, points or
+ * comparisons.
  */
 const LISTS: { id: WorkList; title: MessageKey; empty: MessageKey; hint?: MessageKey }[] = [
   { id: "mine", title: "mw.mine", empty: "mw.emptyMine" },
@@ -76,13 +87,17 @@ type Props = {
   lang: string;
   contentOrg: string;
   cursor: ReadCursorDoc;
-  /** Opens «Mis tareas» (at the card asked for, see `returnTo.ts`). */
-  onOpenMyTasks: () => void;
+  /** Said to screen readers, as «Mis tareas» says what it opens or hands in. */
+  announce: (message: string) => void;
+  /** The person acted on a task's card: its notices are not to tell it again (#84). */
+  onTaskTouched?: (issue: number) => void;
   /** Opens the conversation of a task. */
   onOpenThread: (issue: number) => void;
+  /** Opens a list of proposals to the text (`proposalList.ts`), which opens there instead of a tool. */
+  onOpenProposals: (issue: number) => void;
 };
 
-export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor, onOpenMyTasks, onOpenThread }: Props) {
+export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor, announce, onTaskTouched, onOpenThread, onOpenProposals }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const wide = useColumns();
@@ -153,9 +168,9 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
   };
 
   // Each task still open as its card in «Mis tareas» says it: the same reading and rules (`useWorkCards`).
-  const workCards = useWorkCards({ session, pmOrg, lang: spaceLang, contentOrg, cursor });
-  /** The card whose draft is being taken back, and what was said on a card when it could not be. */
-  const [retaking, setRetaking] = useState<number | null>(null);
+  const workCards = useWorkCards({ session, pmOrg, lang: spaceLang, contentOrg, cursor, again: attempt });
+  /** The card whose button is at work (opening, taking back, handing in), and what was said on a card. */
+  const [acting, setActing] = useState<number | null>(null);
   const [said, setSaid] = useState<{ issue: number; text: string } | null>(null);
   /**
    * Drafts found opened by a reviewer when they were to be taken back: not offered again in this visit. Read again,
@@ -168,30 +183,100 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
     return { head: text.slice(0, cut), last: text.slice(cut) };
   };
 
-  // Into the task to do it, as its card in «Mis tareas» does (Abel, 1 December 2026): «Mis tareas» opens at the card
-  // and presses its button (the window on what the step is for, the seat, the tool), so it is the same way in.
-  const goOn = (entry: WorkEntry) => {
-    markThen(entry.number, "open");
-    rememberReturnTo(entry.number);
-    onOpenMyTasks();
+  /** «De qué trata esta tarea», before a step is opened for the first time; and the question before handing in. */
+  const [intro, setIntro] = useState<{ card: BoardCard; step: TaskStep } | null>(null);
+  const [handing, setHanding] = useState<BoardCard | null>(null);
+  const space = workCards ? { session, pmOrg, lang: spaceLang, contentOrg, catalog: workCards.catalog } : null;
+
+  /**
+   * Opens the tool of a card at a step, from here (Abel, 2 December 2026: it went through «Mis tareas» first), as its
+   * button in «Mis tareas» does: taken first when nobody holds it and the card says «Empezar», marked as in progress
+   * once open. Its «Cerrar» comes back here (`returnTo.ts`).
+   */
+  const openTool = async (card: BoardCard, step: TaskStep | undefined, issue: DcsIssue = card.issue) => {
+    const board = card.bucket?.board;
+    if (!board || !space) return;
+    const n = card.issue.number;
+    setActing(n);
+    setSaid(null);
+    try {
+      if (card.action.kind === "begin" && (await takeIfFree(space, issue))) announce(t("mt.tookIssue").replace("{n}", subtaskName(issue, lang)));
+      const opened = openTaskTool(space, issue, board, { step, from: "mi-trabajo" }, t, lang);
+      if (opened.kind === "proposals") return onOpenProposals(n);
+      announce(opened.said);
+      await markStarted(space, issue);
+    } catch (err) {
+      setSaid({ issue: n, text: explainError(err) });
+    } finally {
+      setActing(null);
+    }
+  };
+
+  /** What the card's button does once what the step is for was said: hands it in, with its question, or opens it. */
+  const go = (card: BoardCard) => {
+    // Steps done once per chapter that count here are saved with the first thing the person does on the card.
+    if (card.onceSteps.length) void saveOnceSteps({ session, pmOrg, issueNumber: card.issue.number, onceSteps: card.onceSteps }).catch(() => undefined);
+    if (card.action.kind === "deliver") return setHanding(card);
+    void openTool(card, cardStep(card));
+  };
+
+  // Into the task to do it, as its card in «Mis tareas» does (Abel, 1 December 2026): the window on what the step is
+  // for the first time, then its tool.
+  const goOn = (card: WorkCard) => {
+    onTaskTouched?.(card.card.issue.number);
+    const step = workCards ? introStepOf(card.card, workCards.catalog, lang) : null;
+    if (step) return setIntro({ card: card.card, step });
+    go(card.card);
+  };
+
+  /** Hands in what the card asked to, once the person said yes; what it became is said on the card. */
+  const handIn = async (card: BoardCard) => {
+    const board = card.bucket?.board;
+    if (!board || !workCards) return;
+    const n = card.issue.number;
+    setActing(n);
+    setSaid(null);
+    try {
+      // Books overlap by phase: whoever coordinates is told when this delivery calls for the next book.
+      const startOf = (doc: { workflowAppliedAt?: string }) => Date.parse(doc.workflowAppliedAt ?? "");
+      const nextBook = !workCards.boards.some((other) => startOf(other) > startOf(board));
+      const handed = await handInCard({ session, pmOrg, lang: spaceLang, contentOrg }, card.issue, board, { nextBook }, t, lang);
+      // Where it went, and what could not be done on the way when something could not.
+      setSaid({ issue: n, text: handed.warning ? `${handed.said} ${handed.warning}` : handed.said });
+      announce(handed.said);
+      setAttempt((a) => a + 1);
+    } catch (err) {
+      setSaid({ issue: n, text: explainError(err) });
+    } finally {
+      setActing(null);
+    }
   };
 
   // What she handed in and nobody opened yet, taken back to change it (Abel, 1 December 2026): written first, then
-  // into the draft through its card in «Mis tareas», whose button now goes on with the draft. Read again before
-  // writing: when a reviewer opened it a moment ago it is not taken, and the card says so.
-  const retake = async (entry: WorkEntry, card: WorkCard) => {
-    if (!card.retake || retaking) return;
-    setRetaking(entry.number);
+  // her draft opens. Read again before writing: when a reviewer opened it a moment ago it is not taken, and the card
+  // says so.
+  const retake = async (card: WorkCard) => {
+    if (!card.retake || acting) return;
+    const n = card.card.issue.number;
+    onTaskTouched?.(n);
+    setActing(n);
     setSaid(null);
     try {
-      const done = await retakeUnopened({ session, pmOrg, issueNumber: entry.number, steps: card.card.task?.steps ?? [], step: card.retake.step });
-      if (done.taken) return goOn(entry);
-      setSaid({ issue: entry.number, text: t("mw.openedMeanwhile") });
-      setOpened((now) => new Set(now).add(entry.number));
+      const steps = card.card.task?.steps ?? [];
+      const done = await retakeUnopened({ session, pmOrg, issueNumber: n, steps, step: card.retake.step });
+      if (done.taken) {
+        const draftId = reviewedStepId(steps, card.retake.step);
+        const draft = steps.find((step) => step.id === draftId);
+        // As «Corregir mi borrador» in «Mis tareas»: into the draft; with no draft step to open, the cards are read again.
+        if (draft) return void (await openTool(card.card, draft, done.issue));
+        return setAttempt((a) => a + 1);
+      }
+      setSaid({ issue: n, text: t("mw.openedMeanwhile") });
+      setOpened((now) => new Set(now).add(n));
     } catch (err) {
-      setSaid({ issue: entry.number, text: explainError(err) });
+      setSaid({ issue: n, text: explainError(err) });
     } finally {
-      setRetaking(null);
+      setActing((now) => (now === n ? null : now));
     }
   };
 
@@ -200,7 +285,7 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
     // Still open: its card in «Mis tareas» says how it stands for the person, and its button, when it opens the task,
     // is the way in from here with the same words. Nothing while the cards are read: a button that changes words a
     // moment later is worse than one that comes.
-    const card = entry.closed ? undefined : workCards?.get(entry.number);
+    const card = entry.closed ? undefined : workCards?.byIssue.get(entry.number);
     const back = opened.has(entry.number) ? undefined : card?.retake;
     const go = back ? split(t("rv.correct")) : card?.button ? split(card.button) : undefined;
     // Nothing of the person's to open now (Abel, 1 December): what its card says of it, or that nothing is theirs for
@@ -238,7 +323,7 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
           </button>
         ) : null}
         {go ? (
-          <button type="button" className="task-card__go my-work__go" disabled={retaking === entry.number} onClick={() => (back && card ? void retake(entry, card) : goOn(entry))}>
+          <button type="button" className="task-card__go my-work__go" disabled={acting === entry.number} onClick={() => card && (back ? void retake(card) : goOn(card))}>
             {go.head}
             <span className="my-work__go-end">
               {go.last}
@@ -415,6 +500,40 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
           </>
         )}
       </div>
+      <TaskIntro
+        task={intro?.card.task ?? null}
+        step={intro?.step ?? null}
+        forAuthor={(() => {
+          // A review opened by whoever translated the draft: the window tells her who read it, as in «Mis tareas».
+          if (!intro || intro.step.closing !== "approval") return undefined;
+          const author = intro.card.issue.assignee?.login || intro.card.issue.assignees?.[0]?.login || "";
+          if (!author || author.toLowerCase() !== session.username.toLowerCase()) return undefined;
+          return { readers: readersOfMyDraft(parseTaskProgressMarker(intro.card.issue.body ?? ""), intro.step, author) };
+        })()}
+        onCancel={() => setIntro(null)}
+        onStart={(withGuide) => {
+          if (!intro?.card.task) return;
+          const keys = taskGuideKeys(intro.card.task.id, intro.step.id);
+          // The window said what the step is for; without the guide, its walk waits for «Guía».
+          markGuideSeen(withGuide ? [keys.intro, keys.purpose] : [keys.intro, keys.purpose, keys.quiet]);
+          const card = intro.card;
+          setIntro(null);
+          go(card);
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(handing)}
+        title={t("tb.deliverTitle")}
+        // A group reading has no draft of its own to hand over: what was read is already the group's.
+        text={t(handing && parsePortionPrMarker(handing.issue.body) ? "tb.deliverAsk" : "tb.deliverAskPlain")}
+        yes={t("tb.deliverYes")}
+        onNo={() => setHanding(null)}
+        onYes={() => {
+          const card = handing;
+          setHanding(null);
+          if (card) void handIn(card);
+        }}
+      />
     </div>
   );
 }
