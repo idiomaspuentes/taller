@@ -463,6 +463,15 @@ test("un ajuste que el acuerdo dejó fuera, o que no se aceptó, no se vuelve pr
   assert.equal(pick(later, "aj-1").adjusts, "pr-a");
 });
 
+test("dicho dos veces que se escribió, lo propuesto entre medias sigue siendo otra propuesta", () => {
+  const rows = [wrote("ana", T("10:00"), P("pr-a", "b")), ...agreedBy("pr-a", "10:2"), proposalDone("pr-a", "bea", T("10:30")), wrote("carla", T("11:00"), P("pr-n", "c")), proposalDone("pr-a", "carla", T("11:30"))];
+  // Written by this team, or asked of the one that maintains it.
+  for (const ours of [true, false]) {
+    const views = proposalsOf(rows, 3, () => ours, single);
+    assert.deepEqual([pick(views, "pr-a").state, pick(views, "pr-n").adjusts, pick(views, "pr-n").state], [ours ? "applied" : "sent", undefined, "open"]);
+  }
+});
+
 test("si quien coordina deja la nota como está, un ajuste que esperaba no pasa a ser la propuesta", () => {
   const rows = [wrote("ana", T("10:00"), P("pr-a", "b")), adjusting("bea", T("10:10"), "aj-1", "c"), proposalDecided("pr-a", "tito", T("10:20"), false)];
   const views = proposalsOf(rows, 3, () => true, single);

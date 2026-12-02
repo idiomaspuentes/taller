@@ -344,7 +344,9 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
       const done = head.state === "applied" || head.state === "sent";
       if (!done && !(head.state === "rejected" && head.decidedBy)) return undefined;
       const versions = new Set(chainOf(root).map((view) => view.proposal.id));
-      return byTime.filter((row) => row.questionId === (done ? PROPOSAL_DONE : PROPOSAL_DECIDED) && versions.has(row.itemId)).pop()?.at;
+      const rows = byTime.filter((row) => versions.has(row.itemId) && (done ? row.questionId === PROPOSAL_DONE : row.questionId === PROPOSAL_DECIDED && rule.decides?.(row.by)));
+      // Since when: said again (two people writing it, a late sync), it closed no later.
+      return rows.slice(done ? 0 : rows.map((row) => row.value).lastIndexOf("yes") + 1)[0]?.at;
     };
     const standing = (root: string) => Boolean(headOf(root)) && !closedAt(root);
     const declinedRoot = (root: string) => Boolean(declinedBy(root, rootOf(byId.get(root)!.proposal.suggests ?? root)));
