@@ -132,4 +132,4 @@ Cloudflare Workers gratis: 100 000 peticiones al día; KV: 100 000 lecturas y 1 
 
 ## Pruebas
 
-Desde la raíz del proyecto: `npm run verify:push-worker` (el Worker: suscripción, firma del webhook, a quién se avisa, cifrado y firma reales, y el recordatorio diario: la hora de cada zona, uno por día) y `npm run verify:push-client` (la app, también qué le dice al recordatorio y cuándo).
+Desde la raíz del proyecto: `npm run verify:push-worker` (primero los tipos del Worker, `tsc -p push-worker`, que incluyen el código de `src/` que importa; luego el Worker: suscripción, firma del webhook, a quién se avisa, cifrado y firma reales, y el recordatorio diario: la hora de cada zona, uno por día) y `npm run verify:push-client` (la app, también qué le dice al recordatorio y cuándo).

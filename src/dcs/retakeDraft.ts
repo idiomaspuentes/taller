@@ -29,7 +29,7 @@ export async function saveReviewOpened({ session, pmOrg, issueNumber, steps, ste
  * not taken. With the version it goes back at (the head of its review), as «Corregir mi borrador» notes it, so the
  * next round of the review compares against it.
  */
-export async function retakeUnopened({ session, pmOrg, issueNumber, steps, step }: Where): Promise<{ taken: boolean }> {
+export async function retakeUnopened({ session, pmOrg, issueNumber, steps, step }: Where): Promise<{ taken: boolean; issue?: DcsIssue }> {
   const draft = reviewedStepId(steps, step);
   /** Already back with her (taken from another device a moment ago): nothing to write, and it opens all the same. */
   let already = false;
@@ -49,5 +49,6 @@ export async function retakeUnopened({ session, pmOrg, issueNumber, steps, step 
       return canRetakeUnopened(session.username, steps, progress, step, author) ? takeBack(progress, steps, step, session.username, author, sha ?? undefined) : null;
     },
   });
-  return { taken: Boolean(saved?.wrote) || already };
+  // With the subtarea as it is now: its draft opens on what was just saved.
+  return { taken: Boolean(saved?.wrote) || already, ...(saved ? { issue: saved.issue } : {}) };
 }

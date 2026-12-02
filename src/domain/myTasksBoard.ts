@@ -243,8 +243,8 @@ export function nextStepOfMine(login: string, steps: TaskStep[], issue: DcsIssue
 /** Whether a subtarea has work done in it: a step closed, or some of what a step's tool counts. */
 /**
  * Whether a card's button opens the task (begins it, goes on with it, opens its tool or its question to hand it in),
- * and nothing more: what «Mi trabajo» may press for the person (1 December 2026). Taking or approving a step writes
- * in Door43 something the person has not been shown, so it is left for them to touch on the card.
+ * and nothing more: what «Mi trabajo» offers a button for (1 December 2026). Taking or approving a step writes in
+ * Door43 something the person has not been shown there, so it is left for its card in «Mis tareas».
  */
 export function opensTheTask(action: CardAction): boolean {
   if (action.kind === "begin" || action.kind === "continue" || action.kind === "deliver") return true;

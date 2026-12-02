@@ -9,7 +9,7 @@ import { waitBlocks, waitReason } from "../domain/waits";
 import { audienceOf, type AudienceHold } from "../domain/audience";
 import type { LevelBook } from "../domain/levels";
 import { listMyClosedIssues, loadPmConfig } from "../dcs/issues";
-import { boardSections, buildBoard, shownCount, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, opensTheTask, othersStepLeft, type BoardCard } from "../domain/myTasksBoard";
+import { boardSections, buildBoard, shownCount, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, othersStepLeft, type BoardCard } from "../domain/myTasksBoard";
 import { browserPushDeps, openedAnywhere, openedHere, reportReminder, settleOpenedTask } from "../push";
 import { continueAsked, doneContinue, takeReturnTo } from "../domain/returnTo";
 import { continueTarget, latestOpened, type LastOpened } from "../domain/continueTask";
@@ -18,7 +18,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { touchingCards, MyTasksBoard, type CardHandlers } from "./MyTasksBoard";
 import { StageWindow } from "./StageWindow";
 import { cardWords, deliveredNotice } from "./cardWords";
-import { cardOpensOutside, cardTool } from "../domain/cardTool";
+import { cardOpensOutside } from "../domain/cardTool";
 import { toolFinishesItsStep } from "../domain/solvers";
 import { hadWorkKey, useHadWork } from "../hadWork";
 import { useT } from "../i18n/messages";
@@ -35,14 +35,12 @@ import {
   issueIsInProgress,
   listMyConflictIssues,
   loadSolversCatalog,
-  markIssueInProgress,
   unclaimIssue,
 } from "../dcs/issues";
 import { readReturnedSha } from "../dcs/reviewComments";
 import { approveStepSeat, saveOnceSteps, setFreeStepDone, takeStepSeat } from "../dcs/listStepActions";
 import { updateTaskProgress } from "../dcs/taskProgressUpdate";
 import { ensurePortionPr, getPmIssue, retireReleasedWork, submitPortionPrApproval } from "../dcs/portionPr";
-import { handInSubtask } from "../dcs/handIn";
 import {
   parsePortionPrMarker,
   stepCompletesDraftForReview,
@@ -69,13 +67,8 @@ import {
   readersOfMyDraft,
 } from "../domain/stepClaim";
 import {
-  buildSolverLaunchContext,
-  openSolverApp,
-} from "../domain/solverLaunch";
-import {
   DEFAULT_SOLVERS_CATALOG,
   findSolverApp,
-  resolveSolverForIssue,
   type SolverApp,
   type SolversCatalog,
 } from "../domain/solvers";
@@ -100,13 +93,12 @@ import {
 } from "../domain/attention";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { recordOwnAction } from "../domain/pendingEvents";
 import { explainError } from "../dcs/userError";
 import { LoadingState } from "./LoadingState";
 import { TasksGuide } from "./screenGuides";
 import { TaskIntro } from "./TaskIntro";
-import { guideSeen, markGuideSeen, taskGuideKeys } from "../guide";
-import { stepPurpose } from "../domain/processes";
+import { markGuideSeen, taskGuideKeys } from "../guide";
+import { handInCard, introStepOf, markStarted, openTaskTool, type Opened } from "./openFromCard";
 
 type Props = {
   session: GtSession;
@@ -486,44 +478,20 @@ export function MyTasksView({
       onOpenProposals(issue.number);
       return;
     }
-    const app =
-      opts?.app ||
-      (opts?.step?.solverAppId
-        ? findSolverApp(solversCatalog, opts.step.solverAppId)
-        : undefined) ||
-      resolveSolverForIssue(solversCatalog, board, issue);
-    if (!app) {
-      setError(t("mt.noTool"));
+    let opened: Opened;
+    try {
+      opened = openTaskTool({ session, pmOrg, lang, contentOrg, catalog: solversCatalog }, issue, board, { ...opts, from: "mis-tareas" }, t, language);
+    } catch (err) {
+      setError(explainError(err));
       return;
     }
-    const ctx = buildSolverLaunchContext({
-      username: session.username,
-      lang,
-      pmOrg,
-      contentOrg,
-      board,
-      issue,
-      stepId: opts?.step?.id,
-      stepName: opts?.step?.name,
-    });
-    if (!ctx) {
-      setError(t("mt.noContext"));
-      return;
-    }
+    if (opened.kind !== "tool") return;
     onMarkSeen?.(issue.number);
     setActing(issue.number);
     setError("");
     try {
-      openSolverApp(app, ctx, { newTab: opts?.newTab });
-      announce(
-        opts?.step
-          ? t("mt.openingStep").replace("{app}", app.name).replace("{step}", localizeName(opts.step.name, language)).replace("{n}", subtaskName(issue, language))
-          : t("mt.openingFor").replace("{app}", app.name).replace("{n}", subtaskName(issue, language)),
-      );
-      if (!issueIsInProgress(issue)) {
-        await markIssueInProgress(session, pmOrg, issue);
-        await reload();
-      }
+      announce(opened.said);
+      if (await markStarted({ session, pmOrg }, issue)) await reload();
     } catch (err) {
       setError(explainError(err));
     } finally {
@@ -772,34 +740,11 @@ export function MyTasksView({
       // later book is open already. It never holds up the delivery.
       const startOf = (doc: AssignmentsDoc) => Date.parse(doc.workflowAppliedAt ?? "");
       const nextBook = !projects.some((bucket) => startOf(bucket.board) > startOf(board));
-      const { merge, posted, publishError } = await handInSubtask({ session, pmOrg, lang, contentOrg, board, issue, nextBook, onStaging: () => setStaging(true) });
-      const own = { host: session.host, username: session.username, pmOrg };
-      const conflictCount = merge.conflicts.length;
-      let conflictNote = "";
-      if (posted) {
-        for (const item of posted.ownItems) {
-          recordOwnAction(own, issue.number, { ...item, reconcileKey: item.key, key: `local:${item.key}` });
-        }
-        conflictNote = posted.unknownOther.length
-          ? t("mt.unknownOther").replace("{who}", posted.unknownOther.join(", "))
-          : "";
-      }
-      if (publishError) {
-        setError(t("mt.closedNoConflict").replace("{n}", subtaskName(issue, language)).replace("{err}", publishError));
-      }
       // Where the work went, so the person does not think the card was lost: «Entregado. Pasa a «Lectura grupal» del
       // capítulo 3.». A conflict to decide is said instead: it is what the person has to do next.
-      const handedTo = deliveredNotice(issue, issueTaskId(issue), board, t, language);
-      announce(
-        merge.status === "verses" && conflictCount
-          ? t("mt.closedVersesConflict").replace("{n}", subtaskName(issue, language)).replace("{c}", String(conflictCount)).replace("{note}", conflictNote)
-          : (handedTo ??
-              (merge.status === "verses"
-                ? t("mt.closedVerses").replace("{n}", subtaskName(issue, language))
-                : merge.status === "merged"
-                  ? t("mt.closedMerged").replace("{n}", subtaskName(issue, language))
-                  : t("mt.closedPlain").replace("{n}", subtaskName(issue, language)))),
-      );
+      const handed = await handInCard({ session, pmOrg, lang, contentOrg }, issue, board, { nextBook, onStaging: () => setStaging(true) }, t, language);
+      if (handed.warning) setError(handed.warning);
+      announce(handed.said);
       await reload();
       return true;
     } catch (err) {
@@ -892,7 +837,7 @@ export function MyTasksView({
   const nameOf = useDoor43Names(Object.values(taskBoard).flatMap((cards) => cards.flatMap((card) => card.situation.who ?? [])));
   const staleNow = useRef(stale);
   staleNow.current = stale;
-  /** What the button of a card does, for what is asked on arrival (`returnTo`, «Mi trabajo»). Set where it is built. */
+  /** What the button of a card does, for `#/seguir` to open the task left unfinished. Set where it is built. */
   const pressNow = useRef<((card: BoardCard) => void) | null>(null);
 
   // The daily reminder learns what waits here, once the list is the one read now (not the one kept on the device):
@@ -984,13 +929,6 @@ export function MyTasksView({
       }
       if (!number || !back?.then) return;
       const card = GROUP_ORDER.flatMap((group) => boardNow.current[group]).find((c) => c.issue.number === number);
-      // Entered from «Mi trabajo»: its card's button, as if touched, when it opens the task (begins, goes on, hands in
-      // with its question). Not when it would take or approve a step the person has not seen; not on the list kept in
-      // the device, which may be seconds old.
-      if (back.then === "open") {
-        if (card && !staleNow.current && card.group !== "done" && opensTheTask(card.action)) pressNow.current?.(card);
-        return;
-      }
       // A draft was just finished: the next passage is offered, instead of being folded somewhere in the list.
       if (back.then === "finished") {
         if (card) setAfter({ kind: "finished", card });
@@ -1026,7 +964,6 @@ export function MyTasksView({
   }, [mode, loaded, busy]);
 
   if (mode === "lista") {
-    const toolOf = (card: BoardCard) => cardTool(card, solversCatalog);
     /** Opens what the card's button says: its tool, its conversation, or the step it asks to join or approve. */
     const openCard = (card: BoardCard) => {
       const board = card.bucket?.board;
@@ -1054,22 +991,7 @@ export function MyTasksView({
      * said in «De qué trata esta tarea» first. Not to whoever saw what it is for already (in the tool, or in the
      * card «En esta tarea» it had before).
      */
-    const introStep = (card: BoardCard): TaskStep | null => {
-      const a = card.action;
-      const step = a.kind === "begin" || a.kind === "continue" || a.kind === "claimStep" ? a.step : undefined;
-      if (!step || !card.task || !step.solverAppId || handlers.isExternal(card)) return null;
-      // The screen of tuning notes and key words says what its task is about itself, every time it opens.
-      if (/#\/solver\/afinar\?step=(notas|palabras)\b/.test(toolOf(card)?.launchUrl ?? "")) return null;
-      if (!stepPurpose(card.task.id, step, language).purpose) return null;
-      const keys = taskGuideKeys(card.task.id, step.id);
-      if (guideSeen(keys.intro) || guideSeen(keys.purpose)) return null;
-      try {
-        if (localStorage.getItem(`taller-af-welcome:${card.task.id}:${step.id}`) === "1" || localStorage.getItem(`taller-af-welcome:${card.task.id}`) === "1") return null;
-      } catch {
-        /* private window: the window shows */
-      }
-      return step;
-    };
+    const introStep = (card: BoardCard): TaskStep | null => introStepOf(card, solversCatalog, language);
     const handlers: CardHandlers = {
       isExternal: (card) => cardOpensOutside(card, solversCatalog),
       finishesInTool: (card, step) => toolFinishesItsStep(findSolverApp(solversCatalog, step.solverAppId ?? card.task?.solverAppId)),

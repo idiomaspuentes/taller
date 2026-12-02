@@ -5,10 +5,10 @@
  */
 import assert from "node:assert/strict";
 import type { DcsIssue } from "@ip-lms/dcs-client";
-import { commentedBy, commentIssueNumber, mergeWork, myWork, periodBounds, workEntry, workIn, workTotals } from "../src/domain/myWork";
+import { commentedBy, commentIssueNumber, mergeWork, monthDays, monthOfDays, myWork, periodBounds, stepMonth, workEntry, workIn, workTotals } from "../src/domain/myWork";
 import { opensTheTask } from "../src/domain/myTasksBoard";
 import { formatChatEvent } from "../src/domain/chatEvent";
-import { markThen, rememberReturnTo, takeReturnTo } from "../src/domain/returnTo";
+import { forgetOpenedFrom, markThen, noteOpenedFrom, returnFromTool, takeReturnTo } from "../src/domain/returnTo";
 import { encodeTaskProgressMarker } from "../src/domain/taskProgress";
 
 let passed = 0;
@@ -152,6 +152,34 @@ test("filtered by dates: this week from Monday, this month from the 1st, or from
   assert.equal(periodBounds({ kind: "days" }, now).from, -Infinity, "no dates yet: everything");
 });
 
+test("a whole month in one tap: its first and last day, February and leap years included", () => {
+  assert.deepEqual(monthDays({ year: 2026, month: 10 }), { from: "2026-11-01", to: "2026-11-30" });
+  assert.deepEqual(monthDays({ year: 2026, month: 11 }), { from: "2026-12-01", to: "2026-12-31" });
+  assert.deepEqual(monthDays({ year: 2028, month: 1 }), { from: "2028-02-01", to: "2028-02-29" });
+  assert.deepEqual(monthDays({ year: 2027, month: 1 }), { from: "2027-02-01", to: "2027-02-28" });
+  const now = new Date(2026, 11, 1, 15, 0);
+  const on = (m: number, d: number) => workEntry(issue({ project: "NEH", owner: "carla", closedAt: new Date(2026, m, d, 10).toISOString() }), "carla")!;
+  const picked = workIn([on(9, 31), on(10, 1), on(10, 30), on(11, 1)], { kind: "days", ...monthDays({ year: 2026, month: 10 }) }, now);
+  assert.deepEqual(picked.map((e) => new Date(e.at).getDate()), [1, 30], "November only, both ends whole");
+});
+
+test("the month stays marked while the dates are that month, and not once one is changed by hand", () => {
+  assert.deepEqual(monthOfDays({ kind: "days", ...monthDays({ year: 2026, month: 1 }) }), { year: 2026, month: 1 });
+  assert.equal(monthOfDays({ kind: "days", from: "2026-11-01", to: "2026-11-29" }), undefined);
+  assert.equal(monthOfDays({ kind: "days", from: "2026-11-02", to: "2026-11-30" }), undefined);
+  assert.equal(monthOfDays({ kind: "days", from: "2026-11-01" }), undefined);
+  assert.equal(monthOfDays({ kind: "month" }), undefined);
+});
+
+test("the arrows go a month back or on, across the year, and never past this month", () => {
+  const now = new Date(2026, 11, 2);
+  assert.deepEqual(stepMonth({ year: 2026, month: 0 }, -1, now), { year: 2025, month: 11 });
+  assert.deepEqual(stepMonth({ year: 2025, month: 11 }, 1, now), { year: 2026, month: 0 });
+  assert.deepEqual(stepMonth({ year: 2026, month: 10 }, 1, now), { year: 2026, month: 11 });
+  assert.deepEqual(stepMonth({ year: 2026, month: 11 }, 1, now), { year: 2026, month: 11 }, "no work in the future");
+  assert.deepEqual(stepMonth({ year: 2026, month: 11 }, -1, now), { year: 2026, month: 10 }, "offered first: the month before this");
+});
+
 test("the card says what set its date: a later comment over an earlier step, and the step when it came last", () => {
   const steps = [{ seated: ["carla"], doneBy: "carla", doneAt: "2026-11-12T10:00:00Z" }];
   assert.equal(workEntry(issue({ project: "NEH", owner: "ana", steps }), "carla", "2026-11-14T10:00:00Z")?.role, "commented");
@@ -190,7 +218,7 @@ test("in numbers, as a table: open, finished and both, each by the person's own,
   assert.deepEqual(workTotals([]), { open: zero, closed: zero, all: zero });
 });
 
-test("«Entrar a la tarea» presses a card's button only when it opens the task, never to take or approve a step", () => {
+test("«Mi trabajo» offers a card's button only when it opens the task, never to take or approve a step", () => {
   const step = { id: "pares", name: "Revisión en pares" } as never;
   assert.equal(opensTheTask({ kind: "begin" }), true);
   assert.equal(opensTheTask({ kind: "continue", step }), true);
@@ -203,16 +231,41 @@ test("«Entrar a la tarea» presses a card's button only when it opens the task,
   assert.equal(opensTheTask({ kind: "none", why: "hold" }), false);
 });
 
-test("an «open» asked by «Mi trabajo» is forgotten after a minute: a tab left for an hour opens nothing by itself", () => {
-  markThen(7, "open", 1_000);
-  rememberReturnTo(7, 1_500);
-  assert.deepEqual(takeReturnTo(30_000), { issue: 7, then: "open" });
-  markThen(8, "open", 1_000);
-  rememberReturnTo(8, 1_500);
-  assert.deepEqual(takeReturnTo(3_600_000), { issue: 8 }, "still shown at its card, nothing pressed");
+test("a tool opened from «Mi trabajo» closes back to «Mi trabajo», never through «Mis tareas»", () => {
+  noteOpenedFrom(7, "mi-trabajo");
+  assert.equal(returnFromTool(7, 5_000), "mi-trabajo");
+  assert.equal(takeReturnTo(), null, "nothing is left for «Mis tareas» to do on its next visit");
+  noteOpenedFrom(8, "mis-tareas");
+  assert.equal(returnFromTool(8, 5_000), "mis-tareas");
+  assert.deepEqual(takeReturnTo(), { issue: 8 }, "opened from «Mis tareas»: back at its card there, as before");
+});
+
+test("a tool that leaves a word for «Mis tareas» (hand in, next passage) goes there even when opened from «Mi trabajo»", () => {
+  noteOpenedFrom(9, "mi-trabajo");
   markThen(9, "deliver", 1_000);
-  rememberReturnTo(9, 1_500);
-  assert.deepEqual(takeReturnTo(3_600_000), { issue: 9, then: "deliver" }, "what a tool asks on its way back is as before");
+  assert.equal(returnFromTool(9, 1_500), "mis-tareas", "only «Mis tareas» hands the text in");
+  assert.deepEqual(takeReturnTo(), { issue: 9, then: "deliver" });
+  noteOpenedFrom(10, "mi-trabajo");
+  markThen(10, "finished", 1_000);
+  assert.equal(returnFromTool(10, 60_000), "mi-trabajo", "a word left long ago is not this tool's");
+});
+
+test("left some other way (Back, the menu, its own window), a tool's origin is forgotten", () => {
+  noteOpenedFrom(14, "mi-trabajo");
+  forgetOpenedFrom();
+  assert.equal(returnFromTool(14, 5_000), "mis-tareas");
+  takeReturnTo();
+});
+
+test("where a tool goes back is noted for that subtarea alone, and asked once", () => {
+  noteOpenedFrom(11, "mi-trabajo");
+  assert.equal(returnFromTool(12, 5_000), "mis-tareas", "another subtarea's tool closing goes to «Mis tareas»");
+  assert.equal(returnFromTool(11, 5_000), "mis-tareas", "asked once: forgotten after any tool closed");
+  takeReturnTo();
+  noteOpenedFrom(13, "mi-trabajo");
+  noteOpenedFrom(13, "mis-tareas");
+  assert.equal(returnFromTool(13, 5_000), "mis-tareas", "opened again from «Mis tareas»: that is where it goes");
+  takeReturnTo();
 });
 
 test("a reminder the app posted by itself from the person's device is not her comment: another team's decision stays out of her work", () => {
