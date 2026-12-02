@@ -1,13 +1,14 @@
 import type { GtSession } from "./auth";
 import { COMMENT_PAGE_SIZE, listRepoComments } from "./comments";
 import { listSpaceWork } from "./issues";
-import { commentIssueNumber, mergeWork, type KeptWork } from "../domain/myWork";
+import { commentedBy, mergeWork, type KeptWork } from "../domain/myWork";
 import { scopeKey } from "../domain/scope";
 import { PM_REPO_NAME } from "../domain/types";
 
 const PREFIX = "gt-my-work:";
-// Raised when what is kept of each subtarea changes: what was kept before is read again whole.
-const VERSION = 3;
+// Raised when what is kept of each subtarea changes: what was kept before is read again whole. 4: a reminder the app
+// posted by itself no longer counts as the person's comment (a decision of another team was in Elisha's list).
+const VERSION = 4;
 /** Read a little before the last read: a subtarea changed while it was being read is not missed. */
 const OVERLAP_MS = 10 * 60_000;
 /** Pages of comments (of `COMMENT_PAGE_SIZE`): 20.000. The plan repository of es-419_gl had 70 on 1 December 2026. */
@@ -49,11 +50,7 @@ export async function refreshMyWork(session: GtSession, org: string): Promise<Ke
   // A read cut short at its last page must not be kept as whole: the moment of the read would move on, and what was
   // left out would never be asked again. It fails instead, and what was kept stays as it was.
   if (!whole || comments.length >= COMMENT_PAGES * COMMENT_PAGE_SIZE) throw new Error("my work: read cut short");
-  const mine = comments.filter((c) => (c.user?.login ?? "").toLowerCase() === session.username.toLowerCase());
-  const commented = mine.flatMap((c) => {
-    const number = commentIssueNumber(c);
-    return number ? [{ number, at: c.updated_at ?? c.created_at }] : [];
-  });
+  const commented = commentedBy(comments, session.username);
   const work = mergeWork(kept, issues, commented, session.username, startedAt.toISOString());
   keep(session, org, work);
   return work;

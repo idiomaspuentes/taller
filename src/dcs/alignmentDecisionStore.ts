@@ -29,6 +29,7 @@ import {
   mayBeNearDeadline,
   parseProposalFilename,
   reminderDue,
+  remindsByItself,
   waitingOn,
   proposalPath,
   resultPath,
@@ -40,7 +41,7 @@ import {
   type ProposalFile,
   type ResultFile,
 } from "../domain/alignmentDecision";
-import { formatChatEvent, parseChatEvent } from "../domain/chatEvent";
+import { AUTOMATIC_EMITTER, formatChatEvent, parseChatEvent } from "../domain/chatEvent";
 import {
   buildCloseEvent,
   buildDecisionEvent,
@@ -587,6 +588,7 @@ export async function remindDecisionVoters(params: {
   const levels = decisionLevels(await loadPmConfig(session, pmOrg).catch(() => null), params.teamName);
   const waiting = waitingOn({ team: params.team, levels, votes: thread.votes, proposer: card.by });
   if (!waiting.length) return [];
+  if (params.auto && !remindsByItself({ me: session.username, team: params.team, waiting })) return [];
   const lastReminderAt = events.filter((e) => e.event.type === "alineacion-recordatorio").map((e) => e.at).sort().at(-1);
   const due = params.auto ? reminderDue({ deadline: card.deadline, now, lastReminderAt, waiting }) : null;
   if (params.auto && !due) return [];
@@ -595,7 +597,7 @@ export async function remindDecisionVoters(params: {
     session,
     pmOrg,
     issue,
-    formatChatEvent({ type: "alineacion-recordatorio", emitter: params.auto ? "automatico" : "equipo-hoy", issue, summary, mentions: waiting }),
+    formatChatEvent({ type: "alineacion-recordatorio", emitter: params.auto ? AUTOMATIC_EMITTER : "equipo-hoy", issue, summary, mentions: waiting }),
   );
   return waiting;
 }
@@ -620,6 +622,8 @@ export async function sweepDecisionReminders(params: {
   const out: { issue: number; who: string[] }[] = [];
   for (const issue of params.issues) {
     if (issue.state === "closed" || !params.isDecision(issue) || !mayBeNearDeadline(issue.created_at, now)) continue;
+    // Somebody of another team does not even read it: the reminder is never theirs to post (`remindsByItself`).
+    if (!remindsByItself({ me: params.session.username, team: params.teamOf(issue), waiting: [] })) continue;
     const last = checkedAt.get(issue.number);
     if (last !== undefined && now.getTime() - last < 3_600_000) continue;
     checkedAt.set(issue.number, now.getTime());

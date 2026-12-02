@@ -415,7 +415,7 @@ await test("el recordatorio menciona solo a quien falta por votar, y deja de hac
   assert.deepEqual(await remindDecisionVoters({ session: session("ana"), pmOrg: "BSOJ", issue: n, team: ["ana", "bea", "carla", "eva"] }), [], "cerrada: no se recuerda nada");
 });
 
-await test("la app recuerda sola cuando alguien la abre: una sola vez al día, solo a quien falta y solo cerca del plazo", async () => {
+await test("la app recuerda sola cuando la abre alguien del equipo que no falta: una sola vez al día, solo a quien falta y solo cerca del plazo", async () => {
   resetDecisionSweep();
   actor = "ana";
   put(REPO, "neh", draftPath, draftUsfm);
@@ -425,9 +425,9 @@ await test("la app recuerda sola cuando alguien la abre: una sola vez al día, s
   const created = new Date("2026-10-10T12:00:00Z");
   const opened = await openAlignmentDecision({ ...common, session: session("bea"), kind: "proposal", note: "automático", baseHash: h, before: anas, proposed: beas, now: created });
   const fakeIssue = { ...issues.find((i) => i.number === opened.issue.number)!, created_at: created.toISOString() } as never;
-  const sweep = (now: string) => {
+  const sweep = (now: string, who = "bea") => {
     clock = Date.parse(now); // the comments are dated with this clock
-    return sweepDecisionReminders({ session: session("carla"), pmOrg: "BSOJ", issues: [fakeIssue], teamOf: () => ["ana", "bea", "carla"], isDecision: () => true, now: new Date(now) });
+    return sweepDecisionReminders({ session: session(who), pmOrg: "BSOJ", issues: [fakeIssue], teamOf: () => ["ana", "bea", "carla"], isDecision: () => true, now: new Date(now) });
   };
   const countReminders = () => (comments.get(opened.issue.number) ?? []).filter((c) => parseChatEvent(c.body)?.type === "alineacion-recordatorio").length;
 
@@ -435,6 +435,12 @@ await test("la app recuerda sola cuando alguien la abre: una sola vez al día, s
   assert.deepEqual(await sweep("2026-10-11T12:00:00Z"), [], "al día siguiente todavía falta mucho");
   assert.equal(countReminders(), 0);
 
+  // Neither somebody of another team nor one of the people reminded posts it (Elisha on EZR 1:7, 1 December 2026).
+  assert.deepEqual(await sweep("2026-10-12T13:00:00Z", "eva"), [], "eva no es del equipo");
+  resetDecisionSweep();
+  assert.deepEqual(await sweep("2026-10-12T13:00:00Z", "carla"), [], "carla es de las que faltan");
+  assert.equal(countReminders(), 0);
+  resetDecisionSweep();
   // two days and a bit: less than a day left; ana and carla have not voted, bea proposed
   assert.deepEqual(await sweep("2026-10-12T13:00:00Z"), [{ issue: opened.issue.number, who: ["ana", "carla"] }]);
   assert.equal(countReminders(), 1);

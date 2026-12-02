@@ -85,6 +85,17 @@ export function parseChatEvent(body: string | null | undefined): ChatEvent | nul
   }
 }
 
+/**
+ * The emitter of what the app posts by itself, from whichever device of the team opened it (a reminder to vote).
+ * Door43 shows it as that person's comment, but nobody wrote it: it is neither their word nor their part in it.
+ */
+export const AUTOMATIC_EMITTER = "automatico";
+
+/** Whether a comment was posted by the app by itself rather than written or done by the person whose name it has. */
+export function isAutomaticComment(body: string | null | undefined): boolean {
+  return parseChatEvent(body)?.emitter === AUTOMATIC_EMITTER;
+}
+
 /** A comment that carries a decision card (e.g. `verse-conflict`). */
 export function isDecisionComment(body: string | null | undefined): boolean {
   return Boolean(parseChatEvent(body)?.decision);
