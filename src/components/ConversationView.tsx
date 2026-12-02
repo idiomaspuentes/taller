@@ -1364,7 +1364,8 @@ function TimelineRow({
         </>
       );
     }
-    const title = item.event.type === "saved" ? t("cv.savedWork") : withNames(localizeThread(resolved.title, language));
+    // A person's words that Taller quotes go inside code in Door43 (`inert`); here they read as the quote they are.
+    const title = item.event.type === "saved" ? t("cv.savedWork") : withNames(localizeThread(resolved.title, language)).replace(/`([^`\n]*)`/g, "$1");
     // Not again whoever the line starts with, nor anybody for what the app posted by itself (`systemLineWho`).
     const named = systemLineWho(item, resolved.title, me);
     const who = typeof named === "string" ? named : "app" in named ? appName(language) : t("cv.you");

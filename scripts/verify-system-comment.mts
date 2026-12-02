@@ -7,7 +7,8 @@
 import assert from "node:assert/strict";
 import { createHandler } from "../push-worker/src/index";
 import { PER_PERSON_HOUR, PER_ISSUE_HOUR } from "../push-worker/src/sistema";
-import { noticesFor } from "../push-worker/src/webhook";
+import { mentionsIn, noticesFor } from "../push-worker/src/webhook";
+import { mentionComment } from "../src/dcs/mentions";
 import type { Env } from "../push-worker/src/env";
 import { formatChatEvent, parseChatEvent, type ChatEvent } from "../src/domain/chatEvent";
 import {
@@ -29,7 +30,17 @@ import {
   reminderComment,
   replacedComment,
   resultComment,
+  mergedComment,
+  nextBookComment,
+  unitProblemData,
+  unitProblemsComment,
+  handedInComment,
+  attendedComment,
+  conflictCardComment,
+  correctionAnswer,
 } from "../src/domain/systemComment";
+import { formatVerseConflictsComment } from "../src/domain/verseConflicts";
+import type { VerseConflict } from "../src/domain/verseConflictTypes";
 import { postSystemComment, retryPendingSystemComments, PENDING_KEY, type SystemDeps, type SystemRequest } from "../src/dcs/systemComment";
 import { commentToItem, itemCausedBy, mergeTimeline, systemLineWho } from "../src/domain/conversation";
 import { emptyCursor, recordLatest } from "../src/domain/readCursor";
@@ -68,9 +79,14 @@ const MEMBERS = new Set(["ana", "bea", "carla", "taller"]);
 const MEMBERS_OF = new Map<string, Set<string>>([[ORG, MEMBERS]]);
 
 type Row = { id: number; body: string; created_at: string; user: { login: string } };
-type Pull = { merged: boolean; state: string; head: { ref: string }; html_url: string };
+type Pull = { merged: boolean; state: string; head: { ref: string }; base?: { ref: string }; html_url: string };
 let threads = new Map<string, Row[]>();
 let pulls = new Map<string, Pull>();
+/** Tags by «owner/repo:name» (the archive of a delivered subtarea), and the state of subtareas by place. */
+let tags = new Map<string, string>();
+let issueStates = new Map<string, string>();
+const issueTitles = new Map<string, string>();
+const issueAssignees = new Map<string, string[]>();
 let nextId = 100;
 /** How Door43 takes the next comment: it does, refuses it, or never answers. */
 let posting: "ok" | "falla" | "prohibido" | "token-malo" | "sin-respuesta" = "ok";
@@ -115,6 +131,17 @@ const fakeFetch = async (input: string, init?: RequestInit): Promise<Response> =
   if (pull) {
     const found = pulls.get(placeOf(pull[1]!, pull[2]!, pull[3]!));
     return found ? json(found) : json({}, 404);
+  }
+  const tag = /^\/repos\/([^/]+)\/([^/]+)\/tags\/(.+)$/.exec(api);
+  if (tag) {
+    const sha = tags.get(`${tag[1]}/${tag[2]}:${decodeURIComponent(tag[3]!)}`.toLowerCase());
+    return sha ? json({ name: tag[3], commit: { sha } }) : json({}, 404);
+  }
+  const issue = /^\/repos\/([^/]+)\/([^/]+)\/issues\/(\d+)$/.exec(api);
+  if (issue) {
+    const state = issueStates.get(placeOf(issue[1]!, issue[2]!, issue[3]!));
+    const at = placeOf(issue[1]!, issue[2]!, issue[3]!);
+    return state ? json({ number: Number(issue[3]), state, title: issueTitles.get(at) ?? "", assignees: (issueAssignees.get(at) ?? []).map((login) => ({ login })) }) : json({}, 404);
   }
   return json({ message: `no route ${input}` }, 500);
 };
@@ -188,6 +215,8 @@ const thread = placeOf(ORG, PM, THREAD);
 function fresh() {
   threads = new Map();
   pulls = new Map();
+  tags = new Map();
+  issueStates = new Map();
   posted = [];
   posting = "ok";
   MEMBERS_OF.delete("mala");
@@ -519,6 +548,288 @@ await test("el aviso push: no se avisa a quien hizo publicar a Taller; la marca 
   assert.ok(forged.includes("bea") && forged.includes("carla"), "si Ana lo escribió, la marca no es de Taller y no calla a Bea");
   const words = noticesFor("issue_comment", payload("taller", said) as never, "https://app.example.org", "taller")[0]!.words("es");
   assert.doesNotMatch(`${words.title} ${words.body}`, /taller:/i, "se nombra como la app, no por su login");
+});
+
+// ---- what is said when a subtarea is delivered (plan B, PR 2) ----
+
+const TEXT = "es-419_tpl";
+const DELIVERED = 41;
+const HEAD = "trabajo/neh/tpl/ana/41";
+const BASE = "borrador/neh/tpl";
+const WORK_SHA = "0123456789abcdef0123456789abcdef01234567";
+const landed = (estado: string, extra: Record<string, unknown> = {}) => ({ tipo: "fusion-porcion", org: ORG, repo: TEXT, numero: 7, lang: "es", datos: { subtarea: DELIVERED, estado, ...extra } });
+function deliveryPull(merged = false) {
+  pulls.set(placeOf(ORG, TEXT, 7), { merged, state: "open", head: { ref: HEAD }, base: { ref: BASE }, html_url: "" });
+}
+
+await test("fusión de una porción: filas o versículos, en el PR del texto; los versículos solo con la copia del trabajo, leída por el Worker", async () => {
+  fresh();
+  deliveryPull();
+  assert.equal((await sistema("tok-ana", landed("fusionados", { versos: "1:1–8" }))).status, 400, "sin la etiqueta del archivo no se dice");
+  tags.set(`${ORG}/${TEXT}:archivo/neh/${DELIVERED}`.toLowerCase(), WORK_SHA);
+  assert.equal((await sistema("tok-ana", landed("fusionados"))).status, 400, "los versículos siempre van");
+  assert.equal((await sistema("tok-ana", landed("filas", { versos: "1:1" }))).status, 400, "las filas no dicen versículos");
+  assert.equal((await sistema("tok-ana", landed("fusionados", { versos: "1:1 @eva" }))).status, 400, "versículos con forma de versículos");
+  assert.equal((await sistema("tok-ana", { ...landed("filas"), repo: PM })).status, 403, "en el plan no");
+  const said = await sistema("tok-ana", landed("fusionados", { versos: "1:1–8" }));
+  assert.equal(said.body.estado, "publicado", JSON.stringify(said.body));
+  assert.match(posted[0]!.body, new RegExp(`Versículos 1:1–8 de #${DELIVERED} fusionados en «${BASE}»`));
+  assert.match(posted[0]!.body, new RegExp(`\\(${WORK_SHA}\\) quedan en la etiqueta «archivo/neh/${DELIVERED}»`), "el commit lo leyó el Worker");
+  const item = commentToItem(said.body.comentario!, "pr", { owner: ORG, repo: TEXT });
+  assert.equal(item.kind, "sistema");
+  assert.equal(item.text, "Versículos 1:1–8 guardados en el borrador grupal", "la conversación lo lee como antes");
+  assert.equal((await sistema("tok-bea", landed("filas"))).body.estado, "publicado");
+  deliveryPull(true);
+  assert.equal((await sistema("tok-ana", landed("ya-estaban", { versos: "1:1–8" }))).body.estado, "no-hace-falta", "Git lo fusionó: Door43 ya lo dice");
+});
+
+const nextBook = (extra: Record<string, unknown> = {}) => ({ tipo: "libro-siguiente", org: ORG, repo: PM, numero: DELIVERED, lang: "es", datos: { libro: "NEH", fase: "fcr-traduccion", hechas: 7, total: 10, coordinadores: ["bea"], ...extra } });
+
+await test("el libro siguiente: una fase del proceso, un libro, y solo coordinadores de la organización", async () => {
+  fresh();
+  threads.set(placeOf(ORG, PM, DELIVERED), []);
+  assert.equal((await sistema("tok-ana", nextBook({ fase: "inventada" }))).status, 400);
+  assert.equal((await sistema("tok-ana", nextBook({ libro: "XYZ" }))).status, 400);
+  assert.equal((await sistema("tok-ana", nextBook({ hechas: 11 }))).status, 400, "no más hechas que en total");
+  assert.equal((await sistema("tok-ana", nextBook({ coordinadores: ["eva"] }))).status, 400, "Eva no es de la organización");
+  assert.equal((await sistema("tok-ana", nextBook({ coordinadores: [] }))).status, 400);
+  assert.equal((await sistema("tok-ana", { ...nextBook(), repo: TEXT })).status, 403);
+  const said = await sistema("tok-ana", nextBook());
+  assert.equal(said.body.estado, "publicado");
+  assert.match(posted[0]!.body, /^@bea Traducción de Nehemías va en 7 de 10\. Conviene empezar ya el libro siguiente/);
+  assert.equal((await sistema("tok-carla", nextBook())).body.estado, "ya-estaba", "una vez por libro y fase");
+});
+
+const problems = [
+  { id: "verses-missing" as const, resource: "tpl", where: ["1:3", "1:4"] },
+  { id: "row-id" as const, resource: "notas", where: ["1:2 · <b>x</b>", "1:5 · abcd"] },
+  { id: "article-empty" as const, resource: "academia", where: ["translate/figs-idiom", "../../etc/passwd", "bible/kt/god.md"] },
+];
+const unitGroups = [
+  { quienes: ["bea"], problemas: problems.slice(0, 2).map(unitProblemData) },
+  { quienes: [], tarea: "tpl", problemas: problems.slice(2).map(unitProblemData) },
+];
+const unit = (grupos: unknown = unitGroups) => ({ tipo: "unidad-sin-validar", org: ORG, repo: PM, numero: DELIVERED, lang: "es", datos: { libro: "NEH", lugar: "1:1–8", grupos } });
+
+await test("la unidad sin validar: problemas de la lista, lugares con forma segura, y lo demás contado, nunca dicho", async () => {
+  const rowId = unitProblemData(problems[1]!);
+  assert.deepEqual(rowId.donde, ["1:2 · —", "1:5 · abcd"], "un identificador mal escrito no se repite: queda su versículo");
+  const articles = unitProblemData(problems[2]!);
+  assert.deepEqual(articles, { id: "article-empty", recurso: "academia", donde: ["translate/figs-idiom", "bible/kt/god.md"], mas: 1 });
+  assert.equal(unitProblemData({ id: "verses-missing", resource: "otro", where: [] }).recurso, "", "un recurso fuera de la lista no se nombra");
+  fresh();
+  threads.set(placeOf(ORG, PM, DELIVERED), []);
+  const bad = (change: (g: typeof unitGroups) => unknown) => sistema("tok-ana", unit(change(structuredClone(unitGroups))));
+  assert.equal((await bad((g) => (g[0]!.problemas[0]!.donde.push("<img src=x>"), g))).status, 400);
+  assert.equal((await bad((g) => (((g[0]!.problemas[0] as { id: string }).id = "otra"), g))).status, 400);
+  assert.equal((await bad((g) => ((g[0]!.quienes = ["eva"]), g))).status, 400, "Eva no es de la organización");
+  assert.equal((await bad((g) => ((g[1]!.tarea = "inventada"), g))).status, 400);
+  assert.equal((await bad(() => [])).status, 400);
+  const said = await sistema("tok-ana", unit());
+  assert.equal(said.body.estado, "publicado", JSON.stringify(said.body));
+  const shown = posted[0]!.body.replace(/<!--[\s\S]*?-->/g, "");
+  assert.match(shown, /^La unidad NEH 1:1–8 todavía no pasó a validación/);
+  assert.match(shown, /@bea\n- TPL: faltan versículos: 1:3, 1:4/);
+  assert.match(shown, /Traducir TPL\n- Academia: artículos vacíos: translate\/figs-idiom, bible\/kt\/god\.md…/);
+  assert.doesNotMatch(shown, /<b>|passwd/);
+  assert.equal(commentToItem(said.body.comentario!, "issue", { owner: ORG, repo: PM }).kind, "sistema");
+  assert.equal((await sistema("tok-bea", unit())).body.estado, "ya-estaba", "los mismos problemas, una vez");
+});
+
+const handed = (lang: string, extra: Record<string, unknown> = {}) => ({ tipo: "revision-entregada", org: ORG, repo: PM, numero: DELIVERED, lang, datos: { autor: "ana", conflictos: 0, ...extra } });
+
+await test("la revisión entregada: solo con la subtarea cerrada, y adónde pasa, por los nombres del proceso", async () => {
+  fresh();
+  threads.set(placeOf(ORG, PM, DELIVERED), []);
+  issueStates.set(placeOf(ORG, PM, DELIVERED), "open");
+  assert.equal((await sistema("tok-bea", handed("es"))).body.estado, "no-hace-falta", "aún abierta");
+  issueStates.set(placeOf(ORG, PM, DELIVERED), "closed");
+  assert.equal((await sistema("tok-bea", handed("es", { siguiente: { tarea: "tpl", paso: "inventado" } }))).status, 400);
+  assert.equal((await sistema("tok-bea", handed("es", { siguiente: { fase: "fcr-afinacion", tarea: "tpl" } }))).status, 400, "o un paso o una fase");
+  assert.equal((await sistema("tok-bea", handed("es", { autor: "eva" }))).status, 400);
+  const said = await sistema("tok-bea", handed("es", { siguiente: { tarea: "tpl", paso: "familiarizar", capitulo: 1 } }));
+  assert.equal(said.body.estado, "publicado");
+  assert.match(posted[0]!.body, /^@ana @bea aprobó su borrador y lo entregó\. Después pasa a «Estudio» del capítulo 1\./);
+});
+
+await test("filas 7, 10, 11 y 12: el Worker y la app dicen lo mismo, con la misma clave (es y pt)", async () => {
+  const same = async (token: string, request: unknown, own: { body: string; key: string }) => {
+    const answer = await sistema(token, request);
+    assert.equal(answer.body.estado, "publicado", JSON.stringify(answer.body));
+    assert.equal(posted.at(-1)!.body, own.body);
+    assert.equal(botKey({ id: 1, body: posted.at(-1)!.body, user: { login: "taller" } }, "taller"), own.key);
+  };
+  fresh();
+  deliveryPull();
+  tags.set(`${ORG}/${TEXT}:archivo/neh/${DELIVERED}`.toLowerCase(), WORK_SHA);
+  await same("tok-ana", landed("filas"), mergedComment({ by: "ana", pr: 7, issue: DELIVERED, estado: "filas", base: BASE }));
+  await same("tok-ana", landed("ya-estaban", { versos: "1:1–8" }), mergedComment({ by: "ana", pr: 7, issue: DELIVERED, estado: "ya-estaban", verses: "1:1–8", base: BASE, head: HEAD, workSha: WORK_SHA, archiveRef: `archivo/neh/${DELIVERED}` }));
+  threads.set(placeOf(ORG, PM, DELIVERED), []);
+  await same("tok-ana", nextBook({ coordinadores: ["bea", "carla"] }), nextBookComment({ by: "ana", issue: DELIVERED, book: "NEH", phase: "fcr-traduccion", done: 7, total: 10, coordinators: ["bea", "carla"] }));
+  await same("tok-ana", unit(), unitProblemsComment({ by: "ana", issue: DELIVERED, book: "NEH", place: "1:1–8", groups: unitGroups }));
+  for (const lang of ["es", "pt"] as const) {
+    fresh();
+    threads.set(placeOf(ORG, PM, DELIVERED), []);
+    issueStates.set(placeOf(ORG, PM, DELIVERED), "closed");
+    await same("tok-bea", handed(lang, { siguiente: { fase: "fcr-afinacion" } }), handedInComment({ by: "bea", issue: DELIVERED, author: "ana", conflicts: 0, next: { fase: "fcr-afinacion" }, lang }));
+    fresh();
+    threads.set(placeOf(ORG, PM, DELIVERED), []);
+    issueStates.set(placeOf(ORG, PM, DELIVERED), "closed");
+    await same("tok-bea", handed(lang, { conflictos: 2 }), handedInComment({ by: "bea", issue: DELIVERED, author: "ana", conflicts: 2, lang }));
+  }
+  assert.match(posted.at(-1)!.body, /^@ana @bea aprovou seu rascunho/, "en portugués, en el idioma de quien aprobó");
+});
+
+// ---- verses in conflict, and a correction attended (rows 8 and 9) ----
+
+const TRUNK_SHA = "abcdef0123456789abcdef0123456789abcdef01";
+const OTHER = 39;
+const conflicts: VerseConflict[] = [
+  {
+    chapter: 1, from: 3, to: 3, kind: "texto", kept: "ultimo",
+    candidates: [
+      { source: "tronco", sideIndex: -1, from: 3, to: 3, text: "Texto del grupo @eva https://malo.example/x" },
+      { source: "entrante", sideIndex: 0, from: 3, to: 3, text: "Texto de Ana <b>x</b> `y` \\z" },
+    ],
+  },
+];
+const conflictRecord = { issue: DELIVERED, bookRef: BASE, trunkSha: TRUNK_SHA, conflicts };
+const conflictCard = (lado: string, numero: number, extra: Record<string, unknown> = {}) => ({
+  tipo: "conflicto-versos", org: ORG, repo: PM, numero, lang: "es",
+  datos: { owner: ORG, repo: TEXT, pr: 7, subtarea: DELIVERED, conflicto: 0, lado, cerro: "ana", otra: { subtarea: OTHER, login: "bea" }, ...extra },
+});
+function conflictPlace(recordBy = "ana") {
+  fresh();
+  deliveryPull();
+  say(placeOf(ORG, TEXT, 7), recordBy, formatVerseConflictsComment({ issueNumber: DELIVERED, bookRef: BASE, trunkSha: TRUNK_SHA, book: "NEH", conflicts }));
+  threads.set(placeOf(ORG, PM, DELIVERED), []);
+  threads.set(placeOf(ORG, PM, OTHER), []);
+}
+const cardSaid = (by: string, side: "entrante" | "desplazado") =>
+  conflictCardComment({ by, pr: { owner: ORG, repo: TEXT, number: 7 }, record: conflictRecord, index: 0, side, closer: "ana", other: { otherIssue: OTHER, otherLogin: "bea" }, book: "NEH" })!;
+
+await test("conflictos de versículos: Taller arma las tarjetas con el registro que dejó en el PR quien pide, y dice los textos inertes", async () => {
+  conflictPlace("carla");
+  assert.equal((await sistema("tok-ana", conflictCard("entrante", DELIVERED))).status, 400, "el registro es de Carla, no de quien pide");
+  conflictPlace();
+  assert.equal((await sistema("tok-ana", conflictCard("entrante", OTHER))).status, 400, "la tarjeta de quien cerró va en su subtarea");
+  assert.equal((await sistema("tok-ana", conflictCard("desplazado", DELIVERED))).status, 400, "la del otro lado, en la del otro");
+  assert.equal((await sistema("tok-ana", conflictCard("entrante", DELIVERED, { conflicto: 3 }))).status, 400, "un conflicto que el registro no tiene");
+  assert.equal((await sistema("tok-ana", conflictCard("entrante", DELIVERED, { cerro: "eva" }))).status, 400, "Eva no es de la organización");
+  assert.equal((await sistema("tok-ana", conflictCard("entrante", DELIVERED, { owner: "mala" }))).status, 403, "el registro solo en los textos del equipo");
+  const mine = await sistema("tok-ana", conflictCard("entrante", DELIVERED));
+  assert.equal(mine.body.estado, "publicado", JSON.stringify(mine.body));
+  const theirs = await sistema("tok-ana", conflictCard("desplazado", OTHER));
+  assert.equal(theirs.body.estado, "publicado", JSON.stringify(theirs.body));
+  for (const one of posted) {
+    const shown = one.body.replace(/<!--[\s\S]*?-->/g, "").replace(/`[^`]*`/g, "");
+    assert.doesNotMatch(shown, /@eva|malo\.example|<b>/, "los textos de los versículos van dentro de código");
+  }
+  assert.match(posted[1]!.body, /^@bea: /, "en la subtarea del otro lado se nombra a quien escribió el texto desplazado");
+  const item = commentToItem(mine.body.comentario!, "issue", { owner: ORG, repo: PM });
+  assert.equal(item.kind, "decision", "sigue siendo una decisión de la conversación");
+  assert.equal(item.event?.data && (item.event.data as { texts: { entrante: string } }).texts.entrante, "Texto de Ana <b>x</b> `y` \\z", "los textos, enteros en los datos, para la pantalla");
+  assert.equal((await sistema("tok-ana", conflictCard("entrante", DELIVERED))).body.estado, "ya-estaba");
+});
+
+const attended = (lang: string, extra: Record<string, unknown> = {}) => ({ tipo: "correccion-atendida", org: ORG, repo: PM, numero: PARENT, lang, datos: { cerrada: 50, quedan: 0, pidio: "carla", ...extra } });
+const correctionThread = [
+  { body: "@ana @bea: Listo, cambié <b>esto</b> como pidió @eva", by: "bea" },
+];
+function correctionPlace(state = "closed") {
+  fresh();
+  issueStates.set(placeOf(ORG, PM, 50), state);
+  issueTitles.set(placeOf(ORG, PM, 50), "NEH 1:3 · Corregir [esto](https://malo.example)");
+  for (const row of correctionThread) say(placeOf(ORG, PM, 50), row.by, row.body);
+}
+
+await test("se atendió la corrección: el Worker lee de Door43 el título y la respuesta, y los dice inertes", async () => {
+  correctionPlace("open");
+  assert.equal((await sistema("tok-ana", attended("es"))).body.estado, "no-hace-falta", "aún abierta");
+  correctionPlace();
+  assert.equal((await sistema("tok-ana", attended("es", { pidio: "eva" }))).status, 400, "Eva no es de la organización");
+  assert.equal((await sistema("tok-ana", attended("es", { cerrada: PARENT }))).status, 400);
+  const said = await sistema("tok-ana", attended("es"));
+  assert.equal(said.body.estado, "publicado", JSON.stringify(said.body));
+  const shown = posted[0]!.body.replace(/<!--[\s\S]*?-->/g, "");
+  assert.match(shown, /^@carla Se atendió lo que pidió el comité: «`NEH 1:3 · Corregir \[esto\]\(https:\/\/malo\.example\)`»\. bea respondió: «`Listo, cambié <b>esto<\/b> como pidió @eva`»/);
+  assert.doesNotMatch(shown.replace(/`[^`]*`/g, ""), /@eva|malo|<b>/);
+  assert.equal(commentToItem(said.body.comentario!, "issue", { owner: ORG, repo: PM }).kind, "sistema");
+  for (const lang of ["es", "pt"] as const) {
+    correctionPlace();
+    const answer = await sistema("tok-ana", attended(lang, { quedan: 2 }));
+    assert.equal(answer.body.estado, "publicado");
+    const own = attendedComment({ by: "ana", issue: PARENT, closed: 50, title: "NEH 1:3 · Corregir [esto](https://malo.example)", answer: correctionAnswer(correctionThread), left: 2, askedBy: "carla", lang });
+    assert.equal(posted.at(-1)!.body, own.body, `las mismas palabras desde la app (${lang})`);
+    assert.equal(botKey({ id: 1, body: posted.at(-1)!.body, user: { login: "taller" } }, "taller"), own.key);
+  }
+});
+
+await test("conflictos: el Worker y la app dicen lo mismo, con la misma clave", async () => {
+  for (const side of ["entrante", "desplazado"] as const) {
+    conflictPlace();
+    const answer = await sistema("tok-ana", conflictCard(side, side === "entrante" ? DELIVERED : OTHER));
+    assert.equal(answer.body.estado, "publicado");
+    assert.equal(posted.at(-1)!.body, cardSaid("ana", side).body);
+    assert.equal(botKey({ id: 1, body: posted.at(-1)!.body, user: { login: "taller" } }, "taller"), cardSaid("ana", side).key);
+  }
+});
+
+await test("lo que dice Taller es de la revisión, de la subtarea y de quien pide: rama, base, quien cerró y a quién se entrega", async () => {
+  // The line of a delivery, on a pull request that is not of that subtarea.
+  fresh();
+  deliveryPull();
+  assert.equal((await sistema("tok-ana", landed("filas", { subtarea: 57 }))).status, 400, "la rama del PR es de #41, no de #57");
+  // A card says that whoever asks closed: never somebody else.
+  conflictPlace();
+  assert.equal((await sistema("tok-ana", conflictCard("entrante", DELIVERED, { cerro: "bea" }))).status, 400, "bea no cerró; pide ana");
+  // A record whose branch is not the pull request's: the card would write the verse there.
+  fresh();
+  deliveryPull();
+  say(placeOf(ORG, TEXT, 7), "ana", formatVerseConflictsComment({ issueNumber: DELIVERED, bookRef: "master", trunkSha: TRUNK_SHA, book: "NEH", conflicts }));
+  threads.set(placeOf(ORG, PM, DELIVERED), []);
+  assert.equal((await sistema("tok-ana", conflictCard("entrante", DELIVERED))).status, 400, "otra rama que la base del PR");
+  // A candidate that is not one: refused, not a crash (a 500 would be asked again for a week).
+  fresh();
+  deliveryPull();
+  const good = formatVerseConflictsComment({ issueNumber: DELIVERED, bookRef: BASE, trunkSha: TRUNK_SHA, book: "NEH", conflicts });
+  const broken = good.replace(/<!-- tas:verse-conflicts ([A-Za-z0-9_-]+) -->/, (_, data: string) => {
+    const payload = JSON.parse(Buffer.from(data, "base64url").toString("utf8"));
+    payload.conflicts[0].candidates.unshift(null);
+    return `<!-- tas:verse-conflicts ${Buffer.from(JSON.stringify(payload), "utf8").toString("base64url")} -->`;
+  });
+  assert.notEqual(broken, good);
+  say(placeOf(ORG, TEXT, 7), "ana", broken);
+  threads.set(placeOf(ORG, PM, DELIVERED), []);
+  const answer = await sistema("tok-ana", conflictCard("entrante", DELIVERED));
+  assert.ok(answer.status === 400, `un candidato vacío se rechaza (${answer.status})`);
+  // Handed in to whoever the subtarea is assigned to.
+  fresh();
+  issueStates.set(placeOf(ORG, PM, DELIVERED), "closed");
+  issueAssignees.set(placeOf(ORG, PM, DELIVERED), ["Ana"]);
+  threads.set(placeOf(ORG, PM, DELIVERED), []);
+  assert.equal((await sistema("tok-bea", handed("es", { autor: "carla" }))).status, 400, "la subtarea es de Ana");
+  assert.equal((await sistema("tok-bea", handed("es"))).body.estado, "publicado");
+});
+
+await test("las tarjetas de un cierre con muchos versículos salen todas a la vez", async () => {
+  const many: VerseConflict[] = Array.from({ length: 14 }, (_, at) => ({ ...conflicts[0]!, from: at + 1, to: at + 1, candidates: conflicts[0]!.candidates.map((c) => ({ ...c, from: at + 1, to: at + 1 })) }));
+  fresh();
+  deliveryPull();
+  say(placeOf(ORG, TEXT, 7), "ana", formatVerseConflictsComment({ issueNumber: DELIVERED, bookRef: BASE, trunkSha: TRUNK_SHA, book: "NEH", conflicts: many }));
+  threads.set(placeOf(ORG, PM, DELIVERED), []);
+  for (let at = 0; at < many.length; at++) {
+    const answer = await sistema("tok-ana", conflictCard("entrante", DELIVERED, { conflicto: at }));
+    assert.equal(answer.body.estado, "publicado", `tarjeta ${at + 1}: ${answer.status}`);
+  }
+  assert.ok(many.length > PER_ISSUE_HOUR, "más que el límite de los demás avisos");
+});
+
+await test("lo citado dentro de código no nombra a nadie: ni el aviso push ni «Avisos»", () => {
+  const quoted = "@carla Se atendió: «`Listo, como pidió @eva`». bea respondió.";
+  assert.deepEqual(mentionsIn(quoted), ["carla"]);
+  const rows = [{ body: quoted, user: { login: "bea" }, created_at: "2026-12-02T10:00:00Z" }, { body: "Hola @eva", user: { login: "bea" }, created_at: "2026-12-02T09:00:00Z" }];
+  assert.equal(mentionComment(rows, "eva")?.about.body, "Hola @eva", "para Eva, el comentario que la nombra de verdad");
 });
 
 // ---- the app ----

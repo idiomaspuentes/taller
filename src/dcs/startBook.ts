@@ -18,7 +18,10 @@ import { isAppTeam, reposForTask } from "../domain/roles";
 import { emptyAssignments, mergePeople } from "../domain/store";
 import { portionStartsOfBook } from "../domain/extraWork";
 import { tNow } from "../i18n/messages";
-import type { AssignmentsDoc, InventoryDoc, ProjectTask, WorkflowTemplate } from "../domain/types";
+import { BOOKS } from "../domain/books";
+import { nextBookComment, processPhase } from "../domain/systemComment";
+import { postSystemComment } from "./systemComment";
+import { PM_REPO_NAME, type AssignmentsDoc, type InventoryDoc, type ProjectTask, type WorkflowTemplate } from "../domain/types";
 import { applyWorkflowToBoard } from "../domain/workflows";
 import { generateInventory } from "../worker/client";
 
@@ -254,6 +257,17 @@ export async function notifyNextBook(params: { session: GtSession; pmOrg: string
   const who = [...new Set(firstPhaseTeams(board).flatMap((team) => coordinatorsOf(config, team)))];
   if (!who.length) return [];
   const book = bookName(board.projectId) || board.projectId;
+  const code = board.projectId.toUpperCase();
+  const phase = [...board.phases].sort((a, b) => a.order - b.order)[0]?.id ?? "";
+  // Said by the Taller account when it is said with what Taller says (a phase of the process, a book, a few people);
+  // anything else, by whoever handed it in, as before.
+  if (processPhase(phase) && BOOKS.some((b) => b.code === code) && who.length <= 12) {
+    const datos = { libro: code, fase: phase, hechas: hint.done, total: hint.total, coordinadores: who };
+    await postSystemComment(session, { tipo: "libro-siguiente", org: pmOrg, repo: PM_REPO_NAME, numero: params.issueNumber, datos }, () =>
+      nextBookComment({ by: session.username, issue: params.issueNumber, book: code, phase, done: hint.done, total: hint.total, coordinators: who }).body,
+    );
+    return who;
+  }
   await commentOnIssue(session, pmOrg, params.issueNumber, `${who.map((login) => `@${login}`).join(" ")} ${hint.phase} de ${book} va en ${hint.done} de ${hint.total}. Conviene empezar ya el libro siguiente, para que el equipo lo encuentre listo al terminar este.`);
   return who;
 }

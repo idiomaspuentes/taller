@@ -57,14 +57,21 @@ export function noticesAfterProgress(session: GtSession, org: string, before: Dc
  * task of the committee said nothing of its corrections having come back.
  */
 async function tellWhoAsked(session: GtSession, org: string, board: AssignmentsDoc, closed: DcsIssue): Promise<void> {
-  const [{ parseWorkOrderMarker }, { askedFrom, extraWorkOf }, { correctionOutcome }] = await Promise.all([import("../domain/workOrder"), import("../domain/extraWork"), import("../domain/corrections")]);
+  const [{ parseWorkOrderMarker }, { askedFrom, extraWorkOf }] = await Promise.all([import("../domain/workOrder"), import("../domain/extraWork")]);
   const row = extraWorkOf(board.settings, parseWorkOrderMarker(closed.body ?? "")?.itemIds);
   if (!row?.askedIn) return;
-  const [{ listIssueComments }, { dcsConfig }, { commentOnIssue, listProjectOpenIssues }, { tNow }] = await Promise.all([import("@ip-lms/dcs-client"), import("./config"), import("./issues"), import("../i18n/messages")]);
+  const [{ listIssueComments }, { dcsConfig }, { listProjectOpenIssues }] = await Promise.all([import("@ip-lms/dcs-client"), import("./config"), import("./issues")]);
   const comments = await listIssueComments(dcsConfig(session.host), org, PM_REPO_NAME, closed.number, session.token).catch(() => []);
   const open = (await listProjectOpenIssues(session, org, board.projectId).catch(() => [])).filter((issue) => issue.number !== closed.number);
   const left = askedFrom(board.settings, row.askedIn, open.flatMap((issue) => parseWorkOrderMarker(issue.body ?? "")?.itemIds ?? [])).filter((asked) => asked.open).length;
-  await commentOnIssue(session, org, row.askedIn, correctionOutcome(row, comments.map((comment) => ({ body: comment.body ?? "", by: comment.user?.login ?? "" })), left, tNow));
+  // Said by the Taller account (`systemComment.ts`): what was asked is the title of the subtarea that did it, and what
+  // was answered its last comment of a person, both read again by the Worker from Door43.
+  const [{ attendedComment, correctionAnswer }, { noticeLang }, { getUiLanguage }, { postSystemComment }] = await Promise.all([import("../domain/systemComment"), import("../domain/noticeText"), import("../i18n/language"), import("./systemComment")]);
+  const answer = correctionAnswer(comments.map((comment) => ({ body: comment.body ?? "", by: comment.user?.login ?? "" })));
+  const datos = { cerrada: closed.number, quedan: left, ...(row.askedBy ? { pidio: row.askedBy } : {}) };
+  await postSystemComment(session, { tipo: "correccion-atendida", org, repo: PM_REPO_NAME, numero: row.askedIn, datos }, () =>
+    attendedComment({ by: session.username, issue: row.askedIn!, closed: closed.number, title: closed.title ?? "", answer, left, ...(row.askedBy ? { askedBy: row.askedBy } : {}), lang: noticeLang(getUiLanguage()) }).body,
+  );
 }
 
 export function noticesAfterClose(session: GtSession, org: string, closed: DcsIssue): void {

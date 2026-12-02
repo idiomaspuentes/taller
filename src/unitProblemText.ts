@@ -2,26 +2,10 @@ import { scopeLabel } from "./domain/resourceNames";
 import type { AssignmentsDoc } from "./domain/types";
 import type { UnitCheckId, UnitProblem } from "./domain/unitPublish";
 import { translate, type MessageKey } from "./i18n/messages";
+import { PROBLEM_KEY as DOMAIN_PROBLEM_KEY } from "./domain/unitProblemKeys";
 
-/** The sentence of each check a unit can fail. */
-export const PROBLEM_KEY: Record<UnitCheckId, MessageKey> = {
-  "draft-missing": "pu.p.draftMissing",
-  "usfm-invalid": "pu.p.usfmInvalid",
-  "verses-missing": "pu.p.versesMissing",
-  "verses-empty": "pu.p.versesEmpty",
-  "conflict-marks": "pu.p.conflictMarks",
-  "not-aligned": "pu.p.notAligned",
-  "tsv-header": "pu.p.tsvHeader",
-  "rows-none": "pu.p.rowsNone",
-  "row-id": "pu.p.rowId",
-  "row-id-repeated": "pu.p.rowIdRepeated",
-  "row-empty": "pu.p.rowEmpty",
-  "row-quote": "pu.p.rowQuote",
-  "row-support": "pu.p.rowSupport",
-  "changed-since-endorsement": "pu.p.changed",
-  "not-endorsed": "pu.p.notEndorsed",
-  "article-empty": "pu.p.articleEmpty",
-};
+/** The sentence of each check a unit can fail (the keys live in the domain, which the push Worker reads too). */
+export const PROBLEM_KEY = DOMAIN_PROBLEM_KEY as Record<UnitCheckId, MessageKey>;
 
 /**
  * A failed check as one line of a conversation: «TPL: faltan versículos 3, 4». Written in Spanish, like everything

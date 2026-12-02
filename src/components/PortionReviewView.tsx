@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { loadSession, type GtSession } from "../dcs/auth";
 import { commentOnIssue, loadPmConfig, loadSolversCatalog } from "../dcs/issues";
 import { updateTaskProgress } from "../dcs/taskProgressUpdate";
-import { handInSubtask, noLaterBookOpen } from "../dcs/handIn";
+import { handInSubtask, noLaterBookOpen, tellHandedIn } from "../dcs/handIn";
 import { deliveredNotice, handedOnLine } from "./cardWords";
 import { DEFAULT_SOLVERS_CATALOG, findSolverApp, resolveSolverForIssue } from "../domain/solvers";
 import { loadAssignmentsFromDcs, loadInventoryFromDcs } from "../dcs/persist";
@@ -681,7 +681,9 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         const note = conflicts
           ? tNow(conflicts === 1 ? "rv.handedInNoteConflictOne" : "rv.handedInNoteConflictMany").replace("{c}", String(conflicts))
           : `${tNow("rv.handedInNote")}${goes ? ` ${goes}` : ""}`;
-        await commentOnIssue(session, ctx.pmOrg, saved.number, `@${owner} ${note.replace("{who}", `@${me}`)}`).catch(() => undefined);
+        // Said by the Taller account (`systemComment.ts`): the reviewer did not write it, the app did.
+        const said = `@${owner} ${note.replace("{who}", `@${me}`)}`;
+        await (owner ? tellHandedIn({ session, pmOrg: ctx.pmOrg, issue: saved, taskId: ctx.taskId, board, author: owner, conflicts, own: said }) : commentOnIssue(session, ctx.pmOrg, saved.number, said)).catch(() => undefined);
         await load();
         if (handed.publishError) setError(tNow("mt.closedNoConflict").replace("{n}", subtaskName(saved, language)).replace("{err}", handed.publishError));
         announce(

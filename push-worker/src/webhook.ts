@@ -36,7 +36,8 @@ export async function validSignature(secret: string, body: string, header: strin
 
 export function mentionsIn(text: string): string[] {
   const out = new Set<string>();
-  for (const m of text.matchAll(MENTION)) out.add(m[1]!.toLowerCase());
+  // Inside code nobody is named, as Door43 reads it too: that is how Taller quotes a person's words (`inert`).
+  for (const m of text.replace(/`[^`\n]*`/g, "").matchAll(MENTION)) out.add(m[1]!.toLowerCase());
   return [...out];
 }
 

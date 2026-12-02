@@ -20,6 +20,10 @@ import { noticeLang } from "../../src/domain/noticeText";
 import { BOT_LOGIN } from "../../src/domain/botAccount";
 import { BOOKS } from "../../src/domain/books";
 import type { DecisionEventData } from "../../src/domain/chatEvents/alineacionDecisionCore";
+import { archiveRefName, bookCodeFromWorkHead, issueOfWorkHead } from "../../src/domain/workRefNames";
+import { SCOPE_LABEL } from "../../src/domain/types";
+import { UNIT_CHECK_IDS } from "../../src/domain/unitProblemKeys";
+import { parseVerseConflictsComment } from "../../src/domain/verseConflicts";
 import {
   SYSTEM_KINDS,
   SYSTEM_PLACE,
@@ -27,6 +31,20 @@ import {
   botKey,
   consensusComment,
   consensusTold,
+  handedInComment,
+  attendedComment,
+  conflictCardComment,
+  correctionAnswer,
+  fitsConflictRecord,
+  MAX_CONFLICTS,
+  isSafeWhere,
+  mergedComment,
+  nextBookComment,
+  processPhase,
+  processStep,
+  unitProblemsComment,
+  VERSE_RANGE,
+  type NextPlace,
   decisionFacts,
   isProcessTask,
   outsideComment,
@@ -56,6 +74,11 @@ const OPTIONS: DecisionOptionId[] = ["aceptar", "rechazar", "cambiar", "mantener
 /** Most requests one person may make in an hour, and most comments Taller posts in one issue in an hour. */
 export const PER_PERSON_HOUR = 60;
 export const PER_ISSUE_HOUR = 10;
+/**
+ * The cards of verses in conflict go out all at once when a subtarea closes, two for each range of one record (at
+ * most `MAX_CONFLICTS`): they are counted apart, so that closing with many ranges does not leave cards for later.
+ */
+export const CARDS_HOUR = 2 * MAX_CONFLICTS;
 /** Most people one comment may name. */
 const MAX_NAMED = 20;
 /** How long the shortcut of a key is kept. */
@@ -94,6 +117,12 @@ function fields(value: unknown, required: string[], optional: string[] = []): Re
 const number = (value: unknown): number => (Number.isInteger(value) && (value as number) > 0 && (value as number) < 1e9 ? (value as number) : refuse(400, "Número no válido."));
 const login = (value: unknown): string => (typeof value === "string" && LOGIN.test(value) ? value : refuse(400, "Nombre de usuario no válido."));
 const oneOf = <T extends string>(value: unknown, options: readonly T[]): T => (options.includes(value as T) ? (value as T) : refuse(400, "Valor fuera de la lista."));
+/** A count: zero or more. */
+const count = (value: unknown, max = 100_000): number => (Number.isInteger(value) && (value as number) >= 0 && (value as number) <= max ? (value as number) : refuse(400, "Cantidad no válida."));
+const bookCode = (value: unknown): string => (typeof value === "string" && BOOKS.some((b) => b.code === value.toUpperCase()) ? value.toUpperCase() : refuse(400, "Libro no válido."));
+const verses = (value: unknown): string => (typeof value === "string" && VERSE_RANGE.test(value) ? value : refuse(400, "Versículos no válidos."));
+const processTaskId = (one: unknown): string => (typeof one === "string" && NAME.test(one) && isProcessTask(one) ? one : refuse(400, "Tarea desconocida."));
+const phaseId = (one: unknown): string => (typeof one === "string" && NAME.test(one) && processPhase(one) ? one : refuse(400, "Fase desconocida."));
 const id = (value: unknown): string => (typeof value === "string" && ID.test(value) ? value : refuse(400, "Decisión no válida."));
 function many<T>(value: unknown, max: number, each: (one: unknown) => T): T[] {
   if (!Array.isArray(value) || value.length > max) return refuse(400, "Lista no válida.");
@@ -126,18 +155,76 @@ export function readData(kind: SystemKind, value: unknown): SystemData[SystemKin
     }
     case "revisar-de-nuevo": {
       const d = fields(value, ["id", "pedidas", "subtareas", "abiertas"], ["fallo"]);
-      const task = (one: unknown) => (typeof one === "string" && NAME.test(one) && isProcessTask(one) ? one : refuse(400, "Tarea desconocida."));
       return {
         id: id(d.id),
-        pedidas: many(d.pedidas, 10, task),
+        pedidas: many(d.pedidas, 10, processTaskId),
         subtareas: many(d.subtareas, 20, number),
-        abiertas: many(d.abiertas, 10, task),
+        abiertas: many(d.abiertas, 10, processTaskId),
         ...(d.fallo !== undefined ? { fallo: oneOf(d.fallo, ["sin-proyecto", "otro"] as const) } : {}),
       };
     }
     case "revision-reemplazada": {
       const d = fields(value, ["nueva", "subtarea", "autor"]);
       return { nueva: number(d.nueva), subtarea: number(d.subtarea), autor: login(d.autor) };
+    }
+    case "fusion-porcion": {
+      const d = fields(value, ["subtarea", "estado"], ["versos"]);
+      const estado = oneOf(d.estado, ["filas", "fusionados", "ya-estaban"] as const);
+      // The rows say no verses; the verses always do.
+      if ((estado === "filas") !== (d.versos === undefined)) return refuse(400, "Los datos no tienen la forma de este tipo.");
+      return { subtarea: number(d.subtarea), estado, ...(d.versos !== undefined ? { versos: verses(d.versos) } : {}) };
+    }
+    case "libro-siguiente": {
+      const d = fields(value, ["libro", "fase", "hechas", "total", "coordinadores"]);
+      const coordinadores = distinct(many(d.coordinadores, 12, login));
+      if (!coordinadores.length) return refuse(400, "No hay a quién decirlo.");
+      const total = number(d.total);
+      return { libro: bookCode(d.libro), fase: phaseId(d.fase), hechas: count(d.hechas, total), total, coordinadores };
+    }
+    case "unidad-sin-validar": {
+      const d = fields(value, ["libro", "lugar", "grupos"]);
+      const grupos = many(d.grupos, 10, (one) => {
+        const g = fields(one, ["quienes", "problemas"], ["tarea"]);
+        const problemas = many(g.problemas, 20, (row) => {
+          const r = fields(row, ["id", "recurso", "donde", "mas"]);
+          const recurso = r.recurso === "" ? "" : oneOf(r.recurso, Object.keys(SCOPE_LABEL));
+          const donde = many(r.donde, 12, (where) => (typeof where === "string" && isSafeWhere(where) ? where : refuse(400, "Lugar no válido.")));
+          return { id: oneOf(r.id, UNIT_CHECK_IDS), recurso, donde, mas: count(r.mas) };
+        });
+        if (!problemas.length) return refuse(400, "Un grupo sin nada que corregir.");
+        return { quienes: distinct(many(g.quienes, 12, login)), ...(g.tarea !== undefined ? { tarea: processTaskId(g.tarea) } : {}), problemas };
+      });
+      if (!grupos.length) return refuse(400, "No hay nada que corregir.");
+      return { libro: bookCode(d.libro), lugar: verses(d.lugar), grupos };
+    }
+    case "revision-entregada": {
+      const d = fields(value, ["autor", "conflictos"], ["siguiente"]);
+      let siguiente: NextPlace | undefined;
+      if (d.siguiente !== undefined) {
+        const next = fields(d.siguiente, [], ["tarea", "paso", "capitulo", "fase"]);
+        if (next.fase !== undefined && Object.keys(next).length === 1) siguiente = { fase: phaseId(next.fase) };
+        else if (next.fase === undefined && next.tarea !== undefined && next.paso !== undefined) {
+          const tarea = processTaskId(next.tarea);
+          const paso = typeof next.paso === "string" && NAME.test(next.paso) && processStep(tarea, next.paso) ? next.paso : refuse(400, "Paso desconocido.");
+          siguiente = { tarea, paso, ...(next.capitulo !== undefined ? { capitulo: number(next.capitulo) } : {}) };
+        } else return refuse(400, "Los datos no tienen la forma de este tipo.");
+      }
+      return { autor: login(d.autor), conflictos: count(d.conflictos, 999), ...(siguiente ? { siguiente } : {}) };
+    }
+    case "conflicto-versos": {
+      const d = fields(value, ["owner", "repo", "pr", "subtarea", "conflicto", "lado", "cerro"], ["otra"]);
+      const owner = typeof d.owner === "string" && NAME.test(d.owner) ? d.owner : refuse(400, "Dueño no válido.");
+      const repo = typeof d.repo === "string" && NAME.test(d.repo) ? d.repo : refuse(400, "Repositorio no válido.");
+      let otra: SystemData["conflicto-versos"]["otra"];
+      if (d.otra !== undefined) {
+        const o = fields(d.otra, ["subtarea"], ["login"]);
+        otra = { subtarea: number(o.subtarea), ...(o.login !== undefined ? { login: login(o.login) } : {}) };
+      }
+      return { owner, repo, pr: number(d.pr), subtarea: number(d.subtarea), conflicto: count(d.conflicto, 49), lado: oneOf(d.lado, ["entrante", "desplazado"] as const), cerro: login(d.cerro), ...(otra ? { otra } : {}) };
+    }
+    case "correccion-atendida": {
+      const d = fields(value, ["cerrada", "quedan"], ["pidio"]);
+      return { cerrada: number(d.cerrada), quedan: count(d.quedan, 999), ...(d.pidio !== undefined ? { pidio: login(d.pidio) } : {}) };
     }
   }
 }
@@ -244,7 +331,7 @@ function checkedCard(card: DecisionEventData): DecisionEventData {
 }
 const OUTCOMES = ["aceptada", "rechazada", "realinear", "mantenida", "caducada"];
 
-async function build(req: Request, d: Door43, by: string, now: Date, bot: string): Promise<Built> {
+async function build(req: Request, d: Door43, by: string, now: Date, bot: string, known: Map<string, boolean>): Promise<Built> {
   const pm = tallerConfig.pmRepo;
   const facts = async (thread: number, which: string) => {
     const comments = await commentsOf(d, req.org, pm, thread);
@@ -316,6 +403,88 @@ async function build(req: Request, d: Door43, by: string, now: Date, bot: string
       const where = next.html_url?.startsWith(`${d.host}/`) ? next.html_url : `${req.owner}/${req.repo}#${data.nueva}`;
       return { comment: replacedComment({ by, pr: req.number, issue: data.subtarea, author: data.autor, where, head }) };
     }
+    case "fusion-porcion": {
+      const data = req.data as SystemData["fusion-porcion"];
+      type Pull = { merged?: boolean; head?: { ref?: string }; base?: { ref?: string } };
+      const pull = (await readJson<Pull>(d, `/repos/${enc(req.owner)}/${enc(req.repo)}/pulls/${req.number}`)) ?? refuse(400, "No existe esa revisión.");
+      // A pull request Git merged needs no line: Door43 already says it.
+      if (pull.merged) return unneeded();
+      const base = BRANCH.test(pull.base?.ref ?? "") ? pull.base!.ref! : refuse(400, "Rama no válida.");
+      const head = BRANCH.test(pull.head?.ref ?? "") ? pull.head!.ref! : refuse(400, "Rama no válida.");
+      // The subtarea is the one this pull request is the work of: its branch ends in its number.
+      if (issueOfWorkHead(head) !== data.subtarea) return refuse(400, "Esa revisión no es de esa subtarea.");
+      if (data.estado === "filas") return { comment: mergedComment({ by, pr: req.number, issue: data.subtarea, estado: "filas", base }) };
+      const book = bookCodeFromWorkHead(head);
+      if (!BOOKS.some((b) => b.code === book.toUpperCase())) return refuse(400, "Esa revisión no es de un libro.");
+      // The verses are said once their work is kept: the archive tag of this subtarea, read here, gives the commit.
+      const archiveRef = archiveRefName(book, data.subtarea);
+      const tag = await readJson<{ commit?: { sha?: string } }>(d, `/repos/${enc(req.owner)}/${enc(req.repo)}/tags/${archiveRef.split("/").map(enc).join("/")}`);
+      const workSha = tag?.commit?.sha ?? "";
+      if (!/^[0-9a-f]{7,64}$/i.test(workSha)) return refuse(400, "No hay copia del trabajo de esa subtarea.");
+      return { comment: mergedComment({ by, pr: req.number, issue: data.subtarea, estado: data.estado, verses: data.versos!, base, head, workSha, archiveRef }) };
+    }
+    case "libro-siguiente": {
+      const data = req.data as SystemData["libro-siguiente"];
+      return { comment: nextBookComment({ by, issue: req.number, book: data.libro, phase: data.fase, done: data.hechas, total: data.total, coordinators: data.coordinadores }) };
+    }
+    case "unidad-sin-validar": {
+      const data = req.data as SystemData["unidad-sin-validar"];
+      return { comment: unitProblemsComment({ by, issue: req.number, book: data.libro, place: data.lugar, groups: data.grupos }) };
+    }
+    case "revision-entregada": {
+      const data = req.data as SystemData["revision-entregada"];
+      // Said once it is true: handing in closed the subtarea.
+      type Person = { login?: string };
+      const issue = (await readJson<{ state?: string; assignee?: Person | null; assignees?: Person[] | null }>(d, `/repos/${enc(req.org)}/${enc(pm)}/issues/${req.number}`)) ?? refuse(400, "No existe esa subtarea.");
+      if (lower(issue.state ?? "") !== "closed") return unneeded();
+      // Told to whoever it was assigned to (the app names her so): with nobody assigned, to the author it names.
+      const assigned = [issue.assignee, ...(issue.assignees ?? [])].map((one) => lower(one?.login ?? "")).filter(Boolean);
+      if (assigned.length && !assigned.includes(lower(data.autor))) return refuse(400, "Esa subtarea no es de esa persona.");
+      return { comment: handedInComment({ by, issue: req.number, author: data.autor, conflicts: data.conflictos, ...(data.siguiente ? { next: data.siguiente } : {}), lang: req.lang }) };
+    }
+    case "conflicto-versos": {
+      const data = req.data as SystemData["conflicto-versos"];
+      // The record lies in the pull request of a text of this team, as a delivery's line does.
+      if (!allowedPlace({ kind: "fusion-porcion", org: req.org, owner: data.owner, repo: data.repo }, undefined)) return refuse(403, "Ahí no hay textos de este equipo.");
+      const here = data.lado === "entrante" ? data.subtarea : data.otra?.subtarea;
+      if (here !== req.number) return refuse(400, "Esa tarjeta no es de esta subtarea.");
+      // Who closed is whoever asks: the record is theirs, and so is what the card says they did.
+      if (lower(data.cerro) !== lower(by)) return refuse(400, "La tarjeta la pide quien cerró.");
+      const pull = (await readJson<{ head?: { ref?: string }; base?: { ref?: string } }>(d, `/repos/${enc(data.owner)}/${enc(data.repo)}/pulls/${data.pr}`)) ?? refuse(400, "No existe esa revisión.");
+      const head = BRANCH.test(pull.head?.ref ?? "") ? pull.head!.ref! : refuse(400, "Rama no válida.");
+      if (issueOfWorkHead(head) !== data.subtarea) return refuse(400, "Esa revisión no es de esa subtarea.");
+      const book = bookCodeFromWorkHead(head).toUpperCase();
+      if (!BOOKS.some((b) => b.code === book)) return refuse(400, "Esa revisión no es de un libro.");
+      const base = BRANCH.test(pull.base?.ref ?? "") ? pull.base!.ref! : refuse(400, "Rama no válida.");
+      // Only the record that whoever asks left there: what a person wrote is said by Taller only when it is their own.
+      const record = (await commentsOf(d, data.owner, data.repo, data.pr))
+        .filter((c) => lower(c.user?.login ?? "") === lower(by))
+        .map((c) => parseVerseConflictsComment(c.body))
+        .filter((r): r is NonNullable<typeof r> => Boolean(r) && r!.issue === data.subtarea)
+        .at(-1);
+      if (!record) return refuse(400, "No está el registro de esos conflictos.");
+      // Every range has the form a card is built from, and the branch the card writes to is this pull request's.
+      if (!fitsConflictRecord(record, base) || !record.conflicts[data.conflicto]) return refuse(400, "El registro de conflictos tiene datos que Taller no dice.");
+      const checked = { issue: record.issue, bookRef: record.bookRef, trunkSha: record.trunkSha, conflicts: record.conflicts };
+      for (const who of [data.cerro, data.otra?.login].filter((one): one is string => Boolean(one))) {
+        if (!(await isMember(d, req.org, who, known))) return refuse(400, `@${who} no es de la organización.`);
+      }
+      const other = data.otra ? { otherIssue: data.otra.subtarea, otherLogin: data.otra.login ?? null } : null;
+      const said = conflictCardComment({ by, pr: { owner: data.owner, repo: data.repo, number: data.pr }, record: checked, index: data.conflicto, side: data.lado, closer: data.cerro, other, book });
+      return said ? { comment: said } : refuse(400, "Esa tarjeta no se puede armar.");
+    }
+    case "correccion-atendida": {
+      const data = req.data as SystemData["correccion-atendida"];
+      if (data.cerrada === req.number) return refuse(400, "La corrección no se atiende en sí misma.");
+      const closed = (await readJson<{ state?: string; title?: string }>(d, `/repos/${enc(req.org)}/${enc(pm)}/issues/${data.cerrada}`)) ?? refuse(400, "No existe esa subtarea.");
+      if (lower(closed.state ?? "") !== "closed") return unneeded();
+      // What was asked and what was answered, read here from Door43 and said inert.
+      const comments = await commentsOf(d, req.org, pm, data.cerrada);
+      const answer = correctionAnswer(comments.map((c) => ({ body: c.body ?? "", by: c.user?.login ?? "" })));
+      if (answer && !LOGIN.test(answer.by)) return refuse(400, "Nombre de usuario no válido.");
+      const title = closed.title ?? "";
+      return { comment: attendedComment({ by, issue: req.number, closed: data.cerrada, title, answer, left: data.quedan, ...(data.pidio ? { askedBy: data.pidio } : {}), lang: req.lang }) };
+    }
   }
 }
 
@@ -362,8 +531,10 @@ export async function postSystem(env: Env, deps: Deps, who: { host: string; logi
     const known = new Map<string, boolean>();
     if (!(await isMember(d, req.org, who.login, known))) return refuse(403, "Solo alguien de la organización puede pedirlo.");
     // Counted once it is somebody of the team: a stranger's requests write nothing in KV.
-    if (!(await within(kv, `rl:p:${who.host}:${lower(who.login)}:${hourOf(now)}`, PER_PERSON_HOUR))) return refuse(429, "Demasiadas peticiones; prueba más tarde.");
-    const built = await build(req, d, who.login, new Date(now), botLoginOf(env));
+    const cards = req.kind === "conflicto-versos";
+    const personKey = `rl:${cards ? "pc" : "p"}:${who.host}:${lower(who.login)}:${hourOf(now)}`;
+    if (!(await within(kv, personKey, cards ? CARDS_HOUR : PER_PERSON_HOUR))) return refuse(429, "Demasiadas peticiones; prueba más tarde.");
+    const built = await build(req, d, who.login, new Date(now), botLoginOf(env), known);
     await guard(built.comment, d, req.org, known);
 
     const place = `${req.owner}/${req.repo}#${req.number}`.toLowerCase();
@@ -380,7 +551,8 @@ export async function postSystem(env: Env, deps: Deps, who: { host: string; logi
       await kv.put(once, "hecho", { expirationTtl: KEY_DAYS * 86_400 });
       return { status: 200, body: { estado: "ya-estaba", comentario: there } };
     }
-    if (!(await within(kv, `rl:i:${who.host}:${place}:${hourOf(now)}`, PER_ISSUE_HOUR))) return refuse(429, "Taller ya escribió mucho aquí esta hora.");
+    const issueKey = `rl:${cards ? "ic" : "i"}:${who.host}:${place}:${hourOf(now)}`;
+    if (!(await within(kv, issueKey, cards ? CARDS_HOUR : PER_ISSUE_HOUR))) return refuse(429, "Taller ya escribió mucho aquí esta hora.");
 
     await kv.put(once, `enviando:${now}`, { expirationTtl: KEY_DAYS * 86_400 });
     let res: Response;

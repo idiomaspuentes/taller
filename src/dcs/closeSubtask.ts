@@ -52,7 +52,7 @@ export async function closeSubtask(params: {
   if (!parsePortionPrMarker(issue.body) && (resource === "tpl" || resource === "tps") && params.ensurePr) {
     target = await params.ensurePr();
   }
-  const merge = await mergePortionPrIfOpen(session, target);
+  const merge = await mergePortionPrIfOpen(session, target, pmOrg);
   const blocked = closeIssueBlockReason(resource, merge.status);
   if (blocked) throw new Error(blocked);
   await closeIssue(session, pmOrg, issue.number);

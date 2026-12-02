@@ -8,6 +8,10 @@ import type { AssignmentsDoc } from "../domain/types";
 import { problemLine } from "../unitProblemText";
 import type { GtSession } from "./auth";
 import { commentOnIssue, listProjectIssues } from "./issues";
+import { BOOKS } from "../domain/books";
+import { PM_REPO_NAME } from "../domain/types";
+import { isProcessTask, unitProblemData, unitProblemsComment, VERSE_RANGE, type UnitGroup } from "../domain/systemComment";
+import { postSystemComment } from "./systemComment";
 import { loadUnitToPublish, stageUnit, unitProblems, type StageOutcome } from "./unitPublish";
 
 type Where = { session: GtSession; pmOrg: string; lang: string; contentOrg: string; board: AssignmentsDoc };
@@ -27,13 +31,36 @@ export async function stageUnitOf(params: Where & { issue: DcsIssue; resources: 
   const problems = unitProblems(unit, { aligned: params.aligned, endorsement: null, needsEndorsement: false });
   if (problems.length) {
     const byOwner = new Map<string, string[]>();
+    const groups = new Map<string, UnitGroup>();
+    let unnamed = false;
     for (const problem of problems) {
       const owner = ownerTaskOf(problem.resource, board, unit.task);
-      const who = coordinatorsOf(unit.levelBook, owner?.orgTeamName).map((login) => `@${login}`).join(" ") || owner?.name || "";
+      const coordinators = coordinatorsOf(unit.levelBook, owner?.orgTeamName);
+      const who = coordinators.map((login) => `@${login}`).join(" ") || owner?.name || "";
       byOwner.set(who, [...(byOwner.get(who) ?? []), `- ${problemLine(problem, board)}`]);
+      const group = groups.get(who) ?? { quienes: coordinators, ...(!coordinators.length && owner && isProcessTask(owner.id) ? { tarea: owner.id } : {}), problemas: [] };
+      if (!coordinators.length && owner?.name && !isProcessTask(owner.id)) unnamed = true;
+      group.problemas.push(unitProblemData(problem));
+      groups.set(who, group);
     }
-    const body = [`La unidad ${unit.book} ${ctx.ref || unit.chapter} todavía no pasó a validación: hay algo que corregir antes.`, ...[...byOwner].map(([who, lines]) => `\n${who}\n${lines.join("\n")}`)].join("\n");
-    await commentOnIssue(session, pmOrg, issue.number, body).catch(() => undefined);
+    const book = String(unit.book).toUpperCase();
+    const place = String(ctx.ref || unit.chapter);
+    const grupos = [...groups.values()];
+    const named = new Set(grupos.flatMap((group) => group.quienes.map((login) => login.toLowerCase())));
+    // Said by the Taller account when it fits what Taller says (`systemComment.ts`): a book, a place, a few people
+    // and problems; anything else (a team without coordinators that is no task of the process, too many), as before.
+    const fits =
+      BOOKS.some((b) => b.code === book) && VERSE_RANGE.test(place) && !unnamed && grupos.length <= 10 && named.size <= 20 &&
+      grupos.every((group) => group.quienes.length <= 12 && group.problemas.length <= 20);
+    if (fits) {
+      const datos = { libro: book, lugar: place, grupos };
+      await postSystemComment(session, { tipo: "unidad-sin-validar", org: pmOrg, repo: PM_REPO_NAME, numero: issue.number, datos }, () =>
+        unitProblemsComment({ by: session.username, issue: issue.number, book, place, groups: grupos }).body,
+      ).catch(() => undefined);
+    } else {
+      const body = [`La unidad ${unit.book} ${ctx.ref || unit.chapter} todavía no pasó a validación: hay algo que corregir antes.`, ...[...byOwner].map(([who, lines]) => `\n${who}\n${lines.join("\n")}`)].join("\n");
+      await commentOnIssue(session, pmOrg, issue.number, body).catch(() => undefined);
+    }
     return { issue: issue.number, outcomes: [], problems: problems.length };
   }
   return { issue: issue.number, outcomes: await stageUnit({ session, unit, note: ctx.issueUrl || `#${issue.number}` }), problems: 0 };

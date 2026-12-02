@@ -7,6 +7,8 @@
  */
 import type { UiLanguage } from "../config";
 import glossary from "../i18n/locales/glossary.pt.json";
+import { processName, say } from "./noticeText";
+import { PROBLEM_KEY } from "./unitProblemKeys";
 
 /** Options of an alignment decision; the card may add « (2) ✓» after them. */
 const LABELS: [string, string][] = Object.entries(glossary.threadOptions);
@@ -56,6 +58,13 @@ const SENTENCES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^¿Volver a (.+?) en (.+?)\? Se guarda en el borrador grupal\.$/, (m) => `Voltar para ${(m[1] ?? "").replace("la versión de", "a versão de").replace("la otra versión", "a outra versão")} em ${m[2]}? Será salvo no rascunho do grupo.`],
   [/^Versículos (.+) guardados en el borrador grupal$/, (m) => `Versículos ${m[1]} salvos no rascunho do grupo`],
   [/^Versículos (.+) ya estaban en el borrador grupal$/, (m) => `Versículos ${m[1]} já estavam no rascunho do grupo`],
+  // What the Taller account says when a subtarea is delivered (`systemComment.ts`).
+  [/^Filas de (#\d+) puestas en el borrador grupal una por una$/, (m) => `Linhas de ${m[1]} colocadas no rascunho do grupo uma a uma`],
+  [/^La unidad (.+?) todavía no pasó a validación: hay algo que corregir antes\.(\n[\s\S]*)?$/, (m) => `A unidade ${m[1]} ainda não passou para a validação: há algo a corrigir antes.${unitProblemsPt(m[2] ?? "")}`],
+  [
+    /^((?:@\S+ )*)(.+?) de (.+?) va en (\d+) de (\d+)\. Conviene empezar ya el libro siguiente, para que el equipo lo encuentre listo al terminar este\.$/,
+    (m) => `${m[1]}${processName(m[2] ?? "", "pt")} de ${m[3]} está em ${m[4]} de ${m[5]}. Convém começar já o livro seguinte, para que a equipe o encontre pronto ao terminar este.`,
+  ],
   [/^Aprobado: (.+)$/, (m) => `Aprovado: ${m[1]}`],
   [/^Comentario resuelto: (.+)$/s, (m) => `Comentário resolvido: ${m[1]}`],
   [/^Comentario reabierto: (.+)$/s, (m) => `Comentário reaberto: ${m[1]}`],
@@ -193,6 +202,16 @@ const REPO_SENTENCES: [RegExp, (m: RegExpExecArray) => string][] = [
 ];
 
 /** The known phrases and the month, in a part of a sentence. */
+/** The lines of a unit not yet validated («- TPL: faltan versículos: 1:3», a task's name) in Portuguese. */
+function unitProblemsPt(lines: string): string {
+  let out = lines;
+  for (const key of Object.values(PROBLEM_KEY)) out = out.split(say("es", key)).join(say("pt", key));
+  return out
+    .split("\n")
+    .map((line) => (line.startsWith("- ") ? line : processName(line, "pt")))
+    .join("\n");
+}
+
 function phrased(text: string): string {
   let out = text;
   for (const [re, pt] of PHRASES) out = out.replace(re, pt);

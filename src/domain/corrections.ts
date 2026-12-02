@@ -3,9 +3,8 @@
  * it finds goes back to the task that maintains that resource, as a subtarea of its own, so it is somebody's work
  * with a name and an end, and not a comment that may be missed.
  */
-import { asksWhileOpen } from "./commentPlace";
-import { classifyComment } from "./conversation";
 import { addExtraWork } from "./extraWork";
+import { correctionAnswer } from "./systemComment";
 import { ownerTaskOf } from "./resourceOwner";
 import type { AssignmentsDoc, ExtraWork, ProjectSettings, ProjectTask } from "./types";
 
@@ -91,18 +90,14 @@ export function correctionRows(
   return { settings, added: (settings.extraWork ?? []).filter((row) => !had.has(row.id)) };
 }
 
-const SAID_MAX = 240;
-
 /**
  * What is said to whoever asked for a correction once it is finished: what was asked, the last thing a person said
  * in its conversation (how it was answered, or what was changed), and whether others they asked for are still
  * being worked on. `say` gives the texts of the interface.
  */
 export function correctionOutcome(row: Pick<ExtraWork, "title" | "askedBy">, comments: { body: string; by: string }[], stillOpen: number, say: (key: "cx.attended" | "cx.attendedSaid" | "cx.stillOpen" | "cx.allBack") => string): string {
-  const answer = [...comments].reverse().find((comment) => classifyComment(comment.body).kind === "humano" && !asksWhileOpen(comment.body) && classifyComment(comment.body).text.trim());
-  // Without the names it began with: they are of the team that corrected, and named here they would be told again.
-  const text = answer ? classifyComment(answer.body).text.replace(/^(\*\*[^*]+\*\*\s*—\s*)?(?:\s*@[\w-]+)+[\s,:]*/, "$1").replace(/\s+/g, " ").trim() : "";
-  const said = text.length > SAID_MAX ? `${text.slice(0, SAID_MAX - 1).trimEnd()}…` : text;
+  const answer = correctionAnswer(comments);
+  const said = answer?.text ?? "";
   return [
     `${row.askedBy ? `@${row.askedBy} ` : ""}${say("cx.attended").replace("{title}", row.title)}`,
     said && answer ? say("cx.attendedSaid").replace("{who}", answer.by).replace("{text}", said) : "",

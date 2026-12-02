@@ -15,7 +15,7 @@ import { BOT_LOGIN } from "./botAccount";
 import { AUTOMATIC_EMITTER, formatChatEvent, parseChatEvent, type ChatEvent } from "./chatEvent";
 import { namedLast, refComment } from "./commentPlace";
 import { bookName } from "./books";
-import { say, type NoticeLang } from "./noticeText";
+import { processName, say, type NoticeLang } from "./noticeText";
 import { optionsFor, tallyDecision, type DecisionOptionId, type DecisionOutcome } from "./alignmentDecision";
 import {
   alineacionDecisionData,
@@ -36,6 +36,16 @@ import {
   type DecisionEventData,
 } from "./chatEvents/alineacionDecisionCore";
 import { decidedComment, takenComment } from "./outsideSuggestionWords";
+import { SCOPE_LABEL, type ScopeKey } from "./types";
+import { PROBLEM_KEY, type UnitCheckId } from "./unitProblemKeys";
+import { asksWhileOpen } from "./commentPlace";
+import { classifyComment } from "./commentKind";
+import { buildVerseConflictPosts, type VerseConflictSide } from "./verseConflictEvent";
+import type { VerseConflictsPayload } from "./verseConflicts";
+import { bookUsfmName } from "../prep/discover";
+
+/** A failed check as `unitPublish.ts` finds it. */
+type UnitProblem = { id: UnitCheckId; resource: string; where: string[] };
 
 export { BOT_LOGIN, botKey, causedBy, isBotComment } from "./botAccount";
 
@@ -57,10 +67,36 @@ export type SystemData = {
   "revisar-de-nuevo": { id: string; pedidas: string[]; subtareas: number[]; abiertas: string[]; fallo?: "sin-proyecto" | "otro" };
   /** A review went to somebody else: the earlier pull request, closed, says where it went. */
   "revision-reemplazada": { nueva: number; subtarea: number; autor: string };
+  /**
+   * A subtarea landed on the group draft: its rows put in one by one (`filas`), or its verses written (`fusionados`)
+   * or found there already (`ya-estaban`). In its pull request. `versos`: the range of the subtarea («3:1–8»).
+   */
+  "fusion-porcion": { subtarea: number; estado: "filas" | "fusionados" | "ya-estaban"; versos?: string };
+  /** The first phase of a book is far enough along: the coordinators of its teams should start the next book. */
+  "libro-siguiente": { libro: string; fase: string; hechas: number; total: number; coordinadores: string[] };
+  /** A unit did not go to validation: what is to be corrected first, for whoever looks after each resource. */
+  "unidad-sin-validar": { libro: string; lugar: string; grupos: UnitGroup[] };
+  /** A review approved and handed in, told to the author of the work in her subtarea. */
+  "revision-entregada": { autor: string; conflictos: number; siguiente?: NextPlace };
+  /**
+   * The card of one range in conflict (`conflicto`: its place in the record), for one side, in that side's subtarea.
+   * The record is the one the person who closed left in the pull request (`owner`/`repo`/`pr`) of `subtarea`.
+   */
+  "conflicto-versos": { owner: string; repo: string; pr: number; subtarea: number; conflicto: number; lado: VerseConflictSide; cerro: string; otra?: { subtarea: number; login?: string } };
+  /** A correction asked for from here was done in the subtarea `cerrada`; `quedan`: how many asked from here are not. */
+  "correccion-atendida": { cerrada: number; quedan: number; pidio?: string };
 };
+
+/** Where a subtarea handed in goes: the first step of a task of the process (in a chapter), or a phase. */
+export type NextPlace = { tarea: string; paso: string; capitulo?: number } | { fase: string };
+
+/** One failed check of a unit: its id, the resource (a key of the usual list, or none) and where (safe forms only). */
+export type UnitProblemData = { id: UnitCheckId; recurso: string; donde: string[]; mas: number };
+/** The problems that are for the same people: the coordinators named, or else the task that looks after them. */
+export type UnitGroup = { quienes: string[]; tarea?: string; problemas: UnitProblemData[] };
 export type SystemKind = keyof SystemData;
 
-export const SYSTEM_KINDS: SystemKind[] = ["recordatorio-voto", "consenso", "resultado-decision", "propuesta-en-origen", "sugerencia-fuera", "revisar-de-nuevo", "revision-reemplazada"];
+export const SYSTEM_KINDS: SystemKind[] = ["recordatorio-voto", "consenso", "resultado-decision", "propuesta-en-origen", "sugerencia-fuera", "revisar-de-nuevo", "revision-reemplazada", "fusion-porcion", "libro-siguiente", "unidad-sin-validar", "revision-entregada", "conflicto-versos", "correccion-atendida"];
 
 /** Where a kind is posted: the plan repository, the repository of a text, or the issue of a suggestion. */
 export const SYSTEM_PLACE: Record<SystemKind, "plan" | "texto" | "sugerencia"> = {
@@ -71,6 +107,12 @@ export const SYSTEM_PLACE: Record<SystemKind, "plan" | "texto" | "sugerencia"> =
   "sugerencia-fuera": "sugerencia",
   "revisar-de-nuevo": "plan",
   "revision-reemplazada": "texto",
+  "fusion-porcion": "texto",
+  "libro-siguiente": "plan",
+  "unidad-sin-validar": "plan",
+  "revision-entregada": "plan",
+  "conflicto-versos": "plan",
+  "correccion-atendida": "plan",
 };
 
 /** A comment ready to post: its body (with the marks) and its key. */
@@ -315,4 +357,217 @@ export function redoComment(p: By & { thread: number; card: DecisionEventData; l
 export function replacedComment(p: By & { pr: number; issue: number; author: string; where: string; head: string }): SystemComment {
   const said = `La subtarea #${p.issue} pasó a @${p.author}; su revisión sigue en ${p.where}. Este PR se cerró sin fusionar, y la rama «${p.head}» se queda con lo que tenía.`;
   return comment({ type: "revision-reemplazada", issue: p.pr, summary: said, data: { subtarea: p.issue } }, `reemplazo:${p.pr}`, p.by);
+}
+
+// ---- 7. a subtarea landed on the group draft ----
+
+/** A range of verses as a subtarea's title gives it: «3», «3:1», «3:1–8». */
+export const VERSE_RANGE = /^\d{1,3}(?::\d{1,3}(?:[–-]\d{1,3})?)?$/;
+
+/**
+ * What its pull request says once a subtarea landed. `base` and `head` are the pull request's own branches; `workSha`
+ * the commit its archive tag (`archiveRef`) keeps. Shown as before: the conversation reads the line it always read.
+ */
+export function mergedComment(p: By & { pr: number; issue: number; estado: SystemData["fusion-porcion"]["estado"]; verses?: string; base: string; head?: string; workSha?: string; archiveRef?: string }): SystemComment {
+  if (p.estado === "filas") {
+    const said = `Filas de #${p.issue} puestas en «${p.base}» una por una (las líneas vecinas de otro pasaje impedían la fusión Git). El PR se cierra sin fusión Git.`;
+    return comment({ type: "rows-merged", issue: p.issue, summary: `Filas de #${p.issue} puestas en el borrador grupal una por una`, data: { pr: p.pr } }, `fusion:${p.pr}:filas`, p.by, said);
+  }
+  const tail = `El PR se cierra sin fusión Git; los commits de «${p.head}» (${p.workSha}) quedan en la etiqueta «${p.archiveRef}».`;
+  const said =
+    p.estado === "fusionados"
+      ? `Versículos ${p.verses} de #${p.issue} fusionados en «${p.base}» (solo los versículos que cambiaron). ${tail}`
+      : `Versículos ${p.verses} de #${p.issue} ya estaban en «${p.base}»: sin cambios en el tronco. ${tail}`;
+  const summary = p.estado === "fusionados" ? `Versículos ${p.verses} guardados en el borrador grupal` : `Versículos ${p.verses} ya estaban en el borrador grupal`;
+  return comment({ type: "verses-merged", issue: p.issue, summary, data: { pr: p.pr } }, `fusion:${p.pr}:${p.estado}:${p.workSha}`, p.by, said);
+}
+
+// ---- 10. time to start the next book ----
+
+type Named = { id?: string; name?: string; names?: Partial<Record<string, string>> };
+type Workflow = { phases?: Named[]; tasks?: (Named & { steps?: Named[] })[] };
+const workflows = (): Workflow[] => tallerConfig.processes.flatMap((pack) => (pack.workflows ?? []) as Workflow[]);
+
+/** A phase of a process by its id. */
+export const processPhase = (id: string): Named | undefined => workflows().flatMap((w) => w.phases ?? []).find((row) => row.id === id);
+/** A step of a task of a process, by their ids. */
+export const processStep = (taskId: string, stepId: string): Named | undefined =>
+  workflows()
+    .flatMap((w) => w.tasks ?? [])
+    .find((task) => task.id === taskId)
+    ?.steps?.find((step) => step.id === stepId);
+
+const nameIn = (row: Named, lang: NoticeLang): string => (lang !== "es" && row.names?.[lang]) || processName(row.name ?? "", lang);
+
+export function nextBookComment(p: By & { issue: number; book: string; phase: string; done: number; total: number; coordinators: string[] }): SystemComment {
+  const phase = processPhase(p.phase)?.name || p.phase;
+  const said = `${p.coordinators.map((login) => `@${login}`).join(" ")} ${phase} de ${bookName(p.book) || p.book} va en ${p.done} de ${p.total}. Conviene empezar ya el libro siguiente, para que el equipo lo encuentre listo al terminar este.`;
+  return comment({ type: "libro-siguiente", issue: p.issue, summary: said, mentions: p.coordinators }, `libro:${p.book.toUpperCase()}:${p.phase}`, p.by);
+}
+
+// ---- 11. a unit did not go to validation ----
+
+/** Most places a line names; past them it ends in «…». */
+const WHERE_MAX = 12;
+const REF = String.raw`(?:\d{1,3}|front):(?:\d{1,3}(?:[–-]\d{1,3})?|intro)|\d{1,3}`;
+/** The forms a place of a problem may have: a verse, a row («1:3 · abcd»), an article («bible/kt/god.md», «translate/figs-idiom»). */
+const SAFE_WHERE = new RegExp(String.raw`^(?:(?:${REF})(?: · (?:[A-Za-z0-9]{4}|—))?|[a-z0-9_-]+(?:/[a-z0-9_-]+){1,3}(?:\.md)?)$`);
+
+/**
+ * A failed check as Taller may say it: its places only in the forms above. A row whose id is not one (what the check
+ * `row-id` is about) keeps its verse and loses its id; anything else is left out, and counted in `mas`.
+ */
+export function unitProblemData(problem: UnitProblem): UnitProblemData {
+  const kept: string[] = [];
+  let mas = 0;
+  for (const raw of problem.where) {
+    const one = raw.trim();
+    const row = / · /.test(one) ? one.slice(0, one.indexOf(" · ")) : null;
+    const safe = SAFE_WHERE.test(one) ? one : row !== null && SAFE_WHERE.test(row) ? `${row} · —` : null;
+    if (safe && kept.length < WHERE_MAX) kept.push(safe);
+    else mas++;
+  }
+  return { id: problem.id, recurso: problem.resource in SCOPE_LABEL ? problem.resource : "", donde: kept, mas };
+}
+
+export const isSafeWhere = (one: string): boolean => SAFE_WHERE.test(one);
+
+function problemSaid(row: UnitProblemData): string {
+  const label = row.recurso ? `${SCOPE_LABEL[row.recurso as ScopeKey]}: ` : "";
+  const where = row.donde.length || row.mas ? ` ${row.donde.join(", ")}${row.mas ? "…" : ""}` : "";
+  return `${label}${say("es", PROBLEM_KEY[row.id])}${where}`;
+}
+
+/** A short fingerprint of a text (FNV-1a), for a key that changes when the problems do. */
+function fingerprint(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let at = 0; at < text.length; at++) hash = Math.imul(hash ^ text.charCodeAt(at), 0x01000193) >>> 0;
+  return hash.toString(16).padStart(8, "0");
+}
+
+export function unitProblemsComment(input: By & { issue: number; book: string; place: string; groups: UnitGroup[] }): SystemComment {
+  // Each login once, whatever its case, so the app and the Worker (which drops repeats) say the same and key it alike.
+  const once = (logins: string[]) => logins.filter((one, at) => logins.findIndex((other) => other.toLowerCase() === one.toLowerCase()) === at);
+  const p = { ...input, groups: input.groups.map((group) => ({ ...group, quienes: once(group.quienes) })) };
+  const head = `La unidad ${p.book} ${p.place} todavía no pasó a validación: hay algo que corregir antes.`;
+  const said = [head, ...p.groups.map((group) => `\n${group.quienes.map((login) => `@${login}`).join(" ") || (group.tarea ? processTaskName(group.tarea) : "")}\n${group.problemas.map((row) => `- ${problemSaid(row)}`).join("\n")}`)].join("\n");
+  const mentions = [...new Set(p.groups.flatMap((group) => group.quienes))];
+  const key = `unidad:${p.issue}:${fingerprint(JSON.stringify({ book: p.book, place: p.place, groups: p.groups }))}`;
+  // The conversation shows the summary: all of it, as it showed the whole comment when a person posted it.
+  return comment({ type: "unidad-sin-validar", issue: p.issue, summary: said, ...(mentions.length ? { mentions } : {}) }, key, p.by);
+}
+
+// ---- 12. a review handed in ----
+
+/** «Después pasa a «Lectura grupal» del capítulo 3.»: where the work goes now, in the reader's language. */
+function goesSaid(next: NextPlace | undefined, lang: NoticeLang): string {
+  if (!next) return "";
+  if ("fase" in next) {
+    const phase = processPhase(next.fase);
+    return phase ? say(lang, "tc.goesTo.phase", { phase: nameIn(phase, lang) }) : "";
+  }
+  const step = processStep(next.tarea, next.paso);
+  if (!step) return "";
+  return next.capitulo ? say(lang, "tc.goesTo.step", { step: nameIn(step, lang), n: next.capitulo }) : say(lang, "tc.goesTo.stepNoChapter", { step: nameIn(step, lang) });
+}
+
+/**
+ * Told to the author in her subtarea, in the language of whoever approved it (as their app said it): who approved
+ * and handed it in (`by`, the reviewer), and where it goes, or how many verses clash.
+ */
+export function handedInComment(p: By & { issue: number; author: string; conflicts: number; next?: NextPlace; lang: NoticeLang }): SystemComment {
+  const goes = goesSaid(p.next, p.lang);
+  const note = p.conflicts
+    ? say(p.lang, p.conflicts === 1 ? "rv.handedInNoteConflictOne" : "rv.handedInNoteConflictMany", { c: p.conflicts })
+    : `${say(p.lang, "rv.handedInNote")}${goes ? ` ${goes}` : ""}`;
+  const said = `@${p.author} ${note.replace("{who}", `@${p.by}`)}`;
+  return comment({ type: "revision-entregada", issue: p.issue, summary: said, mentions: [p.author] }, `entregada:${p.issue}`, p.by);
+}
+
+// ---- 8. verses in conflict: the cards in the conversations ----
+
+/** What the pull request's own record of the conflicts says (`verseConflicts.ts`), as its card needs it. */
+export type ConflictRecord = Pick<VerseConflictsPayload, "issue" | "bookRef" | "trunkSha" | "conflicts">;
+
+/** At most this many ranges in one record: its cards are posted at once, one per side. */
+export const MAX_CONFLICTS = 50;
+
+/**
+ * Whether Taller may say a record of conflicts: every range and candidate has the form a card is built from. The
+ * Worker refuses any other, and the app checks the same before asking, to post the old way instead. Its texts are a
+ * person's, said inert; `bookRef` must be the branch of the pull request it lies in, since the card writes there.
+ */
+export function fitsConflictRecord(record: { issue?: unknown; bookRef?: unknown; trunkSha?: unknown; conflicts?: unknown }, base: string): record is ConflictRecord & { trunkSha: string } {
+  const object = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  const verse = (n: unknown) => Number.isInteger(n) && (n as number) > 0 && (n as number) < 200;
+  const range = (one: Record<string, unknown>) => verse(one.from) && verse(one.to) && (one.from as number) <= (one.to as number);
+  const candidate = (one: unknown) =>
+    object(one) && (one.source === "tronco" || one.source === "entrante") && Number.isInteger(one.sideIndex) && (one.sideIndex as number) >= -1 && (one.sideIndex as number) < 100 &&
+    range(one) && typeof one.text === "string" && one.text.length <= 4000;
+  const conflict = (one: unknown) =>
+    object(one) && verse(one.chapter) && range(one) && (one.kind === "texto" || one.kind === "estructura") && (one.kept === "ultimo" || one.kept === "tronco") &&
+    Array.isArray(one.candidates) && one.candidates.length >= 1 && one.candidates.length <= 10 && one.candidates.every(candidate);
+  return (
+    Number.isInteger(record.issue) && (record.issue as number) > 0 &&
+    typeof record.bookRef === "string" && record.bookRef === base &&
+    typeof record.trunkSha === "string" && /^[0-9a-f]{7,64}$/i.test(record.trunkSha) &&
+    Array.isArray(record.conflicts) && record.conflicts.length >= 1 && record.conflicts.length <= MAX_CONFLICTS && record.conflicts.every(conflict)
+  );
+}
+
+/**
+ * The card of one range in conflict, for one side: on the subtarea that closed (`entrante`) or on the one whose text
+ * it displaced (`desplazado`). Built from the record the person who closed left in the pull request; the verse texts
+ * are said inert, as Taller says any text of a person.
+ */
+export function conflictCardComment(p: By & { pr: { owner: string; repo: string; number: number }; record: ConflictRecord; index: number; side: VerseConflictSide; closer: string; other: { otherIssue: number; otherLogin: string | null } | null; book: string }): SystemComment | null {
+  const conflict = p.record.conflicts[p.index];
+  if (!conflict || !p.record.trunkSha) return null;
+  const [post] = buildVerseConflictPosts({
+    payload: { ...p.record, conflicts: [conflict] },
+    closer: p.closer,
+    pr: p.pr,
+    book: p.book,
+    usfmPath: bookUsfmName(p.book),
+    others: [p.other],
+    stamp: p.record.trunkSha.slice(0, 12),
+    quote: (text) => inert(text) || "(vacío)",
+  }).filter((one) => (one.event.data as { side?: string } | undefined)?.side === p.side);
+  if (!post) return null;
+  const { schema: _schema, emitter: _emitter, ...event } = post.event;
+  const decision = post.event.decision?.id ?? "";
+  const visible = post.body.replace(/\n\n<!-- tas:chat-event [\s\S]*$/, "");
+  return comment(event, `conflicto:${decision}:${p.side}`, p.by, visible);
+}
+
+// ---- 9. a correction asked for was attended ----
+
+/** Most of what was answered that is said again. */
+const SAID_MAX = 240;
+
+/**
+ * The last thing a person said in the conversation of a correction (how it was answered, what was changed), without
+ * the names it began with: they are of the team that corrected, and named again they would be told again.
+ */
+export function correctionAnswer(comments: { body: string; by: string }[]): { text: string; by: string } | null {
+  const answer = [...comments].reverse().find((one) => classifyComment(one.body).kind === "humano" && !asksWhileOpen(one.body) && classifyComment(one.body).text.trim());
+  if (!answer) return null;
+  const text = classifyComment(answer.body).text.replace(/^(\*\*[^*]+\*\*\s*—\s*)?(?:\s*@[\w-]+)+[\s,:]*/, "$1").replace(/\s+/g, " ").trim();
+  const said = text.length > SAID_MAX ? `${text.slice(0, SAID_MAX - 1).trimEnd()}…` : text;
+  return said ? { text: said, by: answer.by } : null;
+}
+
+/**
+ * Told where the correction was asked: what was asked (the title of the subtarea that did it) and what was answered,
+ * both said inert, and whether the others asked for are back. In the language of whoever closed it.
+ */
+export function attendedComment(p: By & { issue: number; closed: number; title: string; answer: { text: string; by: string } | null; left: number; askedBy?: string; lang: NoticeLang }): SystemComment {
+  const said = [
+    `${p.askedBy ? `@${p.askedBy} ` : ""}${say(p.lang, "cx.attended", { title: inert(p.title.trim() || `#${p.closed}`) })}`,
+    p.answer ? say(p.lang, "cx.attendedSaid", { who: p.answer.by, text: inert(p.answer.text) }) : "",
+    p.left ? say(p.lang, "cx.stillOpen", { n: p.left }) : say(p.lang, "cx.allBack"),
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return comment({ type: "correccion-atendida", issue: p.issue, summary: said, data: { subtarea: p.closed }, ...(p.askedBy ? { mentions: [p.askedBy] } : {}) }, `atendida:${p.closed}`, p.by);
 }
