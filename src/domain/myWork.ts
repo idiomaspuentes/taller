@@ -6,7 +6,7 @@ import { isAutomaticComment } from "./chatEvent";
 /**
  * «Mi trabajo» (Abel, 1 December 2026): what a person did or is doing, in three lists, each with its count.
  *  - «Mías»: subtareas assigned to the person, finished or not;
- *  - «En las que participé»: somebody else's subtareas where the person sat in a step, approved it, closed it or
+ *  - «De otros» (once «En las que participé»): somebody else's subtareas where the person sat in a step, approved it, closed it or
  *    commented;
  *  - «Grupales»: subtareas nobody has (a group reading, aligning a chapter) that the person joined the same way.
  * All of it, by book, the newest first. Nothing compares people, and nothing is counted as a pace.
@@ -35,7 +35,7 @@ export type WorkEntry = {
   /** Whether `at` is the person's own moment (closing, a step, a comment) and can be shown as theirs. */
   dated: boolean;
   projectId: string;
-  /** Who has it (for «En las que participé»). */
+  /** Who has it (for «De otros»). */
   owner?: string;
   /** Their name as Door43 has it, when they wrote one: «Bea», not «bea». */
   ownerName?: string;
@@ -119,7 +119,7 @@ export function commentIssueNumber(comment: { issue_url?: string }): number | un
 /**
  * The subtareas the person commented on, with when: of the comments of the plan repository, the ones that are theirs.
  * What the app posted by itself from their device (a reminder to vote, `isAutomaticComment`) is not theirs: it put a
- * decision of another team in Elisha's «En las que participé» (EZR 1:7, 1 December 2026).
+ * decision of another team in Elisha's «De otros» (EZR 1:7, 1 December 2026).
  */
 export function commentedBy(comments: { body?: string | null; user?: { login?: string } | null; issue_url?: string; created_at?: string; updated_at?: string }[], login: string): { number: number; at: string }[] {
   const me = login.trim().toLowerCase();

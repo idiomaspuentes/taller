@@ -14,11 +14,11 @@ import { useDoor43Names } from "../useDoor43Names";
 import { cardWords } from "./cardWords";
 import { canRetakeUnopened, handedInAgain } from "../domain/stepClaim";
 import { getStepRuntime, parseTaskProgressMarker } from "../domain/taskProgress";
-import type { TaskStep } from "../domain/types";
+import type { AssignmentsDoc, TaskStep } from "../domain/types";
 
 /** What «Mi trabajo» says of a task still open, as its card in «Mis tareas» says it. */
 export type WorkCard = {
-  /** The card itself, to be pressed from «Mi trabajo» (`returnTo`). */
+  /** The card itself, whose button «Mi trabajo» does from where it is (`openFromCard.ts`). */
   card: BoardCard;
   /** Its button, when the button opens the task («Seguir revisando el borrador de Bea»). */
   button?: string;
@@ -40,7 +40,18 @@ function retakeStep(card: BoardCard, login: string): TaskStep | undefined {
   return steps.find((step) => canRetakeUnopened(login, steps, progress, step, author));
 }
 
-type Where = { session: GtSession; pmOrg: string; lang: string; contentOrg: string; cursor: ReadCursorDoc };
+type Where = {
+  session: GtSession;
+  pmOrg: string;
+  lang: string;
+  contentOrg: string;
+  cursor: ReadCursorDoc;
+  /** Goes up to read the cards again (after a delivery). */
+  again?: number;
+};
+
+/** The cards, and what their buttons need to open a task from «Mi trabajo»: the tools, and the plan of every book. */
+export type WorkCards = { byIssue: Map<number, WorkCard>; catalog: SolversCatalog; boards: AssignmentsDoc[] };
 
 /**
  * The cards of «Mis tareas», built here by the same reading and the same rules (Abel, 1 December 2026: the button
@@ -49,10 +60,10 @@ type Where = { session: GtSession; pmOrg: string; lang: string; contentOrg: stri
  * to either screen it costs only what changed; without it, it reads what «Mis tareas» reads on its first visit.
  * `undefined` while reading, `null` when it could not be read.
  */
-export function useWorkCards({ session, pmOrg, lang, contentOrg, cursor }: Where): Map<number, WorkCard> | null | undefined {
+export function useWorkCards({ session, pmOrg, lang, contentOrg, cursor, again = 0 }: Where): WorkCards | null | undefined {
   const t = useT();
   const language = useUiLanguage();
-  const [read, setRead] = useState<{ board: Board; catalog: SolversCatalog } | null | undefined>(undefined);
+  const [read, setRead] = useState<{ board: Board; catalog: SolversCatalog; boards: AssignmentsDoc[] } | null | undefined>(undefined);
 
   useEffect(() => {
     if (!pmOrg) return;
@@ -76,14 +87,14 @@ export function useWorkCards({ session, pmOrg, lang, contentOrg, cursor }: Where
       const board = buildBoard({ session, pmOrg, projects, decisionIssues: conflicted, closedIssues: [], cursor, myLevel: config, priority: { projectOrder: config.projectOrder, paused: config.paused } });
       // Kept for both screens; what «Mis tareas» had of the finished work stays as it was.
       void keepTasks(key, { at: startedAt, projects, catalog, conflicted, closed: kept?.closed ?? [] }).catch(() => undefined);
-      if (live) setRead({ board, catalog });
+      if (live) setRead({ board, catalog, boards: projects.map((bucket) => bucket.board) });
     })().catch(() => live && setRead(null));
     return () => {
       live = false;
     };
     // By what the session is, not the object; the cursor only colours what is new, never what a button says.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session.host, session.username, session.token, pmOrg, lang, contentOrg]);
+  }, [session.host, session.username, session.token, pmOrg, lang, contentOrg, again]);
 
   const cards = useMemo(() => {
     if (!read) return [];
@@ -112,6 +123,6 @@ export function useWorkCards({ session, pmOrg, lang, contentOrg, cursor }: Where
       }
       out.set(card.issue.number, { card, line: words.line, ...(retake ? { retake } : {}), ...(words.button && opensTheTask(card.action) ? { button: words.button } : {}) });
     }
-    return out;
+    return { byIssue: out, catalog: read.catalog, boards: read.boards };
   }, [read, cards, t, language, nameOf, session.username]);
 }
