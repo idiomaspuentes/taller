@@ -6240,6 +6240,22 @@ html[data-text] .signin__door43 .signin__link {
 }
 .my-work__days { display: flex; flex-wrap: wrap; gap: 12px; }
 .my-work__day { display: flex; flex-direction: column; gap: 4px; font-size: 0.9375rem; font-weight: 600; }
+/* A whole month in one tap, stepped through with the thumb; marked like the other options while the dates are it. */
+.my-work__month { flex: 0 0 100%; display: flex; align-items: center; gap: 8px; }
+.my-work__month-name, .my-work__month-step {
+  min-height: 44px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.my-work__month-name { flex: 0 1 320px; min-width: 0; padding: 0 14px; font-size: 1rem; }
+.my-work__month-step { width: 44px; flex: none; font-size: 1.25rem; line-height: 1; }
+.my-work__month-step[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.my-work__month-name[aria-pressed="true"] { border: 2px solid var(--accent-700); color: var(--accent-700); font-weight: 800; }
 .my-work__day input {
   min-height: 44px;
   padding: 0 12px;
@@ -6333,7 +6349,8 @@ html[data-text] .my-work__table th[scope="row"] { font-size: calc(0.875rem * var
   .my-work .my-work__cards { display: flex; flex-direction: column; }
 }
 html[data-text] .my-work__period-option, html[data-text] .my-work__day, html[data-text] .my-work__retry, html[data-text] .my-work__stale, html[data-text] .my-work .task-board__empty, html[data-text] .my-work__hint, html[data-text] .my-work__book-name, html[data-text] .my-work__card .task-card__meta, html[data-text] .my-work__status, html[data-text] .my-work__purpose { font-size: calc(0.9375rem * var(--ts)); }
-html[data-text] .my-work__go, html[data-text] .my-work__card .task-card__title { font-size: calc(1rem * var(--ts)); }
+html[data-text] .my-work__go, html[data-text] .my-work__card .task-card__title, html[data-text] .my-work__month-name { font-size: calc(1rem * var(--ts)); }
+html[data-text] .my-work__month-step { font-size: calc(1.25rem * var(--ts)); }
 .profile__list {
   display: grid;
   gap: 0.6rem;

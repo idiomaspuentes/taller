@@ -185,6 +185,33 @@ export function periodBounds(period: WorkPeriod, now: Date): { from: number; to:
   }
 }
 
+/** A month of the calendar: its year and its month, 0 for January. */
+export type WorkMonth = { year: number; month: number };
+
+const ymdOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** A month whole, as the dates the person picks (Abel, 2 December 2026: one month without picking both days). */
+export function monthDays({ year, month }: WorkMonth): { from: string; to: string } {
+  return { from: ymdOf(new Date(year, month, 1)), to: ymdOf(new Date(year, month + 1, 0)) };
+}
+
+/** The month the dates picked cover from its first day to its last, if they do; a stretch changed by hand is none. */
+export function monthOfDays(period: WorkPeriod): WorkMonth | undefined {
+  if (period.kind !== "days" || !period.from) return undefined;
+  const m = /^(\d{4})-(\d{2})-01$/.exec(period.from);
+  if (!m) return undefined;
+  const month = { year: Number(m[1]), month: Number(m[2]) - 1 };
+  return monthDays(month).to === period.to ? month : undefined;
+}
+
+/** The month before or after another; never past the one `now` is in, as there is no work in the future. */
+export function stepMonth({ year, month }: WorkMonth, by: number, now: Date): WorkMonth {
+  const d = new Date(year, month + by, 1);
+  const latest = new Date(now.getFullYear(), now.getMonth(), 1);
+  const at = d > latest ? latest : d;
+  return { year: at.getFullYear(), month: at.getMonth() };
+}
+
 /** What the person worked on within a period. */
 export function workIn(entries: WorkEntry[], period: WorkPeriod, now: Date = new Date()): WorkEntry[] {
   if (period.kind === "all") return entries;
