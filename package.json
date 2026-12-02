@@ -36,6 +36,7 @@
     "verify:my-tasks-cache": "tsx scripts/verify-my-tasks-cache.mts",
     "verify:my-work": "tsx --tsconfig tsconfig.scripts.json scripts/verify-my-work.mts",
     "verify:notice-target": "tsx --tsconfig tsconfig.scripts.json scripts/verify-notice-target.mts",
+    "verify:held-tap": "tsx --tsconfig tsconfig.scripts.json scripts/verify-held-tap.mts",
     "verify:board-folds": "tsx scripts/verify-board-folds.mts",
     "verify:issue-sync": "tsx scripts/verify-issue-sync.mts",
     "verify:photos": "tsx scripts/verify-photos.mts",

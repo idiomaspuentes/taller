@@ -88,6 +88,89 @@ export function touchingCards(handlers: CardHandlers, touch: (issue: number) => 
   };
 }
 
+/**
+ * A tap on the list kept in the device (`MyTasksView`'s `stale`), done once the list read now is there. Dropping it
+ * made the first tap on a phone do nothing: there the kept list is on screen for seconds after every return to
+ * «Mis tareas», and the notice that said so sat at the top, out of sight of a card further down.
+ */
+export type HeldTap = {
+  issue: number;
+  /** What the card offered when it was touched: done only if the list read now offers the same. */
+  offered: BoardCard["action"]["kind"];
+  /** Does it with the card as read now; false when that card no longer allows it. */
+  run: (handlers: CardHandlers, card: BoardCard) => boolean;
+  /** When it was touched (ms), and whether it opens another window: the browser allows that only shortly after a tap. */
+  at: number;
+  opensWindow: boolean;
+};
+
+/** How long after a tap a held one may still open another window (Chrome allows about five seconds). */
+export const HELD_WINDOW_MS = 4000;
+
+/**
+ * The handlers of the kept list: nothing is done from it (a subtarea that reads free may already be somebody's), so
+ * each tap is handed to `hold` and done later by `replayHeldTap`. Reading a conversation or a list of proposals does
+ * not wait.
+ */
+export function holdingCards(handlers: CardHandlers, hold: (tap: HeldTap) => void): CardHandlers {
+  const held = (card: BoardCard, run: HeldTap["run"], newTab = false) =>
+    hold({ issue: card.issue.number, offered: card.action.kind, run, at: Date.now(), opensWindow: newTab || handlers.isExternal(card) });
+  const step = (run: (h: CardHandlers, card: BoardCard, step: NonNullable<BoardCard["nextStep"]>) => void) => (card: BoardCard, was: NonNullable<BoardCard["nextStep"]>) =>
+    held(card, (h, fresh) => {
+      const now = fresh.task?.steps?.find((s) => s.id === was.id);
+      if (!now) return false;
+      run(h, fresh, now);
+      return true;
+    });
+  return {
+    ...handlers,
+    onPrimary: (card) =>
+      card.action.kind === "vote" || card.action.kind === "proposals"
+        ? handlers.onPrimary(card)
+        : held(card, (h, fresh) => {
+            h.onPrimary(fresh);
+            return true;
+          }),
+    onDeliver: (card) => held(card, (h, fresh) => Boolean(fresh.canDeliver) && (h.onDeliver(fresh), true)),
+    onRelease: (card) => held(card, (h, fresh) => Boolean(fresh.canRelease) && (h.onRelease(fresh), true)),
+    onOpenNewTab: (card) =>
+      held(
+        card,
+        (h, fresh) => {
+          h.onOpenNewTab(fresh);
+          return true;
+        },
+        true,
+      ),
+    onClaimStep: step((h, card, s) => h.onClaimStep(card, s)),
+    onApproveStep: step((h, card, s) => h.onApproveStep(card, s)),
+    onOpenStep: step((h, card, s) => h.onOpenStep(card, s)),
+    onToggleStep: step((h, card, s) => h.onToggleStep(card, s)),
+    onCorrect: (card) =>
+      handlers.onCorrect(card)
+        ? () =>
+            held(card, (h, fresh) => {
+              const run = h.onCorrect(fresh);
+              run?.();
+              return Boolean(run);
+            })
+        : undefined,
+  };
+}
+
+/**
+ * Does a held tap on the list read now. Not when its card is gone or offers something else: the person sees the card
+ * as it is and decides again. Nor when it opens another window and the list took too long: the browser would block it.
+ */
+export function replayHeldTap(board: Board, tap: HeldTap, handlers: CardHandlers, now = Date.now()): boolean {
+  if (tap.opensWindow && now - tap.at > HELD_WINDOW_MS) return false;
+  const card = Object.values(board)
+    .flat()
+    .find((c) => c.issue.number === tap.issue);
+  if (!card || card.action.kind !== tap.offered) return false;
+  return tap.run(handlers, card);
+}
+
 type Props = {
   board: Board;
   login: string;
