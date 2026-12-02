@@ -190,7 +190,7 @@ export const openedHere = (session: Pick<GtSession, "host" | "username">): LastO
  * Tell the Worker the task to go on with (`issue: 0`: none). What it keeps carries its own clock: the record on this
  * device takes that time, so that devices whose clocks differ compare the same clock (`latestOpened`).
  */
-async function tellWorker(deps: PushDeps, session: Pick<GtSession, "token" | "host" | "username">, body: { issue: number; org?: string; repo?: string }): Promise<LastOpened | null> {
+async function tellWorker(deps: PushDeps, session: Pick<GtSession, "token" | "host" | "username">, body: { issue: number; org?: string; repo?: string; at?: number }): Promise<LastOpened | null> {
   // Noted before asking: two openings in the same moment (a screen drawn twice) ask once.
   writeLocal(SAID_KEY, { who: lastKey(session), issue: body.issue, at: Date.now() });
   const res = await deps.fetch(`${deps.url}/seguir`, { method: "POST", headers: headers(session), body: JSON.stringify(body) }).catch(() => null);
@@ -229,7 +229,8 @@ export async function openedAnywhere(session: Pick<GtSession, "token" | "host" |
   if (!res?.ok) return "unknown";
   const body = (await res.json().catch(() => null)) as { issue?: unknown } | null;
   if (!body) return "unknown";
-  return Number(body.issue) === 0 ? null : cleanOpened(body);
+  if (Number(body.issue) === 0) return null;
+  return cleanOpened(body) ?? "unknown";
 }
 
 /**
@@ -238,7 +239,8 @@ export async function openedAnywhere(session: Pick<GtSession, "token" | "host" |
  */
 export async function settleOpenedTask(
   session: Pick<GtSession, "token" | "host" | "username">,
-  target: { issue: number; org: string; repo: string } | null,
+  /** `at`: when it was opened (or last touched), so the Worker does not take it as opened now. */
+  target: { issue: number; org: string; repo: string; at: number } | null,
   kept: LastOpened | null,
   deps: PushDeps = browserPushDeps(),
 ): Promise<void> {

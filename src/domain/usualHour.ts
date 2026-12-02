@@ -69,10 +69,10 @@ export function usualSlot(log: OpenLog): Slot | null {
   if (firsts.length < MIN_DAYS) return null;
   const count = new Array<number>(48).fill(0);
   for (const s of firsts) count[s]++;
-  let best = 0;
-  for (let s = 1; s < 48; s++) if (count[s] > count[best]) best = s;
-  if (count[best] < 2 || best < EARLIEST || best > LATEST) return null;
-  return best;
+  // Night half hours are not candidates at all: they must not win a tie over a day one.
+  let best = EARLIEST;
+  for (let s = EARLIEST + 1; s <= LATEST; s++) if (count[s] > count[best]) best = s;
+  return count[best] >= 2 ? best : null;
 }
 
 /** «19:30» for a half hour. */

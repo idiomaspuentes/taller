@@ -46,7 +46,11 @@ export async function keepTask(kv: KVNamespace, fetchFn: FetchFn, host: string, 
     await kv.delete(seguirKey(host, login));
     return null;
   }
-  const opened = cleanOpened({ ...(body as object), at: now });
+  // When it was opened: now, for a tool that opens; for a task «Mis tareas» found instead, the time the app gives
+  // (when it was opened, or last touched), never later than now. Re-stamped as now, a task untouched for ten days
+  // would be named as «left unfinished» for another week.
+  const given = Number((body as { at?: unknown } | null)?.at);
+  const opened = cleanOpened({ ...(body as object), at: Number.isFinite(given) && given > 0 ? Math.min(given, now) : now });
   if (!opened) return "unreadable";
   const res = await fetchFn(`${host}/api/v1/repos/${opened.org}/${opened.repo}/issues/${opened.issue}`, { headers: { Authorization: `token ${token}`, "User-Agent": "tas-push/0.1" } }).catch(() => null);
   if (!res?.ok) return "unreadable";

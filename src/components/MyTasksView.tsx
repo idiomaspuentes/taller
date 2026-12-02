@@ -934,7 +934,10 @@ export function MyTasksView({
     // Told only over what the Worker said it keeps: without its answer, this device's record could be the older one.
     if (openedElsewhere !== "unknown" && settled.current !== number) {
       settled.current = number;
-      const place = last?.issue === number ? { org: last.org, repo: last.repo } : { org: pmOrg, repo: PM_REPO_NAME };
+      const place =
+        last?.issue === number
+          ? { org: last.org, repo: last.repo, at: last.at }
+          : { org: pmOrg, repo: PM_REPO_NAME, at: Date.parse(target?.issue.updated_at ?? "") || 1 };
       void settleOpenedTask(session, target ? { issue: number, ...place } : null, known).catch(() => undefined);
     }
     if (!continueAsked()) return;

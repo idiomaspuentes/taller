@@ -103,6 +103,7 @@ await test("a usual hour at night is not one to be woken at (only 6:00–21:30)"
   assert.equal(usualSlot({ a: [2], b: [2], c: [2], d: [2], e: [40] }), null);
   assert.equal(usualSlot({ a: [46], b: [46], c: [46], d: [46], e: [40] }), null);
   assert.equal(usualSlot({ a: [12], b: [12], c: [40], d: [43], e: [43] }), 12);
+  assert.equal(usualSlot({ a: [2], b: [2], c: [40], d: [40], e: [41] }), 40, "a night half hour does not win a tie over a day one");
 });
 
 // ---- when the notice is due ----
@@ -201,6 +202,19 @@ await test("a reported task is read from Door43 with the person's token and name
   assert.equal((kv as unknown as MiniKV).ttl.get(seguirKey("https://qa.door43.org", "ana")), 14 * 24 * 3600, "it goes by itself after two weeks");
   assert.equal(await keepTask(kv, door43, "https://qa.door43.org", "ana", "tok", { issue: 0 }, 2000), null);
   assert.equal(await readTask(kv, "https://qa.door43.org", "ana"), null);
+});
+
+await test("a task «Mis tareas» found keeps the time the app gives, never later than now: it is not «opened now»", async () => {
+  const kv = new MiniKV() as unknown as KVNamespace;
+  const door43 = async () => new Response(JSON.stringify({ number: 12, title: "NEH 1:6-7" }), { status: 200 });
+  const tenDaysAgo = 1_000_000_000_000;
+  const now = tenDaysAgo + 10 * 24 * 3600 * 1000;
+  const got = await keepTask(kv, door43, "https://qa.door43.org", "ana", "tok", { issue: 12, org: "es-419_gl", repo: "taller", at: tenDaysAgo }, now);
+  assert.ok(got && got !== "unreadable");
+  assert.equal(got.at, tenDaysAgo);
+  assert.equal(reminderOf(kept, "https://taller.example", got, now).url, "https://taller.example/#/mis-tareas", "too old to be named");
+  const future = await keepTask(kv, door43, "https://qa.door43.org", "ana", "tok", { issue: 12, org: "es-419_gl", repo: "taller", at: now + 5000 }, now);
+  assert.ok(future && future !== "unreadable" && future.at === now);
 });
 
 await test("a task the person cannot read is not kept", async () => {
