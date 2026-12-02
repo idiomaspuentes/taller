@@ -497,6 +497,16 @@ test("un cambio al texto propuesto desde la nota no compite con el de la nota: c
   assert.deepEqual([pick(kept, "pr-a").state, pick(kept, "pr-t").state], ["agreed", "withdrawn"]);
 });
 
+test("de un cambio al texto, que no se comprueba con preguntas, un «no» no es apoyarlo, y decir después que sí lo retira", () => {
+  const rule = { ...single, questionsOf: (view: { proposal: ProposalPayload }) => (view.proposal.resource === "notas" ? ["sentido"] : []) };
+  const text = wrote("ana", T("10:00"), P("pr-t", "v", { resource: "tps", rowId: undefined, field: undefined }), "tps");
+  const no = [text, proposalMark("pr-t", "tps", "bea", T("10:10"), "no", "no dice eso")];
+  const said = pick(proposalsOf(no, 3, () => true, rule), "pr-t");
+  assert.deepEqual([said.inFavour, said.noBy, said.choices], [["ana"], ["bea"], { ana: "pr-t" }]);
+  const after = pick(proposalsOf([...no, proposalSaying("pr-t", "bea", T("10:20"), true), proposalSaying("pr-t", "carla", T("10:30"), true)], 3, () => true, rule), "pr-t");
+  assert.deepEqual([after.state, after.noBy], ["agreed", undefined]);
+});
+
 test("la nota no queda resuelta hasta que lo están los dos, y es turno de quien solo opinó de uno", () => {
   const items = [{ id: "n1", verseKey: "1:1" }];
   const questions = [{ id: "sentido", text: "¿Tiene sentido?" }, { id: "tps", text: "¿Y el TPS?" }];

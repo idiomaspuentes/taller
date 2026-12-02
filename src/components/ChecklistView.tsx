@@ -1365,6 +1365,8 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
    * of a text): they are agreed one at a time. It holds while it is looked at, so answering does not take it away.
    */
   const [picked, setPicked] = useState<{ itemId: string; thing: string } | null>(null);
+  // Left and come back to, a help is looked at again from what is left to hear.
+  useEffect(() => setPicked(null), [item?.id]);
   const pickedHere = item && picked?.itemId === item.id ? picked.thing : undefined;
   /**
    * The options for the help in view, decided together: each proposal made for what is looked at, with its versions,
@@ -1405,7 +1407,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
   /** The things proposed for the help in view, read after each save: what is left to hear this person on. */
   const thingsRef = useRef(optionsHere?.things ?? []);
   thingsRef.current = optionsHere?.things ?? [];
-  const unheardThing = () => thingsRef.current.find((one) => one.heads.some((view) => view.state === "open" || view.state === "agreed") && !spokenOf(one.heads, me));
+  const unheardThing = () => thingsRef.current.find((one) => one.id !== optionsHere?.thing && one.heads.some((view) => view.state === "open" || view.state === "agreed") && !spokenOf(one.heads, me));
   /** On to another thing proposed for the help, at its own step when the list asks one for it. */
   const lookAt = (thing: { id: string; heads: ProposalView[] }) => {
     if (!item) return;
@@ -1599,7 +1601,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
       return setAsked({ itemId: item.id, about: groups[at + 1]!.about });
     }
     const other = unheardThing();
-    if (other && other.id !== optionsHere?.thing) return lookAt(other);
+    if (other) return lookAt(other);
     goOn();
   };
   /** «Estoy de acuerdo»: what agreeing writes (see `agreementRows`), and, when that settles the note, saying so once. */
@@ -1650,13 +1652,17 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                     if (!text) return;
                     const now = new Date().toISOString();
                     // Said of the step in view; with a proposal, the points marked «no» are its «no», with this reason.
-                    const rows = [itemSaying(item.id, me, now, text, undefined, group?.about || undefined), ...(reviewHead && tickFailing.length ? tickFailing.map((questionId) => proposalMark(reviewHead.proposal.id, questionId, me, now, "no", text)) : [])];
+                    // A change of a text has no points to mark: «No del todo…» is a «no» to it, with this reason.
+                    const failed = reviewHead && doubting && textReviewed && !reviewQuestions.length ? [reviewHead.questionId] : tickFailing;
+                    const rows = [itemSaying(item.id, me, now, text, undefined, group?.about || undefined), ...(reviewHead && failed.length ? failed.map((questionId) => proposalMark(reviewHead.proposal.id, questionId, me, now, "no", text)) : [])];
                     void save(rows, t("ck.talkSent")).then(() => {
                       setCommenting(false);
                       setCommentDraft("");
                       setDoubting(false);
                       // Collaborating, the conversation goes on here; opening a note, a doubt said goes on to the next.
-                      if (!stays) goOn();
+                      if (!stays) return goOn();
+                      const other = reviewHead && failed.length && textReviewed ? unheardThing() : undefined;
+                      if (other) lookAt(other);
                     });
                   }}
                 >
@@ -2605,7 +2611,10 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                     saving={saving}
                     canGoOn={canGoOn}
                     onAgree={() => void agree()}
-                    onDoubt={() => setDoubting(true)}
+                    onDoubt={() => {
+                      setDoubting(true);
+                      if (textReviewed && !reviewQuestions.length) setCommenting(true);
+                    }}
                     onPropose={() => proposeFailing(tickFailing)}
                     onAdjust={() => reviewHead && adjustProposal(reviewHead)}
                     onSayWhat={() => setCommenting(true)}

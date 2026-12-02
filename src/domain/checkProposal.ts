@@ -385,12 +385,14 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
       }
       return out;
     };
+    const checkedByQuestions = (version: string) => Boolean(byId.has(version) && asks?.(byId.get(version)!).length);
     const complete = (who: string, version: string) => {
       const view = byId.get(version);
-      if (!asks || !view) return false;
+      // One with no questions to check it with (a change of a text) is not chosen by marking: «every one of none».
+      if (!view || !checkedByQuestions(version)) return false;
       const marks = effective(who, version);
       const own = same(authorOf(version), who) ? originOf(version) : [];
-      return asks(view).every((qid) => marks.get(qid) === "yes" || own.includes(qid));
+      return asks!(view).every((qid) => marks.get(qid) === "yes" || own.includes(qid));
     };
     const saysNo = (who: string, version: string) => [...effective(who, version).values()].includes("no");
     // The version of each option in force at this point of the reading, and who says «no» to which version.
@@ -435,7 +437,7 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
       if (row.outcome === "proposal" && row.proposal && ids.has(row.proposal.id) && row.itemId === itemId) {
         inForce.set(rootOf(row.proposal.id), row.proposal.id);
         // Written since proposals are checked, a version is chosen by its writer once they checked it all.
-        if (asks && row.at >= SINGLE_PROPOSAL_FROM) weigh(who, row.proposal.id, true);
+        if (checkedByQuestions(row.proposal.id) && row.at >= SINGLE_PROPOSAL_FROM) weigh(who, row.proposal.id, true);
         else choice.set(who, { option: rootOf(row.proposal.id), version: row.proposal.id });
       } else if (asks && ids.has(row.itemId) && !row.questionId.startsWith("@")) {
         const mine = marked.get(who) ?? new Map<string, Map<string, "yes" | "no">>();
@@ -447,8 +449,14 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
         weigh(who, row.itemId);
       } else if (ids.has(row.itemId) && row.questionId === PROPOSAL_SAYS) {
         const view = byId.get(row.itemId)!;
-        if (row.value === "yes") choice.set(who, { option: rootOf(row.itemId), version: row.itemId });
-        else if (!same(view.by, row.by) && choice.get(who)?.option === rootOf(row.itemId)) choice.delete(who);
+        if (row.value === "yes") {
+          choice.set(who, { option: rootOf(row.itemId), version: row.itemId });
+          // Of one with no questions, being for it takes back the «no» said before.
+          if (!checkedByQuestions(row.itemId)) {
+            marked.get(who)?.delete(row.itemId);
+            noOn.delete(who);
+          }
+        } else if (!same(view.by, row.by) && choice.get(who)?.option === rootOf(row.itemId)) choice.delete(who);
       } else if (ids.has(row.itemId) && row.questionId === PROPOSAL_KEEPS) {
         if (row.value === "yes") choice.set(who, { option: KEEP_OPTION });
         else if (choice.get(who)?.option === KEEP_OPTION) choice.delete(who);
@@ -480,7 +488,7 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
       const stale = [...choice].filter(([, one]) => one.option === option && one.version !== head.proposal.id).map(([who]) => who);
       const noBy = noByOf(option);
       // Only a version checked with questions carries its marks: one with none (a change of a text) is chosen as before.
-      const checks = asks && asks(head).length ? { marks: Object.fromEntries(people.map((who) => [who, Object.fromEntries(effective(who, head.proposal.id))] as const).filter(([, marks]) => Object.keys(marks).length)), noBy, origin: originOf(head.proposal.id) } : {};
+      const checks = asks && asks(head).length ? { marks: Object.fromEntries(people.map((who) => [who, Object.fromEntries(effective(who, head.proposal.id))] as const).filter(([, marks]) => Object.keys(marks).length)), noBy, origin: originOf(head.proposal.id) } : noBy.length ? { noBy } : {};
       const first = byId.get(option);
       const next: ProposalView = { ...view, inFavour: named(option), against: named(KEEP_OPTION), state, choices, ...(stale.length ? { staleFor: stale } : {}), ...checks, ...(first ? { optionBy: first.by, optionAt: first.at } : {}) };
       delete next.disputedSince;

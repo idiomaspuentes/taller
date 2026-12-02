@@ -35,9 +35,13 @@ export function thingsOf(heads: ProposalView[]): { id: string; heads: ProposalVi
   return [...out].map(([id, list]) => ({ id, heads: list }));
 }
 
-/** Whether this person said what they think of any proposal about a thing: chose, or said «no» to it. */
+/**
+ * Whether this person said what they think of a thing: chose, or said «no» to a proposal about it. While one is still
+ * to be settled or written, what they said of those written before says nothing of it.
+ */
 export function spokenOf(heads: ProposalView[], me: string): boolean {
-  return heads.some((view) => [...Object.keys(view.choices ?? {}), ...view.inFavour, ...view.against, ...(view.noBy ?? [])].some((who) => same(who, me)));
+  const waiting = heads.filter((view) => view.state === "open" || view.state === "agreed");
+  return (waiting.length ? waiting : heads).some((view) => [...Object.keys(view.choices ?? {}), ...view.inFavour, ...view.against, ...(view.noBy ?? [])].some((who) => same(who, me)));
 }
 
 /**
