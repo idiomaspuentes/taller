@@ -300,7 +300,7 @@ async function isMember(d: Door43, org: string, who: string, known: Map<string, 
 }
 
 /** The text a comment shows, without its hidden marks and what is inside code (`inert`: one span, no backslash). */
-const shown = (body: string) => body.replace(/<!--[\s\S]*?-->/g, "").replace(/`[^`\\]*`/g, "");
+const shown = (body: string) => body.replace(/<!--[\s\S]*?-->/g, "").replace(/`[^`\\]*`/g, " ");
 const NAMED = /(?:^|[^\w@/`])@([A-Za-z0-9][A-Za-z0-9._-]*)/g;
 const ADDRESS = /(?:https?:\/\/|www\.)[^\s)>\]]+/gi;
 /**

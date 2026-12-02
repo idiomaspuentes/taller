@@ -96,7 +96,7 @@ export async function publishVerseConflictEvents(
         const issue = side === "entrante" ? params.issueNumber : other!.otherIssue;
         const datos = {
           owner: marker.owner, repo: marker.repo, pr: marker.number, subtarea: params.issueNumber, conflicto: index, lado: side, cerro: params.closer,
-          ...(other ? { otra: { subtarea: other.otherIssue, ...(other.otherLogin ? { login: other.otherLogin } : {}) } } : {}),
+          ...(other ? { otra: { subtarea: other.otherIssue, ...(other.otherLogin && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(other.otherLogin) ? { login: other.otherLogin } : {}) } } : {}),
         };
         const said = await postSystemComment(session, { tipo: "conflicto-versos", org: pmOrg, repo: PM_REPO_NAME, numero: issue, datos }, () =>
           conflictCardComment({ by: session.username, pr, record, index, side, closer: params.closer, other, book })?.body ?? null,
