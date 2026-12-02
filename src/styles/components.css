@@ -12573,9 +12573,22 @@ html[data-text] .he-panels__btn { font-size: calc(0.875rem * var(--ts)); }
   .rv-screen .rv-split[data-col] > .rv-col .he-col__text { padding: 1.5rem 1.5rem 2.5rem 2.25rem; font-size: 1.0625rem; }
   html[data-text] .rv-screen .rv-split[data-col] > .rv-col .he-col__text { font-size: calc(1.0625rem * var(--ts)); }
 }
-html[data-text] .rv-screen .rv-help__en, html[data-text] .rv-screen .rv-help__none { font-size: calc(1rem * var(--ts)); }
+html[data-text] .rv-screen .rv-help__none { font-size: calc(1rem * var(--ts)); }
 html[data-text] .rv-screen .rv-help__es { font-size: calc(1.0625rem * var(--ts)); }
 html[data-text] .rv-screen .rv-help__label, html[data-text] .hl-entry__tag--reviewed { font-size: calc(0.8125rem * var(--ts)); }
 html[data-text] .rv-screen .rv-help__done { font-size: calc(0.875rem * var(--ts)); }
 html[data-text] .rv-screen .rv-help__error, html[data-text] .rv-screen .rv-one .rv-help__say, html[data-text] .rv-screen .he-position { font-size: calc(0.9375rem * var(--ts)); }
 .rv-screen .he-position--line { margin: -0.5rem 0 1.5rem; cursor: default; outline: none; }
+/* The source and the draft told apart at a glance (Abel, 2 December: «parece todo un mismo párrafo»): the English is
+   quieter (smaller, a shade lighter but still read at 13:1), the phrase it is about is larger, and the draft carries
+   the blue rule of what is in hand, with its name in blue and more air over it. No box. */
+.rv-screen .rv-one .hs-phrases { gap: 0.25rem; }
+.rv-screen .rv-one .hs-phrases dt { font-size: 0.8125rem; }
+.rv-screen .rv-one .hs-phrases dd { font-size: 1.0625rem; line-height: 1.45; }
+.rv-screen .rv-help__en { font-size: 0.9375rem; color: var(--gray-800); }
+.rv-screen .rv-one__group:not(:empty) + .rv-one__group { margin-top: 0.5rem; }
+.rv-screen .rv-help__part--draft { padding-left: 0.875rem; border-left: 3px solid var(--accent-400); }
+.rv-screen .rv-help__part--draft > .rv-help__label { color: var(--accent-700); }
+html[data-text] .rv-screen .rv-one .hs-phrases dt { font-size: calc(0.8125rem * var(--ts)); }
+html[data-text] .rv-screen .rv-one .hs-phrases dd { font-size: calc(1.0625rem * var(--ts)); }
+html[data-text] .rv-screen .rv-help__en { font-size: calc(0.9375rem * var(--ts)); }

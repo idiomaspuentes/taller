@@ -1814,7 +1814,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             ) : null}
           </div>
           <div className="rv-one__group">
-            <div className="rv-help__part">
+            {/* What is reviewed carries the rule of what is in hand: told at a glance from the source over it (Abel, 2 December). */}
+            <div className="rv-help__part rv-help__part--draft">
               <p className="rv-help__label">{t("rv.helpOf").replace("{who}", who)}</p>
               <div className="rv-help__es" lang={ctx?.lang || undefined}>
                 {readText()}
