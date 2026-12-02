@@ -648,15 +648,19 @@ export function PlanEditor({ plan, onChange, tools, resourceNames, teams, readOn
     return (
       <>
         <header className="pe-detail__head">
-          <p className="pe-crumb">
-            <button type="button" onClick={() => select({ kind: "phase", phaseId: row.phaseId })}>
-              {phaseName(row.phaseId)}
-            </button>{" "}
-            ›{" "}
-            <button type="button" onClick={() => select({ kind: "task", taskId: row.id })}>
-              {shown(row, row.id)}
-            </button>{" "}
-            › {t("pe.stepOf").replace("{n}", String(at + 1)).replace("{total}", String(steps.length))}
+          <p className="pe-crumb pe-crumb--two">
+            <span>
+              <button type="button" onClick={() => select({ kind: "phase", phaseId: row.phaseId })}>
+                {phaseName(row.phaseId)}
+              </button>{" "}
+              ›
+            </span>{" "}
+            <span>
+              <button type="button" onClick={() => select({ kind: "task", taskId: row.id })}>
+                {shown(row, row.id)}
+              </button>{" "}
+              › {t("pe.stepOf").replace("{n}", String(at + 1)).replace("{total}", String(steps.length))}
+            </span>
           </p>
           <input className="pe-title" value={raw(s)} disabled={!canEdit} placeholder={t("pe.stepN").replace("{n}", String(at + 1))} aria-label={t("pe.stepName")} onChange={(e) => patch(renamed(s, e.target.value))} />
         </header>

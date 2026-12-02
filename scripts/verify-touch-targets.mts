@@ -92,4 +92,11 @@ test("los números de versículo de la alineación llegan con su ::before, y la 
   assert.ok(rules.some((rule) => rule.selector.endsWith(".al-verses") && /padding-block:\s*0\.25rem/.test(rule.body) && /margin-block:\s*-0\.25rem/.test(rule.body)));
 });
 
+test("los huecos que dan sitio al dedo no los pisa una utilidad leída después (#185)", () => {
+  // `utilities.css` comes after this file: a single class loses to the `gap-*` the same element carries.
+  assert.ok(rules.some((rule) => rule.selector === ".wa.grid" && /row-gap:\s*0\.625rem/.test(rule.body)));
+  assert.ok(rules.some((rule) => rule.selector === ".wa-list.flex" && /row-gap:\s*0\.5rem/.test(rule.body)));
+  assert.ok(rules.some((rule) => rule.selector === ".pe-crumb--two" && /row-gap:\s*1\.625rem/.test(rule.body)));
+});
+
 console.log(`\n${passed} comprobaciones en verde`);
