@@ -4,6 +4,8 @@
  * Run: npx tsx scripts/verify-conversation.mts
  */
 import assert from "node:assert/strict";
+import { systemLineWho } from "../src/domain/conversation.ts";
+import { formatChatEvent, parseChatEvent } from "../src/domain/chatEvent.ts";
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import {
   buildPrIndex,
@@ -1314,6 +1316,19 @@ test("la lista se vuelve a leer cuando una subtarea mía se movió en Door43, no
   assert.equal(movedSince(seen, pollMark(mine, [], ["111:2026-10-06T10:10:00Z"])), false, "lo mismo, visto otra vez por el solape de los sondeos");
   assert.equal(movedSince(seen, pollMark(mine, [], [])), false, "salió del tramo que se mira: no es novedad");
   assert.equal(movedSince(seen, pollMark(mine, [], ["111:2026-10-06T10:12:00Z"])), true, "la misma subtarea, tocada de nuevo");
+});
+
+test("una línea del hilo no nombra a nadie por un aviso que la app publicó sola; las demás, a quien la escribió", () => {
+  const summary = "@AnerG y @Keneramk: ya pasó el plazo para opinar sobre la propuesta de @miguelcordero sobre EZR 1:7.";
+  const auto = parseChatEvent(formatChatEvent({ type: "alineacion-recordatorio", emitter: "automatico", issue: 2771, summary, mentions: ["AnerG"] }))!;
+  assert.equal(systemLineWho({ author: "Elisha", event: auto }, summary, "abelper8"), "", "no «· Elisha» (#169)");
+  assert.equal(systemLineWho({ author: "bismarck", event: auto }, summary, "bismarck"), "", "tampoco «· usted» para quien lo publicó");
+  const byHand = parseChatEvent(formatChatEvent({ type: "alineacion-recordatorio", emitter: "equipo-hoy", issue: 2771, summary, mentions: ["AnerG"] }))!;
+  assert.equal(systemLineWho({ author: "abelper8", event: byHand }, summary, "AnerG"), "abelper8", "quien recuerda a mano sí se nombra");
+  assert.deepEqual(systemLineWho({ author: "Keneramk", event: byHand }, summary, "keneramk"), { you: true }, "lo recordó a mano la misma persona que lee");
+  const vote = parseChatEvent(formatChatEvent({ type: "alineacion-voto", emitter: "afinacion", issue: 2771, summary: "@bismarck está de acuerdo con la propuesta." }))!;
+  assert.equal(systemLineWho({ author: "bismarck", event: vote }, vote.summary, "ana"), "", "la línea ya empieza con quien la dijo");
+  assert.equal(systemLineWho({ author: "", event: vote }, "Guardado 1:1", "ana"), "");
 });
 
 console.log(`\n${passed} verify-conversation checks passed.`);

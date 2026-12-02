@@ -4,7 +4,7 @@
  * knows what a verse is; typed events carry their own meaning.
  */
 import type { DcsIssue } from "@ip-lms/dcs-client";
-import { CHAT_EVENT_SCHEMA, parseChatEvent, type ChatEvent } from "./chatEvent";
+import { AUTOMATIC_EMITTER, CHAT_EVENT_SCHEMA, parseChatEvent, type ChatEvent } from "./chatEvent";
 import type { CommentSource } from "./notificationMap";
 import { parseTaskProgressMarker } from "./taskProgress";
 
@@ -128,6 +128,19 @@ export function commentToItem(
     text,
     ...(event ? { event } : {}),
   };
+}
+
+/**
+ * Whom a system line of a thread names after it («… · Bea», «… · usted»): whoever posted it, unless the line already
+ * starts with them («@AnerG está de acuerdo…») or the app posted it by itself. A reminder to vote comes from whichever
+ * device of the team opened the app first, so it named that person as if she had said it (issue #169).
+ * `{ you: true }` when it is the person reading (not a login: somebody could be called «you»).
+ */
+export function systemLineWho(item: Pick<ThreadItem, "author" | "event">, title: string, me: string): string | { you: true } {
+  if (!item.author || item.event?.emitter === AUTOMATIC_EMITTER) return "";
+  const author = item.author.toLowerCase();
+  if (title.toLowerCase().startsWith(`@${author} `)) return "";
+  return me && author === me.toLowerCase() ? { you: true } : item.author;
 }
 
 const SAVE_RE = /^TAS:\s+(.+?)\s+\(([^)]+)\)\s+·\s+#(\d+)\s*$/;
