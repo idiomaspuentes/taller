@@ -16,7 +16,16 @@ export function payloadOf(notice: Notice, language?: string): PushMessage {
   return {
     // The summary lines are what the device shows when too many notices pile up: they travel with each notice,
     // since the service worker that shows them knows no language.
-    data: { title: words.title, body: words.body, url: notice.url, tag: notice.tag, grouped: words.grouped, summaryTitle: say(lang, "nt.summaryTitle"), summaryBody: say(lang, "nt.summaryBody") },
+    // `grouped` only when there is one: JSON leaves an undefined out anyway, and the payload's type wants no undefined.
+    data: {
+      title: words.title,
+      body: words.body,
+      url: notice.url,
+      tag: notice.tag,
+      ...(words.grouped !== undefined ? { grouped: words.grouped } : {}),
+      summaryTitle: say(lang, "nt.summaryTitle"),
+      summaryBody: say(lang, "nt.summaryBody"),
+    },
     options: { ttl: 24 * 3600, urgency: "normal", topic: notice.tag.slice(0, 32).replace(/[^A-Za-z0-9_-]/g, "-") },
   };
 }
