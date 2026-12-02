@@ -69,6 +69,8 @@ import { HelpMarkdownView } from "./HelpMarkdownView";
 import { ChapterColumn, NoteQuote, noteHeading, useHelpSourcesRead, type ChapterFocus } from "./HelpSources";
 import { noteFromTsv } from "../domain/helpMarkup";
 import { ArticleBlocks } from "./ArticleBlocks";
+import { HelpMessages } from "./HelpMessages";
+import { helpMessageAbout } from "../domain/studyNotes";
 import { usePieces } from "./usePieces";
 import { articleFilesOf, introPieceRef, pieceRef, rowsPossible, untranslated, vocabularyOf, type ArticleFile } from "../domain/articleBlocks";
 import { knownWords } from "../domain/helpTexts";
@@ -1826,6 +1828,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               <button type="button" className="rv-help__say" disabled={acting} onClick={() => comment(place, t("rv.missingSaid"))}>
                 {t("rv.sayMissing")}
               </button>
+            ) : null}
+            {/* What the translator left said about this help while she wrote it: read here, answered with «Comentar» below. */}
+            {session && ctx?.pmOrg && ctx.projectId ? (
+              <HelpMessages key={item.key} session={session} pmOrg={ctx.pmOrg} lang={ctx.lang} projectId={ctx.projectId} book={book} chapter={item.chapter ?? ctx.chapter} verse={item.verse ?? 0} about={helpMessageAbout(ctx.resource, { id: item.key })} resource={ctx.resource} taskName={ctx.taskName} lede={t(isNotes ? "hm.ledeAboutNote" : "hm.ledeAboutQuestion")} showForm={false} />
             ) : null}
             {reviewed ? (
               <p className="rv-help__done">

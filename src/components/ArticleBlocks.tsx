@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, MessageSquare, Link2 } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, MessageSquare, Link2 } from "lucide-react";
 import { articleProgress, articleRows, rowPending, rowsMarkdown, translatedWords, vocabularyOf, type ArticleRow } from "../domain/articleBlocks";
 import { addSourceLink, linkName, withSourceLinks } from "../domain/passageLinks";
 import { normalizeMarkdown } from "../domain/helpMarkup";
@@ -47,6 +47,12 @@ type Props = {
    * keyboard up (B4) instead of the button «siguiente ↓».
    */
   arrows?: { prev: string; next: string };
+  /**
+   * With `arrows`: the way on is a row under the box, as in the pair review (2 December), instead of two round arrows
+   * beside «Copiar el original»: `start` at its left (what is said about the piece), the arrow back and «Siguiente»
+   * at its right. `under` goes under the row (what the start opened, what was left said). Only for the piece open.
+   */
+  stepRow?: { start?: React.ReactNode; under?: React.ReactNode };
   /** A file of an Academy article that is not its body: it reads as a title, or as the line under it. */
   part?: "title" | "sub-title";
   /** Under the open piece: what goes with it (the comments about it, what to check in it). */
@@ -145,7 +151,7 @@ const Piece = memo(function Piece({ id, index, content, pending, marks, place, d
  * keeps what it had; «Copiar el original» puts the source in the box for whoever prefers to write over it (it keeps
  * its links and its bold).
  */
-export function ArticleBlocks({ id, source, value, onChange, readOnly, book, open, onOpen, onProgress, make, hasNext, onNext, onDone, hasPrev, onPrev, arrows, part, below, marksOf, placeOf, dotsOf, markedOf, above, beside, plain, known, hints, address, checks }: Props) {
+export function ArticleBlocks({ id, source, value, onChange, readOnly, book, open, onOpen, onProgress, make, hasNext, onNext, onDone, hasPrev, onPrev, arrows, stepRow, part, below, marksOf, placeOf, dotsOf, markedOf, above, beside, plain, known, hints, address, checks }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const vocabulary = useMemo(() => vocabularyOf(source), [source]);
@@ -281,6 +287,28 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, book, ope
           ) : (
             done ?? undefined
           );
+        // The same presses as the arrows: they must not take the cursor out of the box, a touch included.
+        const keep = { onPointerDown: (event: React.SyntheticEvent) => event.preventDefault(), onMouseDown: (event: React.SyntheticEvent) => event.preventDefault() };
+        const footer =
+          arrows && stepRow && !readOnly && (hasNext || hasPrev || done || stepRow.start) ? (
+            <div className="ab-row">
+              <div className="ab-row__start">{stepRow.start}</div>
+              <span className="ab-row__steps">
+                {hasPrev && onPrev ? (
+                  <button type="button" className="ab-row__prev" aria-label={arrows.prev} title={arrows.prev} {...keep} onClick={() => onPrev(index)}>
+                    <ChevronLeft aria-hidden />
+                  </button>
+                ) : null}
+                {hasNext && onNext ? (
+                  <button type="button" className="ab-row__next" data-guide="ab-next" aria-label={arrows.next} {...keep} onClick={() => onNext(index)}>
+                    <span className="ab-row__word">{words.next}</span> <ChevronRight aria-hidden />
+                  </button>
+                ) : (
+                  done
+                )}
+              </span>
+            </div>
+          ) : undefined;
         const under = below?.(index, row, pending || !row.draft.trim());
         if (readOnly) {
           // Read, not written: the source and what was written for it, and under them what goes with the piece.
@@ -355,9 +383,11 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, book, ope
                     </button>
                   )
                 }
-                trailing={next}
+                trailing={footer ? undefined : next}
+                footer={footer}
               />
             )}
+            {ours && !hand ? null : stepRow?.under}
             {(() => {
               // A link of the source whose words are not in the translation (the name of an article): offered by a
               // touch, for the person to put it where the original has it.

@@ -4,7 +4,7 @@
  *   npm run verify:study-notes
  */
 import assert from "node:assert/strict";
-import { articleMessageKey, attendedMessages, canEditMessage, editStudyNote, messageRef, messagesAbout, normalizeStudyNotes, notesByResource, type StudyNote, studyNotesFor, studyNotesPath, termMessageKey, visibleStudyNotes } from "../src/domain/studyNotes";
+import { articleMessageKey, attendedMessages, canEditMessage, helpMessageAbout, editStudyNote, messageRef, messagesAbout, normalizeStudyNotes, notesByResource, type StudyNote, studyNotesFor, studyNotesPath, termMessageKey, visibleStudyNotes } from "../src/domain/studyNotes";
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -91,6 +91,17 @@ test("quien dejó un mensaje puede corregirlo mientras nadie lo haya evaluado, y
   assert.equal(canEditMessage(mine, "Ana", new Map()), true);
   assert.equal(canEditMessage(mine, "bea", new Map()), false, "el de otra persona no");
   assert.equal(canEditMessage(mine, "ana", new Map([["ana/m-1", {}]])), false, "evaluado ya no: lo evaluado dejaría de ser lo que dice");
+});
+
+
+test("lo que se dejó dicho sobre una ayuda se nombra igual donde se escribe y donde se lee", () => {
+  assert.equal(helpMessageAbout("notas", { id: "ab12" }), "ab12");
+  assert.equal(helpMessageAbout("preguntas", { id: "q7" }), "q7");
+  assert.equal(helpMessageAbout("palabras", { id: "kt/god", filepath: "bible/kt/god.md" }), termMessageKey("kt", "god"));
+  assert.equal(helpMessageAbout("academia", { id: "x", filepath: "translate/figs-metaphor/01.md" }), articleMessageKey("translate/figs-metaphor"));
+  assert.equal(helpMessageAbout("academia", { id: "x#title", filepath: "translate/figs-metaphor/title.md" }), articleMessageKey("translate/figs-metaphor"), "el título es del mismo artículo");
+  assert.equal(helpMessageAbout("palabras", { id: "x", filepath: "otra/cosa.md" }), "", "sin nombre conocido, ninguno");
+  assert.equal(helpMessageAbout(undefined, { id: "x" }), "");
 });
 
 console.log(`\nverify-study-notes: ${passed} checks passed.`);
