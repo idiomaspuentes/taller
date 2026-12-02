@@ -3423,7 +3423,7 @@ textarea.input { height: auto; padding: 0.375rem 0.625rem; }
   .scripture-editor--split .scripture-editor__seam-btn::after {
     content: "";
     position: absolute;
-    inset: -0.25rem -0.125rem;
+    inset: -0.3125rem -0.125rem;
   }
 
   .scripture-editor--split .scripture-editor__hint {
@@ -12669,13 +12669,15 @@ html[data-text] .hm--said .rv-comment__meta { font-size: calc(0.8125rem * var(--
   :where(.rv-toggle, .step-hints__open, button.step-ask__manage, a.step-ask__glossary, .al-modes button,
     .al-reference > summary, .gl-used .gl-word, .gl-more > summary, .dialog-close, .user-menu__button,
     .pe-back, .pe-seg__opt, .pe-list button, .pe-steps button, .pf-steps button, .pf-back, .pf-actions .btn,
-    .wp-suggest__actions .btn, .pe-actions .btn, .pe-add, .pe-more, .pe-chip, .pe-icon, .pe-row__fold, .pc-act, .pc-join) {
+    .wp-suggest__actions .btn, .pe-actions .btn, .pe-add, .pe-more, .pe-chip, .pe-icon, .pe-row__fold, .pc-act, .pc-join,
+    .pe-crumb button, .ce-remove, .ce-actions .btn, .pj-order .btn, .wa-remove, .wa-add) {
     position: relative;
   }
   :where(.rv-toggle, .step-hints__open, button.step-ask__manage, a.step-ask__glossary, .al-modes button,
     .al-reference > summary, .gl-used .gl-word, .gl-more > summary, .dialog-close, .user-menu__button,
     .pe-back, .pe-seg__opt, .pe-list button, .pe-steps button, .pf-steps button, .pf-back, .pf-actions .btn,
-    .wp-suggest__actions .btn, .pe-actions .btn, .pe-add, .pe-more, .pe-chip, .pe-icon, .pe-row__fold, .pc-act, .pc-join)::after {
+    .wp-suggest__actions .btn, .pe-actions .btn, .pe-add, .pe-more, .pe-chip, .pe-icon, .pe-row__fold, .pc-act, .pc-join,
+    .pe-crumb button, .ce-remove, .ce-actions .btn, .pj-order .btn, .wa-remove, .wa-add)::after {
     content: "";
     position: absolute;
     top: 50%;
@@ -12686,11 +12688,34 @@ html[data-text] .hm--said .rv-comment__meta { font-size: calc(0.8125rem * var(--
   }
   /* Wrapped side by side or on rows: half the gap between them, plus their border. */
   .gl-used .gl-word { --tap-x: 3px; }
-  .pe-chip { --tap-x: 4px; --tap-y: 4px; }
-  .pe-actions .btn { --tap-x: 3px; --tap-y: 3px; }
-  .ce-actions .pe-icon { --tap-x: 2px; }
-  /* «+ Paso» under an unfolded task sits 1px under its last step. */
-  .pe-add--step { --tap-y: 1px; }
+  .pe-chip { --tap-x: 4px; --tap-y: 5px; }
+  .pe-actions .btn { --tap-x: 3px; --tap-y: 9px; }
+  .ce-actions .pe-icon { --tap-x: 4px; }
+  /* Where half the gap was not enough, the rows or the neighbours stand a little further apart (#185). */
+  .pe-chips, .pj-order { row-gap: 0.5rem; }
+  .pe-actions, .pf-actions, .wp-suggest__actions, .ce-actions { row-gap: 1rem; }
+  .ce-actions .pe-icon + .pe-icon { margin-left: 0.25rem; }
+  /* The steps of an unfolded task are stacked with 1px between them: only height gives them room. */
+  .pe-row--step, .pe-add--step, .pe-title { min-height: 2.75rem; }
+  /* The way back to the phase, a line of text over the name of the task. */
+  .pe-detail__head { gap: 0.75rem; }
+  .pe-crumb button { --tap-shift: -1px; }
+  /* A step's crumb has two ways back: when the second goes to its own line, the lines stand 44 px apart. */
+  .pe-crumb--two { display: flex; flex-wrap: wrap; column-gap: 0.25rem; row-gap: 1.625rem; }
+  /* «Esperar a»: the chips grow into their «×», and the link under them reaches down, away from it. */
+  /* Two classes: the `gap-1.5` of these two is a utility, read after this file. */
+  .wa.grid { row-gap: 0.625rem; }
+  .wa-list.flex { row-gap: 0.5rem; }
+  .wa-chip { min-height: 2.25rem; }
+  .wa-add { --tap-shift: 8px; }
+  /* In the verse being written. The way to the other source no longer sits over the words under it, which are
+     touched themselves; «Fíjese en esto» takes the height its line already has beside the arrow. */
+  .se-peek .se-peek__more { min-height: 2.75rem; margin-bottom: 0; }
+  /* Under the other source, once open, it does not climb over its text either. */
+  .se-peek > .se-peek__more { margin-top: 0; }
+  .se-row-foot .step-hints__open { min-height: 2.75rem; }
+  /* «Unir» sits across the bottom edge of the verse: a little more room keeps it off that line. */
+  .scripture-editor--split .se-row-foot { margin-bottom: 0.375rem; }
   /* More room on one side than on the other: under the actions of a new project are its steps, over «Tarea» the last
      task, over «Fase» the last «Tarea», and over «Partir» the head of its chapter. */
   .pf-actions .btn { --tap-shift: -2px; }
@@ -12705,4 +12730,11 @@ html[data-text] .hm--said .rv-comment__meta { font-size: calc(0.8125rem * var(--
   /* The header's button clipped its picture to the circle; the picture rounds itself, so the button need not clip. */
   .user-menu__button { overflow: visible; }
   .user-menu__button img { border-radius: 50%; }
+}
+/* The verse numbers of the alignment, drawn smaller on a phone. Their ::after is the unsaved dot, so the finger gets
+   the ::before; the row clips what leaves it, so it keeps that room inside and gives it back outside, which also
+   shows whole the ring of the current verse. */
+@media (max-width: 40rem) {
+  .al-verses { padding-block: 0.25rem; margin-block: -0.25rem; }
+  .al-verse-tab::before { content: ""; position: absolute; inset: -0.3125rem -0.1875rem; }
 }

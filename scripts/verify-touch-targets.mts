@@ -33,6 +33,7 @@ const reach = shared.find((rule) => rule.selector.endsWith("::after"));
 const CONTROLS = [
   ".rv-toggle", ".step-hints__open", "button.step-ask__manage", "a.step-ask__glossary", ".al-modes button", ".gl-used .gl-word", ".gl-more > summary", ".pe-back", ".pe-seg__opt", ".pe-list button", ".pe-steps button", ".pf-steps button", ".pc-act", ".pc-join",
   ".al-reference > summary", ".dialog-close", ".user-menu__button", ".pf-back", ".pf-actions .btn", ".wp-suggest__actions .btn", ".pe-actions .btn", ".pe-add", ".pe-more", ".pe-chip", ".pe-icon", ".pe-row__fold",
+  ".pe-crumb button", ".ce-remove", ".ce-actions .btn", ".pj-order .btn", ".wa-remove", ".wa-add",
 ];
 
 test("la regla compartida nombra cada control, y los dos que la forman nombran los mismos", () => {
@@ -83,6 +84,19 @@ test("ninguno recorta lo que sale de él, salvo el botón de la persona, que la 
     if (control !== ".user-menu__button") assert.deepEqual(clipped.map((rule) => rule.selector), [], `${control} recorta su ::after`);
   }
   assert.ok(rules.some((rule) => rule.selector === ".user-menu__button" && /overflow:\s*visible/.test(rule.body)));
+});
+
+test("los números de versículo de la alineación llegan con su ::before, y la fila les deja ese sitio (#185)", () => {
+  const before = rules.find((rule) => rule.selector === ".al-verse-tab::before");
+  assert.ok(before && /content:\s*""/.test(before.body) && /inset:\s*-0\.3125rem/.test(before.body));
+  assert.ok(rules.some((rule) => rule.selector.endsWith(".al-verses") && /padding-block:\s*0\.25rem/.test(rule.body) && /margin-block:\s*-0\.25rem/.test(rule.body)));
+});
+
+test("los huecos que dan sitio al dedo no los pisa una utilidad leída después (#185)", () => {
+  // `utilities.css` comes after this file: a single class loses to the `gap-*` the same element carries.
+  assert.ok(rules.some((rule) => rule.selector === ".wa.grid" && /row-gap:\s*0\.625rem/.test(rule.body)));
+  assert.ok(rules.some((rule) => rule.selector === ".wa-list.flex" && /row-gap:\s*0\.5rem/.test(rule.body)));
+  assert.ok(rules.some((rule) => rule.selector === ".pe-crumb--two" && /row-gap:\s*1\.625rem/.test(rule.body)));
 });
 
 console.log(`\n${passed} comprobaciones en verde`);

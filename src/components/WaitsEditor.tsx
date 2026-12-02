@@ -76,14 +76,14 @@ export function WaitsEditor({ board, taskId, phaseId, value, onChange }: Props) 
   }
 
   return (
-    <div className="grid gap-1.5">
+    <div className="wa grid gap-1.5">
       <Label>{t("wa.label")}</Label>
       {visible.length ? (
-        <ul className="flex flex-wrap gap-1.5" aria-label={t("wa.listAria")}>
+        <ul className="wa-list flex flex-wrap gap-1.5" aria-label={t("wa.listAria")}>
           {visible.map((rule) => (
             <li
               key={`${rule.source ? "s" : ""}${rule.taskId ?? ""}${rule.phaseId ?? ""}${rule.scope}`}
-              className="inline-flex items-center gap-1 rounded-full border bg-card py-1 pl-2.5 pr-1 text-xs"
+              className="wa-chip inline-flex items-center gap-1 rounded-full border bg-card py-1 pl-2.5 pr-1 text-xs"
             >
               <span>
                 {rule.taskId ? "" : t("wa.phasePrefix")}
@@ -91,7 +91,7 @@ export function WaitsEditor({ board, taskId, phaseId, value, onChange }: Props) 
               </span>
               <button
                 type="button"
-                className="rounded-full px-1.5 text-muted-foreground hover:text-foreground"
+                className="wa-remove rounded-full px-1.5 text-muted-foreground hover:text-foreground"
                 aria-label={t("wa.removeAria").replace("{name}", nameOf(rule))}
                 onClick={() => onChange(value.filter((r) => r !== rule))}
               >
@@ -165,7 +165,7 @@ export function WaitsEditor({ board, taskId, phaseId, value, onChange }: Props) 
       ) : (
         <button
           type="button"
-          className="justify-self-start text-xs text-muted-foreground hover:text-foreground"
+          className="wa-add justify-self-start text-xs text-muted-foreground hover:text-foreground"
           onClick={() => setAdding(true)}
         >
           {t("wa.addLink")}
