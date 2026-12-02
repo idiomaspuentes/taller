@@ -81,6 +81,7 @@ import type { AssignmentsDoc, TaskStep } from "../domain/types";
 import type { ReadCursorDoc } from "../domain/readCursor";
 import { useDecisionReminders } from "../useDecisionReminders";
 import { useDoor43Names } from "../useDoor43Names";
+import { mentionedLogins, nameMentions } from "../domain/mentionNames";
 import { isDecisionIssue, opensAsTeamDecision } from "../domain/decisionAccess";
 import { isProposalList } from "../domain/proposalList";
 import { canOpenConversation } from "../domain/conversation";
@@ -793,7 +794,7 @@ export function MyTasksView({
   async function begin(issue: DcsIssue, board: MyTasksProjectBucket["board"], step?: TaskStep) {
     const holder = projects.find((p) => p.board === board);
     if (holder && waitingText(issue, holder)) {
-      setError(waitingText(issue, holder));
+      setError(nameMentions(waitingText(issue, holder), nameOf));
       return;
     }
     if (isIssueUnassigned(issue)) {
@@ -834,7 +835,12 @@ export function MyTasksView({
   const boardNow = useRef(taskBoard);
   boardNow.current = taskBoard;
   // The people the cards name, by their Door43 name: the window after a delivery says its next card's button too (#68).
-  const nameOf = useDoor43Names(Object.values(taskBoard).flatMap((cards) => cards.flatMap((card) => card.situation.who ?? [])));
+  const nameOf = useDoor43Names([
+    ...Object.values(taskBoard).flatMap((cards) => cards.flatMap((card) => [...(card.situation.who ?? []), ...mentionedLogins(card.holdText ?? "")])),
+    session.username,
+    ...mentions.map((row) => row.by),
+    ...newRules.map(({ rule }) => rule.by),
+  ]);
   const staleNow = useRef(stale);
   staleNow.current = stale;
   /** What the button of a card does, for `#/seguir` to open the task left unfinished. Set where it is built. */
@@ -1200,7 +1206,7 @@ export function MyTasksView({
         <div>
           <h1 className="hub-title">{t("nav.alerts")}</h1>
           <p className="hub-lede">
-            {t("mt.workOf")} <strong>@{session.username}</strong>
+            {t("mt.workOf")} <strong>{nameOf(session.username)}</strong>
             {pmOrg ? (
               <>
                 {" "}
@@ -1316,7 +1322,7 @@ export function MyTasksView({
                   {/* A message about a place of the text names the place in words («1:3 — …»), not by its address. */}
                   {row.text ? <span>{placedPreview(localizeThread(row.text, language))}</span> : <span className="font-semibold">{mentionName(row)}</span>}
                   {/* Who said it and where; when nothing could be read of what was said, the name is the row. */}
-                  <span className="hub-place">{[row.by ? `@${row.by}` : "", row.text ? mentionName(row) : ""].filter(Boolean).join(" · ")}</span>
+                  <span className="hub-place">{[row.by ? nameOf(row.by) : "", row.text ? mentionName(row) : ""].filter(Boolean).join(" · ")}</span>
                 </span>
                 {/* Opening it closes it; so does saying it was seen, for what asks nothing (a notice, a thank you). */}
                 <span className="hub-mention__actions">
@@ -1356,7 +1362,7 @@ export function MyTasksView({
                 ) : (
                   <span>«{ruleText(rule, language)}»</span>
                 )}
-                <span className="hub-place">{[rule.by ? `@${rule.by}` : "", teamLabel(team), rule.when?.length ? t("st.checkIf").replace("{words}", rule.when.join(", ")) : ""].filter(Boolean).join(" · ")}</span>
+                <span className="hub-place">{[rule.by ? nameOf(rule.by) : "", teamLabel(team), rule.when?.length ? t("st.checkIf").replace("{words}", rule.when.join(", ")) : ""].filter(Boolean).join(" · ")}</span>
                 <span className="flex flex-wrap gap-2">
                   <Button type="button" size="sm" disabled={ruleBusy} onClick={() => void answerRule(team, rule.id, { keep: true, ...(fixing?.id === rule.id ? { text: fixing.text } : {}) })}>
                     {fixing?.id === rule.id ? t("mt.ruleSave") : t("mt.ruleKeep")}

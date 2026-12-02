@@ -5,6 +5,7 @@ import type { BoardCard } from "../domain/myTasksBoard";
 import { localized, stepCardWords } from "../domain/processes";
 import type { ReadingArrivals } from "../domain/readingArrivals";
 import { chapterFromIssue } from "../domain/solverLaunch";
+import { nameMentions } from "../domain/mentionNames";
 import { localizeHold, localizeName } from "../domain/templateNames";
 import type { AssignmentsDoc, Phase, TaskStep } from "../domain/types";
 import { handOffTarget, type PathNext } from "../domain/workPath";
@@ -90,7 +91,7 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
     case "nextBook":
       return say(t("tc.line.nextBook"));
     case "held":
-      return say(card.holdText ? localizeHold(card.holdText, language) : t("tc.line.held"));
+      return say(card.holdText ? nameMentions(localizeHold(card.holdText, language), nameOf) : t("tc.line.held"));
     case "toStart":
       // «Su pasaje» only of a passage: an article, or work added by hand, is not one.
       return say(t(/^\d/.test(card.place.trim()) ? "tc.line.toStart" : "tc.line.toStartItem"), start);

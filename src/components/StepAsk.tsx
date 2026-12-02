@@ -490,6 +490,7 @@ export function StepAsk({
   const t = useT();
   const language = useUiLanguage();
   const found = useLaunchStep(session, ctx);
+  const readerName = useDoor43Names(forAuthor?.readers ?? []);
   const [ownOpen, setOwnOpen] = useState(false);
   const sheetOpen = open ?? ownOpen;
   const setSheetOpen = onOpenChange ?? setOwnOpen;
@@ -551,7 +552,7 @@ export function StepAsk({
             <b>{t("sa.asked")}</b> {found.asked}
           </p>
         ) : null}
-        <AboutStep session={session} ctx={ctx} task={task} step={step} purpose={forAuthor ? authorPurpose(forAuthor.readers, language, t) : said.purpose} criterion={said.criterion} description={said.description} />
+        <AboutStep session={session} ctx={ctx} task={task} step={step} purpose={forAuthor ? authorPurpose(forAuthor.readers, language, t, readerName) : said.purpose} criterion={said.criterion} description={said.description} />
         {introductions}
       </>
     );

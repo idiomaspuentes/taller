@@ -9,6 +9,7 @@ import { useT } from "../i18n/messages";
 import { GlossaryAsk, GlossaryDone, GlossaryPart, type GlossaryPlace, type GlossarySaved } from "./GlossaryFromWord";
 import { HelpMarkdownView } from "./HelpMarkdownView";
 import { bareWord, StudyReading, WhichText, type StudyOpen } from "./StudyPassage";
+import { useDoor43Names } from "../useDoor43Names";
 
 /** A word whose glossary is being added: the touched word, the words taken with it for an expression, and how it went. */
 type Adding = { verse: number; index: number; indices: number[]; saved?: GlossarySaved };
@@ -198,12 +199,13 @@ export function LooseComments({ rows }: { rows: ReviewComment[] }) {
 /** Comments of the review, with who made them (and the place they name, when they are not under it). */
 function Comments({ rows, withPlace }: { rows: ReviewComment[]; withPlace?: boolean }) {
   const language = useUiLanguage();
+  const nameOf = useDoor43Names(rows.map((row) => row.by));
   return (
     <ul className="rv-comments se-read__comments">
       {rows.map((row) => (
         <li key={row.id} className="rv-comment">
           <p className="rv-comment__text">{row.text}</p>
-          <p className="rv-comment__meta">{[withPlace ? row.ref : "", row.by ? `@${row.by}` : "", row.at ? new Date(row.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ")}</p>
+          <p className="rv-comment__meta">{[withPlace ? row.ref : "", row.by ? nameOf(row.by) : "", row.at ? new Date(row.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ")}</p>
         </li>
       ))}
     </ul>

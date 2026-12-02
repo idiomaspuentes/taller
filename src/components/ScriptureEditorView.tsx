@@ -143,6 +143,7 @@ import { useUiLanguage } from "../i18n/language";
 import { localizeThread } from "../domain/threadNames";
 import { localizeName } from "../domain/templateNames";
 import { explainError, isNetworkError } from "../dcs/userError";
+import { useDoor43Names } from "../useDoor43Names";
 
 const EMPTY_PANE: ScripturePane = { usfm: "", verses: {}, meta: null };
 
@@ -453,6 +454,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     () => reviewAll.filter((row) => reviewComments.includes(row) || (row.proposal && !row.resolved && row.by.toLowerCase() !== reviewOwner.toLowerCase() && proposalUsed(row.proposal, boxTextAt(row.ref)))),
     [reviewAll, reviewComments, reviewOwner, boxTextAt],
   );
+  const commenter = useDoor43Names(reviewAll.map((row) => row.by));
   const [ult, setUlt] = useState<ScripturePane>(EMPTY_PANE);
   const [ust, setUst] = useState<ScripturePane>(EMPTY_PANE);
   const [notes, setNotes] = useState<ReferenceHelpRow[]>([]);
@@ -1999,7 +2001,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                               ) : (
                                 <p className="rv-comment__text">{row.text}</p>
                               )}
-                              <p className="rv-comment__meta">{[row.by ? `@${row.by}` : "", row.at ? new Date(row.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ")}</p>
+                              <p className="rv-comment__meta">{[row.by ? commenter(row.by) : "", row.at ? new Date(row.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ")}</p>
                             </li>
                           ))}
                         </ul>

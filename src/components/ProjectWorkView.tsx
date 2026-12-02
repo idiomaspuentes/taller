@@ -15,6 +15,7 @@ import type { AssignmentsDoc, InventoryDoc, ProjectSettings } from "../domain/ty
 import { publishableWorkOrders, workOrderIssueTitle, type WorkOrder } from "../domain/workOrder";
 import { useT } from "../i18n/messages";
 import { WorkPreview } from "./WorkPreview";
+import { useDoor43Names } from "../useDoor43Names";
 
 type Props = {
   session: GtSession;
@@ -53,6 +54,7 @@ export function ProjectWorkView({ session, pmOrg, board, inventory, onSaved, onI
   /** The portions were cut anew and not saved yet: the reading the project had, to go back to on discarding. */
   const [recut, setRecut] = useState<InventoryDoc | null>(null);
   const work = useProjectWork(session, pmOrg, board.projectId);
+  const nameOf = useDoor43Names(work.holders);
   const oneBook = (board.books?.length ?? 1) <= 1;
 
   useEffect(() => {
@@ -164,7 +166,7 @@ export function ProjectWorkView({ session, pmOrg, board, inventory, onSaved, onI
     return (
       <div className="pw-order">
         <p className="pw-order__state">
-          <b>{order.label}</b> · {closed ? t("pw.done") : has.length ? t("pw.has").replace("{who}", has.map((login) => `@${login}`).join(", ")) : t("pw.nobody")}
+          <b>{order.label}</b> · {closed ? t("pw.done") : has.length ? t("pw.has").replace("{who}", has.map(nameOf).join(", ")) : t("pw.nobody")}
         </p>
         {!closed ? (
           <div className="pw-order__row">
@@ -268,7 +270,7 @@ export function ProjectWorkView({ session, pmOrg, board, inventory, onSaved, onI
               if (!issue) return work.loaded ? { label: t("pw.toCreate"), tone: "open" } : undefined;
               if (issue.state === "closed") return { label: t("pw.done"), tone: "done" };
               const who = issueAssigneeLogins(issue)[0];
-              return who ? { label: `@${who}`, tone: "taken" } : { label: t("pw.free"), tone: "open" };
+              return who ? { label: nameOf(who), tone: "taken" } : { label: t("pw.free"), tone: "open" };
             }}
           />
         </>

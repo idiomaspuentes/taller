@@ -9,6 +9,7 @@ import { uid } from "../domain/assignment";
 import { notesByResource, studyNotesFor, type StudyNote } from "../domain/studyNotes";
 import { useT } from "../i18n/messages";
 import { LoadingState } from "./LoadingState";
+import { useDoor43Names } from "../useDoor43Names";
 
 type Props = {
   session: GtSession;
@@ -78,6 +79,7 @@ export function StudyNotesPanel({ session, pmOrg, lang, projectId, book, chapter
 
   const here = useMemo(() => studyNotesFor(notes ?? [], { book, chapter, from, to }), [notes, book, chapter, from, to]);
   const { own, others } = useMemo(() => notesByResource(here, resource), [here, resource]);
+  const nameOf = useDoor43Names(here.map((note) => note.by));
   useEffect(() => {
     if (notes) onCount?.(here.length);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -139,7 +141,7 @@ export function StudyNotesPanel({ session, pmOrg, lang, projectId, book, chapter
                 <p className="sn-note__text">{note.text}</p>
                 <p className="sn-note__meta">
                   <span>{[where(note), note.resourceName, note.task && note.task !== taskName ? note.task : ""].filter(Boolean).join(" · ")}</span>
-                  <span>{mine ? t(note.shared ? "sn.mineShared" : "sn.mine") : `@${note.by}`}</span>
+                  <span>{mine ? t(note.shared ? "sn.mineShared" : "sn.mine") : nameOf(note.by)}</span>
                   {mine ? (
                     <>
                       <button

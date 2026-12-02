@@ -27,6 +27,7 @@ import { BooksPanel } from "./BooksPanel";
 import { LoadingState } from "./LoadingState";
 import { PersonPhoto } from "./PersonPhoto";
 import { useDoor43Names } from "../useDoor43Names";
+import { mentionedLogins, nameMentions } from "../domain/mentionNames";
 
 type Props = {
   session: GtSession;
@@ -179,7 +180,7 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
   }, [shown]);
   const nameOf = useDoor43Names([
     ...people.map((row) => row.login),
-    ...Object.values(rows).flat().flatMap((row) => [row.assignee, ...(row.seated ?? []), ...row.candidates]),
+    ...Object.values(rows).flat().flatMap((row) => [row.assignee, ...(row.seated ?? []), ...row.candidates, ...mentionedLogins(row.reason)]),
   ]);
   // Asked of Door43 only when the list is opened: one small answer per person.
   const heat = useHeatmaps(session, peopleOpen ? people.map((row) => row.login) : []);
@@ -338,7 +339,7 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
                                 .filter(Boolean)
                                 .join(" · ")}
                             </p>
-                            <p className="today-row__reason">{localizeToday(row.reason, language)}</p>
+                            <p className="today-row__reason">{nameMentions(localizeToday(row.reason, language), nameOf)}</p>
                           </div>
                           {row.group === "decisions" ? (
                             <Button type="button" size="sm" variant="outline" disabled={reminded.has(row.issue.number)} onClick={() => void remindVoters(row)}>

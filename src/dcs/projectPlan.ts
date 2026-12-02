@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import type { GtSession } from "./auth";
-import { listProjectIssues, publishWorkOrders } from "./issues";
+import { issueAssigneeLogins, listProjectIssues, publishWorkOrders } from "./issues";
 import { listPmOrgTeams, saveProjectToDcs, teamCanEdit } from "./persist";
 import { placeTaskTeams } from "./startBook";
 import { issueTaskId } from "../domain/myTasks";
@@ -96,6 +96,8 @@ export function useProjectWork(session: GtSession | null, pmOrg: string, project
   return {
     loaded: issues !== null,
     total: issues?.length ?? 0,
+    /** Everybody who has a subtarea, to be named on screen. */
+    holders: (issues ?? []).flatMap(issueAssigneeLogins),
     workOf: (taskId: string) => byTask.get(taskId) ?? 0,
     issueOf: (order: Pick<WorkOrder, "key" | "teamId" | "itemIds">) => byKey.get(order.key) ?? byIdentity.get(workIdentity(order.teamId, order.itemIds) ?? ""),
     /**

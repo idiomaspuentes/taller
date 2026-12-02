@@ -5,15 +5,16 @@ import { useUiLanguage } from "../i18n/language";
 import { localized, stepPurpose } from "../domain/processes";
 import { localizeName } from "../domain/templateNames";
 import type { ProjectTask, TaskStep } from "../domain/types";
+import { useDoor43Names } from "../useDoor43Names";
 
 /**
  * What the window of a review says to whoever translated the draft: who already read it, and what is asked of her.
  * The purpose of the step, in the process's package, speaks to the reviewer («Compruebe que la traducción de su
- * compañero…»); said to the author about her own text it is wrong. Names as the cards show them («@bea»).
+ * compañero…»); said to the author about her own text it is wrong. Names as the cards show them.
  */
-export function authorPurpose(readers: string[], language: string, t: (key: MessageKey) => string): string {
+export function authorPurpose(readers: string[], language: string, t: (key: MessageKey) => string, nameOf: (login: string) => string): string {
   if (!readers.length) return t("intro.authorWaiting");
-  const who = new Intl.ListFormat(language, { type: "conjunction" }).format(readers.map((login) => `@${login}`));
+  const who = new Intl.ListFormat(language, { type: "conjunction" }).format(readers.map(nameOf));
   return t(readers.length === 1 ? "intro.authorReadOne" : "intro.authorReadMany").replace("{who}", who);
 }
 
@@ -38,9 +39,10 @@ export function TaskIntro({
 }) {
   const t = useT();
   const language = useUiLanguage();
+  const nameOf = useDoor43Names(forAuthor?.readers ?? []);
   const open = Boolean(task && step);
   const said = task && step ? stepPurpose(task.id, step, language) : {};
-  const purpose = forAuthor ? authorPurpose(forAuthor.readers, language, t) : said.purpose;
+  const purpose = forAuthor ? authorPurpose(forAuthor.readers, language, t, nameOf) : said.purpose;
   const steps = task?.steps ?? [];
   const stepName = (row: TaskStep) => (row.names?.[language] ? localized(row.name, row.names, language) : localizeName(row.name, language));
   const lines = (forAuthor ? "" : said.howTo ?? "").split("\n").map((line) => line.trim()).filter(Boolean);

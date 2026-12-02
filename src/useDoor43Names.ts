@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { door43Person } from "./dcs/door43People";
 import { onPhotosChanged } from "./dcs/photos";
+import { mentionedLogins, nameMentions } from "./domain/mentionNames";
 
 const isName = (who: string) => /\s/.test(who.trim());
 
@@ -26,4 +27,10 @@ export function useDoor43Names(logins: readonly (string | undefined)[]): (login:
     };
   }, [wanted, signedIn]);
   return useCallback((login: string) => names[login.toLowerCase()] ?? (isName(login) ? login : `@${login}`), [names]);
+}
+
+/** Lines the app wrote with «@login» in them (a decision card, who a wait is for), as a screen says them. */
+export function useNamedMentions(texts: readonly string[]): (text: string) => string {
+  const nameOf = useDoor43Names(texts.flatMap(mentionedLogins));
+  return useCallback((text: string) => nameMentions(text, nameOf), [nameOf]);
 }
