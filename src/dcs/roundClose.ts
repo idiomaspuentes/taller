@@ -1,9 +1,12 @@
 import type { GtSession } from "./auth";
-import { setIssueTaskProgress } from "./issues";
+import type { DcsIssue } from "@ip-lms/dcs-client";
 import { getPmIssue } from "./portionPr";
+import { updateTaskProgress } from "./taskProgressUpdate";
 import { agreeInTool, agreementStanding, approveStep, isStepUnlocked, reopenTurns, waitInTool, withdrawInTool, type AgreementStanding } from "../domain/stepClaim";
 import { getStepRuntime, isStepDone, markStepDone, parseTaskProgressMarker } from "../domain/taskProgress";
 import type { TaskStep } from "../domain/types";
+
+const authorOf = (issue: DcsIssue) => issue.assignee?.login || issue.assignees?.[0]?.login || undefined;
 
 /**
  * A step that closes by consensus is completed from its tool, once every item is agreed. The subtarea is read
@@ -11,11 +14,8 @@ import type { TaskStep } from "../domain/types";
  */
 export async function completeStepFromTool(params: { session: GtSession; pmOrg: string; issueNumber: number; stepId: string }): Promise<boolean> {
   const { session, pmOrg, issueNumber, stepId } = params;
-  const issue = await getPmIssue(session, pmOrg, issueNumber);
-  const progress = parseTaskProgressMarker(issue.body);
-  if (isStepDone(progress, stepId)) return false;
-  await setIssueTaskProgress(session, pmOrg, issue, markStepDone(progress, stepId));
-  return true;
+  const saved = await updateTaskProgress({ session, pmOrg, issueNumber, change: (progress) => markStepDone(progress, stepId) });
+  return Boolean(saved?.wrote);
 }
 
 /**
@@ -24,12 +24,8 @@ export async function completeStepFromTool(params: { session: GtSession; pmOrg: 
  */
 export async function approveStepFromTool(params: { session: GtSession; pmOrg: string; issueNumber: number; step: TaskStep }): Promise<boolean> {
   const { session, pmOrg, issueNumber, step } = params;
-  const issue = await getPmIssue(session, pmOrg, issueNumber);
-  const progress = parseTaskProgressMarker(issue.body);
-  const author = issue.assignee?.login || issue.assignees?.[0]?.login || undefined;
-  const next = approveStep(progress, step, session.username, author);
-  if (next !== progress) await setIssueTaskProgress(session, pmOrg, issue, next);
-  return isStepDone(next, step.id);
+  const saved = await updateTaskProgress({ session, pmOrg, issueNumber, change: (progress, issue) => approveStep(progress, step, session.username, authorOf(issue)) });
+  return isStepDone(saved!.progress, step.id);
 }
 
 /** The agreement on a step as the subtarea has it: its standing, whether the step has come, and whether it is closed. */
@@ -52,22 +48,15 @@ export async function stepAgreement(params: { session: GtSession; pmOrg: string;
  */
 export async function agreeStepFromTool(params: { session: GtSession; pmOrg: string; issueNumber: number; steps: TaskStep[]; step: TaskStep; settled: boolean; mine?: boolean }): Promise<StepAgreement> {
   const { session, pmOrg, issueNumber, steps, step } = params;
-  const issue = await getPmIssue(session, pmOrg, issueNumber);
-  const progress = parseTaskProgressMarker(issue.body);
-  const author = issue.assignee?.login || issue.assignees?.[0]?.login || undefined;
-  const next = agreeInTool({ progress, steps, step, login: session.username, settled: params.settled, mine: params.mine, author });
-  if (next !== progress) await setIssueTaskProgress(session, pmOrg, issue, next);
-  return agreementOf(next, steps, step);
+  const saved = await updateTaskProgress({ session, pmOrg, issueNumber, change: (progress, issue) => agreeInTool({ progress, steps, step, login: session.username, settled: params.settled, mine: params.mine, author: authorOf(issue) }) });
+  return agreementOf(saved!.progress, steps, step);
 }
 
 /** The signed-in person's agreement on a step taken back (see `withdrawInTool`), from the subtarea read again. */
 export async function withdrawStepAgreementFromTool(params: { session: GtSession; pmOrg: string; issueNumber: number; steps: TaskStep[]; step: TaskStep }): Promise<StepAgreement> {
   const { session, pmOrg, issueNumber, steps, step } = params;
-  const issue = await getPmIssue(session, pmOrg, issueNumber);
-  const progress = parseTaskProgressMarker(issue.body);
-  const next = withdrawInTool(progress, step, session.username);
-  if (next !== progress) await setIssueTaskProgress(session, pmOrg, issue, next);
-  return agreementOf(next, steps, step);
+  const saved = await updateTaskProgress({ session, pmOrg, issueNumber, change: (progress) => withdrawInTool(progress, step, session.username) });
+  return agreementOf(saved!.progress, steps, step);
 }
 
 /**
@@ -76,12 +65,15 @@ export async function withdrawStepAgreementFromTool(params: { session: GtSession
  */
 export async function shareTurnFromTool(params: { session: GtSession; pmOrg: string; issueNumber: number; steps: TaskStep[]; step: TaskStep; waiting?: boolean; reopen?: boolean }): Promise<void> {
   const { session, pmOrg, issueNumber, steps, step } = params;
-  const issue = await getPmIssue(session, pmOrg, issueNumber);
-  const progress = parseTaskProgressMarker(issue.body);
-  const author = issue.assignee?.login || issue.assignees?.[0]?.login || undefined;
-  let next = params.reopen ? reopenTurns(progress, step, session.username) : progress;
-  if (params.waiting !== undefined) next = waitInTool({ progress: next, steps, step, login: session.username, waiting: params.waiting, author });
-  if (next !== progress) await setIssueTaskProgress(session, pmOrg, issue, next);
+  await updateTaskProgress({
+    session,
+    pmOrg,
+    issueNumber,
+    change: (progress, issue) => {
+      const next = params.reopen ? reopenTurns(progress, step, session.username) : progress;
+      return params.waiting === undefined ? next : waitInTool({ progress: next, steps, step, login: session.username, waiting: params.waiting, author: authorOf(issue) });
+    },
+  });
 }
 
 /** Is the step already completed in the subtarea? */

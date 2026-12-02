@@ -288,10 +288,10 @@ await test("lo que se hace una vez por capítulo (familiarizarse) cuenta como he
   const same = where(board, second.number)!;
   assert.equal(same.stepsDone, 1, "la otra porción del capítulo 2 ya trae la lectura hecha");
   assert.equal(same.nextStep?.id, "borrador");
-  assert.equal(same.onceApplied, true);
+  assert.deepEqual(same.onceSteps, ["familiarizar"]);
   const next = where(board, other.number)!;
   assert.equal(next.stepsDone, 0, "el capítulo 3 es otro capítulo: hay que leerlo");
-  assert.equal(next.onceApplied, false);
+  assert.deepEqual(next.onceSteps, []);
 });
 
 await test("un cambio propuesto en la lectura grupal se decide dentro de su tarjeta, no como tarea aparte (#82)", () => {

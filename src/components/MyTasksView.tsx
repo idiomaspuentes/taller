@@ -38,6 +38,7 @@ import {
   unclaimIssue,
 } from "../dcs/issues";
 import { readReturnedSha } from "../dcs/reviewComments";
+import { approveStepSeat, saveOnceSteps, setFreeStepDone, takeStepSeat } from "../dcs/listStepActions";
 import { ensurePortionPr, getPmIssue, retireReleasedWork, submitPortionPrApproval } from "../dcs/portionPr";
 import { handInSubtask } from "../dcs/handIn";
 import {
@@ -60,11 +61,7 @@ import {
 import { boardFoldsKey } from "../domain/boardFolds";
 import { keepTasks, keptTasks, keptTasksKey } from "../domain/myTasksCache";
 import {
-  approveStep,
-  canApproveStep,
-  canClaimStep,
   canTakeBack,
-  claimStep,
   reviewedStepId,
   takeBack,
   readersOfMyDraft,
@@ -84,8 +81,6 @@ import {
   getStepRuntime,
   isStepDone,
   parseTaskProgressMarker,
-  toggleStepDone,
-  withStepRuntime,
 } from "../domain/taskProgress";
 import type { AssignmentsDoc, TaskStep } from "../domain/types";
 import type { ReadCursorDoc } from "../domain/readCursor";
@@ -560,30 +555,21 @@ export function MyTasksView({
   }
 
   /** Takes a seat in a step. Returns the subtarea as it is with the seat taken, or `null` when it could not be. */
-  async function takeStepClaim(offer: StepClaimOffer, opts: { thenOpens?: boolean } = {}): Promise<DcsIssue | null> {
+  async function takeStepClaim(offer: StepClaimOffer, opts: { thenOpens?: boolean; onceSteps?: string[] } = {}): Promise<DcsIssue | null> {
     const { issue, task, step } = offer;
     const steps = task.steps ?? [];
-    const current = parseTaskProgressMarker(issue.body);
-    const issueAssignee =
-      issue.assignee?.login || issue.assignees?.[0]?.login || undefined;
-    if (
-      !canClaimStep(
-        session.username,
-        steps,
-        current,
-        step,
-        undefined,
-        issueAssignee,
-      )
-    ) {
-      setError(t("mt.cannotTakeStep"));
-      return null;
-    }
-    const next = claimStep(current, step, session.username);
     setActing(issue.number);
     setError("");
     try {
-      const updated = await setIssueTaskProgress(session, pmOrg, issue, next);
+      // On the subtarea read again: the list's copy may be older than a mark or a count saved meanwhile (#158).
+      const saved = await takeStepSeat({ session, pmOrg, issueNumber: issue.number, steps, step, onceSteps: opts.onceSteps });
+      if (!saved) {
+        // The list is behind (somebody took the seat meanwhile): read again, then said, as the reading clears it.
+        await reload();
+        setError(t("mt.cannotTakeStep"));
+        return null;
+      }
+      const updated = saved.issue;
       const board =
         projects.find((p) => p.projectId === offer.projectId)?.board ??
         projects.find((p) => p.issues.some((i) => i.number === issue.number))
@@ -603,28 +589,34 @@ export function MyTasksView({
     }
   }
 
-  async function approveStepClaim(offer: StepClaimOffer) {
+  async function approveStepClaim(offer: StepClaimOffer, onceSteps: string[] = []) {
     const { issue, step } = offer;
-    const current = parseTaskProgressMarker(issue.body);
-    const issueAssignee =
-      issue.assignee?.login || issue.assignees?.[0]?.login || undefined;
-    if (!canApproveStep(session.username, current, step, issueAssignee)) {
-      setError(t("mt.cannotApproveStep"));
-      return;
-    }
-    const next = approveStep(current, step, session.username, issueAssignee);
     setActing(issue.number);
     setError("");
     try {
-      const linked = parsePortionPrMarker(issue.body);
-      if (linked && stepNeedsOpenPortionPr(step)) {
-        await submitPortionPrApproval(session, linked, {
-          stepName: step.name,
-          issueNumber: issue.number,
-        });
+      // On the subtarea read again: the list's copy may be older than a mark or a count saved meanwhile (#158).
+      const saved = await approveStepSeat({
+        session,
+        pmOrg,
+        issueNumber: issue.number,
+        step,
+        onceSteps,
+        beforeWrite: async (fresh) => {
+          const linked = parsePortionPrMarker(fresh.body);
+          if (linked && stepNeedsOpenPortionPr(step)) {
+            await submitPortionPrApproval(session, linked, {
+              stepName: step.name,
+              issueNumber: issue.number,
+            });
+          }
+        },
+      });
+      if (!saved) {
+        await reload();
+        setError(t("mt.cannotApproveStep"));
+        return;
       }
-      await setIssueTaskProgress(session, pmOrg, issue, next);
-      const completed = next.doneStepIds.includes(step.id);
+      const completed = saved.progress.doneStepIds.includes(step.id);
       // The last step of a subtarea that works on the shared draft, closed from the list by whoever gave the
       // approval that was missing: that is its delivery, as when a tool closes it (see `deliverSharedSubtask`). The
       // card went on to «Falta que @quien la entregue», and nobody told them.
@@ -643,22 +635,19 @@ export function MyTasksView({
   }
 
   /** A free step (nobody has to take or approve it): the person doing it says it is done, or takes that back. */
-  async function toggleFreeStep(issue: DcsIssue, board: AssignmentsDoc, step: TaskStep) {
+  async function toggleFreeStep(issue: DcsIssue, board: AssignmentsDoc, step: TaskStep, onceSteps: string[] = []) {
     const steps = board.teams.find((task) => task.id === issueTaskId(issue))?.steps ?? [];
-    const current = parseTaskProgressMarker(issue.body);
-    const wasDone = current.doneStepIds.includes(step.id);
-    let next = toggleStepDone(current, step.id);
-    // Seat the person on the step, so later steps can exclude whoever did this one.
-    if (!wasDone) {
-      const runtime = getStepRuntime(next, step.id);
-      if (!runtime.assignees.length) next = withStepRuntime(next, step.id, { ...runtime, assignees: [session.username] });
-    }
+    // What the card showed is what the person means to change: done if it was not, not done if it was.
+    const wasDone = parseTaskProgressMarker(issue.body).doneStepIds.includes(step.id);
     setActing(issue.number);
     setError("");
     try {
-      const updated = await setIssueTaskProgress(session, pmOrg, issue, next);
-      if (!wasDone && stepCompletesDraftForReview(steps, step.id)) await tryEnsurePortionPr(updated, board);
-      announce(t(wasDone ? "mt.stepUnmarked" : "mt.stepMarked").replace("{n}", subtaskName(issue, language)));
+      const saved = (await setFreeStepDone({ session, pmOrg, issueNumber: issue.number, step, done: !wasDone, onceSteps }))!;
+      // Already so (said from another device): nothing was changed here, and nothing is asked again.
+      if (saved.changed) {
+        if (!wasDone && stepCompletesDraftForReview(steps, step.id)) await tryEnsurePortionPr(saved.issue, board);
+        announce(t(wasDone ? "mt.stepUnmarked" : "mt.stepMarked").replace("{n}", subtaskName(issue, language)));
+      }
       await reload();
     } catch (err) {
       setError(explainError(err));
@@ -707,6 +696,7 @@ export function MyTasksView({
     issue: DcsIssue,
     board: AssignmentsDoc,
     step: TaskStep,
+    onceSteps: string[] = [],
   ) {
     const taskId = issueTaskId(issue);
     const task = taskId ? board.teams.find((t) => t.id === taskId) : undefined;
@@ -727,7 +717,7 @@ export function MyTasksView({
         maxSeats: 2,
         action: "claim",
       },
-      { thenOpens: opens },
+      { thenOpens: opens, onceSteps },
     );
     if (updated && opens) await resolve(updated, board, { step });
   }
@@ -736,6 +726,7 @@ export function MyTasksView({
     issue: DcsIssue,
     board: AssignmentsDoc,
     step: TaskStep,
+    onceSteps: string[] = [],
   ) {
     const taskId = issueTaskId(issue);
     const task = taskId ? board.teams.find((t) => t.id === taskId) : undefined;
@@ -752,7 +743,7 @@ export function MyTasksView({
       minSeats: 2,
       maxSeats: 2,
       action: "approve",
-    });
+    }, onceSteps);
   }
 
   /** Hands a subtarea in; whether it was. */
@@ -960,7 +951,8 @@ export function MyTasksView({
       const board = card.bucket?.board;
       const a = card.action;
       // Steps done once per chapter that count here are saved with the first thing the person does on the card.
-      if (card.onceApplied) void setIssueTaskProgress(session, pmOrg, card.issue, parseTaskProgressMarker(card.issue.body)).catch(() => undefined);
+      // Saved on the subtarea read again, and before whatever the card's button writes next (see `updateTaskProgress`).
+      if (card.onceSteps.length) void saveOnceSteps({ session, pmOrg, issueNumber: card.issue.number, onceSteps: card.onceSteps }).catch(() => undefined);
       // A decision of the team about the text is read where its change can be compared; any other in its conversation.
       if (a.kind === "vote") return isDecisionIssue(card.issue) && onOpenProposals ? onOpenProposals(card.issue.number) : onOpenThread(card.issue.number);
       if (a.kind === "proposals") {
@@ -972,8 +964,8 @@ export function MyTasksView({
       if (a.kind === "continue") return void resolve(card.issue, board, { step: a.step });
       if (a.kind === "none" && a.why === "othersAnswer") return void resolve(card.issue, board, { step: a.step });
       if (a.kind === "none" && a.why === "assigneeDelivers" && a.step) return void resolve(card.issue, board, { step: a.step });
-      if (a.kind === "claimStep") return void claimStepOnIssue(card.issue, board, a.step);
-      if (a.kind === "approveStep") return void approveStepOnIssue(card.issue, board, a.step);
+      if (a.kind === "claimStep") return void claimStepOnIssue(card.issue, board, a.step, card.onceSteps);
+      if (a.kind === "approveStep") return void approveStepOnIssue(card.issue, board, a.step, card.onceSteps);
       if (a.kind === "deliver") return handlers.onDeliver(card);
     };
     /**
@@ -1030,10 +1022,10 @@ export function MyTasksView({
         if (!card.bucket || (a.kind !== "begin" && a.kind !== "continue")) return;
         void resolve(card.issue, card.bucket.board, { step: a.step, newTab: true });
       },
-      onClaimStep: (card, step) => card.bucket && void claimStepOnIssue(card.issue, card.bucket.board, step),
-      onApproveStep: (card, step) => card.bucket && void approveStepOnIssue(card.issue, card.bucket.board, step),
+      onClaimStep: (card, step) => card.bucket && void claimStepOnIssue(card.issue, card.bucket.board, step, card.onceSteps),
+      onApproveStep: (card, step) => card.bucket && void approveStepOnIssue(card.issue, card.bucket.board, step, card.onceSteps),
       onOpenStep: (card, step) => card.bucket && void resolve(card.issue, card.bucket.board, { step }),
-      onToggleStep: (card, step) => card.bucket && void toggleFreeStep(card.issue, card.bucket.board, step),
+      onToggleStep: (card, step) => card.bucket && void toggleFreeStep(card.issue, card.bucket.board, step, card.onceSteps),
       onCorrect: (card) => {
         const board = card.bucket?.board;
         const steps = card.task?.steps ?? [];

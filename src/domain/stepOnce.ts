@@ -1,6 +1,6 @@
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import { chapterFromIssue } from "./solverLaunch";
-import { getStepRuntime, isStepDone, markStepDone, parseTaskProgressMarker, upsertTaskProgressInBody, withStepRuntime } from "./taskProgress";
+import { getStepRuntime, isStepDone, markStepDone, parseTaskProgressMarker, upsertTaskProgressInBody, withStepRuntime, type TaskProgressMarker } from "./taskProgress";
 import type { ProjectTask, TaskStep } from "./types";
 
 /**
@@ -26,20 +26,33 @@ export function didOnceElsewhere(login: string, step: TaskStep, issue: DcsIssue,
 }
 
 /**
- * The subtarea as `login` should see it: the once-per-chapter steps they already did elsewhere count as done here
- * (and they are seated on them, so later steps can exclude whoever did them). `changed` says whether anything was
- * added, so the caller can save it when the person starts working.
+ * The once-per-chapter steps `stepIds` counted as done by `login` in a subtarea's progress, and `login` seated on
+ * them when nobody is (so later steps can exclude whoever did them). One already done is left as it is. Used on the
+ * board's copy, and again on the subtarea read just before saving it.
  */
-export function withOnceSteps(login: string, issue: DcsIssue, steps: TaskStep[], issues: DcsIssue[], taskOf: TaskOf): { issue: DcsIssue; changed: boolean } {
-  let progress = parseTaskProgressMarker(issue.body ?? "");
-  let changed = false;
+export function withOnceStepsDone(progress: TaskProgressMarker, stepIds: string[], login: string): TaskProgressMarker {
+  let next = progress;
+  for (const stepId of stepIds) {
+    if (isStepDone(next, stepId)) continue;
+    const runtime = getStepRuntime(next, stepId);
+    next = markStepDone(withStepRuntime(next, stepId, { ...runtime, assignees: runtime.assignees.length ? runtime.assignees : [login] }), stepId);
+  }
+  return next;
+}
+
+/**
+ * The subtarea as `login` should see it: the once-per-chapter steps they already did elsewhere count as done here
+ * (and they are seated on them). `stepIds` are the steps that were added, so the caller can save them when the
+ * person starts working.
+ */
+export function withOnceSteps(login: string, issue: DcsIssue, steps: TaskStep[], issues: DcsIssue[], taskOf: TaskOf): { issue: DcsIssue; stepIds: string[] } {
+  const progress = parseTaskProgressMarker(issue.body ?? "");
+  const stepIds: string[] = [];
   for (const step of steps) {
     if (isStepDone(progress, step.id)) continue;
     // Only leading steps: one that waits for an earlier step is not skipped ahead of it.
     if (!didOnceElsewhere(login, step, issue, issues, taskOf)) break;
-    const runtime = getStepRuntime(progress, step.id);
-    progress = markStepDone(withStepRuntime(progress, step.id, { ...runtime, assignees: runtime.assignees.length ? runtime.assignees : [login] }), step.id);
-    changed = true;
+    stepIds.push(step.id);
   }
-  return changed ? { issue: { ...issue, body: upsertTaskProgressInBody(issue.body, progress) }, changed } : { issue, changed };
+  return stepIds.length ? { issue: { ...issue, body: upsertTaskProgressInBody(issue.body, withOnceStepsDone(progress, stepIds, login)) }, stepIds } : { issue, stepIds };
 }

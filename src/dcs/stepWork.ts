@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react";
 import type { SolverLaunchContext } from "../domain/solverLaunch";
-import { getStepRuntime, parseTaskProgressMarker, withStepApproval, withStepWork } from "../domain/taskProgress";
+import { getStepRuntime, withStepApproval, withStepWork } from "../domain/taskProgress";
 import type { GtSession } from "./auth";
-import { issueAssigneeLogins, setIssueTaskProgress } from "./issues";
-import { getPmIssue } from "./portionPr";
+import { issueAssigneeLogins } from "./issues";
+import { updateTaskProgress } from "./taskProgressUpdate";
 
 /**
  * How far an open step is, told to its subtarea by the tool it is done in. A step was either done or not: a draft
@@ -25,16 +25,19 @@ const told = new Map<string, string>();
  */
 export async function reportStepWork(params: { session: GtSession; pmOrg: string; issueNumber: number; stepId: string; done: number; total: number; mine?: boolean }): Promise<boolean> {
   const { session, pmOrg, issueNumber, stepId, done, total } = params;
-  const issue = await getPmIssue(session, pmOrg, issueNumber);
-  const progress = parseTaskProgressMarker(issue.body);
   const me = session.username.trim().toLowerCase();
-  if (![...issueAssigneeLogins(issue), ...getStepRuntime(progress, stepId).assignees].some((login) => login.toLowerCase() === me)) return false;
-  const told = withStepWork(progress, stepId, { done, total });
-  // In a round everybody answers: whether this person has answered everything, said with the count in one write.
-  const next = params.mine === undefined ? told : withStepApproval(told, stepId, session.username, params.mine);
-  if (next === progress) return false;
-  await setIssueTaskProgress(session, pmOrg, issue, next);
-  return true;
+  const saved = await updateTaskProgress({
+    session,
+    pmOrg,
+    issueNumber,
+    change: (progress, issue) => {
+      if (![...issueAssigneeLogins(issue), ...getStepRuntime(progress, stepId).assignees].some((login) => login.toLowerCase() === me)) return progress;
+      const told = withStepWork(progress, stepId, { done, total });
+      // In a round everybody answers: whether this person has answered everything, said with the count in one write.
+      return params.mine === undefined ? told : withStepApproval(told, stepId, session.username, params.mine);
+    },
+  });
+  return Boolean(saved?.wrote);
 }
 
 type Launch = Pick<SolverLaunchContext, "pmOrg" | "issueNumber" | "stepId" | "lab">;
