@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import type { DcsIssue } from "@ip-lms/dcs-client";
-import { commentedBy, commentIssueNumber, mergeWork, myWork, periodBounds, workEntry, workIn, workTotals } from "../src/domain/myWork";
+import { commentedBy, commentIssueNumber, mergeWork, monthDays, monthOfDays, myWork, periodBounds, stepMonth, workEntry, workIn, workTotals } from "../src/domain/myWork";
 import { opensTheTask } from "../src/domain/myTasksBoard";
 import { formatChatEvent } from "../src/domain/chatEvent";
 import { forgetOpenedFrom, markThen, noteOpenedFrom, returnFromTool, takeReturnTo } from "../src/domain/returnTo";
@@ -150,6 +150,34 @@ test("filtered by dates: this week from Monday, this month from the 1st, or from
   assert.deepEqual(days({ kind: "days", from: "2026-11-30" }), [1, 30], "only from");
   assert.deepEqual(days({ kind: "days", to: "2026-10-31" }), [15], "only to");
   assert.equal(periodBounds({ kind: "days" }, now).from, -Infinity, "no dates yet: everything");
+});
+
+test("a whole month in one tap: its first and last day, February and leap years included", () => {
+  assert.deepEqual(monthDays({ year: 2026, month: 10 }), { from: "2026-11-01", to: "2026-11-30" });
+  assert.deepEqual(monthDays({ year: 2026, month: 11 }), { from: "2026-12-01", to: "2026-12-31" });
+  assert.deepEqual(monthDays({ year: 2028, month: 1 }), { from: "2028-02-01", to: "2028-02-29" });
+  assert.deepEqual(monthDays({ year: 2027, month: 1 }), { from: "2027-02-01", to: "2027-02-28" });
+  const now = new Date(2026, 11, 1, 15, 0);
+  const on = (m: number, d: number) => workEntry(issue({ project: "NEH", owner: "carla", closedAt: new Date(2026, m, d, 10).toISOString() }), "carla")!;
+  const picked = workIn([on(9, 31), on(10, 1), on(10, 30), on(11, 1)], { kind: "days", ...monthDays({ year: 2026, month: 10 }) }, now);
+  assert.deepEqual(picked.map((e) => new Date(e.at).getDate()), [1, 30], "November only, both ends whole");
+});
+
+test("the month stays marked while the dates are that month, and not once one is changed by hand", () => {
+  assert.deepEqual(monthOfDays({ kind: "days", ...monthDays({ year: 2026, month: 1 }) }), { year: 2026, month: 1 });
+  assert.equal(monthOfDays({ kind: "days", from: "2026-11-01", to: "2026-11-29" }), undefined);
+  assert.equal(monthOfDays({ kind: "days", from: "2026-11-02", to: "2026-11-30" }), undefined);
+  assert.equal(monthOfDays({ kind: "days", from: "2026-11-01" }), undefined);
+  assert.equal(monthOfDays({ kind: "month" }), undefined);
+});
+
+test("the arrows go a month back or on, across the year, and never past this month", () => {
+  const now = new Date(2026, 11, 2);
+  assert.deepEqual(stepMonth({ year: 2026, month: 0 }, -1, now), { year: 2025, month: 11 });
+  assert.deepEqual(stepMonth({ year: 2025, month: 11 }, 1, now), { year: 2026, month: 0 });
+  assert.deepEqual(stepMonth({ year: 2026, month: 10 }, 1, now), { year: 2026, month: 11 });
+  assert.deepEqual(stepMonth({ year: 2026, month: 11 }, 1, now), { year: 2026, month: 11 }, "no work in the future");
+  assert.deepEqual(stepMonth({ year: 2026, month: 11 }, -1, now), { year: 2026, month: 10 }, "offered first: the month before this");
 });
 
 test("the card says what set its date: a later comment over an earlier step, and the step when it came last", () => {

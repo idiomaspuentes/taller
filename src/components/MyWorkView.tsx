@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import type { GtSession } from "../dcs/auth";
 import { keptWork, refreshMyWork } from "../dcs/myWork";
 import { bookLabel } from "../domain/books";
-import { myWork, workIn, workTotals, type KeptWork, type WorkEntry, type WorkRow, type WorkTotals, type WorkList, type WorkPeriod } from "../domain/myWork";
+import { monthDays, monthOfDays, myWork, stepMonth, workIn, workTotals, type KeptWork, type WorkMonth, type WorkEntry, type WorkRow, type WorkTotals, type WorkList, type WorkPeriod } from "../domain/myWork";
 import { subtaskName } from "../domain/noticeText";
 import type { ReadCursorDoc } from "../domain/readCursor";
 import { useWorkCards } from "./useWorkCards";
@@ -64,6 +64,12 @@ const TOTAL_COLUMNS = [
 const NARROW_ROWS = [...TOTAL_COLUMNS.slice(1), TOTAL_COLUMNS[0]] as const;
 const NARROW = "(max-width: 639px)";
 
+/** The month before this one: what «Elegir fechas» offers first, as this one is «Este mes». */
+function lastMonth(): WorkMonth {
+  const now = new Date();
+  return stepMonth({ year: now.getFullYear(), month: now.getMonth() }, -1, now);
+}
+
 function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(NARROW).matches);
   useEffect(() => {
@@ -106,6 +112,8 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
   const [state, setState] = useState<"reading" | "ready" | "failed">("reading");
   const [attempt, setAttempt] = useState(0);
   const [period, setPeriod] = useState<WorkPeriod>({ kind: "all" });
+  // The month offered on «Elegir fechas»: the one before this (this one is «Este mes»), until the person moves it.
+  const [shownMonth, setShownMonth] = useState<WorkMonth>(lastMonth);
   const [open, setOpen] = useState<Set<WorkList>>(() => new Set());
   const [whole, setWhole] = useState<Set<WorkList>>(() => new Set());
 
@@ -369,6 +377,20 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
       return next;
     });
 
+  // A whole month in one tap: the dates picked cover it, and it stays marked while they do (changed by hand, it is not).
+  // Dates changed by hand: the row is on the month they start in, so its arrows go on from there.
+  const chosenMonth = monthOfDays(period);
+  const fromMonth = period.kind === "days" ? /^(\d{4})-(\d{2})-\d{2}$/.exec(period.from ?? "") : null;
+  const monthAt = chosenMonth ?? (fromMonth ? { year: Number(fromMonth[1]), month: Number(fromMonth[2]) - 1 } : shownMonth);
+  const today = new Date();
+  // This month or, with a date written by hand, a later one: «›» stops, never stepping back.
+  const atThisMonth = monthAt.year * 12 + monthAt.month >= today.getFullYear() * 12 + today.getMonth();
+  const pickMonth = (month: WorkMonth) => {
+    setShownMonth(month);
+    setPeriod({ kind: "days", ...monthDays(month) });
+  };
+  const monthName = ({ year, month }: WorkMonth) => new Date(year, month, 1).toLocaleDateString(language, { month: "long", year: "numeric" });
+
   return (
     <div className="task-home my-work">
       <h1 className="hub-title">{t("mw.title")}</h1>
@@ -382,7 +404,11 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
                 type="button"
                 className="my-work__period-option"
                 aria-pressed={period.kind === p.kind}
-                onClick={() => setPeriod(p.kind === "days" ? { kind: "days", ...(period.kind === "days" ? period : {}) } : ({ kind: p.kind } as WorkPeriod))}
+                onClick={() => {
+                  // Opened again, it offers the month before this once more, as the first time.
+                  if (p.kind === "days" && period.kind !== "days") setShownMonth(lastMonth());
+                  setPeriod(p.kind === "days" ? { kind: "days", ...(period.kind === "days" ? period : {}) } : ({ kind: p.kind } as WorkPeriod));
+                }}
               >
                 {t(p.label)}
               </button>
@@ -390,6 +416,24 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
           </div>
           {period.kind === "days" ? (
             <div className="my-work__days">
+              <div className="my-work__month" role="group" aria-label={t("mw.monthLabel")}>
+                <button type="button" className="my-work__month-step" aria-label={t("mw.monthBefore")} onClick={() => pickMonth(stepMonth(monthAt, -1, new Date()))}>
+                  ‹
+                </button>
+                <button type="button" className="my-work__month-name" aria-pressed={!!chosenMonth} onClick={() => pickMonth(monthAt)}>
+                  <span aria-live="polite">{monthName(monthAt)}</span>
+                </button>
+                {/* Not `disabled`: reaching this month with it would drop the focus of whoever pressed it. */}
+                <button
+                  type="button"
+                  className="my-work__month-step"
+                  aria-label={t("mw.monthAfter")}
+                  aria-disabled={atThisMonth}
+                  onClick={() => !atThisMonth && pickMonth(stepMonth(monthAt, 1, new Date()))}
+                >
+                  ›
+                </button>
+              </div>
               <label className="my-work__day">
                 <span>{t("mw.from")}</span>
                 <input type="date" value={period.from ?? ""} max={period.to || undefined} onChange={(e) => setPeriod({ ...period, from: e.target.value || undefined })} />
