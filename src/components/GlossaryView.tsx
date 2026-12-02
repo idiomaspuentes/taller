@@ -30,6 +30,7 @@ import { useT, type MessageKey } from "../i18n/messages";
 import { explainError } from "../dcs/userError";
 import { glossaryEntrySaved } from "../useGlossary";
 import { LoadingState } from "./LoadingState";
+import { useDoor43Names } from "../useDoor43Names";
 
 type Props = {
   session: GtSession;
@@ -77,6 +78,7 @@ export function GlossaryView({ session, owner, lang, pmOrg, canManage, passage, 
   const [draft, setDraft] = useState<{ entry: GlossaryEntry; before?: GlossaryEntry } | null>(null);
   const [changes, setChanges] = useState<GlossaryChange[]>([]);
   const [history, setHistory] = useState<GlossaryEvent[]>([]);
+  const nameOf = useDoor43Names([...history.map((event) => event.by), ...changes.map((change) => change.by)]);
   /** What was already seen when the screen opened: newer changes are marked as new until the list is opened. */
   const [seen, setSeen] = useState("");
   /** The generated index of the published books (literal text): how each word was translated in all of them. */
@@ -306,7 +308,7 @@ export function GlossaryView({ session, owner, lang, pmOrg, canManage, passage, 
                       {event.text}
                     </p>
                     <p className="af-hint">
-                      {event.by ? `@${event.by} · ` : ""}
+                      {event.by ? `${nameOf(event.by)} · ` : ""}
                       {event.at ? new Date(event.at).toLocaleDateString(language, { day: "numeric", month: "long" }) : ""}
                     </p>
                   </li>
@@ -322,7 +324,7 @@ export function GlossaryView({ session, owner, lang, pmOrg, canManage, passage, 
                 <li key={change.number} className="af-card">
                   <p className="gl-entry__head">
                     <b>{change.before.rendering} → {change.after.rendering}</b>
-                    <span className="af-lbl">{t("gl.changeBy").replace("{who}", change.by)}</span>
+                    <span className="af-lbl">{t("gl.changeBy").replace("{who}", nameOf(change.by))}</span>
                   </p>
                   <p className="af-hint">{change.after.lemma}{change.after.english.length ? ` · ${change.after.english.join(", ")}` : ""}</p>
                   {change.after.note && change.after.note !== change.before.note ? <p className="af-note">{change.after.note}</p> : null}

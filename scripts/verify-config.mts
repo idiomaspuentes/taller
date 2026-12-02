@@ -457,6 +457,17 @@ await test("el pase al borrador principal se traduce (acción y confirmación)",
   }
 });
 
+await test("la interfaz nombra a cada persona sin «@»; solo lo que avisa en Door43 la lleva", () => {
+  // Written as a comment on Door43, where the mention is what sends the notice.
+  const notices = ["td.pingText", "ag.askBody"];
+  for (const file of ["es.json", "pt.json"]) {
+    const messages = JSON.parse(readFileSync(new URL(`../src/i18n/locales/${file}`, import.meta.url), "utf8")) as Record<string, string>;
+    // A screen puts the name it resolved (`useDoor43Names`), which brings its own «@» while only the login is known.
+    const mentioning = Object.keys(messages).filter((key) => /@\{[a-zA-Z]+\}/.test(messages[key]!));
+    assert.deepEqual(mentioning.sort(), [...notices].sort(), `${file}: frases con «@{…}»`);
+  }
+});
+
 await test("los avisos de revisión y de publicar versión se traducen", () => {
   const cases: [string, string][] = [
     ["Crear la revisión", "Criar a revisão"],

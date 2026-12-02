@@ -5,6 +5,7 @@ import { useT } from "../i18n/messages";
 import { TextChangeView, saveLayout, savedLayout } from "./TextChangeView";
 import { ProposalCheck, type ProposalCheckGroup } from "./ProposalCheck";
 import { AdjustmentList } from "./AdjustmentList";
+import { useDoor43Names } from "../useDoor43Names";
 
 /** One proposal for a help as an option: its versions, oldest first, the last one what is chosen. */
 export type HelpOption = {
@@ -109,7 +110,14 @@ export function NoteOptions({
   // A version with no question to check it with (a change of a text) is chosen with a touch.
   const checkable = (head: ProposalView | undefined) => Boolean(checks && head && checkGroupsOf!(head).length);
   const [inCheck, setInCheck] = useState<string | null>(null);
-  const who = (by: string) => (same(by, me) ? t("ck.talkYou") : `@${by}`);
+  const views = options.flatMap((option) => [...option.versions, ...(option.adjustments ?? [])]);
+  const door43 = useDoor43Names([
+    ...views.flatMap((view) => [view.by, view.proposal.adjustedBy, ...(view.noBy ?? [])]),
+    ...Object.keys(choices),
+    ...messages.map((message) => message.by),
+    decidedBy,
+  ]);
+  const who = (by: string) => (same(by, me) ? t("ck.talkYou") : door43(by));
   const chosers = (option: string) =>
     Object.entries(choices)
       .filter(([, one]) => one === option)
@@ -124,7 +132,7 @@ export function NoteOptions({
     // Whose adjustments it took: «de María, ajustado por Ana».
     const adjusted = [...new Set(versions.map((view) => view.proposal.adjustedBy).filter((by): by is string => Boolean(by)))].map((by) => who(by)).join(", ");
     if (first && same(first.by, me)) return adjusted ? t("ck.optMineAdjusted").replace("{names}", adjusted) : t("ck.optMine");
-    return adjusted ? t("ck.optByAdjusted").replace("{who}", `@${first?.by ?? ""}`).replace("{names}", adjusted) : t("ck.optBy").replace("{who}", `@${first?.by ?? ""}`);
+    return adjusted ? t("ck.optByAdjusted").replace("{who}", first ? door43(first.by) : "").replace("{names}", adjusted) : t("ck.optBy").replace("{who}", first ? door43(first.by) : "");
   };
   const voices = Object.keys(choices).length;
   // Whoever said «no» to a proposal has spoken: it is the others' turn to answer them.
@@ -225,7 +233,7 @@ export function NoteOptions({
               </button>
               {head && inCheck === option.id && checkGroupsOf && onMark ? (
                 <ProposalCheck
-                  lead={same(option.versions[0]!.by, me) ? t("ck.checkOfMine") : t("ck.checkOf").replace("{who}", `@${option.versions[0]!.by}`)}
+                  lead={same(option.versions[0]!.by, me) ? t("ck.checkOfMine") : t("ck.checkOf").replace("{who}", door43(option.versions[0]!.by))}
                   groups={checkGroupsOf(head)}
                   mine={head.marks?.[me.trim().toLowerCase()] ?? {}}
                   change={changeOf(head, option.id)}

@@ -42,6 +42,7 @@ import { StepAsk } from "./StepAsk";
 import { ToolHeader } from "./ToolHeader";
 import { toolHeading } from "./toolHeading";
 import { LoadingState } from "./LoadingState";
+import { useDoor43Names } from "../useDoor43Names";
 
 type Props = {
   ctxEncoded: string;
@@ -253,6 +254,11 @@ export function ProposalsView({ ctxEncoded, onClose, announce }: Props) {
     () => (data?.steps ?? []).flatMap((step) => (answers[step.key] ?? []).filter((row) => row.value === "no" && (row.outcome === "fixed" || row.outcome === "created") && row.note)),
     [answers, data],
   );
+  const personName = useDoor43Names([
+    ...listed.flatMap((view) => [view.by, ...view.inFavour, ...view.against]),
+    ...byHand.map((row) => row.by),
+    ...(standing ? [...standing.seated, ...standing.missing, ...standing.agreed] : []),
+  ]);
   /** What still waits for votes: the step can be closed once nothing does. */
   const undecided = listed.filter((view) => view.state === "open");
 
@@ -478,7 +484,7 @@ export function ProposalsView({ ctxEncoded, onClose, announce }: Props) {
     if (undecided.length) return t(undecided.length === 1 ? "ag.pendingOne" : "ag.pending").replace("{n}", String(undecided.length));
     if (!standing) return t("ag.allSettled");
     if (!standing.open) return t("ag.locked");
-    const names = (list: string[]) => list.map((who) => `@${who}`).join(", ");
+    const names = (list: string[]) => list.map(personName).join(", ");
     // Nobody seated is missing, and the step takes more people than have sat down: how many more.
     const more = Math.max(1, standing.needed - standing.agreed.length);
     if (approved) return `${t("ag.youAgreed")} ${standing.missing.length ? t("ag.missingWho").replace("{who}", names(standing.missing)) : more > 1 ? t("ag.missingOthers").replace("{n}", String(more)) : t("ag.missingOther")}`;
@@ -598,7 +604,7 @@ export function ProposalsView({ ctxEncoded, onClose, announce }: Props) {
 
   /** What a version is called: whose it is, and what kind of change. */
   const titleOf = (view: Listed): string => {
-    const who = isMe(view.by) ? "" : view.by;
+    const who = isMe(view.by) ? "" : personName(view.by);
     if (view.proposal.split) return who ? t("ag.optSplit").replace("{who}", who) : t("ag.optSplitMine");
     if (view.proposal.add) return who ? t("ag.optNew").replace("{who}", who) : t("ag.optNewMine");
     if (!view.proposal.after) return who ? t("ag.optComment").replace("{who}", who) : t("ag.optCommentMine");
@@ -606,7 +612,7 @@ export function ProposalsView({ ctxEncoded, onClose, announce }: Props) {
   };
   /** Who is for a version, and how many more it takes: «Apoyan: @ana · falta 1 persona». */
   const backingOf = (view: Listed): string => {
-    const names = view.inFavour.map((who) => (who.includes(" ") ? who : `@${who}`)).join(", ");
+    const names = view.inFavour.map(personName).join(", ");
     const missing = Math.max(0, needed - view.inFavour.length);
     const more = view.state === "agreed" || !missing ? t("ag.ready") : t(missing === 1 ? "ag.missingOne" : "ag.missingMany").replace("{n}", String(missing));
     return `${t("ag.backing").replace("{who}", names || "—")} · ${more}`;
@@ -678,7 +684,7 @@ export function ProposalsView({ ctxEncoded, onClose, announce }: Props) {
           </button>
         ) : null}
         {failedOf(view) ? <p className="ag-opt__why">{failedOf(view)}</p> : null}
-        {live && view.against.length ? <p className="ag-against">{t("ag.notBacking").replace("{who}", view.against.map((who) => (who.includes(" ") ? who : `@${who}`)).join(", "))}</p> : null}
+        {live && view.against.length ? <p className="ag-against">{t("ag.notBacking").replace("{who}", view.against.map(personName).join(", "))}</p> : null}
         {stale ? (
           <div className="ag-stale" role="status">
             <p>
@@ -802,7 +808,7 @@ export function ProposalsView({ ctxEncoded, onClose, announce }: Props) {
               <li className="ag-opt ag-opt--keep" data-picked={stand === "keep" || undefined}>
                 <div className="ag-opt__head">
                   <b>{t(article ? "ag.optKeepArticle" : "ag.optKeep")}</b>
-                  {keepers.length ? <span className="ag-opt__who">{t("ag.keepers").replace("{who}", keepers.map((who) => (who.includes(" ") ? who : `@${who}`)).join(", "))}</span> : null}
+                  {keepers.length ? <span className="ag-opt__who">{t("ag.keepers").replace("{who}", keepers.map(personName).join(", "))}</span> : null}
                 </div>
                 {voteFor(group, "keep", false, t(article ? "ag.voteKeepArticle" : "ag.voteKeep"))}
               </li>
@@ -948,7 +954,7 @@ export function ProposalsView({ ctxEncoded, onClose, announce }: Props) {
             <ul className="ag-list">
               {byHand.map((row) => (
                 <li key={`${row.itemId}-${row.questionId}-${row.at}`} className="ag-card" data-state="applied">
-                  <p className="ag-card__head">{t("ag.legacy").replace("{who}", row.by)}</p>
+                  <p className="ag-card__head">{t("ag.legacy").replace("{who}", personName(row.by))}</p>
                   <p className="ag-comment">{row.note}</p>
                 </li>
               ))}

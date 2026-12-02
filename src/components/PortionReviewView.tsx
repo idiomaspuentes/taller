@@ -1098,7 +1098,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       {where ? <p className="rv-comment__where">{where}</p> : null}
       {/* Who and when first, and what state it is in, said with a word: the text under it reads as what they said. */}
       <p className="rv-comment__meta">
-        <span className="rv-comment__who">{row.by ? `@${row.by}` : ""}</span>
+        <span className="rv-comment__who">{row.by ? nameOf(row.by) : ""}</span>
         <span className="rv-comment__when">{[when(row.at), row.edited ? t("rv.edited") : ""].filter(Boolean).join(" · ")}</span>
         {row.resolved ? (
           <span className="rv-comment__done">
@@ -1395,7 +1395,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const approvals = (runtime?.approvals ?? []).map((login) => login.toLowerCase());
   const authorPending = Boolean(step?.includeAuthorInApproval && author && !approvals.includes(author.toLowerCase()));
   const reviewersDone = (runtime?.assignees ?? []).filter((login) => approvals.includes(login.toLowerCase()));
-  const nameOf = useDoor43Names([draftOwner, author, ...reviewersDone, ...othersOpen.map((row) => row.by)]);
+  const nameOf = useDoor43Names([draftOwner, author, ...reviewersDone, ...comments.map((row) => row.by)]);
   const othersNamed = [...new Set(othersOpen.map((row) => row.by))].map(nameOf).join(", ");
   // Two people with something open «dejaron» it, not «dejó» (#70).
   const othersPeople = new Set(othersOpen.map((row) => row.by.toLowerCase())).size;
@@ -2209,7 +2209,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         onBack={() => whenSent(onClose, true)}
         meta={
           <>
-            {[stepName, ctx?.taskName ? localizeName(ctx.taskName, language) : "", draftOwner ? (mine ? t("pr.yourDraft") : t("pr.draftOf").replace("{who}", draftOwner)) : ""].filter(Boolean).join(" · ")}
+            {[stepName, ctx?.taskName ? localizeName(ctx.taskName, language) : "", draftOwner ? (mine ? t("pr.yourDraft") : t("pr.draftOf").replace("{who}", nameOf(draftOwner))) : ""].filter(Boolean).join(" · ")}
             {pull?.merged ? t("pr.merged") : ""}
           </>
         }
@@ -2495,7 +2495,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         open={changing}
         safe
         title={t("rv.changeReviewTitle")}
-        text={t(author && approvals.includes(author.toLowerCase()) ? "rv.changeReviewTextAuthor" : "rv.changeReviewText").replace("{who}", author ?? "")}
+        text={t(author && approvals.includes(author.toLowerCase()) ? "rv.changeReviewTextAuthor" : "rv.changeReviewText").replace("{who}", author ? nameOf(author) : "")}
         yes={t("rv.changeReviewYes")}
         onYes={() => {
           setChanging(false);
