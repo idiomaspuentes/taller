@@ -3,7 +3,7 @@ import { placedPreview } from "../commentPlaceText";
 import { ruleText } from "../domain/teamRules";
 import { answerTeamRule, refreshTeamRules, usePendingTeamRules, useTeamLabel } from "../useTeamRules";
 import { subtaskName } from "../domain/noticeText";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { waitBlocks, waitReason } from "../domain/waits";
 import { audienceOf, type AudienceHold } from "../domain/audience";
@@ -15,7 +15,7 @@ import { continueAsked, doneContinue, takeReturnTo } from "../domain/returnTo";
 import { continueTarget, latestOpened, type LastOpened } from "../domain/continueTask";
 import { PM_REPO_NAME } from "../domain/types";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { touchingCards, MyTasksBoard, type CardHandlers } from "./MyTasksBoard";
+import { holdingCards, replayHeldTap, touchingCards, MyTasksBoard, type CardHandlers, type HeldTap } from "./MyTasksBoard";
 import { StageWindow } from "./StageWindow";
 import { cardWords, deliveredNotice } from "./cardWords";
 import { cardOpensOutside } from "../domain/cardTool";
@@ -241,11 +241,8 @@ export function MyTasksView({
   const reading = useRef(0);
   /** The list on screen is the one kept in this device, still being read again: nothing is done from it. */
   const [stale, setStale] = useState(false);
-  /** Something was touched while the kept list was on screen: said, visibly, until the list read now is there. */
-  const [heldTap, setHeldTap] = useState(false);
-  useEffect(() => {
-    if (!stale) setHeldTap(false);
-  }, [stale]);
+  /** Something was touched while the kept list was on screen: done once the list read now is there. */
+  const [heldTap, setHeldTap] = useState<HeldTap | null>(null);
   const shownOnce = useRef(false);
   /** The last list read and when it was asked for: the next reading asks only for what changed since. */
   const lastRead = useRef<{ at: string; projects: MyTasksProjectBucket[] } | null>(null);
@@ -316,6 +313,8 @@ export function MyTasksView({
   useEffect(() => {
     shownOnce.current = false;
     lastRead.current = null;
+    // Issue numbers repeat from one space to another: a tap held in the last one is not done in this one.
+    setHeldTap(null);
   }, [session.username, session.host, pmOrg, lang, contentOrg, mode]);
 
   // Coming back to the app (from a tool, another app, the phone's home screen): show what changed.
@@ -843,6 +842,33 @@ export function MyTasksView({
   ]);
   const staleNow = useRef(stale);
   staleNow.current = stale;
+  /** What the cards do on the list read now, for a tap held while the kept list was on screen. Set where it is built. */
+  const handlersNow = useRef<CardHandlers | null>(null);
+  const busyNow = useRef(busy);
+  busyNow.current = busy;
+  // Done before the list read now is painted: painted first, its button would answer a second tap, then this one too.
+  useLayoutEffect(() => {
+    if (stale || !heldTap) return;
+    setHeldTap(null);
+    if (handlersNow.current) replayHeldTap(taskBoard, heldTap, handlersNow.current);
+  }, [stale]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The reading ended and the list on screen is still the kept one (it failed, with its error): the tap is not done
+  // from it, and its button is free again.
+  useEffect(() => {
+    if (!busy && stale) setHeldTap(null);
+  }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  /**
+   * Holds a tap on the kept list; the last one counts. Touched on a kept list whose reading failed, the tap reads it
+   * again. Made from a card drawn just before the list read now came, it is done at once on that list.
+   */
+  const holdTap = (tap: HeldTap) => {
+    if (!staleNow.current) {
+      if (handlersNow.current) replayHeldTap(boardNow.current, tap, handlersNow.current);
+      return;
+    }
+    setHeldTap(tap);
+    if (!busyNow.current) void reload();
+  };
   /** What the button of a card does, for `#/seguir` to open the task left unfinished. Set where it is built. */
   const pressNow = useRef<((card: BoardCard) => void) | null>(null);
 
@@ -1043,27 +1069,15 @@ export function MyTasksView({
         return board && review ? () => void correctDraft(card.issue, board, review) : undefined;
       },
     };
-    // While the list kept in this device is on screen nothing is done from it: it may be seconds old, and a subtarea
-    // that reads free may already be somebody's. Reading a conversation or a list of proposals does not wait.
-    const notYet = () => setHeldTap(true);
-    // Whatever the person does with a card says they saw it: its notices are not to tell it again. A tap the list
-    // below holds back does nothing, and says nothing either.
+    // Whatever the person does with a card says they saw it: its notices are not to tell it again. A tap held back
+    // below says so once it is done.
     const cardHandlers = onTaskTouched ? touchingCards(handlers, onTaskTouched) : handlers;
     pressNow.current = cardHandlers.onPrimary;
-    const shownHandlers: CardHandlers = stale
-      ? {
-          ...cardHandlers,
-          onPrimary: (card) => (card.action.kind === "vote" || card.action.kind === "proposals" ? cardHandlers.onPrimary(card) : notYet()),
-          onDeliver: notYet,
-          onRelease: notYet,
-          onOpenNewTab: notYet,
-          onClaimStep: notYet,
-          onApproveStep: notYet,
-          onOpenStep: notYet,
-          onToggleStep: notYet,
-          onCorrect: (card) => (handlers.onCorrect(card) ? notYet : undefined),
-        }
-      : cardHandlers;
+    handlersNow.current = cardHandlers;
+    // While the list kept in this device is on screen nothing is done from it: it may be seconds old, and a subtarea
+    // that reads free may already be somebody's. The tap waits, its card says «Un momento…», and it is done on the
+    // list read now if that card still offers the same (`replayHeldTap`).
+    const shownHandlers: CardHandlers = stale ? holdingCards(cardHandlers, holdTap) : cardHandlers;
     const count = shownCount(taskBoard);
     const name = session.username.charAt(0).toUpperCase() + session.username.slice(1);
     return (
@@ -1083,11 +1097,6 @@ export function MyTasksView({
         {staging ? (
           <Alert role="status">
             <AlertDescription>{t("mt.staging")}</AlertDescription>
-          </Alert>
-        ) : null}
-        {stale && heldTap ? (
-          <Alert role="status">
-            <AlertDescription>{t("mt.stillReading")}</AlertDescription>
           </Alert>
         ) : null}
         {seek === "none" ? (
@@ -1115,7 +1124,7 @@ export function MyTasksView({
               board={taskBoard}
               login={session.username}
               now={now}
-              acting={acting}
+              acting={acting ?? heldTap?.issue ?? null}
               handlers={shownHandlers}
               foldsKey={pmOrg ? boardFoldsKey({ host: session.host, username: session.username, pmOrg }) : undefined}
             />
