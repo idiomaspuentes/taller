@@ -24,7 +24,9 @@ const queues = new Map<string, Promise<unknown>>();
 /**
  * Changes the progress of a subtarea. The marker is written whole, so it is read again right before and only the
  * change is made on what it says now: a copy read earlier (a list loaded minutes ago) wrote back what it had, and a
- * mark, an approval or a count saved meanwhile from the phone was lost (#158). Every write of the progress goes here.
+ * mark, an approval or a count saved meanwhile from the phone was lost (#158). This narrows the window to the moment
+ * between this read and its write; Door43 has no way to refuse a write over a body changed since it was read. New
+ * writes of the progress go here (the review screen and «Corregir mi borrador» read again by themselves).
  * Returns `null` when `change` says it cannot be made.
  */
 export function updateTaskProgress(params: { session: GtSession; pmOrg: string; issueNumber: number; change: ProgressChange }): Promise<ProgressUpdate | null> {

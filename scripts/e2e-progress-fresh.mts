@@ -6,6 +6,7 @@
  * Run: npm run verify:progress-fresh-mock   (MOCK_HOST=http://localhost:8797 for a mock on another port)
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createIssue } from "@ip-lms/dcs-client";
 import { dcsConfig } from "../src/dcs/config";
 import { setIssueTaskProgress } from "../src/dcs/issues";
@@ -105,12 +106,32 @@ await step("decir que un paso libre se hizo, o que no, guarda lo escrito despué
 await step("guardar los pasos de una vez por capítulo (`onceSteps`) guarda lo escrito después de cargar la lista", async () => {
   const other = await newSubtarea("NEH 1 · Prueba de los pasos de una vez");
   await meanwhile(other, "1:4 tn-dddd", 4);
-  const saved = await saveOnceSteps({ session: bea, pmOrg: ORG, issueNumber: other, stepIds: ["leer"] });
+  const saved = await saveOnceSteps({ session: bea, pmOrg: ORG, issueNumber: other, onceSteps: ["leer"] });
   assert.ok(saved?.wrote);
   const now = await progressOf(other);
   assert.ok(isStepDone(now, "leer"));
   assert.deepEqual(getStepRuntime(now, "leer").assignees, ["bea"]);
   assert.ok(kept(now, ["1:4 tn-dddd"], 4), JSON.stringify(now.steps));
+});
+
+await step("desde el menú de una tarjeta, sin haberla abierto: el paso que espera la lectura de una vez se puede tomar, y la lectura se guarda", async () => {
+  // The card counts «leer» as done (read in another subtarea of the chapter); this one does not have it saved yet.
+  const other = await newSubtarea("NEH 1 · Prueba de tomar con lectura de una vez");
+  await updateTaskProgress({ session: bea, pmOrg: ORG, issueNumber: other, change: (progress) => ({ ...progress, doneStepIds: ["borrador"] }) });
+  await meanwhile(other, "1:5 tn-gggg", 5);
+  assert.equal(await takeStepSeat({ session: bea, pmOrg: ORG, issueNumber: other, steps, step: review }), null, "sin la lectura, el paso aún espera");
+  const saved = await takeStepSeat({ session: bea, pmOrg: ORG, issueNumber: other, steps, step: review, onceSteps: ["leer"] });
+  assert.ok(saved?.wrote);
+  const now = await progressOf(other);
+  assert.ok(isStepDone(now, "leer"));
+  assert.deepEqual(getStepRuntime(now, "revisar").assignees, ["bea"]);
+  assert.ok(kept(now, ["1:5 tn-gggg"], 5), JSON.stringify(now.steps));
+});
+
+await step("«Mis tareas» no escribe el progreso con la copia de la lista: solo con la subtarea leída otra vez", async () => {
+  const source = readFileSync(new URL("../src/components/MyTasksView.tsx", import.meta.url), "utf8");
+  const writes = [...source.matchAll(/setIssueTaskProgress\(\s*session,\s*pmOrg,\s*(\w+)/g)].map((match) => match[1]);
+  assert.ok(writes.every((name) => name === "fresh"), `escrituras con otra copia: ${writes.join(", ")}`);
 });
 
 await step("lo que ya no se puede no se escribe: un lugar que ocupó otra persona, una aprobación ya dada", async () => {
