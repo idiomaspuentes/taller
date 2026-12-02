@@ -484,6 +484,45 @@ test("una propuesta del TPL y otra de la nota en el mismo ítem no se juntan", (
   assert.equal(pick(views, "pr-n").adjusts, undefined);
 });
 
+const textChange = P("pr-t", "nuevo verso", { resource: "tps", rowId: undefined, field: undefined });
+const noteThenText = [wrote("ana", T("10:00"), P("pr-a", "b")), ...agreedBy("pr-a", "10:1"), wrote("ana", T("10:30"), textChange, "tps")];
+
+test("un cambio al texto propuesto desde la nota no compite con el de la nota: cada uno se acuerda por su lado", () => {
+  const waiting = proposalsOf(noteThenText, 3, () => true, single);
+  assert.deepEqual([pick(waiting, "pr-a").state, pick(waiting, "pr-t").state], ["agreed", "open"]);
+  const both = proposalsOf([...noteThenText, ...agreedBy("pr-t", "10:4")], 3, () => true, single);
+  assert.deepEqual([pick(both, "pr-a").state, pick(both, "pr-t").state], ["agreed", "agreed"]);
+  assert.deepEqual(pick(both, "pr-a").inFavour, ["ana", "bea", "carla"]);
+  const kept = proposalsOf([...noteThenText, proposalKeeping("pr-t", "bea", T("10:41"), true), proposalKeeping("pr-t", "carla", T("10:42"), true), proposalSaying("pr-t", "ana", T("10:43"), false)], 3, () => true, single);
+  assert.deepEqual([pick(kept, "pr-a").state, pick(kept, "pr-t").state], ["agreed", "withdrawn"]);
+});
+
+test("la nota no queda resuelta hasta que lo están los dos, y es turno de quien solo opinó de uno", () => {
+  const items = [{ id: "n1", verseKey: "1:1" }];
+  const questions = [{ id: "sentido", text: "¿Tiene sentido?" }, { id: "tps", text: "¿Y el TPS?" }];
+  const tally = (answers: CheckAnswer[], me: string) => summarizeChecklist({ items, questions, answers, agreement: { people: 3, me, proposals: proposalsOf(answers, 3, () => true, single) } }).items[0]!;
+  const rows = [wrote("ana", T("10:00"), P("pr-a", "b"), "sentido"), wrote("ana", T("10:00"), P("pr-t", "v", { resource: "tps", rowId: undefined, field: undefined }), "tps"), proposalSaying("pr-a", "bea", T("10:10"), true)];
+  assert.equal(tally(rows, "bea").turn, "mine");
+  assert.equal(tally([...rows, proposalSaying("pr-t", "bea", T("10:11"), true)], "bea").turn, "waiting");
+  const one = [...rows, proposalSaying("pr-a", "carla", T("10:20"), true)];
+  assert.equal(tally(one, "ana").state, "pending");
+  assert.equal(tally([...one, ...agreedBy("pr-t", "10:3")], "ana").state, "ok");
+});
+
+test("lo que decide quien coordina es de lo que había: otra propuesta escrita después se decide de nuevo", () => {
+  for (const apply of [false, true]) {
+    const rows = [wrote("ana", T("10:00"), P("pr-a", "b")), proposalKeeping("pr-a", "bea", T("10:05"), true), proposalKeeping("pr-a", "carla", T("10:06"), true), proposalDecided("pr-a", "tito", T("10:20"), apply), ...(apply ? [proposalDone("pr-a", "tito", T("10:30"))] : []), wrote("carla", T("11:00"), P("pr-n", "c")), adjusting("bea", T("11:10"), "aj-n", "d", "pr-n")];
+    const views = proposalsOf(rows, 3, () => true, single);
+    assert.deepEqual([pick(views, "pr-a").state, pick(views, "pr-n").state, pick(views, "pr-n").decidedBy], [apply ? "applied" : "rejected", "open", undefined]);
+    assert.deepEqual([pick(views, "aj-n").state, pick(views, "pr-n").choices], ["open", { carla: "pr-n" }]);
+  }
+});
+
+test("lo que decide quien coordina sobre la nota no decide el cambio al texto", () => {
+  const views = proposalsOf([...noteThenText, proposalDecided("pr-a", "tito", T("10:50"), false)], 3, () => true, single);
+  assert.deepEqual([pick(views, "pr-a").state, pick(views, "pr-t").state], ["rejected", "open"]);
+});
+
 test("la autora retira entera una propuesta con un ajuste aceptado: el ajuste pasa a ser la propuesta", () => {
   const rows = [wrote("ana", T("10:00"), P("pr-a", "b")), adjusting("bea", T("10:10"), "aj-1", "c"), wrote("ana", T("10:20"), P("pr-a2", "c", { replaces: "pr-a", accepts: "aj-1", adjustedBy: "bea" }))];
   const views = proposalsOf([...rows, proposalSaying("pr-a2", "ana", T("10:30"), false), proposalSaying("pr-a", "ana", T("10:30"), false)], 3, () => true, single);

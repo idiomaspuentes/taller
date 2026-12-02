@@ -3,7 +3,7 @@
  * somebody reviewed, review somebody's proposal (or see their own), or are asked something; and what agreeing writes.
  */
 import assert from "node:assert/strict";
-import { itemSaying, proposalAnswer, proposalSaying, proposalsOf, type ProposalPayload, type ProposalView } from "../src/domain/checkProposal";
+import { itemSaying, proposalAnswer, proposalSaying, proposalsOf, thingOf, type ProposalPayload, type ProposalView } from "../src/domain/checkProposal";
 import type { CheckAnswer } from "../src/domain/checklist";
 import { agreementRows, noteSituation, type StepRow } from "../src/domain/noteSituation";
 import { PROPOSAL_SAYS } from "../src/domain/checkProposal";
@@ -125,6 +125,20 @@ test("una nota que el equipo acordó antes de Taller no se abre como nueva", () 
   assert.equal(asked.kind, "asked", "lo que alguien pregunta sigue esperando respuesta");
   assert.equal(agreed("bea", [proposed("ana", T("10:00"), P("pr-a", "b"))]).kind, "proposal", "una propuesta nueva se revisa");
   assert.deepEqual(agreementRows({ me: "bea", at: T("11:00"), situation: agreed("bea", []), stepRows: tpl, proposalQuestions: [] }), [], "no hay nada que confirmar");
+});
+
+test("un cambio a la nota y otro al texto se revisan de uno en uno, no se eligen", () => {
+  const text = P("pr-t", "v", { resource: "tps", rowId: undefined, field: undefined });
+  const answers = [proposed("ana", T("10:00"), P("pr-a", "b")), proposed("ana", T("10:05"), text, "tps1")];
+  const seen = (rows: CheckAnswer[], me: string, thing?: string) => {
+    const s = noteSituation({ me, itemId: "n1", stepRows: tpl, answers: rows, options: optionsOf(rows), thing });
+    return s.kind === "proposal" || s.kind === "ownProposal" ? s.head.proposal.id : s.kind;
+  };
+  assert.equal(seen(answers, "bea"), "pr-a", "primero la que se propuso antes");
+  const answered = [...answers, proposalSaying("pr-a", "bea", T("10:10"), true)];
+  assert.equal(seen(answered, "bea"), "pr-t", "respondida una, la otra");
+  assert.equal(seen(answered, "carla"), "pr-a", "cada persona, por donde le falta");
+  assert.equal(seen(answered, "bea", thingOf({ proposal: P("x", "y") })), "pr-a", "la que toca para volver a verla");
 });
 
 test("un mensaje guarda el paso del que habla", () => {

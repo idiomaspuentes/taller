@@ -214,14 +214,13 @@ await step(`acordada, la nota queda abierta ${openHours} horas para quien falta 
 });
 
 // What the team does not maintain: the text. Agreed on in the same list, it is asked of whoever refined it. Each is
-// proposed from a note of its verse, and not from the note with a change of its own: there the two are taken as
-// options of one item, and agreeing on the text drops the note's change (#175).
+// A change of the text proposed from the note that has its own change agreed, and another from a note of its own.
 const noteAt = (verse: number) => screen.items.find((item) => item.verse === verse && item.id !== row.ID && item.id !== other.ID)!.id;
 const theirs: ProposalPayload = { id: "pr-e2e-tps", resource: "tps", where: "1:2", before: "con la esperanza de la vida eterna", after: "con la esperanza segura de la vida eterna" };
 const alsoTheirs: ProposalPayload = { id: "pr-e2e-tps-2", resource: "tps", where: "1:3", before: "a su debido tiempo", after: "en el momento que él había decidido" };
 
 await step("un cambio al texto, que mantiene otro equipo, se acuerda en la misma lista con el apoyo de dos personas más", async () => {
-  for (const [payload, itemId] of [[theirs, noteAt(2)], [alsoTheirs, noteAt(3)]] as const) {
+  for (const [payload, itemId] of [[theirs, row.ID!], [alsoTheirs, noteAt(3)]] as const) {
     await propose(ana, itemId, payload, "El texto dice menos que la nota");
     await say(bea, [proposalSaying(payload.id, "bea", now(), true)]);
     assert.equal((await viewOf(payload.id)).state, "open");
