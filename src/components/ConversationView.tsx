@@ -24,6 +24,7 @@ import {
   mergeTimeline,
   quoteVerse,
   sanitizeMentions,
+  systemLineWho,
   threadReadIds,
   type CiteTarget,
   type ThreadItem,
@@ -1359,9 +1360,9 @@ function TimelineRow({
       );
     }
     const title = item.event.type === "saved" ? t("cv.savedWork") : localizeThread(resolved.title, language);
-    // «@AnerG está de acuerdo… · AnerG»: a line that starts with whoever wrote it does not name them again.
-    const named = Boolean(item.author) && resolved.title.toLowerCase().startsWith(`@${item.author.toLowerCase()} `);
-    const who = !item.author || named ? "" : item.author.toLowerCase() === me.toLowerCase() ? t("cv.you") : item.author;
+    // Not again whoever the line starts with, nor anybody for what the app posted by itself (`systemLineWho`).
+    const named = systemLineWho(item, resolved.title, me);
+    const who = typeof named === "string" ? named : t("cv.you");
     const label =
       item.count && item.count > 1 ? t("cv.nTimes").replace("{title}", title).replace("{n}", String(item.count)) : title;
     return (

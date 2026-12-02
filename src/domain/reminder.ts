@@ -23,6 +23,13 @@ export type ReminderReport = {
   /** The hour of the day to be reminded at, 0–23, and whether to be reminded at all. */
   hour: number;
   on: boolean;
+  /**
+   * At the half hour the person usually comes in (`usualHour.ts`) instead of `hour`, once the device knows it
+   * (Abel, 2 December 2026). Left out by an app from before: the hour chosen, as it was.
+   */
+  auto?: boolean;
+  /** That half hour, 0–47, learned on the device; left out while it is not known. */
+  usual?: number;
 };
 
 /** What the Worker keeps of a person. */
@@ -48,14 +55,15 @@ export function validZone(tz: unknown): tz is string {
   }
 }
 
-function parts(now: number, tz: string): { day: string; hour: number; weekend: boolean } {
+function parts(now: number, tz: string): { day: string; hour: number; slot: number; weekend: boolean } {
   const zone = validZone(tz) ? tz : "UTC";
   const got = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23", weekday: "short" })
+    new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short" })
       .formatToParts(new Date(now))
       .map((p) => [p.type, p.value]),
   );
-  return { day: `${got.year}-${got.month}-${got.day}`, hour: Number(got.hour) % 24, weekend: got.weekday === "Sat" || got.weekday === "Sun" };
+  const hour = Number(got.hour) % 24;
+  return { day: `${got.year}-${got.month}-${got.day}`, hour, slot: hour * 2 + (Number(got.minute) >= 30 ? 1 : 0), weekend: got.weekday === "Sat" || got.weekday === "Sun" };
 }
 
 /** Whether it is Saturday or Sunday for the person, in their zone. */
@@ -73,12 +81,26 @@ export function cleanReport(raw: unknown): ReminderReport | null {
   const count = (n: unknown) => (Number.isFinite(Number(n)) ? Math.max(0, Math.min(999, Math.floor(Number(n)))) : NaN);
   const mine = count(r.mine), free = count(r.free), hour = Number(r.hour);
   if (Number.isNaN(mine) || Number.isNaN(free) || !validZone(r.tz) || !Number.isInteger(hour) || hour < 0 || hour > 23) return null;
-  return { mine, free, tz: r.tz, hour, on: r.on !== false };
+  const usual = Number(r.usual);
+  return {
+    mine,
+    free,
+    tz: r.tz,
+    hour,
+    on: r.on !== false,
+    ...(r.auto === true ? { auto: true } : {}),
+    ...(r.usual !== undefined && Number.isInteger(usual) && usual >= 0 && usual < 48 ? { usual } : {}),
+  };
 }
 
 /** The person opened the app and reported: today is a day they came in. */
 export function seen(prev: ReminderState | null, report: ReminderReport, now: number): ReminderState {
   return { ...report, seenDay: dayIn(now, report.tz), ...(prev?.sentDay ? { sentDay: prev.sentDay } : {}), at: now };
+}
+
+/** The half hour the reminder is due from: the usual one when the person left it to Taller and it is known, else their hour. */
+export function reminderSlot(state: Pick<ReminderReport, "hour" | "auto" | "usual">): number {
+  return state.auto && state.usual !== undefined ? state.usual : state.hour * 2;
 }
 
 /**
@@ -90,7 +112,7 @@ export function seen(prev: ReminderState | null, report: ReminderReport, now: nu
 export function reminderDue(state: ReminderState, now: number): boolean {
   if (!state.on || state.mine + state.free === 0) return false;
   if (now - state.at > 14 * 24 * 3600 * 1000) return false;
-  const { day, hour, weekend } = parts(now, state.tz);
+  const { day, slot, weekend } = parts(now, state.tz);
   if (weekend) return false;
-  return hour >= state.hour && state.seenDay !== day && state.sentDay !== day;
+  return slot >= reminderSlot(state) && state.seenDay !== day && state.sentDay !== day;
 }

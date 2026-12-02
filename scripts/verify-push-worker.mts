@@ -407,7 +407,7 @@ await test("a su hora, un día que no entró, le llega un recordatorio a cada di
   const round = await runReminders(env, { fetch: fakeFetch, now: () => clock });
   assert.equal(round.reminded, 1);
   assert.equal(kv.lists - lists, 1, "una sola lista de claves por ronda");
-  assert.equal(kv.calls - reads, 3, "la lista, los dispositivos de bea y marcar que ya se le avisó: a nadie se lo lee para saber si le toca");
+  assert.equal(kv.calls - reads, 4, "la lista, los dispositivos de bea, lo que dejó a medias y marcar que ya se le avisó: a nadie se lo lee para saber si le toca");
   assert.equal(pushes.length, devices, "uno por dispositivo");
   assert.ok(pushes.every((p) => p.headers.Topic === "recordatorio" || p.headers.topic === "recordatorio"), "el de hoy reemplaza al de ayer en el teléfono");
   pushes = [];
@@ -491,6 +491,32 @@ await test("el sábado y el domingo no hay recordatorio, y el lunes vuelve", asy
   await kv.put("r:https://qa.door43.org:bea", JSON.stringify(manila), { metadata: manila });
   clock = Date.UTC(2026, 9, 24, 0, 0); // Saturday 08:00 in Manila, Friday 19:00 in Bogotá
   assert.equal((await runReminders(env, { fetch: fakeFetch, now: () => clock })).due, 0, "en Manila ya es sábado");
+});
+
+await test("/seguir: only with a Door43 token; keeps the caller's task, named from Door43, and gives it back", async () => {
+  const seguir = (token: string, method: "GET" | "POST", body?: unknown) =>
+    handle(
+      new Request("https://tas-push.example/seguir", {
+        method,
+        headers: { authorization: `token ${token}`, "x-door43-host": "https://qa.door43.org", "content-type": "application/json", origin: "https://app.example.org" },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      }),
+      env,
+    );
+  assert.equal((await seguir("tok-nadie", "GET")).status, 401);
+  assert.equal((await seguir("tok-nadie", "POST", { issue: 67, org: "BSOJ", repo: "gateway-tasks" })).status, 401);
+  assert.deepEqual(await (await seguir("tok-ana", "GET")).json(), { issue: 0 });
+  const put = await seguir("tok-ana", "POST", { issue: 67, org: "BSOJ", repo: "gateway-tasks" });
+  assert.equal(put.status, 200);
+  assert.equal(put.headers.get("access-control-allow-origin"), "https://app.example.org");
+  const got = (await (await seguir("tok-ana", "GET")).json()) as { issue: number; at: number };
+  assert.equal(got.issue, 67);
+  assert.equal(got.at, clock, "the Worker's clock: every device compares the same one");
+  assert.equal((await (await seguir("tok-bea", "GET")).json() as { issue: number }).issue, 0, "nobody else's");
+  assert.equal((await seguir("tok-ana", "POST", { issue: 99, org: "BSOJ", repo: "gateway-tasks" })).status, 400, "a subtarea Door43 does not give is not kept");
+  assert.equal((await (await seguir("tok-ana", "GET")).json() as { issue: number }).issue, 67);
+  await seguir("tok-ana", "POST", { issue: 0 });
+  assert.deepEqual(await (await seguir("tok-ana", "GET")).json(), { issue: 0 });
 });
 
 console.log(`\nverify-push-worker: ${passed} checks passed.`);

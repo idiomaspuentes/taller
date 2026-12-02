@@ -61,6 +61,19 @@ no tiene tareas, si ya entró ese día o si lo apagó (menú → Notificaciones 
 - Lo que dice es lo último que vio la app. Una tarea asignada después ya llegó con su propio aviso; datos de hace más
   de dos semanas no se usan.
 
+**«Continúa donde lo dejaste»** (`src/seguir.ts`, `src/domain/continueTask.ts`, desde el 2-12-2026): si la persona
+dejó una tarea a medias, el recordatorio de ese día la nombra («Continúa donde lo dejaste» / «Nehemías 1:6–7 ·
+Traducir notas: se abre justo donde quedó.») y abre `#/seguir`, que abre esa tarea en el punto donde quedó.
+- Door43 no guarda quién abrió qué. Cada vez que se abre la herramienta de una subtarea, la app se lo dice al Worker
+  (`POST /seguir`, con el token de la persona, desde cualquier aparato aunque no reciba avisos). El Worker lee la
+  subtarea en Door43 con ese token para nombrarla y la guarda en `s:<servidor>:<persona>`. `GET /seguir` la devuelve.
+- Al leer «Mis tareas», la app comprueba que esa tarea siga siendo de la persona y, si ya no lo es (la entregó, se
+  cerró), le dice al Worker la que sigue a medias o que no hay ninguna (`issue: 0`).
+- La hora: con «A la hora en que suelo entrar» (lo de siempre si nunca se eligió una hora), el aparato anota en qué
+  media hora de cada día entre semana se abre Taller (solo en el aparato, tres semanas) y le dice al Worker la que más
+  se repite, cuando ya hay cinco días. Mientras tanto, la hora elegida.
+- Cuesta, por recordatorio, una lectura más; por tarea abierta (cuando cambia), una escritura.
+
 No avisa todavía de:
 - el recordatorio de plazo de una decisión **cuando nadie abre la app** (hoy lo hace la app misma; con el Worker se
   podría hacer con una cuenta de servicio de Door43).

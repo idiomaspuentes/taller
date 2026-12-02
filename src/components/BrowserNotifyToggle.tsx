@@ -4,16 +4,19 @@ import { Button } from "@/components/ui/button";
 import { useNotificationPermission } from "../browserNotifications";
 import { useT } from "../i18n/messages";
 import { loadSession } from "../dcs/auth";
-import { browserPushDeps, disablePush, enablePush, pushState, reminderPrefs, setReminderPrefs, type PushState, type ReminderPrefs } from "../push";
+import { browserPushDeps, disablePush, enablePush, pushState, reminderPrefs, setReminderPrefs, usualSlotHere, type PushState, type ReminderPrefs } from "../push";
+import { slotLabel } from "../domain/usualHour";
 import { explainError } from "../dcs/userError";
 
 /**
- * The daily reminder (see domain/reminder.ts): on or off, and the hour, kept on the device and told to the Worker
- * at once. Only where the device receives notices with the app closed: that is how the reminder arrives.
+ * The daily reminder (see domain/reminder.ts): on or off, and when: at the half hour the person usually comes in
+ * (learned on this device, `domain/usualHour.ts`) or at an hour they choose. Kept on the device and told to the
+ * Worker at once. Only where the device receives notices with the app closed: that is how the reminder arrives.
  */
 export function ReminderSettings() {
   const t = useT();
   const [prefs, setPrefs] = useState<ReminderPrefs>(reminderPrefs);
+  const usual = useMemo(usualSlotHere, []);
   const change = (next: ReminderPrefs) => {
     setPrefs(next);
     const session = loadSession();
@@ -27,16 +30,33 @@ export function ReminderSettings() {
         {t("bn.remindOn")}
       </label>
       {prefs.on ? (
-        <label className="browser-notify__hour">
-          <span>{t("bn.remindHour")}</span>
-          <select value={prefs.hour} onChange={(e) => change({ ...prefs, hour: Number(e.target.value) })}>
-            {Array.from({ length: 24 }, (_, hour) => (
-              <option key={hour} value={hour}>
-                {`${hour}:00`}
-              </option>
-            ))}
-          </select>
-        </label>
+        <>
+          <label className="browser-notify__check">
+            <input type="radio" name="remind-when" checked={prefs.auto} onChange={() => change({ ...prefs, auto: true })} />
+            {t("bn.remindUsual")}
+          </label>
+          {prefs.auto ? (
+            <p className="browser-notify__note">
+              {usual !== null ? t("bn.remindUsualKnown").replace("{time}", slotLabel(usual)) : t("bn.remindUsualLearning").replace("{time}", `${prefs.hour}:00`)}
+            </p>
+          ) : null}
+          <label className="browser-notify__check">
+            <input type="radio" name="remind-when" checked={!prefs.auto} onChange={() => change({ ...prefs, auto: false })} />
+            {t("bn.remindFixed")}
+          </label>
+          {!prefs.auto ? (
+            <label className="browser-notify__hour">
+              <span>{t("bn.remindHour")}</span>
+              <select value={prefs.hour} onChange={(e) => change({ ...prefs, hour: Number(e.target.value) })}>
+                {Array.from({ length: 24 }, (_, hour) => (
+                  <option key={hour} value={hour}>
+                    {`${hour}:00`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+        </>
       ) : null}
       <p className="browser-notify__note">{t("bn.remindNote")}</p>
     </div>

@@ -1,5 +1,5 @@
 import { setTeamRulesContext, usePendingTeamRules } from "./useTeamRules";
-import { keepPushLanguage } from "./push";
+import { keepPushLanguage, noteAppOpen, noteOpenedTask } from "./push";
 import { PM_REPO_NAME } from "./domain/types";
 import { BrandMark } from "./components/BrandMark";
 import { appTitle } from "./brand";
@@ -127,7 +127,7 @@ import { ProjectWorkView } from "./components/ProjectWorkView";
 import { landingRoute, useHashRoute } from "./router";
 import { decodeSolverLaunchContext } from "./domain/solverLaunch";
 import { isLabLaunch } from "./domain/solverLab";
-import { forgetOpenedFrom, returnFromTool } from "./domain/returnTo";
+import { askContinue, doneContinue, forgetOpenedFrom, returnFromTool } from "./domain/returnTo";
 import {
   effectiveCanManage as computeEffectiveCanManage,
   loadViewMode,
@@ -294,6 +294,34 @@ export function App() {
   const mentions = useMentions(session, pmOrg);
   // Notices with the app closed are worded for each device: it tells the Worker its language, now and when it changes.
   useEffect(() => (session ? keepPushLanguage(session) : undefined), [session?.token, session?.host]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The half hours Taller is open, kept on this device: the daily notice comes when the person usually has time.
+  useEffect(() => {
+    if (!session) return;
+    noteAppOpen();
+    const shown = () => document.visibilityState === "visible" && noteAppOpen();
+    document.addEventListener("visibilitychange", shown);
+    return () => document.removeEventListener("visibilitychange", shown);
+  }, [session?.token]); // eslint-disable-line react-hooks/exhaustive-deps
+  // `#/seguir`: «Mis tareas» opens the task left unfinished once it has read what is the person's now. Replaced in
+  // the history, so going back from the tool does not land here and open it again. Signed out, it waits for sign-in.
+  useEffect(() => {
+    // Gone somewhere else before «Mis tareas» answered: nothing is to open by itself when the person comes back.
+    if (route.name !== "seguir" && route.name !== "mis-tareas") doneContinue();
+    if (route.name !== "seguir" || !session) return;
+    askContinue();
+    window.history.replaceState(null, "", "#/mis-tareas");
+    navigate({ name: "mis-tareas" });
+  }, [route.name, session?.token]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A tool of a subtarea opened: the task to go on with, here and on the person's other devices.
+  const solverCtx = route.name.startsWith("solver-") && "ctx" in route ? route.ctx : "";
+  useEffect(() => {
+    if (!solverCtx || !session) return;
+    const launched = decodeSolverLaunchContext(solverCtx);
+    if (!launched || isLabLaunch(launched) || !(launched.issueNumber > 0)) return;
+    const place = /\/([^/]+)\/([^/]+)\/issues\/\d+/.exec(launched.issueUrl ?? "");
+    if (!place) return;
+    void noteOpenedTask(session, { issue: launched.issueNumber, org: place[1], repo: place[2] }).catch(() => undefined);
+  }, [solverCtx, session?.token]); // eslint-disable-line react-hooks/exhaustive-deps
   // The guide remembers what each person has seen (see `guide.tsx`); it is told who is signed in before it reads.
   setGuidePerson(session);
   const guideRun = useGuideRun();

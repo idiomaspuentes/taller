@@ -10,8 +10,10 @@ import { audienceOf, type AudienceHold } from "../domain/audience";
 import type { LevelBook } from "../domain/levels";
 import { listMyClosedIssues, loadPmConfig } from "../dcs/issues";
 import { boardSections, buildBoard, shownCount, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, othersStepLeft, type BoardCard } from "../domain/myTasksBoard";
-import { browserPushDeps, reportReminder } from "../push";
-import { takeReturnTo } from "../domain/returnTo";
+import { browserPushDeps, openedAnywhere, openedHere, reportReminder, settleOpenedTask } from "../push";
+import { continueAsked, doneContinue, takeReturnTo } from "../domain/returnTo";
+import { continueTarget, latestOpened, type LastOpened } from "../domain/continueTask";
+import { PM_REPO_NAME } from "../domain/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { touchingCards, MyTasksBoard, type CardHandlers } from "./MyTasksBoard";
 import { StageWindow } from "./StageWindow";
@@ -835,6 +837,8 @@ export function MyTasksView({
   const nameOf = useDoor43Names(Object.values(taskBoard).flatMap((cards) => cards.flatMap((card) => card.situation.who ?? [])));
   const staleNow = useRef(stale);
   staleNow.current = stale;
+  /** What the button of a card does, for `#/seguir` to open the task left unfinished. Set where it is built. */
+  const pressNow = useRef<((card: BoardCard) => void) | null>(null);
 
   // The daily reminder learns what waits here, once the list is the one read now (not the one kept on the device):
   // what is the person's to do, and what is free for their team.
@@ -845,6 +849,69 @@ export function MyTasksView({
     const sections = boardSections(taskBoard);
     void reportReminder(browserPushDeps(), session, { mine: sections.mine.length, free: sections.take.length }).catch(() => undefined);
   }, [loaded, busy, stale, taskBoard, session]);
+
+  // `#/seguir` (the daily notice): the task left unfinished, opened where it was left, once the list read now says it
+  // is still the person's (`domain/continueTask.ts`). What was opened last comes from this device and from the
+  // Worker (another device); the Worker is told what was found, so its notice never names a task handed in since.
+  const [seek, setSeek] = useState<"looking" | "none" | null>(() => (mode === "lista" && continueAsked() ? "looking" : null));
+  /** What the Worker keeps as opened last: undefined while it is asked (a few seconds at most), "unknown" without an answer. */
+  const [openedElsewhere, setOpenedElsewhere] = useState<LastOpened | null | "unknown" | undefined>(undefined);
+  const settled = useRef<number | null>(null);
+  useEffect(() => {
+    if (mode !== "lista") return;
+    let live = true;
+    const gaveUp = window.setTimeout(() => live && setOpenedElsewhere((was) => (was === undefined ? "unknown" : was)), 4000);
+    openedAnywhere(session).then(
+      (kept) => live && setOpenedElsewhere(kept),
+      () => live && setOpenedElsewhere("unknown"),
+    );
+    return () => {
+      live = false;
+      window.clearTimeout(gaveUp);
+    };
+  }, [session.token, session.host]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (mode !== "lista" || !loaded || busy || stale || openedElsewhere === undefined) return;
+    const known = openedElsewhere === "unknown" ? null : openedElsewhere;
+    const last = latestOpened(openedHere(session), known);
+    const target = continueTarget(boardSections(taskBoard).mine, last);
+    const number = target?.issue.number ?? 0;
+    // Told only over what the Worker said it keeps: without its answer, this device's record could be the older one.
+    if (openedElsewhere !== "unknown" && settled.current !== number) {
+      settled.current = number;
+      const place =
+        last?.issue === number
+          ? { org: last.org, repo: last.repo, at: last.at }
+          : { org: pmOrg, repo: PM_REPO_NAME, at: Date.parse(target?.issue.updated_at ?? "") || 1 };
+      void settleOpenedTask(session, target ? { issue: number, ...place } : null, known).catch(() => undefined);
+    }
+    if (!continueAsked()) return;
+    doneContinue();
+    if (target) {
+      setSeek(null);
+      pressNow.current?.(target);
+    } else setSeek("none");
+  }, [mode, loaded, busy, stale, openedElsewhere, taskBoard]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A list that takes longer than a minute is not left behind a «looking»: the person sees it, and nothing opens.
+  // «Nothing left unfinished» is said for a moment, then the list is the list.
+  useEffect(() => {
+    if (!seek) return;
+    const timer = window.setTimeout(
+      () => {
+        if (seek === "looking") doneContinue();
+        setSeek(null);
+      },
+      seek === "looking" ? 60_000 : 8_000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [seek]);
+  // Without a plan's organization there is no list to read: the request is not kept to open a tool later.
+  useEffect(() => {
+    if (mode === "lista" && !pmOrg && continueAsked()) {
+      doneContinue();
+      setSeek(null);
+    }
+  }, [mode, pmOrg]);
 
   // Coming back from a tool, the list is shown at the card of the subtarea that was worked on, and the card stands
   // out for a moment: the list used to come back at its top, with that card more than a screen down.
@@ -976,6 +1043,7 @@ export function MyTasksView({
     // Whatever the person does with a card says they saw it: its notices are not to tell it again. A tap the list
     // below holds back does nothing, and says nothing either.
     const cardHandlers = onTaskTouched ? touchingCards(handlers, onTaskTouched) : handlers;
+    pressNow.current = cardHandlers.onPrimary;
     const shownHandlers: CardHandlers = stale
       ? {
           ...cardHandlers,
@@ -1016,11 +1084,18 @@ export function MyTasksView({
             <AlertDescription>{t("mt.stillReading")}</AlertDescription>
           </Alert>
         ) : null}
+        {seek === "none" ? (
+          <Alert role="status">
+            <AlertDescription>{t("mt.seekNone")}</AlertDescription>
+          </Alert>
+        ) : null}
         {!pmOrg ? (
           <div className="hub-empty-panel">
             <h2 className="hub-empty-panel__title">{t("mt.chooseOrgTitle")}</h2>
             <p className="hub-empty-panel__body">{t("mt.chooseOrgBody")}</p>
           </div>
+        ) : seek === "looking" ? (
+          <LoadingState shape="list" label={t("mt.seekLooking")} />
         ) : busy && !loaded ? (
           <LoadingState shape="list" label={t("mt.loading")} />
         ) : loaded && count === 0 ? (
