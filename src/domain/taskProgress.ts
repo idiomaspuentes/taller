@@ -31,6 +31,12 @@ export type StepRuntime = {
    * when the draft goes back again; kept when it is handed in again, which is when it is used.
    */
   returned?: StepReturned;
+  /**
+   * Review by items (notes, questions): what each reviewer has gone through, by login and then by the place of the
+   * item, with the stamp of the author's text when it was marked (see `textStamp`). An item counts as reviewed only
+   * while its text is still the one that was read, so a second round re-opens by itself what the author changed.
+   */
+  reviewed?: Record<string, Record<string, string>>;
 };
 
 export type StepReturned = { sha: string; seated: string[] };
@@ -80,13 +86,13 @@ function normalizeStepRuntimes(raw: unknown): Record<string, StepRuntime> | unde
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     const id = String(key).trim();
     if (!id || !value || typeof value !== "object") continue;
-    const row = value as { assignees?: unknown; approvals?: unknown; returnedBy?: unknown; done?: unknown; sources?: unknown; work?: unknown; returned?: unknown };
+    const row = value as { assignees?: unknown; approvals?: unknown; returnedBy?: unknown; done?: unknown; sources?: unknown; work?: unknown; returned?: unknown; reviewed?: unknown };
     const returnedBy = typeof row.returnedBy === "string" ? row.returnedBy.trim() : "";
     out[id] = {
       assignees: normalizeLoginList(row.assignees),
       approvals: normalizeLoginList(row.approvals),
       ...(returnedBy ? { returnedBy } : {}),
-      ...kept({ done: row.done, sources: row.sources, work: row.work, returned: row.returned }),
+      ...kept({ done: row.done, sources: row.sources, work: row.work, returned: row.returned, reviewed: row.reviewed }),
     };
   }
   return Object.keys(out).length ? out : undefined;
@@ -127,12 +133,27 @@ function normalizeReturned(raw: unknown): StepReturned | undefined {
   return { sha: row.sha.trim(), seated: normalizeLoginList(row.seated) };
 }
 
-function kept(row: { done?: unknown; sources?: unknown; work?: unknown; returned?: unknown }): Pick<StepRuntime, "done" | "sources" | "work" | "returned"> {
+/** The marks of a review, only well formed ones: a login, a place and a stamp, all text. */
+function normalizeReviewed(raw: unknown): StepRuntime["reviewed"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: Record<string, Record<string, string>> = {};
+  for (const [login, marks] of Object.entries(raw as Record<string, unknown>)) {
+    const who = login.trim().toLowerCase();
+    if (!who || !marks || typeof marks !== "object" || Array.isArray(marks)) continue;
+    const places: Record<string, string> = {};
+    for (const [place, stamp] of Object.entries(marks as Record<string, unknown>)) if (place.trim() && typeof stamp === "string" && stamp.trim()) places[place] = stamp.trim();
+    if (Object.keys(places).length) out[who] = { ...(out[who] ?? {}), ...places };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function kept(row: { done?: unknown; sources?: unknown; work?: unknown; returned?: unknown; reviewed?: unknown }): Pick<StepRuntime, "done" | "sources" | "work" | "returned" | "reviewed"> {
   const done = normalizeDone(row.done);
   const sources = normalizeSources(row.sources);
   const work = normalizeWork(row.work);
   const returned = normalizeReturned(row.returned);
-  return { ...(done ? { done } : {}), ...(sources ? { sources } : {}), ...(work ? { work } : {}), ...(returned ? { returned } : {}) };
+  const reviewed = normalizeReviewed(row.reviewed);
+  return { ...(done ? { done } : {}), ...(sources ? { sources } : {}), ...(work ? { work } : {}), ...(returned ? { returned } : {}), ...(reviewed ? { reviewed } : {}) };
 }
 
 export function emptyTaskProgress(): TaskProgressMarker {
@@ -219,7 +240,7 @@ export function withStepRuntime(
         ...(runtime.returnedBy?.trim() ? { returnedBy: runtime.returnedBy.trim() } : {}),
         // Who sits on a step changes without touching when it was closed, against what, or how far it is: those
         // are carried over.
-        ...kept({ done: runtime.done ?? marker.steps?.[stepId]?.done, sources: runtime.sources ?? marker.steps?.[stepId]?.sources, work: runtime.work ?? marker.steps?.[stepId]?.work, returned: runtime.returned ?? marker.steps?.[stepId]?.returned }),
+        ...kept({ done: runtime.done ?? marker.steps?.[stepId]?.done, sources: runtime.sources ?? marker.steps?.[stepId]?.sources, work: runtime.work ?? marker.steps?.[stepId]?.work, returned: runtime.returned ?? marker.steps?.[stepId]?.returned, reviewed: runtime.reviewed ?? marker.steps?.[stepId]?.reviewed }),
       },
     },
   };
@@ -272,6 +293,33 @@ export function withStepApproval(marker: TaskProgressMarker, stepId: string, log
   const runtime = getStepRuntime(marker, stepId);
   if (runtime.approvals.some((a) => a.toLowerCase() === user) === on) return marker;
   return withStepRuntime(marker, stepId, { ...runtime, approvals: on ? [...runtime.approvals, login.trim()] : runtime.approvals.filter((a) => a.toLowerCase() !== user) });
+}
+
+/** What a reviewer has marked as reviewed in a step: the stamp of each place's text when it was marked. */
+export function reviewMarksOf(marker: TaskProgressMarker, stepId: string, login: string): Record<string, string> {
+  return getStepRuntime(marker, stepId).reviewed?.[login.trim().toLowerCase()] ?? {};
+}
+
+/**
+ * A place marked as reviewed by `login` with the stamp of the text that was read, or (`stamp` null) taken back. The
+ * same marker comes back when it already says so. Read again before saving, so what another process wrote is kept.
+ */
+export function withReviewMark(marker: TaskProgressMarker, stepId: string, login: string, place: string, stamp: string | null): TaskProgressMarker {
+  const who = login.trim().toLowerCase();
+  if (!stepId || !who || !place.trim()) return marker;
+  const runtime = getStepRuntime(marker, stepId);
+  const mine = { ...(runtime.reviewed?.[who] ?? {}) };
+  if ((stamp ?? undefined) === mine[place]) return marker;
+  if (stamp) mine[place] = stamp;
+  else delete mine[place];
+  const reviewed = { ...(runtime.reviewed ?? {}), [who]: mine };
+  if (!Object.keys(mine).length) delete reviewed[who];
+  // `withStepRuntime` keeps what is not given: the marks are written whole here, even when none is left.
+  const next = withStepRuntime(marker, stepId, { ...runtime, reviewed: undefined });
+  const row = { ...next.steps![stepId]! };
+  if (Object.keys(reviewed).length) row.reviewed = reviewed;
+  else delete row.reviewed;
+  return { ...next, steps: { ...next.steps, [stepId]: row } };
 }
 
 export function isStepDone(marker: TaskProgressMarker, stepId: string): boolean {

@@ -8292,7 +8292,6 @@ html[data-text] .gw-status { font-size: calc(0.8125rem * var(--ts)); }
 .rv-notes .fam-notes { margin-top: 0.375rem; }
 /* A row of a help in review: what the source says, in the grey that says «the original», and what was written for it. */
 .rv-help { display: grid; gap: 0.5rem; min-width: 0; }
-.rv-help__source { min-width: 0; font-size: 0.9375rem; line-height: 1.5; color: var(--text-muted); overflow-wrap: anywhere; }
 .rv-help__now { min-width: 0; padding-top: 0.5rem; border-top: 1px solid var(--border); font-size: 1rem; line-height: 1.6; overflow-wrap: anywhere; }
 .rv-help .scripture-editor__help-md { font-size: inherit; line-height: inherit; color: inherit; }
 .rv-help :is(p, ul, ol, blockquote) { margin-top: 0; margin-bottom: 0; }
@@ -9455,7 +9454,6 @@ html[data-text] .hc-hint__toggle, html[data-text] .hc-hint__fix, html[data-text]
 html[data-text] .hc-hint--quiet .hc-hint__toggle, html[data-text] .hc-hint--quiet .hc-hint__fix { font-size: calc(0.8125rem * var(--ts)); }
 
 /* A review of notes: the way to those left untranslated, and saying so of one by a touch. */
-.rv-bar__missing { display: inline-flex; align-items: center; min-height: 2.5rem; padding: 0 0.875rem; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); font-family: inherit; font-size: 0.875rem; font-weight: 600; color: var(--primary); cursor: pointer; }
 .rv-help__say { display: inline-flex; align-items: center; justify-self: start; gap: 0.375rem; min-height: 2.75rem; margin-top: 0.5rem; padding: 0 0.875rem; border: 1px solid var(--border-strong); border-radius: var(--radius-md, 0.625rem); background: var(--surface); font-family: inherit; font-size: 0.9375rem; font-weight: 600; color: var(--text); cursor: pointer; }
 .rv-help__say:disabled { opacity: 0.6; cursor: default; }
 .rv-help__now .rv-item__add { display: flex; margin-top: 0.25rem; }
@@ -12189,7 +12187,7 @@ html[data-text] :where(.scripture-editor__help-md) { font-size: calc(0.8125rem *
 html[data-text] .mde-box { font-size: calc(1rem * var(--ts)); }
 html[data-text] .rv-item__text { font-size: calc(1.0625rem * var(--ts)); }
 html[data-text] .rv-item__text--none { font-size: calc(0.9375rem * var(--ts)); }
-html[data-text] .rv-help__source, html[data-text] .rv-help__none { font-size: calc(0.9375rem * var(--ts)); }
+html[data-text] .rv-help__none { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] .rv-help__now { font-size: calc(1rem * var(--ts)); }
 html[data-text] .ab-text, html[data-text] .ab-peek, html[data-text] .ab-read { font-size: calc(1rem * var(--ts)); }
 html[data-text] .ab-peek.scripture-editor__help-md { font-size: calc(0.9375rem * var(--ts)); }
@@ -12530,3 +12528,54 @@ html[data-text] .he-col__text { font-size: calc(1rem * var(--ts)); }
 html[data-text] .he-col__legend, html[data-text] .he-screen .hs-phrases dt { font-size: calc(0.8125rem * var(--ts)); }
 html[data-text] .he-screen .hs-phrases dd, html[data-text] .he-screen .ab-over .hs-quote, html[data-text] .he-screen .ab-peek.scripture-editor__help-md { font-size: calc(1rem * var(--ts)); }
 html[data-text] .he-panels__btn { font-size: calc(0.875rem * var(--ts)); }
+
+/* Review of notes and questions, one at a time (Abel, 1 December 2026, variant B of the sketch): the phrase, the English,
+   what the translator wrote, and then what was said, in the order she had them; all on white, the groups apart by
+   space (24 px) and what belongs together close (8-12 px, a label 4 px over its text). On a computer the chapter is
+   the column on the left; on a phone it is the other panel, one at a time. */
+.rv-screen .rv-item.rv-one, .rv-screen .rv-item.rv-one[data-open] { display: grid; gap: 1.5rem; margin-left: 0; padding-left: 0; border-left: 0; }
+.rv-screen .rv-one__group { display: grid; gap: 0.75rem; min-width: 0; align-content: start; }
+.rv-screen .rv-one__group:empty { display: none; }
+.rv-screen .rv-one__group:nth-of-type(2) { gap: 0.5rem; }
+.rv-screen .rv-help__part { display: grid; gap: 0.25rem; min-width: 0; }
+.rv-screen .rv-help__label { margin: 0; font-size: 0.8125rem; font-weight: 800; line-height: 1.4; color: var(--gray-600); }
+.rv-screen .rv-help__en, .rv-screen .rv-help__es { min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+.rv-screen .rv-help__en { font-size: 1rem; line-height: 1.6; }
+.rv-screen .rv-help__es { font-size: 1.0625rem; line-height: 1.6; }
+.rv-screen .rv-help__en .scripture-editor__help-md, .rv-screen .rv-help__es .scripture-editor__help-md { font-size: inherit; line-height: inherit; color: inherit; }
+.rv-screen .rv-help__es .rv-item__text { font-size: inherit; line-height: inherit; }
+.rv-screen .rv-help__none { font-size: 1rem; font-style: normal; color: var(--gray-700); }
+.rv-screen .rv-one .rv-help__say { justify-self: start; min-height: 44px; margin-top: 0; padding: 0; border: 0; border-radius: 0; background: none; font-size: 0.9375rem; font-weight: 700; color: var(--accent-700); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.rv-screen .rv-help__done { display: inline-flex; align-items: center; gap: 0.375rem; margin: 0; font-size: 0.875rem; font-weight: 800; color: var(--text); }
+.rv-screen .rv-help__done svg { color: var(--success-700); }
+.rv-screen .rv-help__error { margin: 0; font-size: 0.9375rem; font-weight: 600; color: var(--gray-800); }
+.rv-screen .rv-one .rv-say { margin-top: 0; }
+.rv-screen .rv-one > .rv-comments, .rv-screen .rv-one > .rv-fold { margin-top: 0; }
+.rv-screen .rv-one .rv-checks { margin: 0; padding-left: 0; border-left: 0; }
+.rv-screen .rv-next[data-mark] { padding: 0 1.125rem; border-radius: 999px; background: var(--accent-100); color: var(--accent-800); font-weight: 800; }
+.rv-screen .rv-say--intro { margin-top: 1.5rem; }
+.rv-screen .he-position { margin: -0.5rem 0 1.5rem; }
+.rv-screen .rv-general[hidden], .rv-screen .he-intro[hidden] { display: none; }
+.hl-entry__tag--reviewed { color: var(--success-700); font-weight: 700; }
+/* The chapter in the place of the source column: on a phone only when it is the panel in view. */
+.rv-screen .rv-split[data-col] > .rv-col .he-col__top { padding-inline: 1rem; }
+.rv-screen .he-panels { display: none; }
+:root[data-typing="true"] .rv-screen .he-panels { display: none; }
+@media (max-width: 63.999rem) {
+  .rv-screen[data-pane] .he-panels { display: flex; }
+  :root[data-typing="true"] .rv-screen[data-pane] .he-panels { display: none; }
+  .rv-screen[data-pane="chapter"] .rv-col { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
+  .rv-screen[data-pane="chapter"] .rv-main { flex: 0 0 auto; }
+  .rv-screen[data-pane="chapter"] .rv-main > .fam__body { display: none; }
+}
+@media (min-width: 64rem) {
+  .rv-screen .rv-split[data-col] > .rv-col .he-col__top { padding: 0.625rem 1.25rem; }
+  .rv-screen .rv-split[data-col] > .rv-col .he-col__text { padding: 1.5rem 1.5rem 2.5rem 2.25rem; font-size: 1.0625rem; }
+  html[data-text] .rv-screen .rv-split[data-col] > .rv-col .he-col__text { font-size: calc(1.0625rem * var(--ts)); }
+}
+html[data-text] .rv-screen .rv-help__en, html[data-text] .rv-screen .rv-help__none { font-size: calc(1rem * var(--ts)); }
+html[data-text] .rv-screen .rv-help__es { font-size: calc(1.0625rem * var(--ts)); }
+html[data-text] .rv-screen .rv-help__label, html[data-text] .hl-entry__tag--reviewed { font-size: calc(0.8125rem * var(--ts)); }
+html[data-text] .rv-screen .rv-help__done { font-size: calc(0.875rem * var(--ts)); }
+html[data-text] .rv-screen .rv-help__error, html[data-text] .rv-screen .rv-one .rv-help__say, html[data-text] .rv-screen .he-position { font-size: calc(0.9375rem * var(--ts)); }
+.rv-screen .he-position--line { margin: -0.5rem 0 1.5rem; cursor: default; outline: none; }
