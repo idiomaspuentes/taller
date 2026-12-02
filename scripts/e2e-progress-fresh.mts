@@ -3,15 +3,26 @@
  * subtarea's progress (taking a seat, approving, saying a free step done, saving the once-per-chapter steps a card
  * counted) is made on the subtarea read again, so a field saved after the list loaded survives it (#158). Before,
  * the list wrote back its own copy of the whole marker, and a «Revisada» marked on the phone meanwhile was lost.
+ * The other writes of a subtarea's body (#159) too: «en curso», the list of proposals finished, the work brought from
+ * elsewhere closed; and nothing in `src/` writes a body or the progress outside the queue of `issueQueue.ts`.
  * Run: npm run verify:progress-fresh-mock   (MOCK_HOST=http://localhost:8797 for a mock on another port)
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createIssue } from "@ip-lms/dcs-client";
 import { dcsConfig } from "../src/dcs/config";
-import { setIssueTaskProgress } from "../src/dcs/issues";
+import { closeDeliveredElsewhere } from "../src/dcs/deliveredElsewhere";
+import { listProjectIssues, markIssueInProgress, publishWorkOrders, setIssueTaskProgress } from "../src/dcs/issues";
+import { issueTaskId } from "../src/domain/myTasks";
+import { updateIssueBody } from "../src/dcs/issueQueue";
 import { approveStepSeat, saveOnceSteps, setFreeStepDone, takeStepSeat } from "../src/dcs/listStepActions";
+import { saveProjectToDcs } from "../src/dcs/persist";
 import { getPmIssue } from "../src/dcs/portionPr";
+import { finishProposalList } from "../src/dcs/proposalList";
+import { shippedWorkflow } from "../src/domain/processes";
+import { applyWorkflowToBoard } from "../src/domain/workflows";
+import { workOrderIssueBody, type WorkOrder } from "../src/domain/workOrder";
+import type { AssignmentsDoc, InventoryDoc } from "../src/domain/types";
 import { saveReviewMark } from "../src/dcs/reviewMarks";
 import { updateTaskProgress } from "../src/dcs/taskProgressUpdate";
 import { claimStep } from "../src/domain/stepClaim";
@@ -128,13 +139,96 @@ await step("desde el menú de una tarjeta, sin haberla abierto: el paso que espe
   assert.ok(kept(now, ["1:5 tn-gggg"], 5), JSON.stringify(now.steps));
 });
 
-await step("«Mis tareas» no escribe el progreso con la copia de la lista: solo con la subtarea leída otra vez", async () => {
-  const source = readFileSync(new URL("../src/components/MyTasksView.tsx", import.meta.url), "utf8");
-  // The third argument of every call, whatever the first two are: «Corregir mi borrador» still writes, with `fresh`.
-  const writes = [...source.matchAll(/setIssueTaskProgress\(\s*[^,]+,\s*[^,]+,\s*([^,)]+)/g)].map((match) => match[1]!.trim());
-  const calls = source.match(/setIssueTaskProgress\(/g)?.length ?? 0;
-  assert.ok(writes.length >= 1 && writes.length === calls, `se esperaban llamadas legibles: ${calls} llamadas, ${writes.length} leídas`);
-  assert.ok(writes.every((name) => name === "fresh"), `escrituras con otra copia: ${writes.join(", ")}`);
+await step("nada en src/ escribe el progreso ni el cuerpo de una subtarea fuera de la fila (`issueQueue.ts`)", async () => {
+  const root = new URL("../src/", import.meta.url);
+  const files = readdirSync(root, { recursive: true }).map(String).filter((name) => /\.tsx?$/.test(name));
+  assert.ok(files.length > 100, "se leyó el código de la app");
+  const where = (pattern: RegExp, keep: (call: string) => boolean = () => true) =>
+    files.flatMap((name) => {
+      const source = readFileSync(new URL(name.replace(/\\/g, "/"), root), "utf8");
+      return [...source.matchAll(pattern)].filter((match) => keep(match[0])).map((match) => `${name.replace(/\\/g, "/")}:${source.slice(0, match.index).split("\n").length}`);
+    });
+  // The progress: only `updateTaskProgress` calls the function that writes it (which says who closed a step).
+  const progress = where(/(?<!function )setIssueTaskProgress\(/g).map((at) => at.replace(/:\d+$/, ""));
+  assert.deepEqual(progress, ["dcs/taskProgressUpdate.ts"], progress.join(", "));
+  // The body: only the queue, and what writes it whole on purpose. `issues.ts` publishes the plan (it refreshes a
+  // subtarea's text from the listing just made, #162) and is where `setIssueTaskProgress` writes, from the queue;
+  // the decision conversations and the QA scenario write issues that are not subtareas.
+  const bodies = where(/editIssue\([\s\S]*?\);/g, (call) => /\bbody\b/.test(call)).map((at) => at.replace(/:\d+$/, ""));
+  const allowed = ["dcs/alignmentDecisionStore.ts", "dcs/issueQueue.ts", "dcs/issues.ts", "dcs/issues.ts", "dcs/qaScenario.ts"];
+  assert.deepEqual(bodies.sort(), allowed, `escrituras del cuerpo: ${bodies.join(", ")}`);
+});
+
+await step("marcar «en curso» con la copia de la lista guarda lo escrito después", async () => {
+  const other = await newSubtarea("NEH 1 · Prueba de «en curso»");
+  const listed = await getPmIssue(bea, ORG, other);
+  await meanwhile(other, "3:1 tn-hhhh", 6);
+  const saved = await markIssueInProgress(bea, ORG, listed);
+  assert.ok((saved.body ?? "").includes("<!-- gt:en-curso -->"));
+  assert.ok(kept(await progressOf(other), ["3:1 tn-hhhh"], 6), saved.body ?? "");
+});
+
+/** A subtarea of a task whose order says which task it is of, as the plan publishes it. */
+const ordered = async (teamId: string, title: string) => {
+  const order: WorkOrder = { key: `NEH|${teamId}|${title}`, teamId, teamName: teamId, book: "NEH", resource: "notas", chapter: 1, portionIds: [], itemIds: [], itemTypes: [], label: title } as WorkOrder;
+  const made = await createIssue(dcsConfig(HOST), ORG, PM_REPO_NAME, { token: "token-ana", title, body: upsertTaskProgressInBody(workOrderIssueBody(order), emptyTaskProgress()) } as never);
+  return made.number;
+};
+
+await step("terminar una lista de propuestas con la copia de la pantalla guarda lo escrito después, y la cierra", async () => {
+  const other = await ordered("lista", "NEH 1 · Prueba de la lista de propuestas");
+  const card = await getPmIssue(bea, ORG, other);
+  await meanwhile(other, "4:1 tn-iiii", 7);
+  const board = { teams: [{ id: "lista", name: "Lista", steps }] } as unknown as AssignmentsDoc;
+  await finishProposalList({ session: bea, pmOrg: ORG, card, board });
+  const now = await getPmIssue(bea, ORG, other);
+  const progress = parseTaskProgressMarker(now.body);
+  assert.equal(now.state, "closed");
+  assert.deepEqual([...progress.doneStepIds].sort(), ["borrador", "leer", "revisar"]);
+  assert.ok(kept(progress, ["4:1 tn-iiii"], 7), now.body ?? "");
+});
+
+await step("cerrar lo hecho fuera de Taller guarda lo escrito después de listar las subtareas", async () => {
+  const BOOK = "RUT";
+  const empty = { projectId: BOOK, book: BOOK, books: [BOOK], lang: "es-419", contentOrg: ORG, teams: [], phases: [], people: [], assignments: [] } as unknown as AssignmentsDoc;
+  const board = applyWorkflowToBoard(empty, shippedWorkflow("fcr-base")!);
+  const task = board.teams[0]!;
+  const portion = { id: "c1a", ref: "1:1-4", chapter: 1, verses: [1, 2, 3, 4], tpl: 1, tps: 1, notas: 1, preguntas: 1, tplItems: [], tpsItems: [], notasItems: [], preguntasItems: [], academia: [], palabras: [] };
+  const inventory = { book: BOOK, lang: "es-419", contentOrg: ORG, portions: [portion], articles: [] } as unknown as InventoryDoc;
+  const order: WorkOrder = { key: `${BOOK}|${task.id}|c1a`, teamId: task.id, teamName: task.name, book: BOOK, resource: task.rules.length === 1 ? (task.rules[0]!.resource as never) : "bundle", chapter: 1, portionIds: ["c1a"], itemIds: ["porcion:c1a"], itemTypes: ["porcion"], label: `1:1–4 · ${task.name}` };
+  await saveProjectToDcs({ session: ana, org: ORG, lang: "es-419", book: BOOK, assignments: board, inventory });
+  await publishWorkOrders({ session: ana, org: ORG, board, inventory, orders: [order], retireOrphans: false });
+  const listed = (await listProjectIssues(ana, ORG, BOOK)).issues.find((issue) => issueTaskId(issue) === task.id)!.number;
+  let marked: Promise<unknown> = Promise.resolve();
+  const out = await closeDeliveredElsewhere({
+    session: ana,
+    org: ORG,
+    board,
+    inventory,
+    from: "translationCore",
+    // Called once the subtareas were listed and before any is written: the phone marks a note right then.
+    delivered: (taskId, _portion, _items) => {
+      if (taskId !== task.id) return false;
+      marked = saveReviewMark({ session: bea, pmOrg: ORG, issueNumber: listed, stepId: "revisar", place: "5:1 tn-jjjj", stamp: "jjjjjjjj" });
+      return true;
+    },
+  });
+  await marked;
+  assert.equal(out.closed, 1);
+  const now = await getPmIssue(ana, ORG, listed);
+  const progress = parseTaskProgressMarker(now.body);
+  assert.equal(now.state, "closed");
+  assert.equal(progress.brought?.from, "translationCore");
+  assert.deepEqual([...progress.doneStepIds].sort(), (task.steps ?? []).map((row) => row.id).sort());
+  assert.ok("5:1 tn-jjjj" in reviewMarksOf(progress, "revisar", "bea"), now.body ?? "");
+});
+
+await step("un cambio del cuerpo que ya no se puede hacer no escribe nada, ni lo que va con él", async () => {
+  const other = await newSubtarea("NEH 1 · Prueba de un cambio rechazado");
+  const before = await getPmIssue(ana, ORG, other);
+  const after = await updateIssueBody({ session: ana, pmOrg: ORG, issueNumber: other, change: () => null, also: { state: "closed" } });
+  assert.equal(after.state, "open");
+  assert.equal((await getPmIssue(ana, ORG, other)).body, before.body);
 });
 
 await step("lo que ya no se puede no se escribe: un lugar que ocupó otra persona, una aprobación ya dada", async () => {

@@ -2,7 +2,6 @@ import { mergeTsvRows } from "../domain/helpsDraft";
 import {
   createIssueComment,
   DcsApiError,
-  editIssue,
   getIssue,
   listIssueComments,
   type DcsIssue,
@@ -51,6 +50,7 @@ import { resolveResourceRepo } from "../domain/roles";
 import { bookUsfmName } from "../prep/discover";
 import { dcsConfig } from "./config";
 import type { GtSession } from "./auth";
+import { updateIssueBody } from "./issueQueue";
 import { loadPmConfig } from "./issues";
 import { ensureBookUsfm, ensureTaskBranchFromBook, resolveBookBranchName } from "./bookBootstrap";
 import { BootstrapError, readRepoFile, writeRepoFile } from "./repoFile";
@@ -111,12 +111,9 @@ async function writeMarkerOnIssue(
   issue: DcsIssue,
   marker: PortionPrMarker,
 ): Promise<DcsIssue> {
-  const body = upsertPortionPrInBody(issue.body, marker);
-  if (body === (issue.body ?? "")) return issue;
-  return editIssue(dcsConfig(session.host), pmOrg, PM_REPO_NAME, issue.number, {
-    token: session.token,
-    body,
-  });
+  if (upsertPortionPrInBody(issue.body, marker) === (issue.body ?? "")) return issue;
+  // On the body read again: the copy in hand may be older than progress saved meanwhile (see `updateIssueBody`).
+  return updateIssueBody({ session, pmOrg, issueNumber: issue.number, change: (fresh) => upsertPortionPrInBody(fresh.body, marker) });
 }
 
 /**
@@ -128,12 +125,8 @@ async function unlinkPortionPrMarker(
   pmOrg: string,
   issue: DcsIssue,
 ): Promise<DcsIssue> {
-  const body = removePortionPrFromBody(issue.body);
-  if (body === (issue.body ?? "")) return issue;
-  return editIssue(dcsConfig(session.host), pmOrg, PM_REPO_NAME, issue.number, {
-    token: session.token,
-    body,
-  });
+  if (removePortionPrFromBody(issue.body) === (issue.body ?? "")) return issue;
+  return updateIssueBody({ session, pmOrg, issueNumber: issue.number, change: (fresh) => removePortionPrFromBody(fresh.body) });
 }
 
 export async function ensurePortionPr(

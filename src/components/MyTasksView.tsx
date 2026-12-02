@@ -34,11 +34,11 @@ import {
   listMyConflictIssues,
   loadSolversCatalog,
   markIssueInProgress,
-  setIssueTaskProgress,
   unclaimIssue,
 } from "../dcs/issues";
 import { readReturnedSha } from "../dcs/reviewComments";
 import { approveStepSeat, saveOnceSteps, setFreeStepDone, takeStepSeat } from "../dcs/listStepActions";
+import { updateTaskProgress } from "../dcs/taskProgressUpdate";
 import { ensurePortionPr, getPmIssue, retireReleasedWork, submitPortionPrApproval } from "../dcs/portionPr";
 import { handInSubtask } from "../dcs/handIn";
 import {
@@ -682,7 +682,21 @@ export function MyTasksView({
       // The version the draft goes back at: the head of the review the task links to.
       const linked = parsePortionPrMarker(fresh.body);
       const sha = linked ? await readReturnedSha(session, linked) : null;
-      const updated = await setIssueTaskProgress(session, pmOrg, fresh, takeBack(current, steps, review, session.username, author, sha ?? undefined));
+      // Saved on the subtarea read once more (see `updateTaskProgress`), and only if it can still be taken back.
+      const saved = await updateTaskProgress({
+        session,
+        pmOrg,
+        issueNumber: issue.number,
+        change: (now, latest) => {
+          const owner = latest.assignee?.login || latest.assignees?.[0]?.login || undefined;
+          return canTakeBack(session.username, steps, now, review, owner) ? takeBack(now, steps, review, session.username, owner, sha ?? undefined) : null;
+        },
+      });
+      if (!saved) {
+        await reload();
+        throw new Error(t("rv.cannotCorrect"));
+      }
+      const updated = saved.issue;
       if (draft) await resolve(updated, board, { step: draft });
       else await reload();
     } catch (err) {
