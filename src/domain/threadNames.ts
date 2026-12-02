@@ -23,9 +23,9 @@ const OWNER = "(la versión de (.+?)|la otra versión)";
 const SENTENCES: [RegExp, (m: RegExpExecArray) => string][] = [
   // The card that opens a decision goes on after its title («… NEH 1:1. Digan aquí si están de acuerdo, antes del …»):
   // what follows is read with the phrases, or it stayed in Spanish.
-  [/^Objeción de (@\S+) en (.+)$/, (m) => `Objeção de ${m[1]} em ${phrased(m[2])}`],
-  [/^Propuesta de (@\S+) para cambiar el texto de (.+)$/, (m) => `Proposta de ${m[1]} para mudar o texto de ${phrased(m[2])}`],
-  [/^Propuesta de (@\S+) para (.+)$/, (m) => `Proposta de ${m[1]} para ${phrased(m[2])}`],
+  [/^Objeción de (@\S+) en (.+)$/, (m) => `Objeção de ${m[1]} em ${phrased(m[2] ?? "")}`],
+  [/^Propuesta de (@\S+) para cambiar el texto de (.+)$/, (m) => `Proposta de ${m[1]} para mudar o texto de ${phrased(m[2] ?? "")}`],
+  [/^Propuesta de (@\S+) para (.+)$/, (m) => `Proposta de ${m[1]} para ${phrased(m[2] ?? "")}`],
   [/^Lo que dice (@\S+)$/, (m) => `O que diz ${m[1]}`],
   [/^Retirar el voto en contra de (@\S+)$/, (m) => `Retirar o voto contra de ${m[1]}`],
   [/^¿Por qué lo retira(?:s)?\? Por ejemplo, (@\S+) no está disponible$/, (m) => `Por que você o retira? Por exemplo, ${m[1]} não está disponível`],
