@@ -49,6 +49,9 @@ import {
 import { resolveResourceRepo } from "../domain/roles";
 import { bookUsfmName } from "../prep/discover";
 import { dcsConfig } from "./config";
+import { mergedComment, replacedComment, type SystemData } from "../domain/systemComment";
+import { postSystemComment } from "./systemComment";
+import { issueOfWorkHead } from "../domain/workRefNames";
 import type { GtSession } from "./auth";
 import { updateIssueBody } from "./issueQueue";
 import { loadPmConfig } from "./issues";
@@ -282,7 +285,7 @@ export async function ensurePortionPr(
 
   const marker = markerFromPull(pull, owner, repo, issue.number, workHead, base);
   const nextIssue = await writeMarkerOnIssue(session, pmOrg, issue, marker);
-  if (earlier) await retireEarlierPull(session, earlier, marker, author);
+  if (earlier) await retireEarlierPull(session, earlier, marker, author, pmOrg);
   return { marker, issue: nextIssue, created };
 }
 
@@ -291,22 +294,27 @@ export async function ensurePortionPr(
  * to deliver it. It is closed with a line that says where the work went; its branch stays, so nothing written there is
  * lost. Not being able to close it never stops the new review.
  */
-export async function retireEarlierPull(session: GtSession, earlier: PortionPrMarker, now: PortionPrMarker, author: string): Promise<void> {
+export async function retireEarlierPull(session: GtSession, earlier: PortionPrMarker, now: PortionPrMarker, author: string, pmOrg: string = earlier.owner): Promise<void> {
   if (earlier.owner === now.owner && earlier.repo === now.repo && earlier.number === now.number) return;
   const config = dcsConfig(session.host);
   try {
     const pull = await getPull(config, earlier.owner, earlier.repo, earlier.number, session.token);
     if (pull.merged || (pull.state ?? "").toLowerCase() !== "open") return;
-    // Closed first, then said: a line that says «closed» on a pull that could not be closed would be untrue.
+    // Closed first, then said: a line that says «closed» on a pull that could not be closed would be untrue. Taller
+    // says it (`systemComment.ts`), after reading that it is closed.
     await closePull(config, earlier.owner, earlier.repo, earlier.number, session.token);
     const where = now.htmlUrl || `${now.owner}/${now.repo}#${now.number}`;
-    await createIssueComment(
-      config,
-      earlier.owner,
-      earlier.repo,
-      earlier.number,
-      `La subtarea #${now.issueNumber} pasó a @${author}; su revisión sigue en ${where}. Este PR se cerró sin fusionar, y la rama «${earlier.head}» se queda con lo que tenía.`,
-      session.token,
+    const own = () => replacedComment({ by: session.username, pr: earlier.number, issue: now.issueNumber, author, where, head: earlier.head }).body;
+    // Both reviews are of one text, so of one repository; were they not, the Worker could not read the new one.
+    if (earlier.owner.toLowerCase() !== now.owner.toLowerCase() || earlier.repo.toLowerCase() !== now.repo.toLowerCase()) {
+      await createIssueComment(config, earlier.owner, earlier.repo, earlier.number, own(), session.token);
+      return;
+    }
+    await postSystemComment(
+      session,
+      // `org` is the team's (whose member asks); the texts may live in another organization of the workspace.
+      { tipo: "revision-reemplazada", org: pmOrg, owner: earlier.owner, repo: earlier.repo, numero: earlier.number, datos: { nueva: now.number, subtarea: now.issueNumber, autor: author } },
+      own,
     );
   } catch {
     /* an earlier pull left open is untidy, not harmful */
@@ -414,6 +422,8 @@ export async function loadPortionPrConflicts(
   session: GtSession,
   marker: PortionPrMarker,
   issueNumber: number,
+  /** Only a record this person left (the one the Taller account may say again). */
+  by?: string,
 ): Promise<VerseConflictsPayload | null> {
   const comments = await listIssueComments(
     dcsConfig(session.host),
@@ -423,6 +433,7 @@ export async function loadPortionPrConflicts(
     session.token,
   );
   for (let i = comments.length - 1; i >= 0; i--) {
+    if (by && (comments[i]!.user?.login ?? "").toLowerCase() !== by.toLowerCase()) continue;
     const payload = parseVerseConflictsComment(comments[i]!.body);
     if (payload && (!payload.issue || payload.issue === issueNumber)) return payload;
   }
@@ -442,6 +453,8 @@ export async function loadPortionPrConflicts(
 export async function mergePortionPrIfOpen(
   session: GtSession,
   issue: DcsIssue,
+  /** The team's organization: with it, the Taller account says how the subtarea landed (`systemComment.ts`). */
+  pmOrg?: string,
 ): Promise<{ status: PortionMergeStatus; conflicts: VerseConflict[]; pullUrl?: string }> {
   const marker = parsePortionPrMarker(issue.body);
   if (!marker) return { status: "none", conflicts: [] };
@@ -482,6 +495,15 @@ export async function mergePortionPrIfOpen(
       ? `el borrador de @${translator}`
       : "tu borrador";
   const headFile = await readHead();
+  /** The line that says how it landed, in the pull request: by Taller when the team is known, else as before. */
+  const sayLanded = async (datos: SystemData["fusion-porcion"], own: () => string) => {
+    // Taller says it only of the pull request whose branch is of this subtarea (the Worker checks it the same way).
+    if (!pmOrg || issueOfWorkHead(marker.head ?? "") !== issue.number) {
+      await createIssueComment(config, marker.owner, marker.repo, marker.number, own(), session.token);
+      return;
+    }
+    await postSystemComment(session, { tipo: "fusion-porcion", org: pmOrg, owner: marker.owner, repo: marker.repo, numero: marker.number, datos }, own);
+  };
 
   if (!headFile && pullClosed) {
     if (listedUsfm) {
@@ -538,7 +560,7 @@ export async function mergePortionPrIfOpen(
           }
         }
       }
-      await createIssueComment(config, marker.owner, marker.repo, marker.number, `Filas de #${issue.number} puestas en «${marker.base}» una por una (las líneas vecinas de otro pasaje impedían la fusión Git). El PR se cierra sin fusión Git.`, session.token);
+      await sayLanded({ subtarea: issue.number, estado: "filas" }, () => mergedComment({ by: session.username, pr: marker.number, issue: issue.number, estado: "filas", base: marker.base }).body);
       await closePull(config, marker.owner, marker.repo, marker.number, session.token);
     }
     await archiveAndDrop();
@@ -637,15 +659,9 @@ export async function mergePortionPrIfOpen(
   }
 
   if (wrote || !pullClosed) {
-    await createIssueComment(
-      config,
-      marker.owner,
-      marker.repo,
-      marker.number,
-      wrote
-        ? `Versículos ${verses} de #${issue.number} fusionados en «${bookRef}» (solo los versículos que cambiaron). El PR se cierra sin fusión Git; los commits de «${marker.head}» (${workSha}) quedan en la etiqueta «${archiveRef}».`
-        : `Versículos ${verses} de #${issue.number} ya estaban en «${bookRef}»: sin cambios en el tronco. El PR se cierra sin fusión Git; los commits de «${marker.head}» (${workSha}) quedan en la etiqueta «${archiveRef}».`,
-      session.token,
+    const estado = wrote ? "fusionados" : "ya-estaban";
+    await sayLanded({ subtarea: issue.number, estado, versos: verses }, () =>
+      mergedComment({ by: session.username, pr: marker.number, issue: issue.number, estado, verses, base: bookRef, head: marker.head, workSha, archiveRef }).body,
     );
   }
   if (!pullClosed) {

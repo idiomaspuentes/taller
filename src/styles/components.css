@@ -4715,6 +4715,8 @@ button.chat-place:focus-visible {
 }
 .chat-system > span:first-child {
   color: var(--text-muted);
+  /* A line of the app that lists things (a unit not yet validated: for whom, and what) keeps its lines. */
+  white-space: pre-line;
 }
 .chat-system__who {
   color: var(--text-faint);

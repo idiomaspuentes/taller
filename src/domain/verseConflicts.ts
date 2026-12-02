@@ -5,7 +5,7 @@
  */
 
 import { decodeBase64Url, encodeBase64Url } from "./markerCodec";
-import type { VerseConflict, VerseConflictCandidate } from "./usfmVerseMerge";
+import type { VerseConflict, VerseConflictCandidate } from "./verseConflictTypes";
 
 export const VERSE_CONFLICTS_SCHEMA = "tas-verse-conflicts-1";
 

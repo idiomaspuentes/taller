@@ -14,6 +14,13 @@ APP_URL = "https://taller.idiomaspuentes.org"
 ALLOWED_ORIGINS = "https://taller-b2h.pages.dev,https://taller.idiomaspuentes.org,http://localhost:5177"
 # Contact for the push services, as a mailto: or https: address.
 VAPID_SUBJECT = "https://qa.door43.org"
+# The Door43 account «Taller» that posts what the app says by itself (src/sistema.ts). Its tokens are secrets:
+# `wrangler secret put BOT_TOKEN_QA` and `BOT_TOKEN_DOOR43`. Without them the app posts with each person's account.
+# Its login is `botLogin` in taller.config.ts, which the app reads too.
+# Repositories of suggestions outside the organization where Taller may answer, as owner/repo, comma separated.
+BOT_REPOS_EXTRA = ""
+# Anything here switches the account off at once (the app goes back to each person's account).
+BOT_DISABLED = ""
 
 # Every half hour: three notices of daily reminders at most each time, of those whose hour it is or has passed that
 # day (see src/reminders.ts). One run in the free plan has 10 ms of processor and 50 calls; the whole team at 19:00 in

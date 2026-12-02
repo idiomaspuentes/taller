@@ -10,7 +10,14 @@ import { taskHasOwnDraft } from "../domain/branchNames";
 import { issueTaskId } from "../domain/myTasks";
 import { recordOwnClose } from "../domain/pendingEvents";
 import { buildSolverLaunchContext } from "../domain/solverLaunch";
-import type { AssignmentsDoc } from "../domain/types";
+import { PM_REPO_NAME, type AssignmentsDoc } from "../domain/types";
+import { chapterFromIssue } from "../domain/solverLaunch";
+import { handOffTarget } from "../domain/workPath";
+import { noticeLang } from "../domain/noticeText";
+import { handedInComment, processPhase, processStep, type NextPlace } from "../domain/systemComment";
+import { getUiLanguage } from "../i18n/language";
+import { commentOnIssue } from "./issues";
+import { postSystemComment } from "./systemComment";
 
 /**
  * Hands a subtarea in: its draft goes into the team's text (or, for a task on the shared draft, its mark is left),
@@ -76,4 +83,29 @@ export function noLaterBookOpen(params: { session: GtSession; pmOrg: string; lan
       return false;
     }
   };
+}
+
+/**
+ * Tells the author, in her subtarea, that her review was approved and handed in (`by` the reviewer), and where it goes
+ * or how many verses clash: by the Taller account when where it goes is a step or a phase of the process; otherwise
+ * the reviewer's own account says `own`, as before.
+ */
+export async function tellHandedIn(params: { session: GtSession; pmOrg: string; issue: DcsIssue; taskId: string; board: AssignmentsDoc; author: string; conflicts: number; own: string }): Promise<void> {
+  const { session, pmOrg, issue } = params;
+  const target = params.conflicts ? undefined : handOffTarget(params.taskId, params.board);
+  const chapter = chapterFromIssue(issue);
+  const next: NextPlace | undefined =
+    target?.kind === "phase"
+      ? processPhase(target.phase.id) && { fase: target.phase.id }
+      : target && processStep(target.taskId, target.step.id)
+        ? { tarea: target.taskId, paso: target.step.id, ...(chapter ? { capitulo: chapter } : {}) }
+        : undefined;
+  if ((target && !next) || params.conflicts > 999) {
+    await commentOnIssue(session, pmOrg, issue.number, params.own);
+    return;
+  }
+  const datos = { autor: params.author, conflictos: params.conflicts, ...(next ? { siguiente: next } : {}) };
+  await postSystemComment(session, { tipo: "revision-entregada", org: pmOrg, repo: PM_REPO_NAME, numero: issue.number, datos }, () =>
+    handedInComment({ by: session.username, issue: issue.number, author: params.author, conflicts: params.conflicts, ...(next ? { next } : {}), lang: noticeLang(getUiLanguage()) }).body,
+  );
 }

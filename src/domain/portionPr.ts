@@ -3,6 +3,7 @@ import { slugifyPhase } from "./phaseSlug";
 import type { TaskStep } from "./types";
 import { closesInItsTool, stepClaimMode } from "./stepClaim";
 import { branchNames, isWorkWord, LEGACY_WORK_WORD } from "./branchNames";
+import { bookCode, normalizeGitRefName, slug } from "./workRefNames";
 
 export const PORTION_PR_SCHEMA = "gateway-portion-pr-1" as const;
 
@@ -20,20 +21,7 @@ export type PortionPrMarker = {
 
 const MARKER_RE = /<!--\s*gateway-portion-pr\s+(\{[\s\S]*?\})\s*-->/g;
 
-function slug(value: string): string {
-  return (
-    value
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 40) || "x"
-  );
-}
-
-function bookCode(book: string): string {
-  return slug(book) || "book";
-}
+export { archiveRefName, bookCodeFromWorkHead, normalizeGitRefName } from "./workRefNames";
 
 /**
  * The group draft of a translation task: `borrador/neh/tpl-draft`. Its first word is its own, so no other branch
@@ -135,9 +123,6 @@ export function legacyPortionPrBranchName(params: PortionBranchNameParams): stri
   return `tas/${bookCode(params.book)}/${user}/${slug(params.taskId)}/${issue}`;
 }
 
-export function normalizeGitRefName(name: string): string {
-  return name.trim().replace(/^\/+|\/+$/g, "");
-}
 
 /** True when `child` sits under `parent` as `parent/...` (illegal if `parent` is already a branch). */
 export function isGitRefDescendant(child: string, parent: string): boolean {
@@ -300,14 +285,6 @@ export function portionPrHeadMatchesWork(
   return isOwnedWorkBranch(stored, params) && isOwnedWorkBranch(current, params);
 }
 
-/** Book code from a work ref (`trabajo/neh/...`, `w/neh/...`, `neh/...`, or `tas/neh/...`). */
-export function bookCodeFromWorkHead(head: string): string {
-  const parts = normalizeGitRefName(head).split("/").filter(Boolean);
-  if (isWorkWord(parts[0]) && parts[1]) return parts[1];
-  if (parts[0] === "tas" && parts[1]) return parts[1];
-  return parts[0] || "";
-}
-
 /** The group draft a work ref was started from: `borrador/neh/task` for `trabajo/neh/task/…`, `neh/task` for an old `w/neh/task/…`. */
 export function bookTrunkFromWorkHead(head: string): string {
   const parts = normalizeGitRefName(head).split("/").filter(Boolean);
@@ -334,14 +311,6 @@ export function translatorLoginFromHead(head: string, candidates: (string | unde
   return logins.find((login) => slug(login) === user) || user || logins[0] || "";
 }
 
-/**
- * Keeps the work-branch tip reachable after the work branch is deleted. Lives under its own word, never under a
- * group draft or a work branch. Example: `archivo/neh/41`.
- */
-export function archiveRefName(book: string, issueNumber: number): string {
-  const n = Math.floor(Number(issueNumber));
-  return `${branchNames().archive}/${bookCode(book)}/${Number.isFinite(n) && n > 0 ? n : 0}`;
-}
 
 export function isArchiveRefName(name: string): boolean {
   const parts = normalizeGitRefName(name).split("/");

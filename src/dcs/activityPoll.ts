@@ -6,6 +6,8 @@ import { listMyConflictIssues, listMyIssues, listPmTouchedSince } from "./issues
 import { listRepoComments } from "./comments";
 import { pollMark, rowPreview, type PollMark } from "../domain/attention";
 import { isDecisionComment } from "../domain/chatEvent";
+import { causedBy, isBotComment } from "../domain/botAccount";
+import { appName } from "../brand";
 import {
   buildPrIndex,
   contentReposOf,
@@ -103,15 +105,18 @@ export async function pollActivity(params: {
     for (const c of comments) {
       const hit = mapCommentToIssue(c, ref, { pmOrg, prIndex });
       if (!hit) continue;
+      // What Taller posted is shown as the app's, and is not news to whoever made it post it.
+      const caused = causedBy(c);
       all.push({
         issue: hit.issue,
         source: hit.source,
         id: c.id,
         createdAt: c.created_at,
-        author: c.user?.login ?? "",
+        author: isBotComment(c) ? appName(getUiLanguage()) : (c.user?.login ?? ""),
+        causedBy: caused,
         body: c.body ?? "",
       });
-      if (me && (c.user?.login ?? "").trim().toLowerCase() === me) ownCommentIds.push(c.id);
+      if (me && caused.trim().toLowerCase() === me) ownCommentIds.push(c.id);
     }
     const mapped = all.filter((m) => mineSet.has(m.issue));
     mineCommentIds.push(...mapped.map((m) => m.id));

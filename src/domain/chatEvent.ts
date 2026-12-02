@@ -31,6 +31,13 @@ export type ChatEvent = {
   mentions?: string[];
   decision?: ChatDecision;
   data?: Record<string, unknown>;
+  /**
+   * Of a comment the Taller account posted (see `systemComment.ts`): the person whose action made it, as the push
+   * Worker read it from their token. Worth nothing on anybody else's comment: whoever writes may put it there.
+   */
+  requestedBy?: string;
+  /** The key that makes a comment of the app posted once (see `systemComment.ts`). */
+  key?: string;
 };
 
 const MARKER_RE = /<!-- tas:chat-event ([A-Za-z0-9_-]+) -->/g;
@@ -79,6 +86,8 @@ export function parseChatEvent(body: string | null | undefined): ChatEvent | nul
         : {}),
       ...(decision ? { decision } : {}),
       ...(isRecord(parsed.data) ? { data: parsed.data } : {}),
+      ...(typeof parsed.requestedBy === "string" && parsed.requestedBy ? { requestedBy: parsed.requestedBy } : {}),
+      ...(typeof parsed.key === "string" && parsed.key ? { key: parsed.key } : {}),
     };
   } catch {
     return null;

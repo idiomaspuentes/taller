@@ -50,6 +50,10 @@ await test("se avisa de lo que falta o está mal, en palabras claras", () => {
   noSpaces.workspaces = [];
   assert.match(configProblems(noSpaces).join(" "), /al menos un espacio/);
 
+  const bot = clone();
+  bot.botLogin = "@taller";
+  assert.match(configProblems(bot).join(" "), /botLogin/, "la cuenta Taller con un nombre que Door43 no da");
+
   const shared = clone();
   shared.workspaces[1]!.pmOrg = shared.workspaces[0]!.pmOrg.toUpperCase();
   assert.match(configProblems(shared).join(" "), /comparten la organización .* sin scope/, "dos espacios en una misma organización sin scope mezclarían sus tareas");

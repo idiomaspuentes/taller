@@ -6,6 +6,7 @@ import { askedNotices, hostOf, isAskedKind, noticesFor, validSignature, type Git
 import { remindDue, reportSeen, type RoundResult } from "./reminders";
 import { cleanReport } from "../../src/domain/reminder";
 import { keepTask, readTask } from "./seguir";
+import { botLoginOf, postSystem } from "./sistema";
 
 /** `log`: where a line about each push goes; the deployed Worker writes it to its logs, tests leave it out. */
 type Deps = { fetch: FetchFn; now: () => number; log?: PushLog };
@@ -164,6 +165,15 @@ export function createHandler(deps: Deps) {
       return json({ sent, reached, unreached }, 200, headers);
     }
 
+    // What the app says by itself, posted by the Taller account instead of by whoever had the app open (#169). The
+    // contract and what is checked are in `sistema.ts`.
+    if (url.pathname === "/sistema" && request.method === "POST") {
+      const who = await caller(request, env, deps);
+      if (!who) return json({ error: "No se pudo comprobar quién eres en Door43." }, 401, headers);
+      const answer = await postSystem(env, deps, who, tokenOf(request), await request.json().catch(() => null));
+      return json(answer.body, answer.status, headers);
+    }
+
     // Door43 announces what happened; only a request signed with the shared secret counts.
     if (url.pathname === "/webhook" && request.method === "POST") {
       const raw = await request.text();
@@ -177,7 +187,7 @@ export function createHandler(deps: Deps) {
       }
       const host = allowedHost(hostOf(payload), env.ALLOWED_HOSTS);
       if (!host) return json({ ignored: "servidor no permitido" }, 200, headers);
-      const notices = noticesFor(request.headers.get("x-gitea-event") ?? request.headers.get("x-github-event"), payload, env.APP_URL);
+      const notices = noticesFor(request.headers.get("x-gitea-event") ?? request.headers.get("x-github-event"), payload, env.APP_URL, botLoginOf(env));
       return json({ notices: notices.length, sent: await deliver(notices, host, env, deps) }, 200, headers);
     }
 

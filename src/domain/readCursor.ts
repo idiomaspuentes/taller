@@ -172,6 +172,8 @@ export type MappedComment = {
   id: number;
   createdAt: string;
   author: string;
+  /** Of a comment of the Taller account: whoever made it post it (see `botAccount.ts`); the author otherwise. */
+  causedBy?: string;
   body: string;
 };
 
@@ -188,7 +190,7 @@ export function recordLatest(
   let latest = doc.latest;
   for (const row of comments) {
     if (!Number.isFinite(row.id) || row.issue < 1) continue;
-    if (me && row.author.trim().toLowerCase() === me) continue;
+    if (me && (row.causedBy ?? row.author).trim().toLowerCase() === me) continue;
     const key = String(row.issue);
     const prev = latest[key]?.[row.source];
     if (prev && prev.id >= row.id) continue;

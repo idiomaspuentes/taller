@@ -15,6 +15,11 @@ import type { VerseConflictsPayload } from "../domain/verseConflicts";
 import { buildVerseConflictPosts } from "../domain/verseConflictEvent";
 import { PM_REPO_NAME } from "../domain/types";
 import { bookUsfmName } from "../prep/discover";
+import { conflictCardComment, fitsConflictRecord } from "../domain/systemComment";
+import { issueOfWorkHead } from "../domain/workRefNames";
+import { BOOKS } from "../domain/books";
+import { loadPortionPrConflicts } from "./portionPr";
+import { postSystemComment } from "./systemComment";
 
 export async function deduceConflictAuthors(
   session: GtSession,
@@ -72,11 +77,42 @@ export async function publishVerseConflictEvents(
   const config = dcsConfig(session.host);
   const ownItems: ThreadItem[] = [];
   const postedOn = new Set<number>();
-  for (const post of posts) {
-    const comment = await createIssueComment(config, pmOrg, PM_REPO_NAME, post.issue, post.body, session.token);
-    postedOn.add(post.issue);
-    if (post.issue === params.issueNumber) {
-      ownItems.push(commentToItem(comment, "issue", { owner: pmOrg, repo: PM_REPO_NAME }));
+  // The Taller account posts the cards (`systemComment.ts`) when the record it reads them from is the one this person
+  // left in the pull request, as it is here; otherwise (an old record, or none) this account does, as before.
+  // Only as the Worker would take it: closed by this person, every range of the form a card is built from
+  // (`fitsConflictRecord`), on the branch of the pull request. Anything else it would refuse, and nothing would be said.
+  const own = await loadPortionPrConflicts(session, marker, params.issueNumber, session.username).catch(() => null);
+  const sameRecord =
+    own && own.issue === params.issueNumber && own.bookRef === bookRef && fitsConflictRecord(own, marker.base || bookRef) &&
+    params.closer.toLowerCase() === session.username.toLowerCase() &&
+    issueOfWorkHead(marker.head ?? "") === params.issueNumber && BOOKS.some((one) => one.code === book) &&
+    own.trunkSha === payload.trunkSha && JSON.stringify(own.conflicts) === JSON.stringify(payload.conflicts);
+  if (own && sameRecord) {
+    const record = { issue: own.issue, bookRef: own.bookRef, trunkSha: own.trunkSha!, conflicts: own.conflicts };
+    const pr = { owner: marker.owner, repo: marker.repo, number: marker.number };
+    for (const [index] of own.conflicts.entries()) {
+      const other = others[index]?.otherIssue ? others[index]! : null;
+      for (const side of other ? (["entrante", "desplazado"] as const) : (["entrante"] as const)) {
+        const issue = side === "entrante" ? params.issueNumber : other!.otherIssue;
+        const datos = {
+          owner: marker.owner, repo: marker.repo, pr: marker.number, subtarea: params.issueNumber, conflicto: index, lado: side, cerro: params.closer,
+          ...(other ? { otra: { subtarea: other.otherIssue, ...(other.otherLogin && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(other.otherLogin) ? { login: other.otherLogin } : {}) } } : {}),
+        };
+        const said = await postSystemComment(session, { tipo: "conflicto-versos", org: pmOrg, repo: PM_REPO_NAME, numero: issue, datos }, () =>
+          conflictCardComment({ by: session.username, pr, record, index, side, closer: params.closer, other, book })?.body ?? null,
+        );
+        // Marked in conflict only where a card is, or will be: a refused one leaves nothing there to decide.
+        if (said.estado === "publicado" || said.estado === "ya-estaba" || said.estado === "pendiente") postedOn.add(issue);
+        if (issue === params.issueNumber && said.comentario) ownItems.push(commentToItem(said.comentario, "issue", { owner: pmOrg, repo: PM_REPO_NAME }));
+      }
+    }
+  } else {
+    for (const post of posts) {
+      const comment = await createIssueComment(config, pmOrg, PM_REPO_NAME, post.issue, post.body, session.token);
+      postedOn.add(post.issue);
+      if (post.issue === params.issueNumber) {
+        ownItems.push(commentToItem(comment, "issue", { owner: pmOrg, repo: PM_REPO_NAME }));
+      }
     }
   }
   for (const issue of postedOn) {

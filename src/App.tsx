@@ -12,6 +12,7 @@ import { setWorkspaceBranchNames } from "./domain/branchNames";
 import { forcedHost } from "./serverChoice";
 import { Welcome } from "./components/Welcome";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { retryPendingSystemComments } from "./dcs/systemComment";
 import type { DcsOrg } from "@ip-lms/dcs-client";
 import { defaultContentOrg, normalizeProjectId, projectDisplayName } from "./domain/books";
 import { normalizeLangCode, type LanguageOption } from "./domain/languages";
@@ -294,6 +295,10 @@ export function App() {
   const mentions = useMentions(session, pmOrg);
   // Notices with the app closed are worded for each device: it tells the Worker its language, now and when it changes.
   useEffect(() => (session ? keepPushLanguage(session) : undefined), [session?.token, session?.host]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What the Taller account could not post before (the Worker or Door43 did not answer) is asked again on opening.
+  useEffect(() => {
+    if (session?.token) void retryPendingSystemComments(session).catch(() => undefined);
+  }, [session?.token, session?.host]); // eslint-disable-line react-hooks/exhaustive-deps
   // The half hours Taller is open, kept on this device: the daily notice comes when the person usually has time.
   useEffect(() => {
     if (!session) return;

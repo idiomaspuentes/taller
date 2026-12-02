@@ -14,23 +14,8 @@ export type UnitFileKind = "usfm" | "tsv" | "articles";
 /** Fingerprint of every piece of a resource inside the unit: per verse of a text, per row of a table. */
 export type UnitFingerprints = Record<string, Record<string, string>>;
 
-export type UnitCheckId =
-  | "draft-missing"
-  | "usfm-invalid"
-  | "verses-missing"
-  | "verses-empty"
-  | "conflict-marks"
-  | "not-aligned"
-  | "tsv-header"
-  | "rows-none"
-  | "row-id"
-  | "row-id-repeated"
-  | "row-empty"
-  | "row-quote"
-  | "row-support"
-  | "article-empty"
-  | "changed-since-endorsement"
-  | "not-endorsed";
+export type { UnitCheckId } from "./unitProblemKeys";
+import type { UnitCheckId } from "./unitProblemKeys";
 
 /** One thing found. `where` are the verses or rows it is about, for the message. */
 export type UnitProblem = { id: UnitCheckId; resource: string; where: string[] };

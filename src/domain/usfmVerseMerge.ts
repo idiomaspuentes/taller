@@ -9,23 +9,8 @@
 
 import { listVerseSpans, normalizeVerseText, type RefRange } from "./usfmEdit";
 
-export type VerseConflictCandidate = {
-  source: "tronco" | "entrante";
-  /** Index into `sides` for `entrante`; -1 for `tronco`. */
-  sideIndex: number;
-  from: number;
-  to: number;
-  text: string;
-};
-
-export type VerseConflict = {
-  chapter: number;
-  from: number;
-  to: number;
-  kind: "texto" | "estructura";
-  kept: "ultimo" | "tronco";
-  candidates: VerseConflictCandidate[];
-};
+export type { VerseConflict, VerseConflictCandidate } from "./verseConflictTypes";
+import type { VerseConflict, VerseConflictCandidate } from "./verseConflictTypes";
 
 export type VerseMergeWarning = {
   chapter: number;

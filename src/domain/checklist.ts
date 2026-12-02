@@ -4,6 +4,8 @@ import { ITEM_SAYS } from "./checkProposal";
 import { latestOf, openUntilOf, type OpenWindow } from "./openWindow";
 import { SINGLE_PROPOSAL_FROM } from "./singleProposal";
 import type { ChecklistQuestion } from "./types";
+import { BOT_LOGIN } from "./botAccount";
+import { isAutomaticComment } from "./chatEvent";
 
 /**
  * A step that closes by a checklist: every item (a note, a term, a question…) is checked with the yes/no questions
@@ -426,7 +428,8 @@ export function consultReply(asked: Pick<CheckAnswer, "by" | "at">, thread: Thre
   if (!me) return null;
   const toMe = new RegExp(`@${me.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i");
   const reply = thread
-    .filter((line) => line.by.trim().toLowerCase() !== me && line.at > asked.at && toMe.test(line.body))
+    // What the app said by itself (a reminder naming them) answers nothing, whichever account posted it.
+    .filter((line) => line.by.trim().toLowerCase() !== me && line.by.trim().toLowerCase() !== BOT_LOGIN && !isAutomaticComment(line.body) && line.at > asked.at && toMe.test(line.body))
     .sort((a, b) => a.at.localeCompare(b.at))[0];
   if (!reply) return null;
   const text = reply.body

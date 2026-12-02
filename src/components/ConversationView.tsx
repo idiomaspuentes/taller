@@ -25,6 +25,7 @@ import {
   quoteVerse,
   sanitizeMentions,
   systemLineWho,
+  itemCausedBy,
   threadReadIds,
   type CiteTarget,
   type ThreadItem,
@@ -80,6 +81,7 @@ import { DecisionCard } from "./DecisionCard";
 import { CiteScope } from "./ReasonField";
 import { tNow, useT } from "../i18n/messages";
 import { getUiLanguage, useUiLanguage } from "../i18n/language";
+import { appName } from "../brand";
 import { localizeThread } from "../domain/threadNames";
 import { localizeName } from "../domain/templateNames";
 import { explainError } from "../dcs/userError";
@@ -698,7 +700,7 @@ function ConversationThread({
     const read = snap.threads[String(issueNumber)];
     const me = username.toLowerCase();
     const hit = visible.find((item) => {
-      if (!item.id || item.author.toLowerCase() === me) return false;
+      if (!item.id || itemCausedBy(item).toLowerCase() === me) return false;
       const source = item.source === "issue" ? "pm" : item.source === "pr" ? "pr" : null;
       return source ? item.id > (read?.[source] ?? 0) : false;
     });
@@ -1362,10 +1364,11 @@ function TimelineRow({
         </>
       );
     }
-    const title = item.event.type === "saved" ? t("cv.savedWork") : withNames(localizeThread(resolved.title, language));
+    // A person's words that Taller quotes go inside code in Door43 (`inert`); here they read as the quote they are.
+    const title = item.event.type === "saved" ? t("cv.savedWork") : withNames(localizeThread(resolved.title, language)).replace(/`([^`\n]*)`/g, "$1");
     // Not again whoever the line starts with, nor anybody for what the app posted by itself (`systemLineWho`).
     const named = systemLineWho(item, resolved.title, me);
-    const who = typeof named === "string" ? named : t("cv.you");
+    const who = typeof named === "string" ? named : "app" in named ? appName(language) : t("cv.you");
     const label =
       item.count && item.count > 1 ? t("cv.nTimes").replace("{title}", title).replace("{n}", String(item.count)) : title;
     return (

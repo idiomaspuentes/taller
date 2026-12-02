@@ -141,6 +141,12 @@ export type TallerConfig = {
    * (`avatares/<login>.jpg`), seen only by the organization's teams. Leave it out to show only Door43's avatars.
    */
   photoRepo?: string;
+  /**
+   * The Door43 login of the organization's own account, «Taller», that posts what the app says by itself (reminders,
+   * results, merges) through the push Worker. It must be the Worker's `BOT_LOGIN`. Its marks count only on its own
+   * comments. Leave it out for `taller`.
+   */
+  botLogin?: string;
   uiLanguages: UiLanguage[];
   defaultUiLanguage: UiLanguage;
   /**

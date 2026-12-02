@@ -5,7 +5,7 @@
  * Texts are normalized (display only): never written back to USFM.
  */
 import { formatChatEvent, type ChatEvent } from "./chatEvent";
-import type { VerseConflict } from "./usfmVerseMerge";
+import type { VerseConflict } from "./verseConflictTypes";
 import type { VerseConflictsPayload } from "./verseConflicts";
 
 export const VERSE_CONFLICT_TYPE = "verse-conflict";
@@ -181,7 +181,10 @@ export function buildVerseConflictPosts(params: {
   others: Array<{ otherIssue: number; otherLogin: string | null } | null>;
   /** Makes the decision id unique per Cerrar (e.g. the trunk blob SHA). */
   stamp: string;
+  /** How a verse text is quoted where Door43 shows it; the Taller account says it inert (`systemComment.ts`). */
+  quote?: (text: string) => string;
 }): VerseConflictPost[] {
+  const quote = params.quote ?? safeQuote;
   const posts: VerseConflictPost[] = [];
   const issue = params.payload.issue;
   params.payload.conflicts.forEach((conflict, index) => {
@@ -209,7 +212,7 @@ export function buildVerseConflictPosts(params: {
       const summary = mention ? `@${mention}: ${conflictSentence(data, false)}` : conflictSentence(data, false);
       const [mine, theirs] = verseConflictPanels(data);
       const theirsLabel = theirs!.label.replace(/@/g, "");
-      const visible = [summary, "", `> ${mine!.label}: ${safeQuote(mine!.text)}`, ">", `> ${theirsLabel}: ${safeQuote(theirs!.text)}`].join(
+      const visible = [summary, "", `> ${mine!.label}: ${quote(mine!.text)}`, ">", `> ${theirsLabel}: ${quote(theirs!.text)}`].join(
         "\n",
       );
       const event: ChatEvent = {

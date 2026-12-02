@@ -15,7 +15,7 @@ import { dcsConfig } from "./config";
 import { appendMyDecision, isShaConflict, readRepoFile, saveCorrection, type RepoTarget } from "./afinacionStore";
 import { alignmentOfDraft, draftVerseKey, saveVerseAlignment, verseKey, type AlignmentSourceRef } from "./alignmentStore";
 import { spanOfSid } from "../domain/joinedVerses";
-import { closeIssue, commentOnIssue, createDecisionIssue, loadPmConfig } from "./issues";
+import { closeIssue, createDecisionIssue, loadPmConfig } from "./issues";
 import { alignmentHash, groupsToLines } from "../domain/alignmentHash";
 import {
   decisionLevels,
@@ -41,7 +41,7 @@ import {
   type ProposalFile,
   type ResultFile,
 } from "../domain/alignmentDecision";
-import { AUTOMATIC_EMITTER, formatChatEvent, parseChatEvent } from "../domain/chatEvent";
+import { formatChatEvent, parseChatEvent } from "../domain/chatEvent";
 import {
   buildCloseEvent,
   buildDecisionEvent,
@@ -52,10 +52,7 @@ import {
   decisionTitle,
   alineacionDecisionData,
   editsText,
-  peopleSaid,
-  reminderSaid,
   readDecisionThread,
-  refLabel,
   type DecisionEventData,
   rewordedData,
 } from "../domain/chatEvents/alineacionDecision";
@@ -64,10 +61,9 @@ import { originalTextRef } from "../domain/sourcePackage";
 import { commentToItem, type ThreadItem } from "../domain/conversation";
 import { PM_REPO_NAME } from "../domain/types";
 import { getPmIssue } from "./portionPr";
-import { decidedComment } from "../domain/outsideSuggestion";
-import { bookName } from "../domain/books";
-import { refComment } from "../domain/commentPlace";
 import { tryParseUsj } from "../domain/usfmAst";
+import { decisionFacts, outsideComment, proposedComment, remindedLately, remindedOf, reminderComment, resultComment, type ThreadComment } from "../domain/systemComment";
+import { postSystemComment } from "./systemComment";
 
 /**
  * A proposal or objection about the alignment of a verse, as a decision of the team.
@@ -257,8 +253,13 @@ export async function openAlignmentDecision(params: OpenDecisionParams): Promise
     session.token,
   );
   if (params.task.parentIssue && !params.listed && !params.quietParent) {
-    const opened = params.kind === "proposal" ? `@${session.username} propone un cambio; el equipo lo decide en #${issue.number}.` : `@${session.username} tiene una objeción a la alineación; el equipo lo decide en #${issue.number}.`;
-    await commentOnIssue(session, pmOrg, params.task.parentIssue, refComment(book, `${params.chapter}:${params.verse}`, opened)).catch(() => undefined);
+    // Said by Taller in the subtarea it was proposed from (`systemComment.ts`).
+    const parent = params.task.parentIssue;
+    await postSystemComment(
+      session,
+      { tipo: "propuesta-en-origen", org: pmOrg, repo: PM_REPO_NAME, numero: parent, datos: { decision: issue.number, id } },
+      () => proposedComment({ by: session.username, parent, thread: issue.number, card: data }).body,
+    ).catch(() => undefined);
   }
   return { id, issue, card: commentToItem(comment, "issue", { owner: pmOrg, repo: PM_REPO_NAME }) };
 }
@@ -541,15 +542,25 @@ export async function closeAlignmentDecision(params: {
   const event = buildCloseEvent({ issue: params.threadIssue, data, outcome, how: params.how, by: session.username, aligners: data.aligners });
   const comment = await createIssueComment(dcsConfig(session.host), pmOrg, PM_REPO_NAME, params.threadIssue, formatChatEvent(event, { visible: `${event.summary}${named(event.mentions)}` }), session.token);
   await closeIssue(session, pmOrg, params.threadIssue).catch(() => undefined);
+  // How it ended is said by Taller where it was proposed from, and to whoever suggested it from outside, in their issue
+  // (`systemComment.ts`); their suggestion is closed there by whoever confirmed it.
+  const closed = { outcome, how: params.how, by: session.username };
   if (data.parentIssue) {
-    await commentOnIssue(session, pmOrg, data.parentIssue, refComment(data.book, `${data.chapter}:${data.verse}`, `${event.summary} Se decidió en #${params.threadIssue}.`)).catch(() => undefined);
+    const parent = data.parentIssue;
+    await postSystemComment(
+      session,
+      { tipo: "resultado-decision", org: pmOrg, repo: PM_REPO_NAME, numero: parent, datos: { decision: params.threadIssue, id: data.id } },
+      () => resultComment({ by: session.username, parent, thread: params.threadIssue, card: data, closed }).body,
+    ).catch(() => undefined);
   }
-  // Whoever suggested it from outside is answered where they asked, and their suggestion is closed there.
   if (data.outside) {
     const { owner, repo, number } = data.outside;
-    const config = dcsConfig(session.host);
-    await createIssueComment(config, owner, repo, number, decidedComment(outcome, `${bookName(data.book)} ${data.chapter}:${data.verse}`, data.newText), session.token).catch(() => undefined);
-    await editIssue(config, owner, repo, number, { token: session.token, state: "closed" }).catch(() => undefined);
+    await postSystemComment(
+      session,
+      { tipo: "sugerencia-fuera", org: pmOrg, owner, repo, numero: number, datos: { estado: "decidida", decision: params.threadIssue, id: data.id } },
+      () => outsideComment({ by: session.username, estado: "decidida", card: data, outcome, where: { owner, repo, number } }).body,
+    ).catch(() => undefined);
+    await editIssue(dcsConfig(session.host), owner, repo, number, { token: session.token, state: "closed" }).catch(() => undefined);
   }
   return { outcome, items: [commentToItem(comment, "issue", { owner: pmOrg, repo: PM_REPO_NAME })] };
 }
@@ -558,11 +569,12 @@ export { decisionId };
 export type { DecisionVote };
 
 /**
- * Reminds the people of the team who still have not voted: habilitadas who did not propose
- * and have no vote yet. Returns who was reminded (nobody if everybody has voted or it is over).
+ * Reminds the people of the team who still have not voted: habilitadas who did not propose and have no vote yet.
+ * Taller says it (`systemComment.ts`), once a day at most whoever asks. Returns who was reminded, and `already`
+ * when somebody had reminded them in the last day (nobody is reminded if everybody voted or it is over).
  *
- * `auto` is for the app doing it by itself: it only reminds when the deadline is less than a day
- * away (or passed) and nobody was reminded in the last day. Without it a person asked for it.
+ * `auto` is for the app doing it by itself: it only reminds when the deadline is less than a day away (or passed).
+ * Without it a person asked for it.
  */
 export async function remindDecisionVoters(params: {
   session: GtSession;
@@ -573,33 +585,32 @@ export async function remindDecisionVoters(params: {
   teamName?: string;
   auto?: boolean;
   now?: Date;
-}): Promise<string[]> {
+}): Promise<{ reminded: string[]; already?: boolean }> {
   const { session, pmOrg, issue } = params;
   const now = params.now ?? new Date();
-  const comments = await listIssueComments(dcsConfig(session.host), pmOrg, PM_REPO_NAME, issue, session.token);
-  const events = comments.flatMap((c) => {
-    const event = parseChatEvent(c.body);
-    return event ? [{ event, at: c.created_at ?? "" }] : [];
-  });
-  const card = events.map((e) => ({ data: alineacionDecisionData(e.event) })).find((e) => e.data)?.data;
-  if (!card) throw new Error("Esta subtarea no tiene una decisión abierta.");
-  const thread = readDecisionThread(events, decisionId(card));
-  if (thread.closed) return [];
+  const comments = (await listIssueComments(dcsConfig(session.host), pmOrg, PM_REPO_NAME, issue, session.token)) as ThreadComment[];
+  const first = comments.map((c) => parseChatEvent(c.body)).map((event) => (event ? alineacionDecisionData(event) : null)).find(Boolean);
+  const facts = first ? decisionFacts(comments, first.id) : null;
+  if (!facts) throw new Error("Esta subtarea no tiene una decisión abierta.");
+  const { card } = facts;
+  if (facts.closed) return { reminded: [] };
   const levels = decisionLevels(await loadPmConfig(session, pmOrg).catch(() => null), params.teamName);
-  const waiting = waitingOn({ team: params.team, levels, votes: thread.votes, proposer: card.by });
-  if (!waiting.length) return [];
-  if (params.auto && !remindsByItself({ me: session.username, team: params.team, waiting })) return [];
-  const lastReminderAt = events.filter((e) => e.event.type === "alineacion-recordatorio").map((e) => e.at).sort().at(-1);
-  const due = params.auto ? reminderDue({ deadline: card.deadline, now, lastReminderAt, waiting }) : null;
-  if (params.auto && !due) return [];
-  const summary = reminderSaid({ due, who: peopleSaid(waiting), many: waiting.length > 1, kind: card.kind, by: card.by, ref: refLabel(card), deadline: card.deadline, minIndependent: card.thresholds.minIndependent });
-  await commentOnIssue(
+  const waiting = waitingOn({ team: params.team, levels, votes: facts.votes, proposer: card.by }).slice(0, 12);
+  if (!waiting.length) return { reminded: [] };
+  if (remindedLately(facts.lastReminderAt, now)) return { reminded: [], already: true };
+  if (params.auto && !reminderDue({ deadline: card.deadline, now, lastReminderAt: facts.lastReminderAt, waiting })) return { reminded: [] };
+  const zone = now.getTimezoneOffset();
+  const outcome = await postSystemComment(
     session,
-    pmOrg,
-    issue,
-    formatChatEvent({ type: "alineacion-recordatorio", emitter: params.auto ? AUTOMATIC_EMITTER : "equipo-hoy", issue, summary, mentions: waiting }),
+    { tipo: "recordatorio-voto", org: pmOrg, repo: PM_REPO_NAME, numero: issue, datos: { id: card.id, faltan: waiting, zona: zone } },
+    // With no Taller account the person's app says it, as before: by itself only from somebody of the team who is
+    // not one of the people it reminds (`remindsByItself`).
+    () => (params.auto && !remindsByItself({ me: session.username, team: params.team, waiting }) ? null : reminderComment({ by: session.username, issue, card, waiting, now, zone }).body),
   );
-  return waiting;
+  // Whoever asked is not among those it names (`remindedOf`).
+  if (outcome.estado === "publicado" || outcome.estado === "pendiente") return { reminded: remindedOf(waiting, session.username, card) };
+  if (outcome.estado === "rechazado") throw new Error("Taller no pudo publicar el recordatorio.");
+  return { reminded: [], already: outcome.estado === "ya-estaba" };
 }
 
 const checkedAt = new Map<number, number>();
@@ -628,8 +639,8 @@ export async function sweepDecisionReminders(params: {
     if (last !== undefined && now.getTime() - last < 3_600_000) continue;
     checkedAt.set(issue.number, now.getTime());
     try {
-      const who = await remindDecisionVoters({ session: params.session, pmOrg: params.pmOrg, issue: issue.number, team: params.teamOf(issue), teamName: params.teamNameOf?.(issue), auto: true, now });
-      if (who.length) out.push({ issue: issue.number, who });
+      const { reminded } = await remindDecisionVoters({ session: params.session, pmOrg: params.pmOrg, issue: issue.number, team: params.teamOf(issue), teamName: params.teamNameOf?.(issue), auto: true, now });
+      if (reminded.length) out.push({ issue: issue.number, who: reminded });
     } catch {
       /* a reminder that fails is not worth an error on screen */
     }
