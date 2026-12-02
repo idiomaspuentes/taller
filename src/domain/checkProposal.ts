@@ -491,6 +491,16 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
       if (winner && !byDecision && !done && agreedSince) next.agreedAt = agreedSince;
       out.set(head.proposal.id, next);
     }
+    // Carried out or left aside, a proposal checked with the step's questions still answers all of them: without its
+    // marks only the question it was proposed from stayed settled, and the note waited again once it was written.
+    for (const root of roots.map((view) => view.proposal.id)) {
+      const head = headOf(root);
+      if (!head || adjusts.has(root) || !closedAt(root) || !asks?.(head).length) continue;
+      const view = out.get(head.proposal.id)!;
+      const marks = Object.fromEntries([...marked.keys()].map((who) => [who, Object.fromEntries(effective(who, head.proposal.id))] as const).filter(([, one]) => Object.keys(one).length));
+      const checkedBy = [...marked.keys()].filter((who) => complete(who, head.proposal.id) && !view.inFavour.some((one) => same(one, who))).map((who) => byTime.find((row) => same(row.by, who))?.by ?? who);
+      out.set(head.proposal.id, { ...view, marks, origin: originOf(root), inFavour: [...view.inFavour, ...checkedBy] });
+    }
     // An adjustment its author did not accept, left alone when that proposal was taken back, is not accepted: it
     // neither waits nor keeps the item open.
     for (const root of roots.map((view) => view.proposal.id)) {

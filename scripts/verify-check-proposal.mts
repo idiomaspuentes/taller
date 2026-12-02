@@ -546,6 +546,18 @@ const proposed = (after = "b") => wrote("ana", T("10:00"), P("pr-a", after), "tp
 const marksBy = (who: string, version: string, minute: number, questionIds = ["tpl", "tps", "acad"]) => questionIds.map((qid, i) => proposalMark(version, qid, who, T(`11:${String(minute + i).padStart(2, "0")}`), "yes"));
 const head = (rows: CheckAnswer[], id = "pr-a", rule: Parameters<typeof proposalsOf>[3] = checked) => pick(proposalsOf(rows, 3, () => true, rule), id);
 
+test("escrita una propuesta comprobada con las preguntas del paso, la nota sigue resuelta en todas", () => {
+  const items = [{ id: "n1", verseKey: "1:1" }];
+  const questions = ["tpl", "tps", "acad"].map((id) => ({ id, text: id }));
+  const agreed = [proposed(), ...marksBy("ana", "pr-a", 0), ...marksBy("bea", "pr-a", 10), ...marksBy("carla", "pr-a", 20)];
+  const closed = { escrita: [...agreed, proposalDone("pr-a", "bea", T("12:00"))], "dejada como está": [proposed(), proposalDecided("pr-a", "tito", T("12:00"), false)] };
+  for (const [how, rows] of Object.entries(closed)) {
+    const views = proposalsOf(rows, 3, () => true, checked);
+    const row = summarizeChecklist({ items, questions, answers: rows, agreement: { people: 3, me: "bea", proposals: views } }).items[0]!;
+    assert.deepEqual([row.state, row.turn], ["ok", "done"], how);
+  }
+});
+
 test("con «Sí» en todas las preguntas de la propuesta, la persona la elige; con una sin marcar, no", () => {
   assert.equal(head([proposed(), ...marksBy("bea", "pr-a", 0, ["tpl", "tps"])]).choices?.bea, undefined);
   assert.equal(head([proposed(), ...marksBy("bea", "pr-a", 0)]).choices?.bea, "pr-a");
