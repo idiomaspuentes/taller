@@ -3,6 +3,8 @@ import type { Ask } from "./domain/askNotices";
 import { getUiLanguage, onUiLanguageChange } from "./i18n/language";
 import { tNow } from "./i18n/messages";
 import { dayIn, DEFAULT_REMINDER, type ReminderReport } from "./domain/reminder";
+import { noteOpen, usualSlot, type OpenLog } from "./domain/usualHour";
+import { cleanOpened, type LastOpened } from "./domain/lastOpened";
 
 /**
  * Notices with the app closed (Web Push). The device subscribes with the browser's push service and
@@ -95,8 +97,11 @@ export function keepPushLanguage(session: Pick<GtSession, "token" | "host">): ()
 
 // ---- the daily reminder (see domain/reminder.ts) ----
 
-/** Whether this person wants the daily reminder, and at what hour: chosen on the device, told to the Worker. */
-export type ReminderPrefs = { on: boolean; hour: number };
+/**
+ * Whether this person wants the daily reminder, and when: at the half hour they usually come in (`auto`, learned
+ * on the device), or at an hour they chose. Kept on the device, told to the Worker.
+ */
+export type ReminderPrefs = { on: boolean; hour: number; auto: boolean };
 const PREFS_KEY = "taller-reminder";
 const SENT_KEY = "taller-reminder-sent";
 
@@ -118,8 +123,25 @@ function writeLocal(key: string, value: unknown) {
 export function reminderPrefs(): ReminderPrefs {
   const kept = readLocal<Partial<ReminderPrefs>>(PREFS_KEY);
   const hour = Number(kept?.hour);
-  return { on: kept?.on !== false, hour: Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : DEFAULT_REMINDER.hour };
+  const fine = Number.isInteger(hour) && hour >= 0 && hour <= 23;
+  // An hour somebody chose before Taller learned hours stays theirs; whoever never chose one gets the usual one.
+  const auto = typeof kept?.auto === "boolean" ? kept.auto : !(fine && hour !== DEFAULT_REMINDER.hour);
+  return { on: kept?.on !== false, hour: fine ? hour : DEFAULT_REMINDER.hour, auto };
 }
+
+// ---- the usual hour (see domain/usualHour.ts): kept on this device, only its result is told ----
+
+const OPENS_KEY = "taller-opens";
+
+/** Note that Taller is open now (on coming in and each time it is shown again). */
+export function noteAppOpen(now = Date.now()): void {
+  const log = readLocal<OpenLog>(OPENS_KEY) ?? {};
+  const next = noteOpen(log && typeof log === "object" ? log : {}, now, deviceZone());
+  if (JSON.stringify(next) !== JSON.stringify(log)) writeLocal(OPENS_KEY, next);
+}
+
+/** The half hour this person usually comes in, once this device has seen enough days; else null. */
+export const usualSlotHere = (): number | null => usualSlot(readLocal<OpenLog>(OPENS_KEY) ?? {});
 
 /** The device's time zone, as the clock names it. */
 export const deviceZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -139,7 +161,9 @@ export async function reportReminder(deps: PushDeps, session: Pick<GtSession, "t
   const known = last?.who === who ? last.report : null;
   const base = counts ?? (known ? { mine: known.mine, free: known.free } : null);
   if (!base) return;
-  const report: ReminderReport = { ...base, tz: deviceZone(), ...reminderPrefs() };
+  const prefs = reminderPrefs();
+  const usual = usualSlotHere();
+  const report: ReminderReport = { ...base, tz: deviceZone(), on: prefs.on, hour: prefs.hour, ...(prefs.auto ? { auto: true } : {}), ...(usual !== null ? { usual } : {}) };
   const day = dayIn(now, report.tz);
   if (known && last?.day === day && JSON.stringify(known) === JSON.stringify(report)) return;
   const res = await deps.fetch(`${deps.url}/remind`, { method: "POST", headers: headers(session), body: JSON.stringify(report) }).catch(() => null);
@@ -150,6 +174,78 @@ export async function reportReminder(deps: PushDeps, session: Pick<GtSession, "t
 export async function setReminderPrefs(prefs: ReminderPrefs, session: Pick<GtSession, "token" | "host" | "username">, deps: PushDeps = browserPushDeps()): Promise<void> {
   writeLocal(PREFS_KEY, prefs);
   await reportReminder(deps, session);
+}
+
+// ---- «Continúa donde lo dejaste» (see domain/continueTask.ts) ----
+
+const lastKey = (session: Pick<GtSession, "host" | "username">) => `taller-last-task:${session.username.toLowerCase()}@${session.host}`;
+const SAID_KEY = "taller-last-task-said";
+/** The same subtarea opened again within this time is not told again: one write a task, not one a visit. */
+const SAY_AGAIN_MS = 30 * 60 * 1000;
+
+/** The subtarea opened last on this device, by this person. */
+export const openedHere = (session: Pick<GtSession, "host" | "username">): LastOpened | null => cleanOpened(readLocal(lastKey(session)));
+
+/**
+ * Tell the Worker the task to go on with (`issue: 0`: none). What it keeps carries its own clock: the record on this
+ * device takes that time, so that devices whose clocks differ compare the same clock (`latestOpened`).
+ */
+async function tellWorker(deps: PushDeps, session: Pick<GtSession, "token" | "host" | "username">, body: { issue: number; org?: string; repo?: string; at?: number }): Promise<LastOpened | null> {
+  // Noted before asking: two openings in the same moment (a screen drawn twice) ask once.
+  writeLocal(SAID_KEY, { who: lastKey(session), issue: body.issue, at: Date.now() });
+  const res = await deps.fetch(`${deps.url}/seguir`, { method: "POST", headers: headers(session), body: JSON.stringify(body) }).catch(() => null);
+  if (!res?.ok) {
+    writeLocal(SAID_KEY, null);
+    return null;
+  }
+  const said = cleanOpened(await res.json().catch(() => null));
+  const here = openedHere(session);
+  if (said && here?.issue === said.issue) writeLocal(lastKey(session), { ...here, at: said.at });
+  return said;
+}
+
+/**
+ * A tool of a subtarea opened: it is the one to go on with. Kept on the device, and told to the Worker (when there
+ * is one) so that another device of the person opens it too. Needs no permission for notices: the computer where
+ * the work is done may have none, and the phone that has them must still know.
+ */
+export async function noteOpenedTask(session: Pick<GtSession, "token" | "host" | "username">, task: { issue: number; org: string; repo: string }, deps: PushDeps = browserPushDeps(), now = Date.now()): Promise<void> {
+  const opened = cleanOpened({ ...task, at: now });
+  if (!opened) return;
+  writeLocal(lastKey(session), opened);
+  if (!deps.url) return;
+  const said = readLocal<{ who: string; issue: number; at: number }>(SAID_KEY);
+  if (said?.who === lastKey(session) && said.issue === opened.issue && now - said.at < SAY_AGAIN_MS) return;
+  await tellWorker(deps, session, task);
+}
+
+/**
+ * The subtarea the person opened last on any device, as the Worker keeps it: null when it keeps none, "unknown"
+ * without a Worker or an answer. Unknown is not none: what this device has is then not told over what the Worker has.
+ */
+export async function openedAnywhere(session: Pick<GtSession, "token" | "host" | "username">, deps: PushDeps = browserPushDeps()): Promise<LastOpened | null | "unknown"> {
+  if (!deps.url) return "unknown";
+  const res = await deps.fetch(`${deps.url}/seguir`, { headers: headers(session) }).catch(() => null);
+  if (!res?.ok) return "unknown";
+  const body = (await res.json().catch(() => null)) as { issue?: unknown } | null;
+  if (!body) return "unknown";
+  if (Number(body.issue) === 0) return null;
+  return cleanOpened(body) ?? "unknown";
+}
+
+/**
+ * What «Mis tareas» found to go on with, told to the Worker when it is not what the Worker keeps: the task kept was
+ * handed in or closed (so the notice does not name it), or another one is under way. `kept` is what the Worker said.
+ */
+export async function settleOpenedTask(
+  session: Pick<GtSession, "token" | "host" | "username">,
+  /** `at`: when it was opened (or last touched), so the Worker does not take it as opened now. */
+  target: { issue: number; org: string; repo: string; at: number } | null,
+  kept: LastOpened | null,
+  deps: PushDeps = browserPushDeps(),
+): Promise<void> {
+  if (!deps.url || (target?.issue ?? 0) === (kept?.issue ?? 0)) return;
+  await tellWorker(deps, session, target ?? { issue: 0 });
 }
 
 /** The most notices one action asks for: closing a subtarea frees a few, not a book. */

@@ -13,6 +13,11 @@ export type AppRoute =
   /** Changes to the text suggested from outside, on Door43, to look at (`outsideSuggestion.ts`). */
   | { name: "sugerencias" }
   | { name: "mis-tareas" }
+  /**
+   * The task the signed-in person left unfinished, opened where it was left (`domain/continueTask.ts`): the address
+   * the daily notice opens, the same for everybody. Passes through «Mis tareas», which reads what is theirs now.
+   */
+  | { name: "seguir" }
   /** «Mi trabajo»: what the person did, in three lists (`MyWorkView`). */
   | { name: "mi-trabajo" }
   /** The person's Door43 profile, read-only (editing happens in Door43). */
@@ -101,6 +106,7 @@ export function parseHash(hash: string): AppRoute {
     }
     return { name: "mis-tareas" };
   }
+  if (parts[0] === "seguir") return { name: "seguir" };
   // «Ahora» became the first card of «Mis tareas»: old links and installed shortcuts still land there.
   if (parts[0] === "ahora") return { name: "mis-tareas" };
   if (parts[0] === "avisos") return { name: "avisos" };
@@ -194,6 +200,8 @@ export function routeToHash(route: AppRoute): string {
       return "#/sugerencias";
     case "mis-tareas":
       return "#/mis-tareas";
+    case "seguir":
+      return "#/seguir";
     case "conversacion":
       return `#/mis-tareas/${route.issue}${route.demo ? "?demo=1" : route.list ? `?lista=${route.list}` : ""}`;
     case "propuestas":

@@ -130,16 +130,17 @@ await test("el recordatorio diario se entera de lo que espera solo cuando hay al
   const body = JSON.parse(first[0]!.body!) as Record<string, unknown>;
   assert.deepEqual({ mine: body.mine, free: body.free, hour: body.hour, on: body.on }, { mine: 2, free: 1, hour: 19, on: true });
   assert.equal(typeof body.tz, "string");
+  assert.equal(body.auto, true, "quien nunca eligió hora la deja a Taller: la hora en que suele entrar");
   await reportReminder(t.deps, who, { mine: 2, free: 1 }, day(18, 15));
   assert.equal(t.calls.filter((c) => c.url.endsWith("/remind")).length, 1, "lo mismo el mismo día no se vuelve a escribir");
   await reportReminder(t.deps, who, { mine: 1, free: 1 }, day(18, 16));
   assert.equal(t.calls.filter((c) => c.url.endsWith("/remind")).length, 2, "otra cuenta sí");
   await reportReminder(t.deps, who, { mine: 1, free: 1 }, day(19, 8));
   assert.equal(t.calls.filter((c) => c.url.endsWith("/remind")).length, 3, "otro día también: es el día en que entró");
-  await setReminderPrefs({ on: true, hour: 7 }, who, t.deps);
+  await setReminderPrefs({ on: true, hour: 7, auto: false }, who, t.deps);
   const last = JSON.parse(t.calls.filter((c) => c.url.endsWith("/remind")).at(-1)!.body!) as Record<string, unknown>;
   assert.deepEqual({ mine: last.mine, hour: last.hour }, { mine: 1, hour: 7 }, "cambiar la hora la dice al momento, con lo último que se contó");
-  assert.deepEqual(reminderPrefs(), { on: true, hour: 7 });
+  assert.deepEqual(reminderPrefs(), { on: true, hour: 7, auto: false });
 });
 
 console.log(`\nverify-push-client: ${passed} checks passed.`);

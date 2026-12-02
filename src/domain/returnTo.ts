@@ -50,3 +50,23 @@ export function takeReturnTo(at = Date.now()): { issue: number; then?: ReturnThe
   carried = undefined;
   return issue ? { issue, ...(what ? { then: what } : {}) } : null;
 }
+
+/**
+ * `#/seguir` was opened (the daily notice, a shortcut): «Mis tareas» is to open the task left unfinished, once it has
+ * read what is the person's now (`domain/continueTask.ts`). Kept for a minute: a list that takes longer, or a
+ * person who went elsewhere meanwhile, must not be taken into a tool later by surprise.
+ */
+let continueAt = 0;
+const CONTINUE_MS = 60_000;
+
+export function askContinue(at = Date.now()): void {
+  continueAt = at;
+}
+
+/** Whether `#/seguir` is waiting to be answered. */
+export const continueAsked = (at = Date.now()): boolean => continueAt > 0 && at - continueAt <= CONTINUE_MS;
+
+/** Answered (or given up): asking again needs `#/seguir` again. */
+export function doneContinue(): void {
+  continueAt = 0;
+}

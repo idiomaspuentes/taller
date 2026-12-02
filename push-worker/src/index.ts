@@ -5,6 +5,7 @@ import { listDevices, removeSubscription, saveSubscription, validSubscription } 
 import { askedNotices, hostOf, isAskedKind, noticesFor, validSignature, type GiteaPayload, type Notice } from "./webhook";
 import { remindDue, reportSeen, type RoundResult } from "./reminders";
 import { cleanReport } from "../../src/domain/reminder";
+import { keepTask, readTask } from "./seguir";
 
 type Deps = { fetch: FetchFn; now: () => number };
 
@@ -99,6 +100,20 @@ export function createHandler(deps: Deps) {
       if (!report) return json({ error: "Recordatorio no válido." }, 400, headers);
       await reportSeen(env.SUBSCRIPTIONS, who.host, who.login, report, deps.now());
       return new Response(null, { status: 204, headers });
+    }
+
+    // «Continúa donde lo dejaste»: the subtarea the person opened last, from any device. Told by the app when a tool
+    // opens (POST), asked by `#/seguir` (GET). Only about the person who asks; the name is read here from Door43.
+    if (url.pathname === "/seguir" && (request.method === "GET" || request.method === "POST")) {
+      const who = await caller(request, env, deps);
+      if (!who) return json({ error: "No se pudo comprobar quién eres en Door43." }, 401, headers);
+      if (request.method === "GET") {
+        const kept = await readTask(env.SUBSCRIPTIONS, who.host, who.login);
+        return json(kept ? { issue: kept.issue, org: kept.org, repo: kept.repo, at: kept.at } : { issue: 0 }, 200, headers);
+      }
+      const kept = await keepTask(env.SUBSCRIPTIONS, deps.fetch, who.host, who.login, tokenOf(request), await request.json().catch(() => null), deps.now());
+      if (kept === "unreadable") return json({ error: "No se pudo leer esa subtarea." }, 400, headers);
+      return json(kept ? { issue: kept.issue, org: kept.org, repo: kept.repo, at: kept.at } : { issue: 0 }, 200, headers);
     }
 
     // The app asks to tell people what Door43 does not announce by itself (a subtarea became free for a team, it is

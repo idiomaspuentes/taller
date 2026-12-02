@@ -16,9 +16,10 @@
  * hour); 48 lists of the keys a day (of 1 000: every two minutes they were 720, and Cloudflare warned of half the
  * limit every day); per reminder, one read and one write, and one notice per device.
  */
-import { reminderNotice } from "../../src/domain/noticeText";
+import { continueNotice, reminderNotice } from "../../src/domain/noticeText";
 import { dayIn, reminderDue, seen, type ReminderReport, type ReminderState } from "../../src/domain/reminder";
 import type { Notice } from "./webhook";
+import { readTask, seguirKey, taskFresh, type KeptTask } from "./seguir";
 
 export const reminderKey = (host: string, login: string) => `r:${host}:${login.toLowerCase()}`;
 
@@ -52,8 +53,16 @@ export async function reportSeen(kv: KVNamespace, host: string, login: string, r
   return state;
 }
 
-/** The notice of a person's reminder: it opens «Mis tareas», and a new one takes the place of yesterday's. */
-export function reminderOf(kept: Kept, appUrl: string): Notice {
+/**
+ * The notice of a person's reminder, a new one in the place of yesterday's. With a task left unfinished (`seguir.ts`)
+ * it names that task and opens `#/seguir`, which opens it where it was left (Abel, 2 December 2026); else it says
+ * what waits and opens «Mis tareas».
+ */
+export function reminderOf(kept: Kept, appUrl: string, task?: KeptTask | null, now = Date.now()): Notice {
+  if (task && kept.mine > 0 && taskFresh(task, now)) {
+    const words = (lang: "es" | "pt") => continueNotice(task.names[lang] || task.names.es, lang);
+    return { login: kept.login, url: `${appUrl}/#/seguir`, tag: "recordatorio", words, ...words("es") };
+  }
   const words = (lang: "es" | "pt") => reminderNotice({ mine: kept.mine, free: kept.free }, lang);
   return { login: kept.login, url: `${appUrl}/#/mis-tareas`, tag: "recordatorio", words, ...words("es") };
 }
@@ -86,16 +95,18 @@ export async function remindDue(kv: KVNamespace, now: number, appUrl: string, re
       }
       if (!kept || !reminderDue(kept, now)) continue;
       result.due++;
-      // One reminder costs a read of the devices, a notice per device and a write.
-      if (notices >= NOTICES_PER_RUN || result.calls + 4 > CALL_BUDGET) {
+      // One reminder costs a read of the devices, a read of the task left unfinished, a notice per device and a write.
+      if (notices >= NOTICES_PER_RUN || result.calls + 5 > CALL_BUDGET) {
         result.left++;
         continue;
       }
       const to = await reach(kept.host, kept.login);
       result.calls++;
       if (to.devices === 0) {
+        // The task they left goes with them: it named a subtarea, and nothing will read it any more.
         await kv.delete(name);
-        result.calls++;
+        await kv.delete(seguirKey(kept.host, kept.login));
+        result.calls += 2;
         result.forgotten++;
         continue;
       }
@@ -103,9 +114,11 @@ export async function remindDue(kv: KVNamespace, now: number, appUrl: string, re
         result.left++;
         continue;
       }
-      const done = await to.send(reminderOf(kept, appUrl));
+      // Read only when it could be named: something of the person's own waits.
+      const task = kept.mine > 0 ? await readTask(kv, kept.host, kept.login) : null;
+      const done = await to.send(reminderOf(kept, appUrl, task, now));
       notices += to.devices;
-      result.calls += to.devices + done.calls;
+      result.calls += (kept.mine > 0 ? 1 : 0) + to.devices + done.calls;
       if (done.sent > 0) result.reminded++;
       // Marked even when no device took it: a device that failed is not asked again every run of the hour.
       await keep(kv, name, { ...kept, sentDay: dayIn(now, kept.tz) });
