@@ -12,7 +12,7 @@ import { mergeDecisionFiles, type ReviewDecision } from "../domain/reviewRound";
 import { DEFAULT_PM_CONFIG } from "../domain/roles";
 import { resolveScriptureTarget } from "../domain/scriptureTarget";
 import { chapterFromIssue, refFromIssueTitle, type SolverLaunchContext } from "../domain/solverLaunch";
-import { SCOPE_LABEL, type ProjectTask, type ScopeKey } from "../domain/types";
+import { SCOPE_LABEL, type AssignmentsDoc, type ProjectTask, type ScopeKey } from "../domain/types";
 import { tryParseUsj, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
 import { parseRefRange } from "../domain/usfmEdit";
 
@@ -41,6 +41,8 @@ export type GroupReadingData = {
   levelBook: LevelBook;
   /** The team whose levels count: this task's, or without one, the team that translated what is read. */
   teamName?: string;
+  /** The plan the reading belongs to: closing the reading delivers the subtarea with it. */
+  board: AssignmentsDoc | null;
 };
 
 /**
@@ -113,5 +115,6 @@ export async function loadGroupReading(session: GtSession, ctx: SolverLaunchCont
     authorsByItem,
     levelBook: pmConfig,
     teamName: task?.orgTeamName || awaited.find((row) => row.orgTeamName)?.orgTeamName,
+    board: board ?? null,
   };
 }

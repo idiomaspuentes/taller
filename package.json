@@ -153,6 +153,7 @@
     "verify:plan": "tsx --tsconfig tsconfig.scripts.json scripts/verify-plan.mts",
     "verify:study-notes": "tsx --tsconfig tsconfig.scripts.json scripts/verify-study-notes.mts",
     "verify:group-reading": "tsx --tsconfig tsconfig.scripts.json scripts/verify-group-reading.mts",
+    "verify:group-reading-close": "tsx --tsconfig tsconfig.scripts.json scripts/verify-group-reading-close.mts",
     "verify:checklist-ready": "tsx --tsconfig tsconfig.scripts.json scripts/verify-checklist-ready.mts",
     "verify:help-markup": "tsx --tsconfig tsconfig.scripts.json scripts/verify-help-markup.mts",
     "verify:review-items": "tsx --tsconfig tsconfig.scripts.json scripts/verify-review-items.mts",
