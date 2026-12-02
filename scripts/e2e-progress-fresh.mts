@@ -278,8 +278,8 @@ await step("publicar el plan otra vez guarda lo escrito después de listar las s
   const reads = async () => ((await fetch(`${HOST}/__mock/stats`).then((r) => r.json())) as { rows: { kind: string; requests: number }[] }).rows.find((row) => row.kind === "GET /repos/{repo}/issues/{n}")?.requests ?? 0;
   /**
    * Published again; once the subtareas are listed (the first report, before any is written), the phone marks a note.
-   * The mark goes into the subtarea's queue before the refresh does, so here it is always saved first; the static
-   * guard above is what fails on a refresh written outside the queue.
+   * The mark goes into the subtarea's queue before the refresh does, so here it is always saved first. A refresh
+   * written outside the queue fails twice: the static guard above finds it, and the count of reads here misses it.
    */
   const republish = async (again: WorkOrder, place: string) => {
     await fetch(`${HOST}/__mock/stats/reset`, { method: "POST" });
