@@ -21,6 +21,9 @@ export const tallerConfig: TallerConfig = {
   // A PRIVATE repository, in the same organization, with the photos of the people who work: the plan repository is
   // public, and faces are seen only by the teams. Coordinators and managers put them there from «Organización».
   photoRepo: "taller-equipo",
+  // The Door43 account «Taller» that posts what the app says by itself (reminders, results of decisions, merges), so
+  // that nobody seems to have said it. Its token lives only in the push Worker (`push-worker/README.md`).
+  botLogin: "taller",
 
   uiLanguages: ["es", "pt"],
   defaultUiLanguage: "es",

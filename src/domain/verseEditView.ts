@@ -8,6 +8,9 @@ import {
 } from "@usfm-tools/editor-core";
 import type { AlignmentGroup } from "@usfm-tools/types";
 import { deriveAlignmentBoxes, type AlignmentBoxModel } from "@usfm-ast/alignment-box-model";
+// What the card carries to draw a verse lives with the card, where the push Worker can read it without this file.
+import type { DecisionView } from "./chatEvents/alineacionDecisionCore";
+export type { DecisionView };
 
 /**
  * What a team decision shows about a verse: the text of the draft before and after, the
@@ -99,14 +102,6 @@ export function objectedBoxKeys(boxes: AlignmentBoxModel[], words: string[]): Se
   return out;
 }
 
-/** What the card carries to draw a verse: the original with its glosses and the draft words. */
-export type DecisionView = {
-  rtl: boolean;
-  original: { surface: string; strong: string; lemma: string; morph?: string; occurrence: number; occurrences: number; gloss: string }[];
-  /** The draft words before and after (equal unless the decision edits the text). */
-  draftBefore: { surface: string; occurrence: number; occurrences: number }[];
-  draftAfter: { surface: string; occurrence: number; occurrences: number }[];
-};
 
 export function originalTokensOf(view: DecisionView, verseSid: string): OriginalWordToken[] {
   return view.original.map((o, index) => ({ verseSid, surface: o.surface, strong: o.strong, lemma: o.lemma, morph: o.morph, occurrence: o.occurrence, occurrences: o.occurrences, index }) as OriginalWordToken);

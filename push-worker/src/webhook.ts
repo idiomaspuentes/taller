@@ -1,5 +1,7 @@
 /** What Door43 tells the Worker (a Gitea webhook) turned into who to notify and what to say. */
 import { askedNotice, commentNotice, readableLine, say, subtaskName, type AskedKind, type NoticeIssue, type NoticeLang, type NoticeWords } from "../../src/domain/noticeText";
+import { BOT_LOGIN, causedBy, isBotComment } from "../../src/domain/systemComment";
+import { tallerConfig } from "../../taller.config";
 
 export { readableLine };
 
@@ -68,10 +70,11 @@ export function subtarea(issue: Issue): string {
 
 /**
  * Who to tell, and what, for one Door43 event:
- * - a comment mentions people, or is on a subtarea somebody has: they are told (never its author);
+ * - a comment mentions people, or is on a subtarea somebody has: they are told (never its author, nor, of a comment
+ *   of the Taller account `bot`, whoever made it post it: its marks count only when Taller is its author);
  * - a subtarea is assigned to somebody: that person is told.
  */
-export function noticesFor(event: string | null, payload: GiteaPayload, appUrl: string): Notice[] {
+export function noticesFor(event: string | null, payload: GiteaPayload, appUrl: string, bot = BOT_LOGIN): Notice[] {
   const isPr = event === "pull_request_comment" || event === "pull_request";
   const issue = isPr ? (payload.pull_request ?? payload.issue) : payload.issue;
   const number = issue?.number;
@@ -85,11 +88,14 @@ export function noticesFor(event: string | null, payload: GiteaPayload, appUrl: 
 
   if ((event === "issue_comment" || event === "pull_request_comment") && payload.action === "created" && payload.comment?.body) {
     const body = payload.comment.body;
-    const author = payload.comment.user?.login ?? "";
+    const byBot = isBotComment(payload.comment, bot);
+    // Taller is named as the app's own name; whoever made it post it is not told what they did.
+    const author = byBot ? tallerConfig.brand.name.es : (payload.comment.user?.login ?? "");
+    const caused = byBot ? lower(causedBy(payload.comment, bot)) : "";
     const mentioned = new Set(mentionsIn(body));
     const assignees = new Set((issue.assignees ?? (issue.assignee ? [issue.assignee] : [])).map((a) => lower(a.login)).filter(Boolean));
     for (const login of new Set([...mentioned, ...assignees])) {
-      if (!login || login === sender) continue;
+      if (!login || login === sender || login === caused || login === bot) continue;
       notices.push(notice(login, url, `subtarea-${number}`, (lang) => commentNotice({ issue, body, author, mentioned: mentioned.has(login), name: name(lang) }, lang)));
     }
   } else if (event === "issues" && payload.action === "assigned") {

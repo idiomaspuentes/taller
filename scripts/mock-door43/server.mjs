@@ -11,6 +11,8 @@
  * - MOCK_ROSTER=<file.json>: the people and the teams of an organization, to try who sees what:
  *   `{ "owners": [login], "teams": [{ "name", "description", "members": [login] }] }`. Each login signs in with
  *   `token-<login>`, and teams can then be created and their members changed, as in Door43.
+ * - The organization's own account «Taller» (`token-taller`), which the push Worker posts the app's comments with
+ *   (`push-worker/.dev.vars`: `BOT_TOKEN_QA=token-taller`). It is not one of the people: no team lists it.
  * - MOCK_NO_SAMPLE=1: without the sample Nehemiah (its plan, its two subtareas and its draft), for a run that
  *   creates that book itself, as the migration of Esther and Ezra does.
  *
@@ -57,6 +59,10 @@ const teamView = ({ members, ...team }) => ({
   organization: { name: PM_ORG, username: PM_ORG },
 });
 const sameLogin = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+/** The Taller account: signs in with its token and comments, and is a member of every organization, but is nobody's teammate. */
+const BOT = { id: 99, login: "taller", full_name: "Taller" };
+const BOT_TOKEN = "token-taller";
 
 /** The team endpoints of an organization with a roster; `undefined` when the path is not one of them. */
 async function rosterApi(api, req, res, user) {
@@ -605,7 +611,7 @@ async function handle(req, res) {
   }
   const url = new URL(req.url, `http://localhost:${PORT}`);
   const token = /^token (.+)$/.exec(req.headers.authorization || "")?.[1];
-  const user = token ? USERS[token] : undefined;
+  const user = token ? (token === BOT_TOKEN ? BOT : USERS[token]) : undefined;
   const usedToken = minted.find((t) => t.sha1 === token);
   if (usedToken) usedToken.lastUsed = new Date().toISOString();
   const p = url.pathname;
@@ -684,6 +690,15 @@ async function handle(req, res) {
   if (ROSTER) {
     const answered = await rosterApi(api, req, res, user);
     if (answered !== undefined) return answered;
+  }
+  // Whether somebody is a member of an organization (the push Worker asks before Taller posts): every person of the mock
+  // and Taller are, of any organization; nobody else. 204 or 404 with no body, as Door43 answers a member who asks.
+  const memberMatch = req.method === "GET" && /^\/orgs\/[^/]+\/members\/([^/]+)$/.exec(api);
+  if (memberMatch) {
+    if (!user) return json(res, { message: "token is required" }, 401);
+    const who = decodeURIComponent(memberMatch[1]);
+    res.writeHead(sameLogin(who, BOT.login) || Object.values(USERS).some((u) => sameLogin(u.login, who)) ? 204 : 404);
+    return res.end();
   }
   if (api === "/user/teams") {
     if (!user) return json(res, [], 401);

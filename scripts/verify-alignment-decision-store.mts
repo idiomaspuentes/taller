@@ -403,16 +403,17 @@ await test("el recordatorio menciona solo a quien falta por votar, y deja de hac
   const team = ["ana", "bea", "carla", "dora"];
   actor = "carla";
   await postVote(session("carla"), "BSOJ", n, data, "aceptar");
-  actor = "ana";
-  const who = await remindDecisionVoters({ session: session("ana"), pmOrg: "BSOJ", issue: n, team });
+  // Carla, who already voted, reminds the others (whoever asks is never among those named).
+  // Days before the deadline: it says when it is decided (past it, it would say what closes it then).
+  const { reminded: who } = await remindDecisionVoters({ session: session("carla"), pmOrg: "BSOJ", issue: n, team, now: new Date("2026-10-02T12:00:00Z") });
   assert.deepEqual(who, ["ana"], "ni bea (propuso) ni carla (votó); dora no es habilitada");
   const last = (comments.get(n) ?? []).at(-1)!;
   assert.deepEqual(parseChatEvent(last.body)?.mentions, ["ana"]);
   assert.match(parseChatEvent(last.body)!.summary, /^@ana: falta tu voto sobre la propuesta de @bea sobre NEH 1:1\. Se decide antes del \d+ de \p{L}+\.$/u);
   await postVote(session("ana"), "BSOJ", n, data, "aceptar");
-  assert.deepEqual(await remindDecisionVoters({ session: session("ana"), pmOrg: "BSOJ", issue: n, team }), [], "ya votaron todas");
+  assert.deepEqual(await remindDecisionVoters({ session: session("ana"), pmOrg: "BSOJ", issue: n, team }), { reminded: [] }, "ya votaron todas");
   await closeAlignmentDecision({ session: session("carla"), pmOrg: "BSOJ", threadIssue: n, data, option: "aceptar", how: "consenso" });
-  assert.deepEqual(await remindDecisionVoters({ session: session("ana"), pmOrg: "BSOJ", issue: n, team: ["ana", "bea", "carla", "eva"] }), [], "cerrada: no se recuerda nada");
+  assert.deepEqual(await remindDecisionVoters({ session: session("ana"), pmOrg: "BSOJ", issue: n, team: ["ana", "bea", "carla", "eva"] }), { reminded: [] }, "cerrada: no se recuerda nada");
 });
 
 await test("la app recuerda sola cuando la abre alguien del equipo que no falta: una sola vez al día, solo a quien falta y solo cerca del plazo", async () => {
@@ -431,7 +432,8 @@ await test("la app recuerda sola cuando la abre alguien del equipo que no falta:
   };
   const countReminders = () => (comments.get(opened.issue.number) ?? []).filter((c) => parseChatEvent(c.body)?.type === "alineacion-recordatorio").length;
 
-  actor = "carla";
+  // The comments are signed by whoever sweeps (bea): a reminder counts only from whoever it says asked for it.
+  actor = "bea";
   assert.deepEqual(await sweep("2026-10-11T12:00:00Z"), [], "al día siguiente todavía falta mucho");
   assert.equal(countReminders(), 0);
 
@@ -460,7 +462,9 @@ await test("la app recuerda sola cuando la abre alguien del equipo que no falta:
   // once carla has voted she is no longer reminded
   resetDecisionSweep();
   const data = alineacionDecisionData(await cardOf(opened.issue.number))!;
+  actor = "carla";
   await postVote(session("carla"), "BSOJ", opened.issue.number, data, "aceptar");
+  actor = "bea";
   assert.deepEqual((await sweep("2026-10-14T16:00:00Z")).map((r) => r.who), [["ana"]]);
 });
 

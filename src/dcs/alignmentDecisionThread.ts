@@ -6,16 +6,13 @@
 import type { GtSession } from "./auth";
 import { closeAlignmentDecision, editProposal, postVote, postWithdrawal, readDecisionVotes, rewordProposal } from "./alignmentDecisionStore";
 import { loadPmConfig } from "./issues";
-import { decisionLevels, latestVotes, optionsFor } from "../domain/alignmentDecision";
+import { decisionLevels, latestVotes, optionsFor, type DecisionOptionId } from "../domain/alignmentDecision";
 import { issueTaskId } from "../domain/myTasks";
 import { loadAssignmentsFromDcs } from "./persist";
 import { getPmIssue } from "./portionPr";
-import { formatChatEvent, type ChatEvent } from "../domain/chatEvent";
-import { namedLast } from "../domain/commentPlace";
 import {
   alineacionDecisionData,
   alineacionDecisionType,
-  buildConsensusEvent,
   editsText,
   mayEdit,
   mayReword,
@@ -25,15 +22,15 @@ import {
 } from "../domain/chatEvents/alineacionDecision";
 import { commentToItem } from "../domain/conversation";
 import { PM_REPO_NAME } from "../domain/types";
-import { createIssueComment } from "@ip-lms/dcs-client";
-import { dcsConfig } from "./config";
+import { consensusComment, isProcessTask, redoComment } from "../domain/systemComment";
+import { getUiLanguage } from "../i18n/language";
+import { postSystemComment, type SystemOutcome } from "./systemComment";
 import { registerChatEventType } from "../domain/chatEvents/registry";
-import { askRedoAfterCorrection, redoSaid } from "./redoAfterCorrection";
+import { askRedoAfterCorrection } from "./redoAfterCorrection";
 import { tasksToRedoAfter } from "../domain/processes";
 import { teamKey } from "../domain/levels";
-import { correctedRef, type TextCorrected } from "../domain/redoAfterCorrection";
+import { type TextCorrected } from "../domain/redoAfterCorrection";
 import { parseWorkOrderMarker } from "../domain/workOrder";
-import { tNow } from "../i18n/messages";
 import type { DecisionEventData } from "../domain/chatEvents/alineacionDecision";
 import type { ThreadItem } from "../domain/conversation";
 
@@ -91,9 +88,22 @@ async function textOwners(env: Record<string, unknown>, data: DecisionEventData)
   }
 }
 
-/** The notice that the votes agree, with whoever is asked to confirm it named under it, where Door43 reads them. */
-function consensusBody(notice: Omit<ChatEvent, "schema">): string {
-  return formatChatEvent(notice, { visible: namedLast(notice.summary, notice.mentions ?? []) });
+/** What Taller posted, as a line of the conversation; nothing when it posted nothing now. */
+function itemsOf(outcome: SystemOutcome, pmOrg: string): ThreadItem[] {
+  return outcome.comentario ? [commentToItem(outcome.comentario, "issue", { owner: pmOrg, repo: PM_REPO_NAME })] : [];
+}
+
+/**
+ * The votes agree: Taller says so, with whoever is asked to confirm it named under it, where Door43 reads them. The
+ * Worker reads the votes again before it says it. `lastVote`: the comment of the vote that made it.
+ */
+async function tellConsensus(session: GtSession, pmOrg: string, threadIssue: number, data: DecisionEventData, winner: DecisionOptionId, people: string[], lastVote: number): Promise<ThreadItem[]> {
+  const outcome = await postSystemComment(
+    session,
+    { tipo: "consenso", org: pmOrg, repo: PM_REPO_NAME, numero: threadIssue, datos: { id: data.id, opcion: winner } },
+    () => consensusComment({ by: session.username, issue: threadIssue, card: data, winner, people, lastVoteId: lastVote }).body,
+  );
+  return itemsOf(outcome, pmOrg);
 }
 
 const sameWords = (a: string, b: string) => a.replace(/\s+/g, " ").trim() === b.replace(/\s+/g, " ").trim();
@@ -110,22 +120,32 @@ async function redoAfterAccepted(env: Record<string, unknown>, data: DecisionEve
   const lang = typeof env.lang === "string" ? env.lang : "";
   const projectId = typeof env.projectId === "string" ? env.projectId : "";
   const contentOrg = typeof env.contentOrg === "string" ? env.contentOrg : "";
-  const ref = correctedRef({ chapter: data.chapter, from: data.verse, to: data.verse });
-  let said = "";
+  // What is said is of fixed words: the tasks by their ids, the subtareas by number, and why it failed as a choice
+  // (Taller never says the text of an error).
+  let datos: { pedidas: string[]; subtareas: number[]; abiertas: string[]; fallo?: "sin-proyecto" | "otro" };
   try {
-    if (!lang || !projectId || !contentOrg) throw new Error(tNow("redo.noProject"));
     // Which text it is: the one the subtarea the proposal was made from works on.
-    const parent = data.parentIssue ? await getPmIssue(session, pmOrg, data.parentIssue) : null;
+    const parent = lang && projectId && contentOrg && data.parentIssue ? await getPmIssue(session, pmOrg, data.parentIssue) : null;
     const resource = parent ? parseWorkOrderMarker(parent.body ?? "")?.resource : undefined;
-    if (!resource) throw new Error(tNow("redo.noProject"));
-    const corrected: TextCorrected = { resource, chapter: data.chapter, from: data.verse, to: data.verse, decision: threadIssue, by: session.username };
-    said = redoSaid(ref, await askRedoAfterCorrection({ session, pmOrg, lang, projectId, contentOrg, corrected }), tNow);
-  } catch (err) {
-    said = tNow("redo.failed").replace("{ref}", ref).replace("{why}", err instanceof Error ? err.message : String(err));
+    if (!resource) {
+      datos = { pedidas: [], subtareas: [], abiertas: [], fallo: "sin-proyecto" };
+    } else {
+      const corrected: TextCorrected = { resource, chapter: data.chapter, from: data.verse, to: data.verse, decision: threadIssue, by: session.username };
+      const asked = await askRedoAfterCorrection({ session, pmOrg, lang, projectId, contentOrg, corrected });
+      // Taller names only the tasks a process has (a task made by hand in a project is left out of what it says).
+      datos = { pedidas: (asked.askedIds ?? []).filter(isProcessTask), subtareas: asked.issues.map((issue) => issue.number), abiertas: (asked.openIds ?? []).filter(isProcessTask) };
+    }
+  } catch {
+    datos = { pedidas: [], subtareas: [], abiertas: [], fallo: "otro" };
   }
-  if (!said) return [];
-  const comment = await createIssueComment(dcsConfig(session.host), pmOrg, PM_REPO_NAME, threadIssue, said, session.token).catch(() => null);
-  return comment ? [commentToItem(comment, "issue", { owner: pmOrg, repo: PM_REPO_NAME })] : [];
+  if (!datos.fallo && !datos.pedidas.length && !datos.abiertas.length) return [];
+  const posted = await postSystemComment(
+    session,
+    { tipo: "revisar-de-nuevo", org: pmOrg, repo: PM_REPO_NAME, numero: threadIssue, datos: { id: data.id, ...datos } },
+    // In the language of the screen, as the Worker says it (`lang` above is the project's).
+    () => redoComment({ by: session.username, thread: threadIssue, card: data, lang: getUiLanguage() === "pt" ? "pt" : "es", asked: datos.pedidas, issues: datos.subtareas, open: datos.abiertas, ...(datos.fallo ? { failed: datos.fallo } : {}) })?.body ?? null,
+  ).catch(() => null);
+  return posted ? itemsOf(posted, pmOrg) : [];
 }
 
 registerChatEventType<DecisionPrepared>({
@@ -175,9 +195,7 @@ registerChatEventType<DecisionPrepared>({
       const after = await readDecisionVotes(session, pmOrg, threadIssue, id);
       const tally = tallyNow(after.votes);
       if (!tally.winner || hadConsensus) return [withdrawn];
-      const notice = buildConsensusEvent({ issue: threadIssue, data, winner: tally.winner, people: tally.counts[tally.winner].people });
-      const comment = await createIssueComment(dcsConfig(session.host), pmOrg, PM_REPO_NAME, threadIssue, consensusBody(notice), session.token);
-      return [withdrawn, commentToItem(comment, "issue", { owner: pmOrg, repo: PM_REPO_NAME })];
+      return [withdrawn, ...(await tellConsensus(session, pmOrg, threadIssue, data, tally.winner, tally.counts[tally.winner].people, withdrawn.id))];
     }
     // Its author puts it right before anybody votes; once somebody has, it is worded again instead.
     if (optionId === "editar") {
@@ -212,8 +230,6 @@ registerChatEventType<DecisionPrepared>({
     const tally = tallyNow(after.votes);
     // The votes only record; when they first reach consensus the people concerned are told to confirm it.
     if (!tally.winner || hadConsensus) return [vote];
-    const notice = buildConsensusEvent({ issue: threadIssue, data, winner: tally.winner, people: tally.counts[tally.winner].people });
-    const comment = await createIssueComment(dcsConfig(session.host), pmOrg, PM_REPO_NAME, threadIssue, consensusBody(notice), session.token);
-    return [vote, commentToItem(comment, "issue", { owner: pmOrg, repo: PM_REPO_NAME })];
+    return [vote, ...(await tellConsensus(session, pmOrg, threadIssue, data, tally.winner, tally.counts[tally.winner].people, vote.id))];
   },
 });

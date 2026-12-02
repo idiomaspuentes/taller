@@ -22,3 +22,7 @@ Thumbs.db
 .claude/
 
 .env*.local
+# Secrets of `wrangler dev` (the push Worker on this machine).
+.dev.vars
+# What `wrangler dev` leaves behind.
+.wrangler/

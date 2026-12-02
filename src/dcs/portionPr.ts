@@ -49,6 +49,8 @@ import {
 import { resolveResourceRepo } from "../domain/roles";
 import { bookUsfmName } from "../prep/discover";
 import { dcsConfig } from "./config";
+import { replacedComment } from "../domain/systemComment";
+import { postSystemComment } from "./systemComment";
 import type { GtSession } from "./auth";
 import { updateIssueBody } from "./issueQueue";
 import { loadPmConfig } from "./issues";
@@ -282,7 +284,7 @@ export async function ensurePortionPr(
 
   const marker = markerFromPull(pull, owner, repo, issue.number, workHead, base);
   const nextIssue = await writeMarkerOnIssue(session, pmOrg, issue, marker);
-  if (earlier) await retireEarlierPull(session, earlier, marker, author);
+  if (earlier) await retireEarlierPull(session, earlier, marker, author, pmOrg);
   return { marker, issue: nextIssue, created };
 }
 
@@ -291,22 +293,27 @@ export async function ensurePortionPr(
  * to deliver it. It is closed with a line that says where the work went; its branch stays, so nothing written there is
  * lost. Not being able to close it never stops the new review.
  */
-export async function retireEarlierPull(session: GtSession, earlier: PortionPrMarker, now: PortionPrMarker, author: string): Promise<void> {
+export async function retireEarlierPull(session: GtSession, earlier: PortionPrMarker, now: PortionPrMarker, author: string, pmOrg: string = earlier.owner): Promise<void> {
   if (earlier.owner === now.owner && earlier.repo === now.repo && earlier.number === now.number) return;
   const config = dcsConfig(session.host);
   try {
     const pull = await getPull(config, earlier.owner, earlier.repo, earlier.number, session.token);
     if (pull.merged || (pull.state ?? "").toLowerCase() !== "open") return;
-    // Closed first, then said: a line that says «closed» on a pull that could not be closed would be untrue.
+    // Closed first, then said: a line that says «closed» on a pull that could not be closed would be untrue. Taller
+    // says it (`systemComment.ts`), after reading that it is closed.
     await closePull(config, earlier.owner, earlier.repo, earlier.number, session.token);
     const where = now.htmlUrl || `${now.owner}/${now.repo}#${now.number}`;
-    await createIssueComment(
-      config,
-      earlier.owner,
-      earlier.repo,
-      earlier.number,
-      `La subtarea #${now.issueNumber} pasó a @${author}; su revisión sigue en ${where}. Este PR se cerró sin fusionar, y la rama «${earlier.head}» se queda con lo que tenía.`,
-      session.token,
+    const own = () => replacedComment({ by: session.username, pr: earlier.number, issue: now.issueNumber, author, where, head: earlier.head }).body;
+    // Both reviews are of one text, so of one repository; were they not, the Worker could not read the new one.
+    if (earlier.owner.toLowerCase() !== now.owner.toLowerCase() || earlier.repo.toLowerCase() !== now.repo.toLowerCase()) {
+      await createIssueComment(config, earlier.owner, earlier.repo, earlier.number, own(), session.token);
+      return;
+    }
+    await postSystemComment(
+      session,
+      // `org` is the team's (whose member asks); the texts may live in another organization of the workspace.
+      { tipo: "revision-reemplazada", org: pmOrg, owner: earlier.owner, repo: earlier.repo, numero: earlier.number, datos: { nueva: now.number, subtarea: now.issueNumber, autor: author } },
+      own,
     );
   } catch {
     /* an earlier pull left open is untidy, not harmful */

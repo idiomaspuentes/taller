@@ -5,6 +5,7 @@
  */
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import { AUTOMATIC_EMITTER, CHAT_EVENT_SCHEMA, parseChatEvent, type ChatEvent } from "./chatEvent";
+import { BOT_LOGIN } from "./botAccount";
 import type { CommentSource } from "./notificationMap";
 import { parseTaskProgressMarker } from "./taskProgress";
 
@@ -130,14 +131,29 @@ export function commentToItem(
   };
 }
 
+/** Whether the Taller account posted this line of a thread. */
+export const isBotItem = (item: Pick<ThreadItem, "author">): boolean => item.author.trim().toLowerCase() === BOT_LOGIN;
+
 /**
- * Whom a system line of a thread names after it («… · Bea», «… · usted»): whoever posted it, unless the line already
- * starts with them («@AnerG está de acuerdo…») or the app posted it by itself. A reminder to vote comes from whichever
- * device of the team opened the app first, so it named that person as if she had said it (issue #169).
+ * Whose a line of a thread is, for what is new to whom: of a line Taller posted, whoever made it post it (only Taller's
+ * own lines are read for it; the mark in somebody else's comment is theirs to write).
+ */
+export function itemCausedBy(item: Pick<ThreadItem, "author" | "event">): string {
+  return isBotItem(item) ? (item.event?.requestedBy ?? item.author) : item.author;
+}
+
+/**
+ * Whom a system line of a thread names after it («… · Bea», «… · usted», «… · Taller»): whoever posted it, unless the
+ * line already starts with them («@AnerG está de acuerdo…») or the app posted it by itself with somebody's account (a
+ * reminder came from whichever device of the team opened the app first, and named that person as if she had said it,
+ * issue #169). What the Taller account posted is the app's (`{ app: true }`), whoever asked for it.
  * `{ you: true }` when it is the person reading (not a login: somebody could be called «you»).
  */
-export function systemLineWho(item: Pick<ThreadItem, "author" | "event">, title: string, me: string): string | { you: true } {
-  if (!item.author || item.event?.emitter === AUTOMATIC_EMITTER) return "";
+export function systemLineWho(item: Pick<ThreadItem, "author" | "event">, title: string, me: string): string | { you: true } | { app: true } {
+  if (item.author && isBotItem(item)) return { app: true };
+  // An old reminder of the app, posted with the account of whoever opened it, does not name them (#169). Only a
+  // reminder: anything else marked «automatico» by a person is theirs.
+  if (!item.author || (item.event?.emitter === AUTOMATIC_EMITTER && item.event.type === "alineacion-recordatorio")) return "";
   const author = item.author.toLowerCase();
   if (title.toLowerCase().startsWith(`@${author} `)) return "";
   return me && author === me.toLowerCase() ? { you: true } : item.author;
@@ -242,10 +258,20 @@ export function mergeTimeline(items: ThreadItem[]): ThreadItem[] {
     real.add(item.key);
     if (item.reconcileKey) real.add(item.reconcileKey);
   }
+  // A comment of the app posted twice (two people at the same second, a retry) is shown once, when Taller posted
+  // it: its own first, and nobody else's with its key. A key in a person's comment hides nothing (anybody may write
+  // one, and a key is easy to guess).
+  const keeps = new Map<string, string>();
+  for (const item of items) {
+    const key = item.event?.emitter === AUTOMATIC_EMITTER && isBotItem(item) ? item.event.key : undefined;
+    if (key && !keeps.has(key)) keeps.set(key, item.key);
+  }
   const seen = new Set<string>();
   const out: ThreadItem[] = [];
   for (const item of items) {
     if (seen.has(item.key)) continue;
+    const key = item.event?.emitter === AUTOMATIC_EMITTER ? item.event.key : undefined;
+    if (key && keeps.has(key) && keeps.get(key) !== item.key) continue;
     if (item.source === "local" && item.reconcileKey && real.has(item.reconcileKey)) continue;
     seen.add(item.key);
     out.push(item);

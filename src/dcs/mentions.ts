@@ -2,6 +2,7 @@ import type { NoticeIssue } from "../domain/noticeText";
 import type { GtSession } from "./auth";
 import { dcsConfig } from "./config";
 import { asksWhileOpen } from "../domain/commentPlace";
+import { causedBy, isBotComment } from "../domain/botAccount";
 import { isAutomaticComment } from "../domain/chatEvent";
 import { activeScope, issueInScope } from "../domain/scope";
 
@@ -30,7 +31,8 @@ export type MentionRow = {
 type CommentRow = { body?: string; user?: { login?: string }; created_at?: string };
 
 const naming = (login: string) => new RegExp(`@${login.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i");
-const authorOf = (row: CommentRow) => (row.user?.login ?? "").toLowerCase();
+// Whose a comment is: of one the Taller account posted, whoever made it post it (`botAccount.ts`).
+const authorOf = (row: CommentRow) => causedBy(row).toLowerCase();
 const newestFirst = (a: CommentRow, b: CommentRow) => (b.created_at ?? "").localeCompare(a.created_at ?? "");
 
 /**
@@ -50,7 +52,9 @@ export function mentionComment(comments: CommentRow[], login: string): { about: 
   const first = pick(said);
   if (!first || !authorOf(first.about)) return first;
   const toAuthor = naming(authorOf(first.about));
-  const answer = said.filter((row) => authorOf(row) === me && (row.created_at ?? "") > (first.about.created_at ?? "") && toAuthor.test(row.body!)).sort(newestFirst)[0];
+  // Nobody answers «@taller»: what Taller said is answered by writing or voting in that conversation after it.
+  const byBot = isBotComment(first.about);
+  const answer = said.filter((row) => authorOf(row) === me && (row.created_at ?? "") > (first.about.created_at ?? "") && (byBot || toAuthor.test(row.body!))).sort(newestFirst)[0];
   return answer ? pick(said.filter((row) => (row.created_at ?? "") > (answer.created_at ?? ""))) : first;
 }
 

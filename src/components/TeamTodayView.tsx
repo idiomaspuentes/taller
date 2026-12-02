@@ -198,9 +198,9 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
 
   async function remindVoters(row: TodayRow) {
     try {
-      const who = await remindDecisionVoters({ session, pmOrg, issue: row.issue.number, team: row.candidates });
+      const { reminded: who, already } = await remindDecisionVoters({ session, pmOrg, issue: row.issue.number, team: row.candidates });
       setReminded((prev) => new Set(prev).add(row.issue.number));
-      announce(who.length ? t("td.didRemindMany").replace("{who}", who.map(nameOf).join(", ")) : t("td.allVoted"));
+      announce(who.length ? t("td.didRemindMany").replace("{who}", who.map(nameOf).join(", ")) : t(already ? "td.remindedToday" : "td.allVoted"));
     } catch (err) {
       setError(explainError(err));
     }

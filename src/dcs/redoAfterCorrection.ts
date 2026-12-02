@@ -17,6 +17,9 @@ export type RedoAsked = {
   asked: string[];
   /** The names of the tasks still at work on those verses: nothing was created for them. */
   open: string[];
+  /** The same tasks by their ids, as the process names them: the Taller account says them from these. */
+  askedIds?: string[];
+  openIds?: string[];
 };
 
 /** What is said where the correction was decided: what has to be looked at again, and what is still under way. */
@@ -40,20 +43,20 @@ export function redoSaid(ref: string, asked: RedoAsked, say: (key: "redo.asked" 
 export async function askRedoAfterCorrection(params: { session: GtSession; pmOrg: string; lang: string; projectId: string; contentOrg: string; corrected: TextCorrected }): Promise<RedoAsked> {
   const { session, pmOrg, lang, projectId, corrected } = params;
   const taskIds = tasksToRedoAfter(corrected.resource);
-  if (!taskIds.length) return { issues: [], asked: [], open: [] };
+  if (!taskIds.length) return { issues: [], asked: [], open: [], askedIds: [], openIds: [] };
   const [current, inventory, listed] = await Promise.all([loadAssignmentsFromDcs(session, pmOrg, lang, projectId, params.contentOrg), loadInventoryFromDcs(session, pmOrg, lang, projectId), listProjectIssues(session, pmOrg, projectId)]);
   if (!current || !inventory) throw new Error("No se pudo leer el plan del proyecto para pedir que se revise de nuevo.");
   const portionId = portionOfVerse(inventory.portions.map((portion) => ({ id: portionKey(portion), chapter: portion.chapter, verses: portion.verses })), corrected);
   const plan = redoRows(current, taskIds, corrected, portionId, (taskId) => workStateOf(taskId, listed.issues, current.settings, corrected, portionId));
   const named = (taskId: string) => current.teams.find((task) => task.id === taskId)?.name ?? taskId;
   const open = plan.open.map(named);
-  if (!plan.added.length) return { issues: [], asked: [], open };
+  if (!plan.added.length) return { issues: [], asked: [], open, askedIds: [], openIds: plan.open };
   const board: AssignmentsDoc = { ...current, settings: plan.settings };
   await saveProjectToDcs({ session, org: pmOrg, lang: board.lang, book: projectId, assignments: board, inventory: null });
   const wanted = new Set(plan.added.map((row) => extraItemId(row.id)));
   const orders = extraWorkOrders(board, inventory).filter((order) => order.itemIds.some((id) => wanted.has(id)));
   const result = await publishWorkOrders({ session, org: pmOrg, board, inventory, orders, retireOrphans: false, keepAssignees: true });
-  return { issues: result.issues, asked: plan.added.map((row) => named(row.taskId)), open };
+  return { issues: result.issues, asked: plan.added.map((row) => named(row.taskId)), open, askedIds: plan.added.map((row) => row.taskId), openIds: plan.open };
 }
 
 /**

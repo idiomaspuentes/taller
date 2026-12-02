@@ -83,6 +83,7 @@
     "verify:alignment-decision-store": "tsx --tsconfig tsconfig.scripts.json scripts/verify-alignment-decision-store.mts",
     "verify:verse-edit-view": "tsx --tsconfig tsconfig.scripts.json scripts/verify-verse-edit-view.mts",
     "verify:push-worker": "tsc --noEmit -p push-worker && tsx --tsconfig tsconfig.scripts.json scripts/verify-push-worker.mts",
+    "verify:system-comment": "tsx --tsconfig tsconfig.scripts.json scripts/verify-system-comment.mts",
     "verify:push-client": "tsx --tsconfig tsconfig.scripts.json scripts/verify-push-client.mts",
     "verify:continue-task": "tsx --tsconfig tsconfig.scripts.json scripts/verify-continue-task.mts",
     "verify:alignment-store": "tsx --tsconfig tsconfig.scripts.json scripts/verify-alignment-store.mts",

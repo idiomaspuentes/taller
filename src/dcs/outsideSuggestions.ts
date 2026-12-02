@@ -18,7 +18,6 @@ import {
   SUGGESTION_LABEL,
   SUGGESTION_TEMPLATE_PATH,
   TAKEN_LABEL,
-  takenComment,
   textHolder,
   type OutsideSuggestion,
 } from "../domain/outsideSuggestion";
@@ -26,6 +25,9 @@ import { resolveScriptureTarget } from "../domain/scriptureTarget";
 import type { SolverLaunchContext } from "../domain/solverLaunch";
 import { PM_REPO_NAME } from "../domain/types";
 import { tryParseUsj, verseTextsFromUsj } from "../domain/usfmAst";
+import { outsideComment } from "../domain/systemComment";
+import { alineacionDecisionData } from "../domain/chatEvents/alineacionDecisionCore";
+import { postSystemComment } from "./systemComment";
 
 /** A repository where suggestions are received: the text it holds, and whether its form is there. */
 export type IntakeRepo = { resource: "tpl" | "tps"; owner: string; repo: string; name: string; ready: boolean };
@@ -166,7 +168,14 @@ export async function takeSuggestion(params: Place & { suggestion: OutsideSugges
     thresholds: { minAgree: step?.minAgree ?? step?.minAssignees ?? 3, minIndependent: step?.minIndependent ?? 2 },
     outside: { owner: suggestion.owner, repo: suggestion.repo, number: suggestion.number, by: suggestion.by },
   });
-  await createIssueComment(config, suggestion.owner, suggestion.repo, suggestion.number, takenComment(`${bookName(at.book)} ${at.chapter}:${at.verse}`), session.token).catch(() => undefined);
+  // Taller tells whoever suggested it that it went to the team (`systemComment.ts`).
+  const where = { owner: suggestion.owner, repo: suggestion.repo, number: suggestion.number };
+  const card = opened.card.event ? alineacionDecisionData(opened.card.event) : null;
+  await postSystemComment(
+    session,
+    { tipo: "sugerencia-fuera", org: pmOrg, owner: where.owner, repo: where.repo, numero: where.number, datos: { estado: "tomada", decision: opened.issue.number, id: opened.id } },
+    () => (card ? outsideComment({ by: session.username, estado: "tomada", card, where }).body : null),
+  ).catch(() => undefined);
   await addIssueLabels(config, suggestion.owner, suggestion.repo, suggestion.number, [TAKEN_LABEL], session.token).catch(() => undefined);
   return opened.issue.number;
 }
