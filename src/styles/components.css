@@ -12650,3 +12650,51 @@ html[data-text] .hm--said .rv-comment__meta { font-size: calc(0.8125rem * var(--
 :root[data-typing="true"] .ab-row { padding-top: 0; }
 :root[data-typing="true"] .ab-row__start, :root[data-typing="true"] .ab-row__word { display: none; }
 :root[data-typing="true"] .ab-row__next { width: 44px; padding: 0; }
+
+/* ---------- A finger's reach ----------
+   Controls drawn lower than the 44 px of docs/FILOSOFIA_DE_DISENO.md keep their look and answer on 44: an empty
+   pseudo-element, centred on the control, takes the touch (#132). It must not reach into a neighbour: `--tap-x` and
+   `--tap-y` cap how far it grows past each side (half the gap to the next control, plus the control's border), and
+   a control with room on one side only moves its reach there. A control that already draws its own ::after, or
+   clips what leaves it (`overflow: hidden`), cannot join as it is. `npm run verify:touch-targets`. */
+@media (max-width: 767px), (pointer: coarse) {
+  :where(.rv-toggle, .step-hints__open, button.step-ask__manage, a.step-ask__glossary, .al-modes button,
+    .al-reference > summary, .gl-used .gl-word, .gl-more > summary, .dialog-close, .user-menu__button,
+    .pe-back, .pe-seg__opt, .pe-list button, .pe-steps button, .pf-steps button, .pf-back, .pf-actions .btn,
+    .wp-suggest__actions .btn, .pe-actions .btn, .pe-add, .pe-more, .pe-chip, .pe-icon, .pe-row__fold, .pc-act, .pc-join) {
+    position: relative;
+  }
+  :where(.rv-toggle, .step-hints__open, button.step-ask__manage, a.step-ask__glossary, .al-modes button,
+    .al-reference > summary, .gl-used .gl-word, .gl-more > summary, .dialog-close, .user-menu__button,
+    .pe-back, .pe-seg__opt, .pe-list button, .pe-steps button, .pf-steps button, .pf-back, .pf-actions .btn,
+    .wp-suggest__actions .btn, .pe-actions .btn, .pe-add, .pe-more, .pe-chip, .pe-icon, .pe-row__fold, .pc-act, .pc-join)::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, min(44px, 100% + 2 * var(--tap-x, 22px)));
+    height: max(100%, min(44px, 100% + 2 * var(--tap-y, 22px)));
+    transform: translate(-50%, calc(-50% + var(--tap-shift, 0px)));
+  }
+  /* Wrapped side by side or on rows: half the gap between them, plus their border. */
+  .gl-used .gl-word { --tap-x: 3px; }
+  .pe-chip { --tap-x: 4px; --tap-y: 4px; }
+  .pe-actions .btn { --tap-x: 3px; --tap-y: 3px; }
+  .ce-actions .pe-icon { --tap-x: 2px; }
+  /* «+ Paso» under an unfolded task sits 1px under its last step. */
+  .pe-add--step { --tap-y: 1px; }
+  /* More room on one side than on the other: under the actions of a new project are its steps, over «Tarea» the last
+     task, over «Fase» the last «Tarea», and over «Partir» the head of its chapter. */
+  .pf-actions .btn { --tap-shift: -2px; }
+  .pe-add--task { --tap-shift: 2px; }
+  .pe-add--phase { --tap-shift: 4px; }
+  .pc-act { --tap-shift: 1px; }
+  /* «Unir» is centred and runs under «Partir» on narrow phones or in a longer language: above and below its box it
+     answers only on its middle, which «Partir» never reaches, so both keep their 44. */
+  .pc-join::after { width: calc(100% - 64px); }
+  /* The fold of a row has the row itself right after it: it grows only away from it. */
+  .pe-row__fold::after { left: auto; right: 0; transform: translate(0, -50%); }
+  /* The header's button clipped its picture to the circle; the picture rounds itself, so the button need not clip. */
+  .user-menu__button { overflow: visible; }
+  .user-menu__button img { border-radius: 50%; }
+}
