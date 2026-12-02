@@ -34,11 +34,11 @@ import {
   listMyConflictIssues,
   loadSolversCatalog,
   markIssueInProgress,
-  setIssueTaskProgress,
   unclaimIssue,
 } from "../dcs/issues";
 import { readReturnedSha } from "../dcs/reviewComments";
 import { approveStepSeat, saveOnceSteps, setFreeStepDone, takeStepSeat } from "../dcs/listStepActions";
+import { updateTaskProgress } from "../dcs/taskProgressUpdate";
 import { ensurePortionPr, getPmIssue, retireReleasedWork, submitPortionPrApproval } from "../dcs/portionPr";
 import { handInSubtask } from "../dcs/handIn";
 import {
@@ -669,20 +669,36 @@ export function MyTasksView({
       // Read again first, as the review screen does: the list's copy may be older than an approval saved meanwhile,
       // which writing it back would undo, or which finished the review (#70).
       const fresh = await getPmIssue(session, pmOrg, issue.number);
-      const current = parseTaskProgressMarker(fresh.body);
-      const author = fresh.assignee?.login || fresh.assignees?.[0]?.login || undefined;
-      if (!canTakeBack(session.username, steps, current, review, author)) {
+      const authorOf = (subtarea: DcsIssue) => subtarea.assignee?.login || subtarea.assignees?.[0]?.login || undefined;
+      /** The draft can no longer be taken back, as the subtarea read last says it. */
+      const refused = async (latest: DcsIssue) => {
+        const current = parseTaskProgressMarker(latest.body);
+        const author = authorOf(latest);
         // Sent back meanwhile (changes were asked): the draft is the author's again, and is opened as it is.
         // Given to somebody else meanwhile: the list, read again, says so; «su revisión terminó» would not be true.
         if (author?.toLowerCase() !== session.username.toLowerCase()) return void (await reload());
-        if (draft && !isStepDone(current, review.id) && !isStepDone(current, draft.id)) return void (await resolve(fresh, board, { step: draft }));
+        if (draft && !isStepDone(current, review.id) && !isStepDone(current, draft.id)) return void (await resolve(latest, board, { step: draft }));
         await reload();
         throw new Error(t("rv.cannotCorrect"));
-      }
+      };
+      if (!canTakeBack(session.username, steps, parseTaskProgressMarker(fresh.body), review, authorOf(fresh))) return void (await refused(fresh));
       // The version the draft goes back at: the head of the review the task links to.
       const linked = parsePortionPrMarker(fresh.body);
       const sha = linked ? await readReturnedSha(session, linked) : null;
-      const updated = await setIssueTaskProgress(session, pmOrg, fresh, takeBack(current, steps, review, session.username, author, sha ?? undefined));
+      // Saved on the subtarea read once more (see `updateTaskProgress`), and only if it can still be taken back.
+      let latest = fresh;
+      const saved = await updateTaskProgress({
+        session,
+        pmOrg,
+        issueNumber: issue.number,
+        change: (now, read) => {
+          const owner = authorOf(read);
+          return canTakeBack(session.username, steps, now, review, owner) ? takeBack(now, steps, review, session.username, owner, sha ?? undefined) : null;
+        },
+        refused: (read) => (latest = read),
+      });
+      if (!saved) return void (await refused(latest));
+      const updated = saved.issue;
       if (draft) await resolve(updated, board, { step: draft });
       else await reload();
     } catch (err) {

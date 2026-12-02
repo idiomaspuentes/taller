@@ -76,6 +76,7 @@ import { parseItemKey, uid } from "../domain/assignment";
 import { formatChatEvent } from "../domain/chatEvent";
 import { dcsConfig } from "./config";
 import type { GtSession } from "./auth";
+import { updateIssueBody } from "./issueQueue";
 import { ensurePmRepo, loadAssignmentsFromDcs, loadInventoryFromDcs, saveProjectToDcs } from "./persist";
 
 const FACET_COLORS: Record<string, string> = {
@@ -1576,10 +1577,8 @@ export async function markIssueInProgress(
   } catch {
     /* fall through — body marker still applied */
   }
-  return editIssue(config, org, PM_REPO_NAME, issue.number, {
-    token: session.token,
-    body: ensureEnCursoInBody(issue.body),
-  });
+  // On the body read again: the copy in hand may be older than progress saved meanwhile (see `updateIssueBody`).
+  return updateIssueBody({ session, pmOrg: org, issueNumber: issue.number, change: (fresh) => ensureEnCursoInBody(fresh.body) });
 }
 
 /** `pm/estado:conflicto`: keeps a closed subtarea in "Necesitan tu atención" until decided. */

@@ -2,7 +2,6 @@ import { mergeTsvRows } from "../domain/helpsDraft";
 import {
   createIssueComment,
   DcsApiError,
-  editIssue,
   getIssue,
   listIssueComments,
   type DcsIssue,
@@ -51,6 +50,7 @@ import { resolveResourceRepo } from "../domain/roles";
 import { bookUsfmName } from "../prep/discover";
 import { dcsConfig } from "./config";
 import type { GtSession } from "./auth";
+import { updateIssueBody } from "./issueQueue";
 import { loadPmConfig } from "./issues";
 import { ensureBookUsfm, ensureTaskBranchFromBook, resolveBookBranchName } from "./bookBootstrap";
 import { BootstrapError, readRepoFile, writeRepoFile } from "./repoFile";
@@ -111,12 +111,9 @@ async function writeMarkerOnIssue(
   issue: DcsIssue,
   marker: PortionPrMarker,
 ): Promise<DcsIssue> {
-  const body = upsertPortionPrInBody(issue.body, marker);
-  if (body === (issue.body ?? "")) return issue;
-  return editIssue(dcsConfig(session.host), pmOrg, PM_REPO_NAME, issue.number, {
-    token: session.token,
-    body,
-  });
+  // On the body read again: the copy in hand may be older than progress saved meanwhile (see `updateIssueBody`). Not
+  // skipped when the copy already says it: the marker may have been taken away since.
+  return updateIssueBody({ session, pmOrg, issueNumber: issue.number, change: (fresh) => upsertPortionPrInBody(fresh.body, marker) });
 }
 
 /**
@@ -128,11 +125,18 @@ async function unlinkPortionPrMarker(
   pmOrg: string,
   issue: DcsIssue,
 ): Promise<DcsIssue> {
-  const body = removePortionPrFromBody(issue.body);
-  if (body === (issue.body ?? "")) return issue;
-  return editIssue(dcsConfig(session.host), pmOrg, PM_REPO_NAME, issue.number, {
-    token: session.token,
-    body,
+  // The review that was judged gone is the one in the copy in hand: a review linked meanwhile (another tab, another
+  // person) is another one, and stays.
+  const judged = parsePortionPrMarker(issue.body);
+  return updateIssueBody({
+    session,
+    pmOrg,
+    issueNumber: issue.number,
+    change: (fresh) => {
+      const now = parsePortionPrMarker(fresh.body);
+      if (!now || !judged || now.number !== judged.number || now.owner !== judged.owner || now.repo !== judged.repo) return fresh.body ?? "";
+      return removePortionPrFromBody(fresh.body);
+    },
   });
 }
 
@@ -901,7 +905,8 @@ export async function closeOwnedPortionPrIfSafe(params: {
 
   try {
     const next = await unlinkPortionPrMarker(session, pmOrg, issue);
-    const unlinked = next.body !== issue.body;
+    // Taken away here: the body read again may differ for other reasons (progress saved meanwhile).
+    const unlinked = Boolean(parsePortionPrMarker(issue.body)) && !parsePortionPrMarker(next.body);
     return { closed, unlinked };
   } catch (err) {
     const status = err instanceof DcsApiError ? err.status : undefined;

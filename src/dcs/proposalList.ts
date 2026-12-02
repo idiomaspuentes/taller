@@ -1,4 +1,4 @@
-import { editIssue, getRawContent, listIssueComments, listRepoIssues, type DcsIssue } from "@ip-lms/dcs-client";
+import { getRawContent, listIssueComments, listRepoIssues, type DcsIssue } from "@ip-lms/dcs-client";
 import type { AlignmentMap } from "@usfm-tools/types";
 import type { UsjDocument } from "@usfm-tools/usj-core";
 import { alignedGatewayQuoteForHelpQuote } from "../domain/helpQuoteMatch";
@@ -16,6 +16,7 @@ import { parseTsvTable } from "../prep/tsv";
 import { supportReferenceOf } from "../prep/inventory";
 import { loadAssignmentsFromDcs } from "./persist";
 import { getPmIssue } from "./portionPr";
+import { updateIssueBody } from "./issueQueue";
 import { commentToItem, type ThreadItem } from "../domain/conversation";
 import { isDecisionIssue } from "../domain/decisionAccess";
 import { issueProjectId, issueTaskId } from "../domain/myTasks";
@@ -90,9 +91,16 @@ export async function loadDecisionThread(session: GtSession, pmOrg: string, issu
 export async function finishProposalList(params: { session: GtSession; pmOrg: string; card: DcsIssue; board: AssignmentsDoc }): Promise<DcsIssue> {
   const { session, pmOrg, card } = params;
   const steps = (params.board.teams.find((task) => task.id === issueTaskId(card))?.steps ?? []).map((step) => step.id);
-  const had = parseTaskProgressMarker(card.body ?? "");
-  const body = upsertTaskProgressInBody(card.body ?? "", { ...had, doneStepIds: [...new Set([...had.doneStepIds, ...steps])] });
-  await editIssue(dcsConfig(session.host), pmOrg, PM_REPO_NAME, card.number, { token: session.token, body });
+  // On the subtarea read again (see `updateIssueBody`): the screen's copy may be older than a count saved meanwhile.
+  await updateIssueBody({
+    session,
+    pmOrg,
+    issueNumber: card.number,
+    change: (issue) => {
+      const had = parseTaskProgressMarker(issue.body ?? "");
+      return upsertTaskProgressInBody(issue.body ?? "", { ...had, doneStepIds: [...new Set([...had.doneStepIds, ...steps])] });
+    },
+  });
   return closeIssue(session, pmOrg, card.number);
 }
 

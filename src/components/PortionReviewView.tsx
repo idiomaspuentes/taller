@@ -18,7 +18,8 @@ import { Check, ChevronDown, MessageSquare } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { loadSession, type GtSession } from "../dcs/auth";
-import { commentOnIssue, loadPmConfig, loadSolversCatalog, setIssueTaskProgress } from "../dcs/issues";
+import { commentOnIssue, loadPmConfig, loadSolversCatalog } from "../dcs/issues";
+import { updateTaskProgress } from "../dcs/taskProgressUpdate";
 import { handInSubtask, noLaterBookOpen } from "../dcs/handIn";
 import { deliveredNotice, handedOnLine } from "./cardWords";
 import { DEFAULT_SOLVERS_CATALOG, findSolverApp, resolveSolverForIssue } from "../domain/solvers";
@@ -89,6 +90,9 @@ type Source = { short: string; verses: VerseTextMap };
  */
 /** The box for a comment about the whole passage, among the boxes kept by the screen. */
 const GENERAL_BOX = "g:";
+
+/** Who has the subtarea: the author of its draft. */
+const authorOf = (issue: DcsIssue) => issue.assignee?.login || issue.assignees?.[0]?.login || undefined;
 
 function Composer({
   placeholder,
@@ -574,14 +578,16 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const take = () =>
     act(async () => {
       if (!session || !ctx || !step) return;
-      // Read again first: a seat somebody took meanwhile must not be lost.
-      const fresh = await getPmIssue(session, ctx.pmOrg, ctx.issueNumber);
-      const current = parseTaskProgressMarker(fresh.body);
-      if (!canClaimStep(me, steps, current, step, undefined, author)) {
-        setIssue(fresh);
-        throw new Error(tNow("mt.cannotTakeStep"));
-      }
-      setIssue(await setIssueTaskProgress(session, ctx.pmOrg, fresh, claimStep(current, step, me)));
+      // On the subtarea read again (see `updateTaskProgress`): a seat somebody took meanwhile must not be lost.
+      const saved = await updateTaskProgress({
+        session,
+        pmOrg: ctx.pmOrg,
+        issueNumber: ctx.issueNumber,
+        change: (current) => (canClaimStep(me, steps, current, step, undefined, author) ? claimStep(current, step, me) : null),
+        refused: setIssue,
+      });
+      if (!saved) throw new Error(tNow("mt.cannotTakeStep"));
+      setIssue(saved.issue);
       announce(tNow("rv.taken"));
     });
 
@@ -629,12 +635,29 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       if (linked && stepNeedsOpenPortionPr(step)) await submitPortionPrApproval(session, linked, { stepName: step.name, issueNumber: fresh.number });
       // Nothing is open (checked above): the reviewer's approval closes the step and hands the work in, and the author
       // is told, not asked (#85). Read again, the subtarea's author is whoever has it now.
-      const owner = fresh.assignee?.login || fresh.assignees?.[0]?.login || author;
-      const alone = Boolean(owner) && owner!.toLowerCase() !== me.toLowerCase() && reviewerHandsIn(ctx.taskId, step);
-      const next = approveStep(current, step, me, owner, { withoutAuthor: alone });
-      const saved = await setIssueTaskProgress(session, ctx.pmOrg, fresh, next);
+      // Saved on the subtarea read once more (see `updateTaskProgress`): the checks above took a while, and a mark or a
+      // count saved meanwhile is kept. Who has the subtarea, and so whether this approval hands it in, is read there.
+      let owner = (fresh.assignee?.login || fresh.assignees?.[0]?.login || author) as string | undefined;
+      let alone = false as boolean;
+      const written = await updateTaskProgress({
+        session,
+        pmOrg: ctx.pmOrg,
+        issueNumber: ctx.issueNumber,
+        change: (now, issue) => {
+          owner = issue.assignee?.login || issue.assignees?.[0]?.login || author;
+          alone = Boolean(owner) && owner!.toLowerCase() !== me.toLowerCase() && reviewerHandsIn(ctx.taskId, step);
+          // Already given meanwhile (from another device), or the step closed by the others: the review in Door43 is
+          // approved above, and that is so here too; nothing is written and nothing said to be wrong.
+          if (isStepDone(now, step.id) || getStepRuntime(now, step.id).approvals.some((login) => login.toLowerCase() === me.toLowerCase())) return now;
+          return canApproveStep(me, now, step, owner) ? approveStep(now, step, me, owner, { withoutAuthor: alone }) : null;
+        },
+        refused: setIssue,
+      });
+      if (!written) throw new Error(tNow("mt.cannotApproveStep"));
+      const { issue: saved, progress: next } = written;
       setIssue(saved);
-      if (alone && isStepDone(next, step.id) && steps.length > 0 && allStepsDone(steps.map((row) => row.id), next) && (saved.state ?? "open").toLowerCase() !== "closed") {
+      // Handed in by whoever wrote the approval that closed it: one given already from another device hands nothing.
+      if (written.wrote && alone && isStepDone(next, step.id) && steps.length > 0 && allStepsDone(steps.map((row) => row.id), next) && (saved.state ?? "open").toLowerCase() !== "closed") {
         let board: AssignmentsDoc;
         let handed: Awaited<ReturnType<typeof handInSubtask>>;
         try {
@@ -698,18 +721,21 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const correct = (focus?: string) =>
     act(async () => {
       if (!session || !ctx || !step) return;
-      // Read again first: an approval saved meanwhile may have finished the review.
-      const fresh = await getPmIssue(session, ctx.pmOrg, ctx.issueNumber);
-      const current = parseTaskProgressMarker(fresh.body);
-      const owner = fresh.assignee?.login || fresh.assignees?.[0]?.login || undefined;
-      if (!canTakeBack(me, steps, current, step, owner)) {
-        setIssue(fresh);
-        throw new Error(tNow("rv.cannotCorrect"));
-      }
       const sha = marker ? await readReturnedSha(session, marker) : null;
-      const saved = await setIssueTaskProgress(session, ctx.pmOrg, fresh, takeBack(current, steps, step, me, owner, sha ?? undefined));
-      setIssue(saved);
-      await openDraft(saved, focus);
+      // On the subtarea read again (see `updateTaskProgress`): an approval saved meanwhile may have finished the review.
+      const saved = await updateTaskProgress({
+        session,
+        pmOrg: ctx.pmOrg,
+        issueNumber: ctx.issueNumber,
+        change: (current, issue) => {
+          const owner = authorOf(issue);
+          return canTakeBack(me, steps, current, step, owner) ? takeBack(current, steps, step, me, owner, sha ?? undefined) : null;
+        },
+        refused: setIssue,
+      });
+      if (!saved) throw new Error(tNow("rv.cannotCorrect"));
+      setIssue(saved.issue);
+      await openDraft(saved.issue, focus);
     });
 
   /**
@@ -722,11 +748,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       const body = `${askChanges && draftOwner && !mine ? `@${draftOwner} ` : ""}${askChanges ? `${tNow("rv.changesAsked")} ` : ""}${text.trim()}`;
       await commentOnPortionPr(session, marker, ref ? refComment(ctx.book, ref, body) : body);
       if (askChanges && step) {
-        // The draft goes back to its author. Read again first: a seat or an approval saved meanwhile is kept.
-        const fresh = await getPmIssue(session, ctx.pmOrg, ctx.issueNumber);
+        // The draft goes back to its author, on the subtarea read again: a seat or an approval saved meanwhile is kept.
         const sha = await readReturnedSha(session, marker);
-        const next = askForChanges(parseTaskProgressMarker(fresh.body), steps, step, me, sha ?? undefined);
-        setIssue(await setIssueTaskProgress(session, ctx.pmOrg, fresh, next));
+        const saved = await updateTaskProgress({ session, pmOrg: ctx.pmOrg, issueNumber: ctx.issueNumber, change: (current) => askForChanges(current, steps, step, me, sha ?? undefined) });
+        setIssue(saved!.issue);
       }
       if (box) closeBox(box);
       announce(tNow(askChanges ? "rv.changesSent" : "pr.commentSent"));
@@ -785,15 +810,20 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const reopenMine = () =>
     act(async () => {
       if (!session || !ctx || !step) return;
-      // Read again first: the work may have been handed in meanwhile, or the author may have agreed.
-      const fresh = await getPmIssue(session, ctx.pmOrg, ctx.issueNumber);
-      const current = parseTaskProgressMarker(fresh.body);
-      const owner = fresh.assignee?.login || fresh.assignees?.[0]?.login || undefined;
-      if (!canChangeReview(me, steps, current, step, owner, (fresh.state ?? "open").toLowerCase() === "closed" || Boolean(pull?.merged))) {
-        setIssue(fresh);
-        throw new Error(tNow("rv.cannotChangeReview"));
-      }
-      setIssue(await setIssueTaskProgress(session, ctx.pmOrg, fresh, changeReview(current, steps, step, me, owner)));
+      // On the subtarea read again: the work may have been handed in meanwhile, or the author may have agreed.
+      const saved = await updateTaskProgress({
+        session,
+        pmOrg: ctx.pmOrg,
+        issueNumber: ctx.issueNumber,
+        change: (current, issue) => {
+          const owner = authorOf(issue);
+          const over = (issue.state ?? "open").toLowerCase() === "closed" || Boolean(pull?.merged);
+          return canChangeReview(me, steps, current, step, owner, over) ? changeReview(current, steps, step, me, owner) : null;
+        },
+        refused: setIssue,
+      });
+      if (!saved) throw new Error(tNow("rv.cannotChangeReview"));
+      setIssue(saved.issue);
       announce(tNow("rv.reviewReopened"));
     });
 
