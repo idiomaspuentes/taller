@@ -300,7 +300,9 @@ async function isMember(d: Door43, org: string, who: string, known: Map<string, 
 }
 
 /** The text a comment shows, without its hidden marks and what is inside code (`inert`: one span, no backslash). */
-const shown = (body: string) => body.replace(/<!--[\s\S]*?-->/g, "").replace(/`[^`\\]*`/g, " ");
+// Each piece read past leaves a space, as Door43 shows it: «@ev<!-- -->a» names @ev, not @eva. A span never crosses a
+// line (`inert` writes none), so two backticks paragraphs apart hide nothing.
+const shown = (body: string) => body.replace(/<!--[\s\S]*?-->/g, " ").replace(/`[^`\\\n]*`/g, " ");
 const NAMED = /(?:^|[^\w@/`])@([A-Za-z0-9][A-Za-z0-9._-]*)/g;
 const ADDRESS = /(?:https?:\/\/|www\.)[^\s)>\]]+/gi;
 /**
