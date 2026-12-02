@@ -30,13 +30,33 @@ export function payloadOf(notice: Notice, language?: string): PushMessage {
   };
 }
 
-export async function sendPush(fetchFn: FetchFn, sub: StoredSubscription, notice: Notice, vapid: Vapid, language?: string): Promise<SendResult> {
+/** Where a line about each push goes (the Worker's logs); tests leave it out. */
+export type PushLog = (line: Record<string, unknown>) => void;
+
+/**
+ * Sends one push and, with `log`, says how it went: the push service's status and, when it refused, its reason. A
+ * device that never shows a notice is otherwise a guess (#83): the push service may have refused it, or taken it.
+ * The device is named by the end of its address only, enough to tell a person's devices apart.
+ */
+export async function sendPush(fetchFn: FetchFn, sub: StoredSubscription, notice: Notice, vapid: Vapid, language?: string, log?: PushLog): Promise<SendResult> {
+  const about = { service: serviceOf(sub.endpoint), device: sub.endpoint.slice(-8), tag: notice.tag };
   try {
     const request = await buildPushPayload(payloadOf(notice, language), sub, vapid);
     const res = await fetchFn(sub.endpoint, { method: request.method, headers: request.headers, body: request.body });
-    if (res.status === 404 || res.status === 410) return "gone";
-    return res.ok ? "sent" : "failed";
-  } catch {
+    const result: SendResult = res.status === 404 || res.status === 410 ? "gone" : res.ok ? "sent" : "failed";
+    const reason = res.ok ? "" : (await res.text().catch(() => "")).slice(0, 300);
+    log?.({ push: result, status: res.status, ...about, ...(reason ? { reason } : {}) });
+    return result;
+  } catch (error) {
+    log?.({ push: "failed", ...about, error: String(error).slice(0, 300) });
     return "failed";
+  }
+}
+
+function serviceOf(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return "?";
   }
 }
