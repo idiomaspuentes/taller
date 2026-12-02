@@ -8,7 +8,7 @@ import { bookLabel, bookNamesIn } from "../domain/books";
 import { localPassages } from "../domain/passageLinks";
 import { storiesIn, storyRefOf, termsOf } from "../domain/storyFrames";
 import { loadStoryFrames, sourceStoriesRepo, teamStoriesRepo } from "../dcs/storyFrames";
-import { ChapterSources, NoteQuote, useHelpSources, useSourceHelps } from "./HelpSources";
+import { ChapterColumn, NoteQuote, type ChapterFocus, useHelpSourcesRead, useSourceHelps } from "./HelpSources";
 import { HelpMarkdownView } from "./HelpMarkdownView";
 import { ToolHeader } from "./ToolHeader";
 import { portionRange } from "../domain/usfmEdit";
@@ -965,10 +965,33 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       if (pieces.pane.current) pieces.pane.current.scrollTop = 0;
     }
   }
+  // With large letters a note fills the panel of a phone: its box came up under the bar that sticks to the foot of
+  // the panel, and only a sliver of it showed. When a piece opens, its box and that bar are brought whole into view;
+  // the note scrolls up, and is read by scrolling back.
+  useEffect(() => {
+    const pane = pieces.pane.current;
+    if (!pane || !active) return;
+    const frame = requestAnimationFrame(() => {
+      const editor = document.getElementById(`help-${active.id}-row-${active.index}`)?.querySelector<HTMLElement>(".mde");
+      if (!editor || !editor.getClientRects().length || !window.matchMedia("(max-width: 63.999rem)").matches) return;
+      // The bar sticks to the foot of the panel less its padding, so that is the line the box has to end above.
+      const top = pane.getBoundingClientRect().top;
+      const foot = pane.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(pane).paddingBottom) || 0);
+      const box = editor.getBoundingClientRect();
+      // Taller than the room there is: its top is shown, where it is written in.
+      if (box.height > foot - top - 16) pane.scrollTop += box.top - top - 8;
+      else if (box.bottom > foot - 8) pane.scrollTop += box.bottom - foot + 8;
+    });
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.id, active?.index]);
   /** The first piece still to be translated is opened and brought onto the screen: where to go on from. */
   function toFirstPending() {
     const first = texts.find((text) => (progress[text.id]?.firstPending ?? -1) >= 0);
-    if (first) pieces.show(first.id, progress[first.id]!.firstPending);
+    if (!first) return;
+    // On a phone it may be called from the chapter: the help is what is gone to.
+    setPane("edit");
+    pieces.show(first.id, progress[first.id]!.firstPending);
   }
 
   // What a reviewer said is shown where it is about: with its paragraph in an article or an introduction, with its
@@ -1111,7 +1134,20 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, busy, ctx?.focus]);
 
-  const sources = useHelpSources(session, (ctx?.book || "").toUpperCase(), range?.chapter ?? 0, Boolean(wantsSources));
+  const { sources, done: sourcesDone } = useHelpSourcesRead(session, (ctx?.book || "").toUpperCase(), range?.chapter ?? 0, Boolean(wantsSources));
+  /**
+   * Notes and questions are of a chapter: it is read beside them (a column on a computer, the other panel on a phone)
+   * with the passage and the words of the help in hand marked. Words and Academy are of no chapter, and have none.
+   */
+  const withColumn = Boolean(wantsSources && range);
+  const helpInHand = items.find((item) => item.id === currentEntry) ?? (items.length === 1 ? items[0] : undefined);
+  const chapterFocus = useMemo<ChapterFocus | null>(
+    () =>
+      helpInHand && !helpInHand.intro && helpInHand.verse && helpInHand.chapter === range?.chapter
+        ? { verse: helpInHand.verse, quote: isNotes ? (helpInHand.quote ?? "") : "", occurrence: helpInHand.occurrence ?? 1, whole: !isNotes || !helpInHand.quote, question: !isNotes }
+        : null,
+    [helpInHand?.id, helpInHand?.verse, helpInHand?.quote, helpInHand?.occurrence, isNotes, range?.chapter], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   // What the piece in hand calls for by its own words, among what the step and the team ask: said under its source.
   const hintsFor = useItemHints(session, ctx);
   // How the team's helps speak to the translator: a help that says otherwise is pointed out while it is written.
@@ -1216,7 +1252,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             // What the note is about in each source text goes with the note being written: over every note
             // of a passage it was most of what the screen held. A question gets its verse the same way (C7).
             ...(item.chapter && item.verse
-              ? { above: () => <NoteQuote sources={sources} book={(ctx?.book || "").toUpperCase()} chapter={item.chapter!} verse={item.verse!} quote={isNotes ? item.quote ?? "" : ""} occurrence={item.occurrence ?? 1} verseOnly={!isNotes} /> }
+              ? { above: () => <NoteQuote sources={sources} book={(ctx?.book || "").toUpperCase()} chapter={item.chapter!} verse={item.verse!} quote={isNotes ? item.quote ?? "" : ""} occurrence={item.occurrence ?? 1} verseOnly={!isNotes} noVerse={withColumn} /> }
               : {}),
           })}
           {answer ? (
@@ -1245,7 +1281,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
           )}
         </div>
         {commentsOfVerse(item, true).length ? <ul className="rv-comments">{commentsOfVerse(item, true).map((row) => commentRow(row, false, { item }))}</ul> : null}
-        {isNotes && item.chapter && item.verse ? <NoteQuote sources={sources} book={(ctx?.book || "").toUpperCase()} chapter={item.chapter} verse={item.verse} quote={item.quote ?? ""} occurrence={item.occurrence ?? 1} /> : null}
+        {isNotes && item.chapter && item.verse ? <NoteQuote sources={sources} book={(ctx?.book || "").toUpperCase()} chapter={item.chapter} verse={item.verse} quote={item.quote ?? ""} occurrence={item.occurrence ?? 1} noVerse={withColumn} /> : null}
         {sourceHelps[item.id]?.text ? (
           // What is being translated: the help as the source package has it.
           <details className="hs-source" open={item.kind === "tsv"}>
@@ -1309,7 +1345,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     ) : null;
 
   return (
-    <div className="scripture-editor fam">
+    <div className="scripture-editor fam he-screen" data-pane={withColumn ? pane : undefined}>
       <ToolHeader
         title={title}
         onBack={onClose}
@@ -1363,42 +1399,19 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         </div>
       ) : null}
 
-      {wantsSources && range && !busy ? (
-        // What is long and only read (the chapter in the source texts) has its own tab: the work area keeps to the helps.
-        <div className="fam-tabs">
-          <div className="fam-tabs__set" role="tablist">
-            <button type="button" role="tab" className="fam-tab" aria-selected={pane === "edit"} onClick={() => setPane("edit")}>
-              {t(shared ? "hs.tabCorrect" : "hs.tabEdit")}
-            </button>
-            <button type="button" role="tab" className="fam-tab" aria-selected={pane === "chapter"} onClick={() => setPane("chapter")}>
-              {t("hs.tabChapter").replace("{n}", String(range.chapter))}
-            </button>
-          </div>
-          {/* How far along the passage is, in sight wherever its list is scrolled to: the bar at the foot says other things while there is something to save. */}
-          {unit && countKnown && toTranslate > 0 && !oneAtATime ? (
-            pending ? (
-              // While some are left, the count leads to the next of them: the one a reviewer said was missing may be
-              // screens away from the one just corrected, and «Siguiente» opens the note that follows, translated or not.
-              <button type="button" className="fam-tabs__count fam-tabs__count--go" title={t("he.goPending")} onClick={toFirstPending}>
-                {t(`he.count${unit}`).replace("{done}", String(toTranslate - pending)).replace("{total}", String(toTranslate))} ↓
-              </button>
-            ) : (
-              <span className="fam-tabs__count">{t(`he.count${unit}`).replace("{done}", String(toTranslate - pending)).replace("{total}", String(toTranslate))}</span>
-            )
-          ) : null}
-        </div>
-      ) : null}
-      {wantsSources && range && !busy ? (
-        <div className="fam__body" role="tabpanel" hidden={pane !== "chapter"}>
-          <ChapterSources sources={sources} chapter={range.chapter} from={range.from} to={range.to} />
-        </div>
-      ) : null}
-
       {busy ? (
         <LoadingState shape="tool" label={t("he.loading")} />
       ) : (
-        // Kept mounted under the other tab, so that what is being written is not lost by going to read.
-        <div className="fam__body" role="tabpanel" hidden={wantsSources && pane !== "edit"} ref={pieces.pane}>
+        <div className="fam__split he-split" data-col={withColumn ? "true" : undefined}>
+        {withColumn && range ? (
+          // The chapter, beside the help on a computer and in its own panel on a phone (never stacked with the box).
+          <aside className="he-col" id="he-chapter" aria-label={t("hs.tabChapter").replace("{n}", String(range.chapter))}>
+            <ChapterColumn sources={sources} book={(ctx?.book || "").toUpperCase()} chapter={range.chapter} from={range.from} to={range.to} focus={chapterFocus} intro={Boolean(helpInHand?.intro)} view={pane} done={sourcesDone} lang={sourceLang || "en"} />
+          </aside>
+        ) : null}
+        <div className="he-main">
+        {/* Kept mounted under the other panel, so that what is being written is not lost by going to read. */}
+        <div className="fam__body" id="he-work" ref={pieces.pane}>
           {!session ? (
             <p className="text-sm text-muted-foreground">
               {t("he.offlineHint")}
@@ -1476,6 +1489,76 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             </p>
           ) : null}
         </div>
+        {withColumn && range ? (
+          // On a phone the help and the chapter are one at a time; the way between them sits under the thumb, as in the
+          // editor of the draft, and gives way to the keyboard. On a computer both are in view and it is not shown.
+          <div className="he-panels" role="group" aria-label={t("he.panelsAria")}>
+            <button type="button" className="he-panels__btn" aria-pressed={pane === "edit"} aria-controls="he-work" onClick={() => setPane("edit")}>
+              {t(shared ? "hs.tabCorrect" : "hs.tabEdit")}
+            </button>
+            <button type="button" className="he-panels__btn" aria-pressed={pane === "chapter"} aria-controls="he-chapter" onClick={() => setPane("chapter")}>
+              {t("hs.tabChapter").replace("{n}", String(range.chapter))}
+            </button>
+          </div>
+        ) : null}
+        {/* Saving and handing in sit at the foot, as in the other tools: in the header they left no room for the passage. */}
+        {(
+          <div className="tool-foot">
+            <p>
+              {/* On the person's own draft saving goes by itself: the foot says how it goes, and its buttons stay. */}
+              {!session
+                ? t("he.footOffline")
+                : shared
+                  ? dirty
+                    ? t("he.footUnsaved")
+                    : t("he.footShared")
+                  : ctx && !ctx.book
+                    ? t("he.noBook")
+                  : failedSinceEdit
+                    ? t("he.footSaveFailed")
+                  : saving
+                    ? t("se.saving")
+                  : dirty
+                    ? t("se.unsaved")
+                  : savedOnce && ctx && isLabLaunch(ctx) && labWriteDecision(ctx).mode === "local"
+                    ? t("se.savedHere")
+                  : pending
+                      ? t(`he.footPending${unit}${pending === 1 ? "One" : "Many"}`).replace("{n}", String(pending))
+                      : error
+                        ? t("he.footNotSaved")
+                        : prUrl
+                          ? t("he.footInReview")
+                          : t("he.footSaved")}
+            </p>
+            <div className="tool-foot__actions">
+              {shared ? (
+                // Nothing to hand in: what is corrected is saved, and the step is finished where it was opened from.
+                <Button type="button" disabled={saving || !items.length || !dirty} onClick={() => void save()}>
+                  {saving ? t("se.saving") : t("he.save")}
+                </Button>
+              ) : ctx && !isLabLaunch(ctx) && ctx.stepId && !stepDone ? (
+                // The step this editor was opened for is still to be finished: one action does it.
+                <>
+                  {retry}
+                  <Button type="button" data-guide="he-finish" variant={pending ? "outline" : "default"} disabled={finishing || saving || openingPr || !session || !ctx.issueNumber || !items.length || nothingDone} onClick={() => void finish(pending)}>
+                    {finishing ? t("se.finishing") : t("se.finish")}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  {retry}
+                  {ctx && isLabLaunch(ctx) ? null : prUrl ? null : (
+                    <Button type="button" variant="outline" disabled={openingPr || saving || !session || !ctx?.issueNumber} onClick={() => void openPr()}>
+                      {openingPr ? t("se.opening") : t("se.readyForReview")}
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        )}
+        </div>
+        </div>
       )}
 
       {oneAtATime ? (
@@ -1483,62 +1566,6 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       ) : null}
       {/* The screen's walk: from a piece to open, through writing it, to «Terminé». */}
       <HelpsGuide ready={!busy && items.length > 0} open={Boolean(active)} watch={active ? `${active.id}:${active.index}` : ""} />
-      {/* Saving and handing in sit at the foot, as in the other tools: in the header they left no room for the passage. */}
-      {busy ? null : (
-        <div className="tool-foot">
-          <p>
-            {/* On the person's own draft saving goes by itself: the foot says how it goes, and its buttons stay. */}
-            {!session
-              ? t("he.footOffline")
-              : shared
-                ? dirty
-                  ? t("he.footUnsaved")
-                  : t("he.footShared")
-                : ctx && !ctx.book
-                  ? t("he.noBook")
-                : failedSinceEdit
-                  ? t("he.footSaveFailed")
-                : saving
-                  ? t("se.saving")
-                : dirty
-                  ? t("se.unsaved")
-                : savedOnce && ctx && isLabLaunch(ctx) && labWriteDecision(ctx).mode === "local"
-                  ? t("se.savedHere")
-                : pending
-                    ? t(`he.footPending${unit}${pending === 1 ? "One" : "Many"}`).replace("{n}", String(pending))
-                    : error
-                      ? t("he.footNotSaved")
-                      : prUrl
-                        ? t("he.footInReview")
-                        : t("he.footSaved")}
-          </p>
-          <div className="tool-foot__actions">
-            {shared ? (
-              // Nothing to hand in: what is corrected is saved, and the step is finished where it was opened from.
-              <Button type="button" disabled={saving || !items.length || !dirty} onClick={() => void save()}>
-                {saving ? t("se.saving") : t("he.save")}
-              </Button>
-            ) : ctx && !isLabLaunch(ctx) && ctx.stepId && !stepDone ? (
-              // The step this editor was opened for is still to be finished: one action does it.
-              <>
-                {retry}
-                <Button type="button" data-guide="he-finish" variant={pending ? "outline" : "default"} disabled={finishing || saving || openingPr || !session || !ctx.issueNumber || !items.length || nothingDone} onClick={() => void finish(pending)}>
-                  {finishing ? t("se.finishing") : t("se.finish")}
-                </Button>
-              </>
-            ) : (
-              <>
-                {retry}
-                {ctx && isLabLaunch(ctx) ? null : prUrl ? null : (
-                  <Button type="button" variant="outline" disabled={openingPr || saving || !session || !ctx?.issueNumber} onClick={() => void openPr()}>
-                    {openingPr ? t("se.opening") : t("se.readyForReview")}
-                  </Button>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-      )}
       <ConfirmDialog
         open={confirming && pending > 0}
         safe
