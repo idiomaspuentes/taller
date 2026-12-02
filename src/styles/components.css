@@ -12689,14 +12689,12 @@ html[data-text] .hm--said .rv-comment__meta { font-size: calc(0.8125rem * var(--
   .pe-add--task { --tap-shift: 2px; }
   .pe-add--phase { --tap-shift: 4px; }
   .pc-act { --tap-shift: 1px; }
+  /* «Unir» is centred and runs under «Partir» on narrow phones or in a longer language: above and below its box it
+     answers only on its middle, which «Partir» never reaches, so both keep their 44. */
+  .pc-join::after { width: calc(100% - 64px); }
   /* The fold of a row has the row itself right after it: it grows only away from it. */
   .pe-row__fold::after { left: auto; right: 0; transform: translate(0, -50%); }
   /* The header's button clipped its picture to the circle; the picture rounds itself, so the button need not clip. */
   .user-menu__button { overflow: visible; }
   .user-menu__button img { border-radius: 50%; }
-}
-/* On the narrowest phones «Unir» runs under «Partir», and the two do not have room for 44 each. */
-@media (max-width: 359px) {
-  .pc-act { --tap-y: 3px; --tap-shift: 0px; }
-  .pc-join { --tap-y: 4px; }
 }
