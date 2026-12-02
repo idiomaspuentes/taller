@@ -142,6 +142,14 @@ export function reminderNotice(params: { mine: number; free: number }, lang: Not
 }
 
 /**
+ * The daily notice of a task left unfinished (`domain/continueTask.ts`, Abel, 2 December 2026): which one, and that
+ * touching it opens it where it was left, so nobody has to look for it again. It takes the place of the reminder.
+ */
+export function continueNotice(name: string, lang: NoticeLang): NoticeWords {
+  return { title: say(lang, "nt.continueTitle"), body: say(lang, "nt.continueBody", { name }) };
+}
+
+/**
  * A comment on a subtarea, as a notice. What a person wrote is told as theirs («ana: …»). What the app wrote for
  * somebody (a delivery, a closing, a step) is news about the subtarea, in the reader's language and without a name
  * in front, since nobody «said» it. A card that asks for a decision says so.

@@ -10,8 +10,10 @@ import { audienceOf, type AudienceHold } from "../domain/audience";
 import type { LevelBook } from "../domain/levels";
 import { listMyClosedIssues, loadPmConfig } from "../dcs/issues";
 import { boardSections, buildBoard, shownCount, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, opensTheTask, othersStepLeft, type BoardCard } from "../domain/myTasksBoard";
-import { browserPushDeps, reportReminder } from "../push";
-import { takeReturnTo } from "../domain/returnTo";
+import { browserPushDeps, openedAnywhere, openedHere, reportReminder, settleOpenedTask } from "../push";
+import { continueAsked, doneContinue, takeReturnTo } from "../domain/returnTo";
+import { continueTarget, latestOpened, type LastOpened } from "../domain/continueTask";
+import { PM_REPO_NAME } from "../domain/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { touchingCards, MyTasksBoard, type CardHandlers } from "./MyTasksBoard";
 import { StageWindow } from "./StageWindow";
@@ -903,6 +905,53 @@ export function MyTasksView({
     void reportReminder(browserPushDeps(), session, { mine: sections.mine.length, free: sections.take.length }).catch(() => undefined);
   }, [loaded, busy, stale, taskBoard, session]);
 
+  // `#/seguir` (the daily notice): the task left unfinished, opened where it was left, once the list read now says it
+  // is still the person's (`domain/continueTask.ts`). What was opened last comes from this device and from the
+  // Worker (another device); the Worker is told what was found, so its notice never names a task handed in since.
+  const [seek, setSeek] = useState<"looking" | "none" | null>(() => (mode === "lista" && continueAsked() ? "looking" : null));
+  /** What the Worker keeps as opened last: undefined while it is asked (a few seconds at most). */
+  const [openedElsewhere, setOpenedElsewhere] = useState<LastOpened | null | undefined>(undefined);
+  const settled = useRef<number | null>(null);
+  useEffect(() => {
+    if (mode !== "lista") return;
+    let live = true;
+    const gaveUp = window.setTimeout(() => live && setOpenedElsewhere((was) => (was === undefined ? null : was)), 4000);
+    openedAnywhere(session).then(
+      (kept) => live && setOpenedElsewhere(kept),
+      () => live && setOpenedElsewhere(null),
+    );
+    return () => {
+      live = false;
+      window.clearTimeout(gaveUp);
+    };
+  }, [session.token, session.host]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (mode !== "lista" || !loaded || busy || stale || openedElsewhere === undefined) return;
+    const last = latestOpened(openedHere(session), openedElsewhere);
+    const target = continueTarget(boardSections(taskBoard).mine, last);
+    const number = target?.issue.number ?? 0;
+    if (settled.current !== number) {
+      settled.current = number;
+      const repo = last?.issue === number ? last.repo : PM_REPO_NAME;
+      void settleOpenedTask(session, target ? { issue: number, org: pmOrg, repo } : null, openedElsewhere).catch(() => undefined);
+    }
+    if (!continueAsked()) return;
+    doneContinue();
+    if (target) {
+      setSeek(null);
+      pressNow.current?.(target);
+    } else setSeek("none");
+  }, [mode, loaded, busy, stale, openedElsewhere, taskBoard]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A list that takes longer than a minute is not left behind a «looking»: the person sees it, and nothing opens.
+  useEffect(() => {
+    if (seek !== "looking") return;
+    const timer = window.setTimeout(() => {
+      doneContinue();
+      setSeek(null);
+    }, 60_000);
+    return () => window.clearTimeout(timer);
+  }, [seek]);
+
   // Coming back from a tool, the list is shown at the card of the subtarea that was worked on, and the card stands
   // out for a moment: the list used to come back at its top, with that card more than a screen down.
   useEffect(() => {
@@ -1097,11 +1146,18 @@ export function MyTasksView({
             <AlertDescription>{t("mt.stillReading")}</AlertDescription>
           </Alert>
         ) : null}
+        {seek === "none" ? (
+          <Alert role="status">
+            <AlertDescription>{t("mt.seekNone")}</AlertDescription>
+          </Alert>
+        ) : null}
         {!pmOrg ? (
           <div className="hub-empty-panel">
             <h2 className="hub-empty-panel__title">{t("mt.chooseOrgTitle")}</h2>
             <p className="hub-empty-panel__body">{t("mt.chooseOrgBody")}</p>
           </div>
+        ) : seek === "looking" ? (
+          <LoadingState shape="list" label={t("mt.seekLooking")} />
         ) : busy && !loaded ? (
           <LoadingState shape="list" label={t("mt.loading")} />
         ) : loaded && count === 0 ? (
