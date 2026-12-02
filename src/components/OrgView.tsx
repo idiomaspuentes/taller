@@ -39,6 +39,7 @@ import { canSetPhoto } from "../domain/photos";
 import { PersonPhoto } from "./PersonPhoto";
 import { PhotoSheet } from "./PhotoSheet";
 import { AnnounceSheet } from "./AnnounceSheet";
+import { useDoor43Names } from "../useDoor43Names";
 
 type Props = {
   session: GtSession;
@@ -91,6 +92,11 @@ export function OrgView({ session, pmOrg, lang, contentOrg, canManage, announce,
   const [helpOpen, setHelpOpen] = useState(false);
   /** Sending a message to people or teams, as a notice on their devices. */
   const [announceOpen, setAnnounceOpen] = useState(false);
+  // «Quitar» sits beside the level and «Hacer coordinador», and one touch took somebody out of the team: it is
+  // asked first, by name.
+  const [removing, setRemoving] = useState<{ id: string; team: string } | null>(null);
+  /** The person whose photo is being put or taken away. */
+  const [photoOf, setPhotoOf] = useState<Person | null>(null);
 
   const friendlyName = useCallback(
     (name: string) => displayOrgTeamName(name, teamPrefix),
@@ -133,8 +139,8 @@ export function OrgView({ session, pmOrg, lang, contentOrg, canManage, announce,
       setPmConfig(next);
       announce(
         level
-          ? t("org.nowLevel").replace("{who}", login).replace("{level}", levelLabel(level, language).toLowerCase())
-          : t("org.noLevelSet").replace("{who}", login),
+          ? t("org.nowLevel").replace("{who}", nameOf(login)).replace("{level}", levelLabel(level, language).toLowerCase())
+          : t("org.noLevelSet").replace("{who}", nameOf(login)),
       );
     } catch (err) {
       setError(explainError(err));
@@ -153,7 +159,7 @@ export function OrgView({ session, pmOrg, lang, contentOrg, canManage, announce,
       await savePmConfig(session, pmOrg, next);
       setPmConfig(next);
       // By the name the team was given («Armonizadores»): Door43 keeps it in lower case, and it was said so.
-      announce(t(on ? "org.nowCoordinator" : "org.notCoordinator").replace("{who}", login).replace("{team}", orgTeamLabel(team, teamPrefix)));
+      announce(t(on ? "org.nowCoordinator" : "org.notCoordinator").replace("{who}", nameOf(login)).replace("{team}", orgTeamLabel(team, teamPrefix)));
     } catch (err) {
       setError(explainError(err));
     } finally {
@@ -268,6 +274,8 @@ export function OrgView({ session, pmOrg, lang, contentOrg, canManage, announce,
       return hay.includes(q);
     });
   }, [available, personQuery]);
+  // Everybody on screen, so a notice after a touch already has the name.
+  const nameOf = useDoor43Names([...teamMembers.map((m) => m.id), ...(addOpen ? filteredAvailable.slice(0, 12).map((m) => m.id) : []), photoOf?.id, removing?.id]);
 
   /** Let a team edit the repositories it is given: without it its people can only read, whatever task they get. */
   async function allowEdit(team: DcsTeam) {
@@ -325,7 +333,7 @@ export function OrgView({ session, pmOrg, lang, contentOrg, canManage, announce,
       setMemberCounts((prev) => ({ ...prev, [selectedTeamId]: list.length }));
       announce(
         t("org.memberAdded")
-          .replace("{who}", username)
+          .replace("{who}", nameOf(username))
           .replace("{team}", friendlyName(selectedTeam?.name ?? String(selectedTeamId))),
       );
       setPersonQuery("");
@@ -337,12 +345,6 @@ export function OrgView({ session, pmOrg, lang, contentOrg, canManage, announce,
     }
   }
 
-  // «Quitar» sits beside the level and «Hacer coordinador», and one touch took somebody out of the team: it is
-  // asked first, by name.
-  const [removing, setRemoving] = useState<{ id: string; team: string } | null>(null);
-  /** The person whose photo is being put or taken away. */
-  const [photoOf, setPhotoOf] = useState<Person | null>(null);
-
   async function removeMember(username: string) {
     if (selectedTeamId == null || !username) return;
     setActingUser(username);
@@ -352,7 +354,7 @@ export function OrgView({ session, pmOrg, lang, contentOrg, canManage, announce,
       const list = await listPmOrgTeamMembers(session, selectedTeamId);
       setTeamMembers(list);
       setMemberCounts((prev) => ({ ...prev, [selectedTeamId]: list.length }));
-      announce(t("org.memberRemoved").replace("{who}", username));
+      announce(t("org.memberRemoved").replace("{who}", nameOf(username)));
       if (canManage && list.length === 0) setAddOpen(true);
     } catch (err) {
       setError(explainError(err));
@@ -613,7 +615,7 @@ export function OrgView({ session, pmOrg, lang, contentOrg, canManage, announce,
                             <li key={m.id} className="hub-team__person">
                               {/* The face: touched, by whoever coordinates the team or manages, to put the photo. */}
                               {canSetPhoto({ me: session.username, canManage, levelBook: pmConfig ?? undefined, teamsOfPerson: [team.name] }) ? (
-                                <button type="button" className="hub-team__face" aria-label={t("photo.of").replace("{who}", m.id)} onClick={() => setPhotoOf(m)}>
+                                <button type="button" className="hub-team__face" aria-label={t("photo.of").replace("{who}", nameOf(m.id))} onClick={() => setPhotoOf(m)}>
                                   <PersonPhoto login={m.id} name={m.name} />
                                 </button>
                               ) : (
@@ -632,7 +634,7 @@ export function OrgView({ session, pmOrg, lang, contentOrg, canManage, announce,
                               {pmConfig && (canManage || isCoordinatorOf(pmConfig, team.name, session.username)) ? (
                                 <select
                                   className="hub-team__level"
-                                  aria-label={t("org.levelOf").replace("{who}", m.id)}
+                                  aria-label={t("org.levelOf").replace("{who}", nameOf(m.id))}
                                   value={levelOf(levelsForTeam(pmConfig, team.name), m.id) ?? ""}
                                   disabled={levelSaving === m.id.toLowerCase()}
                                   onChange={(e) => void setLevel(team.name, m.id, isLevel(e.target.value) ? e.target.value : "")}
@@ -767,7 +769,7 @@ export function OrgView({ session, pmOrg, lang, contentOrg, canManage, announce,
       <ConfirmDialog
         open={Boolean(removing)}
         safe
-        title={t("org.removeAskTitle").replace("{who}", removing?.id ?? "").replace("{team}", removing?.team ?? "")}
+        title={t("org.removeAskTitle").replace("{who}", removing ? nameOf(removing.id) : "").replace("{team}", removing?.team ?? "")}
         text={t("org.removeAskText")}
         yes={t("org.removeYes")}
         onYes={() => {

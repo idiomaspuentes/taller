@@ -8,7 +8,7 @@ import type { DcsIssue } from "@ip-lms/dcs-client";
 import { commentedBy, commentIssueNumber, mergeWork, monthDays, monthOfDays, myWork, periodBounds, stepMonth, workEntry, workIn, workTotals } from "../src/domain/myWork";
 import { opensTheTask } from "../src/domain/myTasksBoard";
 import { formatChatEvent } from "../src/domain/chatEvent";
-import { forgetOpenedFrom, markThen, noteOpenedFrom, returnFromTool, takeReturnTo } from "../src/domain/returnTo";
+import { forgetOpenedFrom, markThen, noteOpenedFrom, openedFromScreen, toolShownFor, returnFromTool, takeReturnTo } from "../src/domain/returnTo";
 import { encodeTaskProgressMarker } from "../src/domain/taskProgress";
 
 let passed = 0;
@@ -240,14 +240,42 @@ test("a tool opened from «Mi trabajo» closes back to «Mi trabajo», never thr
   assert.deepEqual(takeReturnTo(), { issue: 8 }, "opened from «Mis tareas»: back at its card there, as before");
 });
 
-test("a tool that leaves a word for «Mis tareas» (hand in, next passage) goes there even when opened from «Mi trabajo»", () => {
+test("a tool's word (hand in, next passage) goes back with it to «Mi trabajo», which acts on it", () => {
   noteOpenedFrom(9, "mi-trabajo");
   markThen(9, "deliver", 1_000);
-  assert.equal(returnFromTool(9, 1_500), "mis-tareas", "only «Mis tareas» hands the text in");
-  assert.deepEqual(takeReturnTo(), { issue: 9, then: "deliver" });
+  assert.equal(returnFromTool(9, 1_500), "mi-trabajo", "never through «Mis tareas»");
+  assert.equal(takeReturnTo(), null, "«Mis tareas», visited first, does not hand in what was left for «Mi trabajo»");
+  assert.deepEqual(takeReturnTo("mi-trabajo"), { issue: 9, then: "deliver" });
+  noteOpenedFrom(15, "mi-trabajo");
+  markThen(15, "finished", 1_000);
+  assert.equal(returnFromTool(15, 1_200), "mi-trabajo");
+  assert.deepEqual(takeReturnTo("mi-trabajo"), { issue: 15, then: "finished" });
   noteOpenedFrom(10, "mi-trabajo");
   markThen(10, "finished", 1_000);
-  assert.equal(returnFromTool(10, 60_000), "mi-trabajo", "a word left long ago is not this tool's");
+  assert.equal(returnFromTool(10, 60_000), "mi-trabajo");
+  assert.equal(takeReturnTo(), null, "a word left long ago is not this tool's, and nothing is left for «Mis tareas»");
+  markThen(16, "deliver", 1_000);
+  noteOpenedFrom(16, "mis-tareas");
+  assert.equal(returnFromTool(16, 1_500), "mis-tareas");
+  assert.equal(takeReturnTo("mi-trabajo"), null, "nor the reverse");
+  assert.deepEqual(takeReturnTo(), { issue: 16, then: "deliver" }, "opened from «Mis tareas»: the list acts on it, as before");
+});
+
+test("a tool's way back names the screen it goes to, while it is open", () => {
+  noteOpenedFrom(17, "mi-trabajo");
+  assert.equal(openedFromScreen(), "mi-trabajo", "«Volver a mi trabajo»");
+  assert.equal(openedFromScreen(), "mi-trabajo", "asking forgets nothing");
+  noteOpenedFrom(18, "mis-tareas");
+  assert.equal(openedFromScreen(), "mis-tareas");
+  forgetOpenedFrom();
+  assert.equal(openedFromScreen(), "mis-tareas", "nothing noted: «Volver a mis tareas», as before");
+  noteOpenedFrom(19, "mi-trabajo");
+  toolShownFor(19);
+  assert.equal(openedFromScreen(), "mi-trabajo", "its own tool on screen: still «Mi trabajo»");
+  toolShownFor(20);
+  assert.equal(openedFromScreen(), "mis-tareas", "another subtarea's tool (one that opened the next): says where its «Cerrar» goes");
+  assert.equal(returnFromTool(20, 5_000), "mis-tareas");
+  takeReturnTo();
 });
 
 test("left some other way (Back, the menu, its own window), a tool's origin is forgotten", () => {

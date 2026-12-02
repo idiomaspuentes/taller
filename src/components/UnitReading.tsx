@@ -12,6 +12,7 @@ import { concernPlace, concernsAt, concernsOfHelp, helpsOfVerse, helpsToOpen, sh
 import type { VerseTextMap } from "../domain/usfmAst";
 import { useT, type MessageKey } from "../i18n/messages";
 import { HelpMarkdownView } from "./HelpMarkdownView";
+import { useDoor43Names } from "../useDoor43Names";
 
 export type UnitHelps = Partial<Record<ChecklistKind, { items: ChecklistItem[]; fromSource: boolean }>>;
 export type PlacedConcern = Concern & { by?: string };
@@ -107,6 +108,7 @@ function scrollerOf(el: HTMLElement): HTMLElement {
 export function UnitReading({ book, chapter, verses, texts, original, helps, label, termTitles, articles, onOpenTerms, onOpenArticle, concerns, onConcern, saving, progressKey }: Props) {
   const t = useT();
   const [open, setOpen] = useState<Open | null>(null);
+  const nameOf = useDoor43Names(concerns.map((concern) => concern.by));
   /** Where the person was among the helps of each verse, to open them there again. */
   const [left, setLeft] = useState<Record<number, { kind: Tab; at: number }>>({});
   /**
@@ -524,7 +526,7 @@ export function UnitReading({ book, chapter, verses, texts, original, helps, lab
             <ul className="ur-said">
               {list.map((concern) => (
                 <li key={`${concern.by ?? ""}-${concern.id}`} data-kind={concern.kind}>
-                  <b>{concern.by ? t(concern.kind === "objection" ? "ur.objectionBy" : "ur.observationBy").replace("{who}", concern.by) : t(concern.kind === "objection" ? "ur.yourObjection" : "ur.yourObservation")}</b>
+                  <b>{concern.by ? t(concern.kind === "objection" ? "ur.objectionBy" : "ur.observationBy").replace("{who}", nameOf(concern.by)) : t(concern.kind === "objection" ? "ur.yourObjection" : "ur.yourObservation")}</b>
                   <span>{concern.text}</span>
                 </li>
               ))}
@@ -754,7 +756,7 @@ export function UnitReading({ book, chapter, verses, texts, original, helps, lab
                               <b>
                                 {t(concern.kind === "objection" ? "en.objection" : "en.observation")} · {label(concern.about)}
                                 {(concern.where ?? "").replace(/^\s*\d+:\d+\s*/, "") ? ` ${(concern.where ?? "").replace(/^\s*\d+:\d+\s*/, "")}` : ""}
-                                {concern.by ? ` · @${concern.by}` : ""}
+                                {concern.by ? ` · ${nameOf(concern.by)}` : ""}
                               </b>
                               <span>{concern.text}</span>
                               {kind && index >= 0 ? (

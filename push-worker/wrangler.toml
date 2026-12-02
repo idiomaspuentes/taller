@@ -22,6 +22,11 @@ VAPID_SUBJECT = "https://qa.door43.org"
 [triggers]
 crons = ["*/30 * * * *"]
 
+# The lines the Worker logs (each push and how the push service answered; each round of reminders) are kept a few
+# days in Workers Logs, free plan included, so a notice someone did not get can be looked up afterwards (#83).
+[observability]
+enabled = true
+
 [[kv_namespaces]]
 binding = "SUBSCRIPTIONS"
 id = "9c62045505e448afbba28a88d1e98e77"

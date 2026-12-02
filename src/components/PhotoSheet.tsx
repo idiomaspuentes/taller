@@ -6,6 +6,7 @@ import { explainError } from "../dcs/userError";
 import { PHOTO_SIZE, centeredSquare } from "../domain/photos";
 import { useT } from "../i18n/messages";
 import { PersonPhoto, usePersonPhoto } from "./PersonPhoto";
+import { useDoor43Names } from "../useDoor43Names";
 
 /** A picture cut to the square of its middle and made small, as a JPEG: a phone's photo is megabytes. */
 async function squareJpeg(file: File): Promise<string> {
@@ -36,6 +37,7 @@ export function PhotoSheet({ person, onClose, announce }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  const nameOf = useDoor43Names([person?.id]);
   useEffect(() => {
     setChosen(null);
     setError("");
@@ -57,7 +59,7 @@ export function PhotoSheet({ person, onClose, announce }: Props) {
     setError("");
     try {
       await job();
-      announce(said.replace("{who}", person.id));
+      announce(said.replace("{who}", nameOf(person.id)));
       onClose();
     } catch (err) {
       setError(err instanceof Error && err.message === "photo-repo-missing" ? t("photo.noRepo") : explainError(err));

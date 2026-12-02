@@ -54,11 +54,16 @@ export function daySaid(iso: string): string {
  * What a reminder to vote says. Past the deadline it says what closes the decision then, as `tallyDecision` counts it:
  * a proposal with a few people more and nobody against; an objection only by whoever coordinates. It promised the
  * shortcut of the proposals to objections too (review of 13 November).
+ *
+ * It speaks as the notices do (Abel, 2 December 2026): «tú» to one person, «ustedes» to several. The reminder is what
+ * reaches the phone, and whoever reads it alone is told «falta tu voto», never «falta su voto».
  */
 export function reminderSaid(params: {
   due: "vencido" | "cerca" | null;
   /** Who is reminded, as said («@ana y @carla»). */
   who: string;
+  /** Whether `who` is more than one person. */
+  many: boolean;
   kind: DecisionKind;
   by: string;
   ref: string;
@@ -70,12 +75,13 @@ export function reminderSaid(params: {
     const enough = Math.min(LATE_APPROVALS, Math.max(1, params.minIndependent));
     const rule =
       params.kind === "proposal"
-        ? `Ahora, si nadie está en contra, basta con que ${enough === 1 ? "una persona" : `${enough} personas`} que no la propusieron ni alinearon el versículo ${enough === 1 ? "esté" : "estén"} de acuerdo.`
+        ? `Ahora, si nadie está en contra, basta con que ${enough === 1 ? "una persona que no la propuso ni alineó el versículo esté" : `${enough} personas que no la propusieron ni alinearon el versículo estén`} de acuerdo.`
         : "Ahora la decide quien coordina el equipo.";
-    return `${params.who}: ya pasó el plazo para opinar sobre ${what}. ${rule} Si quieren opinar, todavía pueden.`;
+    return `${params.who}: ya pasó el plazo para opinar sobre ${what}. ${rule} ${params.many ? "Si quieren opinar, todavía pueden." : "Si quieres opinar, todavía puedes."}`;
   }
-  if (params.due === "cerca") return `${params.who}: mañana vence el plazo para opinar sobre ${what}. Falta su voto.`;
-  return `${params.who}: falta su voto sobre ${what}. Se decide antes del ${daySaid(params.deadline)}.`;
+  const vote = params.many ? "su voto" : "tu voto";
+  if (params.due === "cerca") return `${params.who}: mañana vence el plazo para opinar sobre ${what}. Falta ${vote}.`;
+  return `${params.who}: falta ${vote} sobre ${what}. Se decide antes del ${daySaid(params.deadline)}.`;
 }
 
 export type DecisionEventData = {
@@ -254,7 +260,7 @@ export function buildDecisionEvent(data: DecisionEventData, issue: number): Omit
     type: DECISION_EVENT,
     emitter: "afinacion",
     issue,
-    summary: `${decisionTitle(data)}. Diga aquí si está de acuerdo, antes del ${daySaid(data.deadline)}.`,
+    summary: `${decisionTitle(data)}. Digan aquí si están de acuerdo, antes del ${daySaid(data.deadline)}.`,
     // Opening a proposal tells the whole team, not only whoever aligned: they are the ones to answer it.
     mentions: toldOf(data, data.by),
     decision: {
@@ -360,7 +366,8 @@ function closeSaid(outcome: DecisionOutcome, d: DecisionEventData): string {
 
 export function buildCloseEvent(params: { issue: number; data: DecisionEventData; outcome: DecisionOutcome; how: "consenso" | "coordinacion"; by: string; aligners?: string[] }): Omit<ChatEvent, "schema"> {
   const who = params.how === "consenso" ? `Lo confirmó @${params.by} por el equipo.` : `Lo decidió @${params.by}, que coordina.`;
-  const ask = params.outcome === "realinear" && params.aligners?.length ? ` ${peopleSaid(params.aligners)}, por favor ajústenla.` : "";
+  // «tú» to one person, as the notices speak; «ustedes» to several.
+  const ask = params.outcome === "realinear" && params.aligners?.length ? ` ${peopleSaid(params.aligners)}, por favor ${params.aligners.length > 1 ? "ajústenla" : "ajústala"}.` : "";
   return {
     type: CLOSE_EVENT,
     emitter: "afinacion",

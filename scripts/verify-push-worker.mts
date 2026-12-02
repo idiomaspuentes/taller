@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createHandler, runReminders } from "../push-worker/src/index";
 import { reminderOf } from "../push-worker/src/reminders";
 import { MAX_DEVICES } from "../push-worker/src/store";
-import { payloadOf } from "../push-worker/src/send";
+import { payloadOf, sendPush } from "../push-worker/src/send";
 import { askedNotices, mentionsIn, noticesFor, readableLine, subtarea } from "../push-worker/src/webhook";
 import { formatChatEvent } from "../src/domain/chatEvent";
 import type { Env } from "../push-worker/src/env";
@@ -517,6 +517,30 @@ await test("/seguir: only with a Door43 token; keeps the caller's task, named fr
   assert.equal((await (await seguir("tok-ana", "GET")).json() as { issue: number }).issue, 67);
   await seguir("tok-ana", "POST", { issue: 0 });
   assert.deepEqual(await (await seguir("tok-ana", "GET")).json(), { issue: 0 });
+});
+
+await test("each push leaves a line with the push service's answer, and its reason when it refused (#83)", async () => {
+  const lines: Record<string, unknown>[] = [];
+  const all: Record<string, unknown>[] = [];
+  const log = (line: Record<string, unknown>) => (lines.push(line), all.push(line));
+  const sub = await deviceSubscription("https://push.example/log-device");
+  const notice = { login: "ana", tag: "prueba", url: "https://app.example.org/#/seguir", words: () => ({ title: "T", body: "B" }) };
+  const keys = { subject: env.VAPID_SUBJECT, publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY };
+  const answering = (status: number, body = "") => async () => new Response(body || null, { status });
+  assert.equal(await sendPush(answering(201), sub, notice, keys, "es", log), "sent");
+  assert.deepEqual(lines.pop(), { push: "sent", status: 201, service: "push.example", device: "g-device", tag: "prueba" });
+  assert.equal(await sendPush(answering(403, "the VAPID key does not match"), sub, notice, keys, "es", log), "failed");
+  assert.deepEqual(lines.pop(), { push: "failed", status: 403, service: "push.example", device: "g-device", tag: "prueba", reason: "the VAPID key does not match" });
+  assert.equal(await sendPush(answering(410), sub, notice, keys, "es", log), "gone");
+  assert.equal(lines.pop()!.push, "gone");
+  assert.equal(await sendPush(answering(400, "x".repeat(1000)), sub, notice, keys, "es", log), "failed");
+  assert.equal(String(lines.pop()!.reason).length, 300, "a long refusal is cut");
+  const broken = async (): Promise<Response> => { throw new Error("network down"); };
+  assert.equal(await sendPush(broken, sub, notice, keys, "es", log), "failed");
+  assert.match(String(lines.pop()!.error), /network down/);
+  assert.equal(await sendPush(answering(201), sub, notice, keys, "es"), "sent", "without a log, nothing is said and it still sends");
+  assert.equal(lines.length, 0);
+  assert.ok(!JSON.stringify(all).includes("push.example/"), "never the whole address of a device");
 });
 
 console.log(`\nverify-push-worker: ${passed} checks passed.`);

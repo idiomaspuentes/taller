@@ -11,6 +11,7 @@ import { useT } from "../i18n/messages";
 import { HelpMarkdownView } from "./HelpMarkdownView";
 import { TextChangeView } from "./TextChangeView";
 import { Button } from "@/components/ui/button";
+import { useDoor43Names } from "../useDoor43Names";
 
 type Props = {
   session: GtSession;
@@ -169,6 +170,7 @@ function SuggestionCard({
   const [refusing, setRefusing] = useState(false);
   const [reason, setReason] = useState("");
   const [taken, setTaken] = useState<number | null>(null);
+  const nameOf = useDoor43Names([suggestion.by]);
   const where = at ? `${at.book}|${at.chapter}|${at.verse}` : "";
 
   useEffect(() => {
@@ -222,7 +224,7 @@ function SuggestionCard({
         <span className="pl-tag">{suggestion.resource.toUpperCase()}</span>
       </h2>
       <p className="sg-meta">
-        {t("sg.from").replace("{who}", suggestion.by).replace("{when}", formatRelativeEs(suggestion.at, new Date(), language))}{" "}
+        {t("sg.from").replace("{who}", nameOf(suggestion.by)).replace("{when}", formatRelativeEs(suggestion.at, new Date(), language))}{" "}
         <a className="chat-link" href={suggestion.url} target="_blank" rel="noreferrer">
           {t("sg.openDoor43")}
         </a>

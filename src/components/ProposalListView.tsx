@@ -32,6 +32,7 @@ import { sanitizeMentions } from "../domain/conversation";
 import { hasUnread, type CommentSource, type ReadCursorDoc } from "../domain/readCursor";
 import { Button } from "@/components/ui/button";
 import { LoadingState } from "./LoadingState";
+import { useDoor43Names } from "../useDoor43Names";
 
 type Props = {
   session: GtSession | null;
@@ -132,6 +133,7 @@ export function ProposalListView({ session, pmOrg, lang, contentOrg, issueNumber
     if (!item?.event) return null;
     return { item, status: statuses.get(item.key), data: alineacionDecisionData(item.event)!, resolved: resolveChatEvent(item.event) };
   }, [thread, current?.number]);
+  const nameOf = useDoor43Names([decision?.data.by]);
 
   const projectId = data ? issueProjectId(data.card) : "";
   const launchCtx = useMemo(
@@ -434,7 +436,7 @@ export function ProposalListView({ session, pmOrg, lang, contentOrg, issueNumber
                       <h3 id="pl-why" className="pl-why">
                         {t("pl.whyTitle")}
                       </h3>
-                      <p className="pl-meta">{(deadline ? t("pl.byDeadline").replace("{date}", deadline) : t("pl.by")).replace("{who}", decision.data.by)}</p>
+                      <p className="pl-meta">{(deadline ? t("pl.byDeadline").replace("{date}", deadline) : t("pl.by")).replace("{who}", nameOf(decision.data.by))}</p>
                       <ChangeReasons note={decision.data.note} links={links} />
                     </section>
                     <DecisionCard

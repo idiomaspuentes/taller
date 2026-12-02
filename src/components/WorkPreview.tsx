@@ -18,6 +18,7 @@ import { useT, type MessageKey } from "../i18n/messages";
 import { DEFAULT_MAX_CHAPTER_VERSES, longChapters, splitChapter } from "../domain/handoff";
 import { HandoffUnitsPanel } from "./HandoffUnitsPanel";
 import { PortionCutsPanel } from "./PortionCutsPanel";
+import { useDoor43Names } from "../useDoor43Names";
 
 type Props = {
   board: AssignmentsDoc;
@@ -66,6 +67,7 @@ export function WorkPreview({ board, inventory, tools, held, onSettings, onPorti
   const limits = loadLimits();
   const load = useMemo(() => processLoad(board, inventory, orders, toolsWithWalks(tools ?? [], DEFAULT_SOLVERS_CATALOG.solvers), limits, held), [board, inventory, orders, tools, limits.soloItems, limits.waiting, held]);
   const flagged = load.filter((row) => row.flags.length);
+  const nameOf = useDoor43Names(load.map((row) => row.holder));
   const byTask = useMemo(() => {
     const map = new Map<string, WorkOrder[]>();
     for (const order of orders) map.set(order.teamId, [...(map.get(order.teamId) ?? []), order]);
@@ -130,7 +132,7 @@ export function WorkPreview({ board, inventory, tools, held, onSettings, onPorti
                   row.flags.map((flag) => (
                     <li key={`${row.taskId}-${row.stepId}-${flag}`}>
                       {t(flag === "waiting" ? "wp.loadWaiting" : row.holder ? "wp.loadHeld" : "wp.loadSolo")
-                        .replace("{who}", row.holder ?? "")
+                        .replace("{who}", row.holder ? nameOf(row.holder) : "")
                         .replace("{task}", taskName(row))
                         .replace("{step}", stepName(row))
                         .replace("{size}", sizeOf(row))
@@ -317,7 +319,7 @@ export function WorkPreview({ board, inventory, tools, held, onSettings, onPorti
                           .map((row) => (
                             <li key={row.stepId} data-flagged={row.flags.length ? "true" : undefined}>
                               {t(row.holder ? "wp.loadStepHeld" : row.solo ? "wp.loadStepSolo" : "wp.loadStepPool")
-                                .replace("{who}", row.holder ?? "")
+                                .replace("{who}", row.holder ? nameOf(row.holder) : "")
                                 .replace("{step}", stepName(row))
                                 .replace("{min}", String(row.people.min))
                                 .replace("{max}", String(row.people.max))

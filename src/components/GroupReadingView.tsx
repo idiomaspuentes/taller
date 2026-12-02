@@ -1,4 +1,5 @@
 import { ToolHeader } from "./ToolHeader";
+import { backWord } from "./backWord";
 import { StepAsk } from "./StepAsk";
 import { ParallelLink } from "./ParallelSheet";
 import { tallerConfig, workspaceOfOrg } from "../config";
@@ -801,7 +802,7 @@ export function GroupReadingView({ ctxEncoded, onClose, announce }: Props) {
               </Button>
             ) : (
               <Button type="button" variant={foot.filled ? "default" : "outline"} onClick={onClose}>
-                {t("fa.back")}
+                {backWord(t)}
               </Button>
             )}
           </div>

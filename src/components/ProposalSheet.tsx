@@ -11,6 +11,7 @@ import { HelpChecksHint, helpKindOf } from "./HelpChecksHint";
 import type { HelpsAddress } from "../domain/formalAddress";
 import { isScriptureResource, type ScopeKey } from "../domain/types";
 import { useT, type MessageKey } from "../i18n/messages";
+import { useDoor43Names } from "../useDoor43Names";
 
 /** How a proposal stands, said to the person. `{team}`: who maintains what it would change, when it went to them. */
 export const PROPOSAL_STATE_KEY: Record<ProposalState, MessageKey> = { open: "ag.stateOpen", agreed: "ag.stateAgreed", applied: "ag.stateApplied", sent: "ag.stateSent", withdrawn: "ag.stateWithdrawn", replaced: "ag.stateReplaced", rejected: "ag.stateRejected" };
@@ -127,6 +128,7 @@ type Props = {
 export function ProposalSheet({ open, onClose, targets, failed, reason: firstReason, book, startFrom, startSplit, saving, address, primary, lead, onSend }: Props) {
   const t = useT();
   const [targetId, setTargetId] = useState(targets[0]?.id ?? "");
+  const nameOf = useDoor43Names(targets.map((each) => each.startBy));
   const [mode, setMode] = useState<"text" | "split" | "comment">("text");
   const [text, setText] = useState("");
   // A note parted in two, in two steps: the new note first, written with the note as it is in sight; then the note
@@ -316,7 +318,7 @@ export function ProposalSheet({ open, onClose, targets, failed, reason: firstRea
                   onFix={(fixed) => setText(target?.format === "note" ? noteToTsv(fixed) : fixed)}
                 />
               ) : null}
-              {target?.start ? <p className="af-hint">{target.startBy ? t("pr.fromOther").replace("{who}", target.startBy) : t("pr.fromPrior")}</p> : !changed ? <p className="af-hint">{t(target?.add ? "pr.writeNew" : "pr.same")}</p> : null}
+              {target?.start ? <p className="af-hint">{target.startBy ? t("pr.fromOther").replace("{who}", nameOf(target.startBy)) : t("pr.fromPrior")}</p> : !changed ? <p className="af-hint">{t(target?.add ? "pr.writeNew" : "pr.same")}</p> : null}
               {/* What the new version changes, as it is written: what is crossed out and what is new. */}
               {changed && !target?.add ? (
                 <div className="pr-change">

@@ -1,4 +1,5 @@
 import { ToolHeader } from "./ToolHeader";
+import { backWord } from "./backWord";
 import { StepAsk } from "./StepAsk";
 import { StageWindow } from "./StageWindow";
 import { StudyGuide } from "./screenGuides";
@@ -399,7 +400,7 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
             {/* The one way on, always in view: read the part in hand, then finish. */}
             {foot.kind === "back" ? (
               <Button type="button" onClick={onClose}>
-                {t("fa.back")}
+                {backWord(t)}
               </Button>
             ) : foot.kind === "finish" ? (
               <Button type="button" data-guide="study-finish" disabled={finishing} onClick={() => void finish()}>

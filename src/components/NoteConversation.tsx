@@ -6,6 +6,7 @@ import { readable } from "../domain/checkProposal";
 import { useT } from "../i18n/messages";
 import { TextChangeView, saveLayout, savedLayout } from "./TextChangeView";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useDoor43Names } from "../useDoor43Names";
 
 /** What one person said of a help: the steps where they found it right, a message, a proposal, or a side taken. */
 export type TalkLine =
@@ -110,7 +111,11 @@ export function NoteConversation({
    */
   const [sheetOf, setSheetOf] = useState<string | null>(null);
   const [comment, setComment] = useState("");
-  const who = (by: string) => (same(by, me) ? t("ck.talkYou") : `@${by}`);
+  const nameOf = useDoor43Names([
+    ...lines.flatMap((line) => (line.kind === "proposal" ? [line.view.by, ...line.view.inFavour, ...line.view.against] : [line.by])),
+    ...(status.kind === "settled" ? [status.decidedBy, status.change] : status.kind === "disputed" ? [...status.against, ...status.inFavour] : []),
+  ]);
+  const who = (by: string) => (same(by, me) ? t("ck.talkYou") : nameOf(by));
   const names = (list: string[]) => list.map(who).join(", ");
   /** The proposals in play: the last version of each, still to be decided or agreed. */
   const heads = lines.filter((line): line is ProposalLine => line.kind === "proposal" && (line.view.state === "open" || line.view.state === "agreed"));

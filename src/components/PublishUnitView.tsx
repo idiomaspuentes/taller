@@ -1,4 +1,5 @@
 import { bookLabel } from "../domain/books";
+import { backWord } from "./backWord";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { releaseUnit } from "../dcs/release";
 import { markPhaseIfClosed } from "../dcs/phaseMarks";
@@ -280,7 +281,7 @@ export function PublishUnitView({ ctxEncoded, mode, aligned, articles, needsEndo
             <div className="round__done round__done--leave">
               <p>{t("pu.checksPassed")}</p>
               <Button type="button" size="lg" variant="outline" onClick={onClose}>
-                {t("fa.back")}
+                {backWord(t)}
               </Button>
             </div>
           ) : null}
@@ -309,7 +310,7 @@ export function PublishUnitView({ ctxEncoded, mode, aligned, articles, needsEndo
             <div className="round__done round__done--leave">
               <p>{t("pu.published")}</p>
               <Button type="button" size="lg" variant="outline" onClick={onClose}>
-                {t("fa.back")}
+                {backWord(t)}
               </Button>
             </div>
           ) : null}
@@ -364,7 +365,7 @@ export function PublishUnitView({ ctxEncoded, mode, aligned, articles, needsEndo
                 <div className="round__done round__done--leave">
                   <p>{t("pu.released").replace("{version}", released)}</p>
                   <Button type="button" size="lg" variant="outline" onClick={onClose}>
-                    {t("fa.back")}
+                    {backWord(t)}
                   </Button>
                 </div>
               ) : (

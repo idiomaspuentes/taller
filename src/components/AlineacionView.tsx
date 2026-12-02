@@ -1,4 +1,5 @@
 import { toolHeading } from "./toolHeading";
+import { backWord } from "./backWord";
 import { draftTaskId } from "../dcs/afinacionLoad";
 import { commentOnIssue } from "../dcs/issues";
 import { refComment } from "../domain/commentPlace";
@@ -80,6 +81,7 @@ import { referentKey } from "../domain/referents";
 import { CorrectionSheet } from "./CorrectionSheet";
 import { spanLabel } from "../domain/joinedVerses";
 import { LoadingState } from "./LoadingState";
+import { useDoor43Names } from "../useDoor43Names";
 
 export type AlineacionMode = "alinear" | "revisar";
 
@@ -594,6 +596,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     const last = decisions.filter((d) => d.itemId === id).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0];
     return last && last.note !== RELEASED ? last.reviewer.trim().toLowerCase() : "";
   };
+  // Everybody a verse may be said to be with, by the name they go by.
+  const nameOf = useDoor43Names([...decisions.map((d) => d.reviewer), ...proposals.proposals.map((p) => p.by)]);
   /** In a shared step a verse is aligned only by whoever took it; otherwise by whoever has the step. */
   const mineToAlign = (v: AlignmentVerse) => !shared || ownerOf(v) === me;
   const needsWork = (v: AlignmentVerse) => (mode === "alinear" ? !isDone(v) && (mineToAlign(v) || !ownerOf(v)) : pendingForMe(v));
@@ -1006,7 +1010,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       };
       await appendMyDecision(session, { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, data.book, decision);
       setDecisions((prev) => [...prev, decision]);
-      announce(t("al.toldAligner").replace("{who}", who));
+      announce(t("al.toldAligner").replace("{who}", nameOf(who)));
     } catch (err) {
       setError(explainError(err));
     } finally {
@@ -1281,7 +1285,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     if (mode === "alinear") {
       if (realignFor(v).length) return { id: "adjust", mark: "!", label: t("al.stAdjust") };
       if (isDone(v)) return { id: "done", mark: "✓", label: t("al.stDone") };
-      if (shared && ownerOf(v) && ownerOf(v) !== me) return { id: "taken", mark: "·", label: t("al.takenBy").replace("{who}", ownerOf(v)) };
+      if (shared && ownerOf(v) && ownerOf(v) !== me) return { id: "taken", mark: "·", label: t("al.takenBy").replace("{who}", nameOf(ownerOf(v))) };
       if (verseComplete(v, groups[v.verse] ?? [])) return { id: "complete", mark: "○", label: t("al.stComplete") };
       return { id: "pending", mark: "", label: t("al.stPending") };
     }
@@ -1637,7 +1641,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               <ul>
                 {openHere.map((p) => (
                   <li key={p.id}>
-                    <p className="al-talk__who">{t(p.kind === "proposal" ? "al.talkProposal" : "al.talkObjection").replace("{by}", p.by)}</p>
+                    <p className="al-talk__who">{t(p.kind === "proposal" ? "al.talkProposal" : "al.talkObjection").replace("{by}", nameOf(p.by))}</p>
                     {p.note ? <p className="al-talk__note">«{p.note}»</p> : null}
                     {p.issue ? (
                       <a className="btn al-talk__go" data-variant="outline" data-size="sm" href={`#/mis-tareas/${p.issue}`}>
@@ -1676,7 +1680,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 </div>
               ) : null}
               <p className="al-unstarted__hint" role="status">
-                {ownerOf(verse) ? t("al.takenHint").replace("{who}", ownerOf(verse)) : t("al.takeHint")}
+                {ownerOf(verse) ? t("al.takenHint").replace("{who}", nameOf(ownerOf(verse))) : t("al.takeHint")}
               </p>
             </section>
           ) : (
@@ -1739,17 +1743,17 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                   // Finished once and changed since: nobody is aligning it, so waiting is not enough.
                   <>
                     <p className="af-stale" role="status">
-                      {t(alreadyTold(verse) ? "al.toldAligner" : "al.changedSince").replace("{who}", finishedBefore(verse))}
+                      {t(alreadyTold(verse) ? "al.toldAligner" : "al.changedSince").replace("{who}", nameOf(finishedBefore(verse)))}
                     </p>
                     {alreadyTold(verse) ? null : (
                       <Button type="button" size="lg" onClick={() => void tellAligner()} disabled={saving} data-guide="al-tell">
-                        {t("al.tellAligner").replace("{who}", finishedBefore(verse))}
+                        {t("al.tellAligner").replace("{who}", nameOf(finishedBefore(verse)))}
                       </Button>
                     )}
                   </>
                 ) : (
                   <p className="af-stale" role="status" data-guide={mode !== "alinear" ? "al-not-marked" : undefined}>
-                    {mode !== "alinear" ? t("al.notMarked") : ownerOf(verse) ? t("al.takenHint").replace("{who}", ownerOf(verse)) : t("al.takeHint")}
+                    {mode !== "alinear" ? t("al.notMarked") : ownerOf(verse) ? t("al.takenHint").replace("{who}", nameOf(ownerOf(verse))) : t("al.takeHint")}
                   </p>
                 )
               ) : !complete ? (
@@ -1776,7 +1780,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 <ul className="af-others">
                   {others.map((a) => (
                     <li key={`${a.reviewer}-${a.timestamp}`}>
-                      <b>{a.reviewer}</b>: {stanceLabel(a.status)}
+                      <b>{nameOf(a.reviewer)}</b>: {stanceLabel(a.status)}
                       {a.note ? ` · ${a.note}` : ""}
                     </li>
                   ))}
@@ -1790,7 +1794,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               <div className="al-actionbar__row">
                 {ownerOf(verse) && !readyToReview ? (
                   <>
-                    <span className="al-actionbar__flag">{t("al.takenBy").replace("{who}", ownerOf(verse))}</span>
+                    <span className="al-actionbar__flag">{t("al.takenBy").replace("{who}", nameOf(ownerOf(verse)))}</span>
                     {/* Nobody is left waiting for a verse somebody took and did not finish. */}
                     <Button type="button" variant="ghost" onClick={() => void takeVerse()} disabled={saving}>
                       {t("al.takeOver")}
@@ -1843,7 +1847,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                     // Nothing is left to align: what is left is to say so, or, once said, to go back.
                     stepDone ? (
                       <Button type="button" className="al-actionbar__main" onClick={onClose}>
-                        {t("fa.back")}
+                        {backWord(t)}
                       </Button>
                     ) : (
                       <Button type="button" className="al-actionbar__main" onClick={() => void finishAligning()} disabled={saving} data-guide="al-finish">

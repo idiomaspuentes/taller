@@ -457,6 +457,17 @@ await test("el pase al borrador principal se traduce (acción y confirmación)",
   }
 });
 
+await test("la interfaz nombra a cada persona sin «@»; solo lo que avisa en Door43 la lleva", () => {
+  // Written as a comment on Door43, where the mention is what sends the notice.
+  const notices = ["td.pingText", "ag.askBody"];
+  for (const file of ["es.json", "pt.json"]) {
+    const messages = JSON.parse(readFileSync(new URL(`../src/i18n/locales/${file}`, import.meta.url), "utf8")) as Record<string, string>;
+    // A screen puts the name it resolved (`useDoor43Names`), which brings its own «@» while only the login is known.
+    const mentioning = Object.keys(messages).filter((key) => /@\{[a-zA-Z]+\}/.test(messages[key]!));
+    assert.deepEqual(mentioning.sort(), [...notices].sort(), `${file}: frases con «@{…}»`);
+  }
+});
+
 await test("los avisos de revisión y de publicar versión se traducen", () => {
   const cases: [string, string][] = [
     ["Crear la revisión", "Criar a revisão"],
@@ -479,6 +490,18 @@ await test("los votos, los acuerdos, los cierres y los recordatorios dichos como
     ["No se aceptó la propuesta de @ana; NEH 1:1 queda como estaba. Lo decidió @bea, que coordina.", "A proposta de @ana não foi aceita; NEH 1:1 fica como estava. Decidido por @bea, que coordena."],
     ["@bismarck y @miguelcordero: ya pasó el plazo para opinar sobre la propuesta de @Keneramk sobre EZR 4:13. Ahora, si nadie está en contra, basta con que 2 personas además de quien la propuso estén de acuerdo. Si quieren opinar, todavía pueden.", "@bismarck e @miguelcordero: já passou o prazo para opinar sobre a proposta de @Keneramk sobre EZR 4:13. Agora, se ninguém for contra, basta que 2 pessoas além de quem a propôs concordem. Se quiserem opinar, ainda podem."],
     ["@ana: falta su voto sobre la propuesta de @bea sobre NEH 1:1. Se decide antes del 4 de octubre.", "@ana: falta o seu voto sobre a proposta de @bea sobre NEH 1:1. Decide-se antes de 4 de outubro."],
+    // Since 2 December 2026 one person alone is told «tú», as the notices do; what was posted before is still read.
+    ["@ana: falta tu voto sobre la propuesta de @bea sobre NEH 1:1. Se decide antes del 4 de octubre.", "@ana: falta o seu voto sobre a proposta de @bea sobre NEH 1:1. Decide-se antes de 4 de outubro."],
+    ["@ana: mañana vence el plazo para opinar sobre la propuesta de @bea sobre NEH 1:1. Falta tu voto.", "@ana: amanhã vence o prazo para opinar sobre a proposta de @bea sobre NEH 1:1. Falta o seu voto."],
+    ["@ana: ya pasó el plazo para opinar sobre la objeción de @bea sobre NEH 1:1. Ahora la decide quien coordina el equipo. Si quieres opinar, todavía puedes.", "@ana: já passou o prazo para opinar sobre a objeção de @bea sobre NEH 1:1. Agora quem coordena a equipe decide. Se quiser opinar, ainda pode."],
+    ["@ana y @carla: ya pasó el plazo para opinar sobre la propuesta de @bea sobre NEH 1:1. Ahora, si nadie está en contra, basta con que 2 personas que no la propusieron ni alinearon el versículo estén de acuerdo. Si quieren opinar, todavía pueden.", "@ana e @carla: já passou o prazo para opinar sobre a proposta de @bea sobre NEH 1:1. Agora, se ninguém for contra, basta que 2 pessoas que não a propuseram nem alinharam o versículo concordem. Se quiserem opinar, ainda podem."],
+    ["@ana: ya pasó el plazo para opinar sobre la propuesta de @bea sobre NEH 1:1. Ahora, si nadie está en contra, basta con que una persona que no la propuso ni alineó el versículo esté de acuerdo. Si quieres opinar, todavía puedes.", "@ana: já passou o prazo para opinar sobre a proposta de @bea sobre NEH 1:1. Agora, se ninguém for contra, basta que uma pessoa que não a propôs nem alinhou o versículo concorde. Se quiser opinar, ainda pode."],
+    ["Propuesta de @ana para cambiar el texto de NEH 1:1. Digan aquí si están de acuerdo, antes del 4 de octubre.", "Proposta de @ana para mudar o texto de NEH 1:1. Digam aqui se concordam, antes de 4 de outubro."],
+    ["Propuesta de @ana para cambiar el texto de NEH 1:1. Diga aquí si está de acuerdo, antes del 4 de octubre.", "Proposta de @ana para mudar o texto de NEH 1:1. Diga aqui se concorda, antes de 4 de outubro."],
+    ["@ana: ya pasó el plazo para opinar sobre la propuesta de @bea sobre NEH 1:1. Ahora, si nadie está en contra, basta con que una persona que no la propusieron ni alinearon el versículo esté de acuerdo. Si quieren opinar, todavía pueden.", "@ana: já passou o prazo para opinar sobre a proposta de @bea sobre NEH 1:1. Agora, se ninguém for contra, basta que uma pessoa que não a propôs nem alinhou o versículo concorde. Se quiserem opinar, ainda podem."],
+    ["Se aceptó la objeción de @bea: hay que ajustar la alineación de NEH 1:1. Lo confirmó @carla por el equipo. @ana, por favor ajústala.", "A objeção de @bea foi aceita: é preciso ajustar o alinhamento de NEH 1:1. @carla confirmou pela equipe. @ana, por favor ajuste."],
+    ["Se aceptó la objeción de @bea: hay que ajustar la alineación de NEH 1:1. Lo confirmó @carla por el equipo. @ana y @dora, por favor ajústenla.", "A objeção de @bea foi aceita: é preciso ajustar o alinhamento de NEH 1:1. @carla confirmou pela equipe. @ana e @dora, por favor ajustem."],
+    ["Objeción de @ana en NEH 1:1. Digan aquí si están de acuerdo, antes del 4 de octubre.", "Objeção de @ana em NEH 1:1. Digam aqui se concordam, antes de 4 de outubro."],
   ];
   for (const [es, pt] of cases) assert.equal(localizeThread(es, "pt"), pt);
 });
