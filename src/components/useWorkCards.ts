@@ -50,8 +50,8 @@ type Where = {
   again?: number;
 };
 
-/** The cards, and what their buttons need to open a task from «Mi trabajo»: the tools, and the plan of every book. */
-export type WorkCards = { byIssue: Map<number, WorkCard>; catalog: SolversCatalog; boards: AssignmentsDoc[] };
+/** The cards, and what their buttons need to open a task from «Mi trabajo»: the tools, the plan of every book, and the whole list (for the passage that follows). */
+export type WorkCards = { byIssue: Map<number, WorkCard>; catalog: SolversCatalog; boards: AssignmentsDoc[]; board: Board };
 
 /**
  * The cards of «Mis tareas», built here by the same reading and the same rules (Abel, 1 December 2026: the button
@@ -123,6 +123,6 @@ export function useWorkCards({ session, pmOrg, lang, contentOrg, cursor, again =
       }
       out.set(card.issue.number, { card, line: words.line, ...(retake ? { retake } : {}), ...(words.button && opensTheTask(card.action) ? { button: words.button } : {}) });
     }
-    return { byIssue: out, catalog: read.catalog, boards: read.boards };
+    return { byIssue: out, catalog: read.catalog, boards: read.boards, board: read.board };
   }, [read, cards, t, language, nameOf, session.username]);
 }

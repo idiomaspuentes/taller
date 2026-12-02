@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { backWord } from "./backWord";
 import { helpsAddressOf } from "../config";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Columns2 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -963,7 +964,7 @@ export function ProposalsView({ ctxEncoded, onClose, announce }: Props) {
                   {t("ag.closedFinal")}
                 </p>
                 <Button type="button" size="lg" variant="outline" onClick={onClose}>
-                  {t("fa.back")}
+                  {backWord(t)}
                 </Button>
               </>
             ) : undecided.length ? (
