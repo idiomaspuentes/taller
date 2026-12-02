@@ -5,8 +5,9 @@
  */
 import assert from "node:assert/strict";
 import type { DcsIssue } from "@ip-lms/dcs-client";
-import { commentIssueNumber, mergeWork, myWork, periodBounds, workEntry, workIn, workTotals } from "../src/domain/myWork";
+import { commentedBy, commentIssueNumber, mergeWork, myWork, periodBounds, workEntry, workIn, workTotals } from "../src/domain/myWork";
 import { opensTheTask } from "../src/domain/myTasksBoard";
+import { formatChatEvent } from "../src/domain/chatEvent";
 import { markThen, rememberReturnTo, takeReturnTo } from "../src/domain/returnTo";
 import { encodeTaskProgressMarker } from "../src/domain/taskProgress";
 
@@ -212,6 +213,19 @@ test("an «open» asked by «Mi trabajo» is forgotten after a minute: a tab lef
   markThen(9, "deliver", 1_000);
   rememberReturnTo(9, 1_500);
   assert.deepEqual(takeReturnTo(3_600_000), { issue: 9, then: "deliver" }, "what a tool asks on its way back is as before");
+});
+
+test("a reminder the app posted by itself from the person's device is not her comment: another team's decision stays out of her work", () => {
+  const url = (n: number) => `https://git.door43.org/api/v1/repos/es-419_gl/taller/issues/${n}`;
+  const reminder = formatChatEvent({ type: "alineacion-recordatorio", emitter: "automatico", issue: 2771, summary: "@AnerG y @Keneramk: ya pasó el plazo…", mentions: ["AnerG", "Keneramk"] });
+  const comments = [
+    { body: reminder, user: { login: "Elisha" }, issue_url: url(2771), created_at: "2026-12-01T22:36:30Z" },
+    { body: "Listo el versículo 3.", user: { login: "elisha" }, issue_url: url(2700), created_at: "2026-12-01T20:00:00Z", updated_at: "2026-12-01T20:05:00Z" },
+    { body: "De otra persona", user: { login: "bea" }, issue_url: url(2701), created_at: "2026-12-01T20:00:00Z" },
+  ];
+  assert.deepEqual(commentedBy(comments, "Elisha"), [{ number: 2700, at: "2026-12-01T20:05:00Z" }]);
+  const byHand = formatChatEvent({ type: "alineacion-recordatorio", emitter: "equipo-hoy", issue: 2771, summary: "@AnerG: falta su voto…", mentions: ["AnerG"] });
+  assert.deepEqual(commentedBy([{ body: byHand, user: { login: "abelper8" }, issue_url: url(2771), created_at: "2026-12-01T10:00:00Z" }], "abelper8"), [{ number: 2771, at: "2026-12-01T10:00:00Z" }], "recordar a mano sí es algo que hizo");
 });
 
 console.log(`\n${passed} passed`);

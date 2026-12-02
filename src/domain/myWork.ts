@@ -1,6 +1,7 @@
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import { issueProjectId } from "./myTasks";
 import { parseTaskProgressMarker } from "./taskProgress";
+import { isAutomaticComment } from "./chatEvent";
 
 /**
  * «Mi trabajo» (Abel, 1 December 2026): what a person did or is doing, in three lists, each with its count.
@@ -113,6 +114,21 @@ export function workEntry(issue: DcsIssue, login: string, commentedAt?: string):
 export function commentIssueNumber(comment: { issue_url?: string }): number | undefined {
   const n = Number(/\/issues\/(\d+)$/.exec(comment.issue_url ?? "")?.[1]);
   return Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/**
+ * The subtareas the person commented on, with when: of the comments of the plan repository, the ones that are theirs.
+ * What the app posted by itself from their device (a reminder to vote, `isAutomaticComment`) is not theirs: it put a
+ * decision of another team in Elisha's «En las que participé» (EZR 1:7, 1 December 2026).
+ */
+export function commentedBy(comments: { body?: string | null; user?: { login?: string } | null; issue_url?: string; created_at?: string; updated_at?: string }[], login: string): { number: number; at: string }[] {
+  const me = login.trim().toLowerCase();
+  return comments.flatMap((c) => {
+    if ((c.user?.login ?? "").toLowerCase() !== me || isAutomaticComment(c.body)) return [];
+    const number = commentIssueNumber(c);
+    const at = c.updated_at ?? c.created_at;
+    return number && at ? [{ number, at }] : [];
+  });
 }
 
 export type KeptWork = {

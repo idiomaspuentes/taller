@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { issueNumberOf, listMentions, markMentionRead, markSeen, mentionComment, mentionRows, mentionText, namesPerson, withoutSeen } from "../src/dcs/mentions";
+import { formatChatEvent } from "../src/domain/chatEvent";
 import { asksWhileOpen, namedLast, refComment, whileOpen, withoutNamed } from "../src/domain/commentPlace";
 
 let passed = 0;
@@ -163,6 +164,17 @@ await test("un mensaje de la app nombra al final, una vez cada persona, y la con
   // The notice reads what was said, not the names after it.
   const said = { body: body, user: { login: "miguel" }, created_at: "2026-10-01T10:00:00Z" };
   assert.equal(mentionText([said], "anerg")?.text, "**EZR 4:11** — Nota «Marcas de cita» Esta nota no corresponde.");
+});
+
+await test("un recordatorio que la app publicó sola no lleva el nombre de quien abrió la app, y se quitan todos los nombres del principio", () => {
+  const summary = "@AnerG y @Keneramk: ya pasó el plazo para opinar sobre la propuesta de @miguelcordero sobre EZR 1:7.";
+  const auto = { body: formatChatEvent({ type: "alineacion-recordatorio", emitter: "automatico", issue: 2771, summary, mentions: ["AnerG", "Keneramk"] }), user: { login: "Elisha" }, created_at: "2026-12-01T22:36:30Z" };
+  assert.deepEqual(mentionText([auto], "Keneramk"), { text: "ya pasó el plazo para opinar sobre la propuesta de @miguelcordero sobre EZR 1:7.", by: "", saidAt: "2026-12-01T22:36:30Z" });
+  const byHand = { ...auto, body: formatChatEvent({ type: "alineacion-recordatorio", emitter: "equipo-hoy", issue: 2771, summary, mentions: ["AnerG"] }), user: { login: "abelper8" } };
+  assert.equal(mentionText([byHand], "AnerG")?.by, "abelper8", "quien recuerda a mano sí aparece");
+  assert.equal(mentionText([{ body: "@ana, @bea y @carla: falta su voto.", user: { login: "dora" } }], "ana")?.text, "falta su voto.");
+  assert.equal(mentionText([{ body: "@ana e @bea: falta o seu voto.", user: { login: "dora" } }], "ana")?.text, "falta o seu voto.");
+  assert.equal(mentionText([{ body: "@ana y luego te cuento", user: { login: "dora" } }], "ana")?.text, "y luego te cuento", "una «y» que no une nombres se queda");
 });
 
 console.log(`\nverify-mentions: ${passed} checks passed.`);

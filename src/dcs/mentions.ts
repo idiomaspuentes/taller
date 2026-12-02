@@ -2,6 +2,7 @@ import type { NoticeIssue } from "../domain/noticeText";
 import type { GtSession } from "./auth";
 import { dcsConfig } from "./config";
 import { asksWhileOpen } from "../domain/commentPlace";
+import { isAutomaticComment } from "../domain/chatEvent";
 import { activeScope, issueInScope } from "../domain/scope";
 
 /**
@@ -63,13 +64,16 @@ export function mentionText(comments: CommentRow[], login: string): { text: stri
   const pick = found.about;
   const text = pick
     .body!.replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/^(\*\*[^*]+\*\*\s*—\s*)?(?:\s*@[\w-]+)+[\s,:]*/, "$1")
+    // «@ana, @bea y @carla: …» whole, not «y @carla: …» (the reminders name everybody they remind).
+    .replace(/^(\*\*[^*]+\*\*\s*—\s*)?\s*@[\w-]+(?:(?:\s*,\s*|\s+(?:y|e)\s+|\s+)@[\w-]+)*[\s,:]*/, "$1")
     // The people told, named on the last line of a message of the app.
     .replace(/\n\s*(?:@[\w-]+[ \t]*)+\s*$/, "")
     .replace(/\s+/g, " ")
     .trim();
   if (!text) return null;
-  return { text: text.length > 220 ? `${text.slice(0, 217).trimEnd()}…` : text, by: pick.user?.login ?? "", saidAt: found.lastAt };
+  // What the app posted by itself names nobody as its author: it came from whichever device opened the app first.
+  const by = isAutomaticComment(pick.body) ? "" : pick.user?.login ?? "";
+  return { text: text.length > 220 ? `${text.slice(0, 217).trimEnd()}…` : text, by, saidAt: found.lastAt };
 }
 
 /** Whether somebody else named this person in what was said about a subtarea. */

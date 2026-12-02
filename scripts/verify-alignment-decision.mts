@@ -17,6 +17,7 @@ import {
   parseProposalFilename,
   proposalPath,
   reminderDue,
+  remindsByItself,
   resultPath,
   settledProposalIds,
   tallyDecision,
@@ -280,6 +281,17 @@ test("el recordatorio de plazo vencido dice lo que de verdad cierra la decisión
   assert.match(objection, /^@ana y @carla: ya pasó el plazo para opinar sobre la objeción de @bea sobre NEH 1:1\. Ahora la decide quien coordina el equipo\./);
   assert.match(reminderSaid({ ...base, due: "cerca", kind: "objection", minIndependent: 3 }), /mañana vence el plazo/);
   assert.match(reminderSaid({ ...base, due: null, kind: "proposal", minIndependent: 3 }), /Se decide antes del \d+ de noviembre\.$/);
+});
+
+test("el recordatorio automático lo publica solo alguien del equipo que no esté entre los recordados", () => {
+  const team = ["bismarck", "miguelcordero", "AnerG", "Keneramk"];
+  const waiting = ["AnerG", "Keneramk"];
+  assert.equal(remindsByItself({ me: "Elisha", team, waiting }), false, "Elisha no es del equipo que decide (EZR 1:7)");
+  assert.equal(remindsByItself({ me: "abelper8", team, waiting }), false, "quien coordina tampoco: recuerda a mano desde «El equipo hoy»");
+  assert.equal(remindsByItself({ me: "miguelcordero", team, waiting }), true, "quien propuso");
+  assert.equal(remindsByItself({ me: "Bismarck", team, waiting }), true, "quien ya votó, sin importar mayúsculas");
+  assert.equal(remindsByItself({ me: "anerg", team, waiting }), false, "no se recuerda a sí misma");
+  assert.equal(remindsByItself({ me: "", team, waiting }), false);
 });
 
 console.log(`\nverify-alignment-decision: ${passed} checks passed.`);

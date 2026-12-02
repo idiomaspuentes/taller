@@ -243,6 +243,19 @@ export function settledProposalIds(results: ResultFile[]): Set<string> {
   return new Set(results.filter((r) => r.outcome === "rechazada" || r.outcome === "mantenida" || r.outcome === "caducada").map((r) => r.id));
 }
 
+/**
+ * Whether this person's app may post the reminder by itself. Only somebody of the team that has the task, and not
+ * one of the people it reminds: the proposer, or somebody who already voted. Anybody who opened the app used to post
+ * it, so a translator of another team appeared as speaking in a decision she has no part in, and it went to her
+ * «Mi trabajo» as a comment of hers (Elisha on EZR 1:7, 1 December 2026). A reminder posted by one of the people it
+ * reminds would read as reminding herself.
+ */
+export function remindsByItself(params: { me: string; team: string[]; waiting: string[] }): boolean {
+  const me = params.me.trim().toLowerCase();
+  const has = (logins: string[]) => logins.some((login) => login.trim().toLowerCase() === me);
+  return Boolean(me) && has(params.team) && !has(params.waiting);
+}
+
 /** Hours before the deadline when the people who have not voted start to be reminded. */
 export const REMIND_WITHIN_HOURS = 24;
 /** The same decision is never reminded more often than this. */
