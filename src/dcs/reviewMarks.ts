@@ -1,8 +1,7 @@
-import { parseTaskProgressMarker, withReviewMark } from "../domain/taskProgress";
+import { withReviewMark } from "../domain/taskProgress";
 import type { GtSession } from "./auth";
 import type { DcsIssue } from "@ip-lms/dcs-client";
-import { setIssueTaskProgress } from "./issues";
-import { getPmIssue } from "./portionPr";
+import { updateTaskProgress } from "./taskProgressUpdate";
 
 /**
  * «Revisada» on one item of a review, kept on the subtarea so that the reviewer can leave and come back where she
@@ -12,9 +11,6 @@ import { getPmIssue } from "./portionPr";
  */
 export async function saveReviewMark(params: { session: GtSession; pmOrg: string; issueNumber: number; stepId: string; place: string; stamp: string | null }): Promise<DcsIssue> {
   const { session, pmOrg, issueNumber, stepId, place, stamp } = params;
-  const issue = await getPmIssue(session, pmOrg, issueNumber);
-  const progress = parseTaskProgressMarker(issue.body);
-  const next = withReviewMark(progress, stepId, session.username, place, stamp);
-  if (next === progress) return issue;
-  return setIssueTaskProgress(session, pmOrg, issue, next);
+  const saved = await updateTaskProgress({ session, pmOrg, issueNumber, change: (progress) => withReviewMark(progress, stepId, session.username, place, stamp) });
+  return saved!.issue;
 }

@@ -103,8 +103,8 @@ export type BoardCard = {
   activity: RowActivity;
   /** Mine to deliver (assigned to me), so «Entregar» can be offered in the card's menu. */
   canDeliver: boolean;
-  /** `issue` carries once-per-chapter steps I did elsewhere that are not saved in this subtarea yet. */
-  onceApplied: boolean;
+  /** Once-per-chapter steps I did elsewhere that `issue` counts as done but are not saved in this subtarea yet. */
+  onceSteps: string[];
   /** Mine, and the project lets people give work back. */
   canRelease: boolean;
   /** What the card is about and whose move it is (see `cardSituation.ts`). */
@@ -270,7 +270,7 @@ export function buildBoard(input: BoardInput): Board {
   const rankOf = (bucket: MyTasksProjectBucket | undefined) => (bucket ? (ranks.get(bucket) ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER);
   const byPlace = byPlaceIn(rankOf);
   const seen = new Set<number>();
-  const onceApplied = new Set<number>();
+  const onceSteps = new Map<number, string[]>();
   // The items of every open subtarea of each project, read once: what tells a correction still worked on from one done.
   const openItems = new Map<MyTasksProjectBucket, string[]>();
   const openItemsOf = (bucket: MyTasksProjectBucket) => {
@@ -322,7 +322,7 @@ export function buildBoard(input: BoardInput): Board {
       // could hand the work in with its review open: the reviewer's part of the agreement counted for nothing.
       canDeliver: mineAssigned && group !== "done" && (steps.length ? allStepsDone(steps.map((s) => s.id), progress) : issueIsInProgress(issue)),
       canRelease: mineAssigned && group !== "done" && Boolean(bucket?.browseProject || session.canManage),
-      onceApplied: onceApplied.has(issue.number),
+      onceSteps: onceSteps.get(issue.number) ?? [],
       ...extra,
     };
   };
@@ -342,9 +342,9 @@ export function buildBoard(input: BoardInput): Board {
       const task = taskOf(raw, bucket);
       const steps = task?.steps ?? [];
       // Steps done once per chapter (reading it) that I already did in another subtarea count as done in this one.
-      const once = isIssueAssignedTo(raw, login) || isIssueUnassigned(raw) ? withOnceSteps(login, raw, steps, bucket.issues, (other) => taskOf(other, bucket)) : { issue: raw, changed: false };
+      const once = isIssueAssignedTo(raw, login) || isIssueUnassigned(raw) ? withOnceSteps(login, raw, steps, bucket.issues, (other) => taskOf(other, bucket)) : { issue: raw, stepIds: [] };
       const issue = once.issue;
-      if (once.changed) onceApplied.add(issue.number);
+      if (once.stepIds.length) onceSteps.set(issue.number, once.stepIds);
       let audience = audienceOf({ issue, project: bucket, session, pmOrg, myLevel });
       // Whoever manages sees the free subtareas of every task, with a team or not, as the team does: they reached
       // them only as steps to join, and a task whose first step is not one (the lists of Armonización) was nowhere
