@@ -64,6 +64,19 @@ test("ningún control de la lista dibuja otro ::after: se pisarían", () => {
     }
 });
 
+test("la regla vale en el teléfono y con el dedo", () => {
+  const before = css.slice(0, css.indexOf(":where(.rv-toggle"));
+  assert.match(before.slice(before.lastIndexOf("@media")), /^@media \(max-width: 767px\), \(pointer: coarse\)\s*\{\s*$/);
+});
+
+test("ninguna regla general de botones o desplegables usa ese ::after", () => {
+  // `.pf-actions .btn` or `.dialog-close` are buttons too: a pseudo-element given to all of them would land here.
+  for (const rule of rules) {
+    if (!rule.selector.split(",").some((one) => /^(button|summary|label|\.btn)(\[[^\]]*\]|:(?!:)[a-z-]+)*::?after$/.test(one.trim()))) continue;
+    assert.doesNotMatch(rule.body, /content:/, `${rule.selector} usa el ::after de los controles`);
+  }
+});
+
 test("ninguno recorta lo que sale de él, salvo el botón de la persona, que la regla suelta", () => {
   for (const control of CONTROLS) {
     const clipped = rules.filter((rule) => aims(rule.selector, control, "") && /overflow(-[xy])?:\s*(hidden|clip|auto|scroll)/.test(rule.body));

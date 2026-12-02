@@ -12680,6 +12680,9 @@ html[data-text] .hm--said .rv-comment__meta { font-size: calc(0.8125rem * var(--
   .gl-used .gl-word { --tap-x: 3px; }
   .pe-chip { --tap-x: 4px; --tap-y: 4px; }
   .pe-actions .btn { --tap-x: 3px; --tap-y: 3px; }
+  .ce-actions .pe-icon { --tap-x: 2px; }
+  /* «+ Paso» under an unfolded task sits 1px under its last step. */
+  .pe-add--step { --tap-y: 1px; }
   /* More room on one side than on the other: under the actions of a new project are its steps, over «Tarea» the last
      task, over «Fase» the last «Tarea», and over «Partir» the head of its chapter. */
   .pf-actions .btn { --tap-shift: -2px; }
@@ -12691,4 +12694,9 @@ html[data-text] .hm--said .rv-comment__meta { font-size: calc(0.8125rem * var(--
   /* The header's button clipped its picture to the circle; the picture rounds itself, so the button need not clip. */
   .user-menu__button { overflow: visible; }
   .user-menu__button img { border-radius: 50%; }
+}
+/* On the narrowest phones «Unir» runs under «Partir», and the two do not have room for 44 each. */
+@media (max-width: 359px) {
+  .pc-act { --tap-y: 3px; --tap-shift: 0px; }
+  .pc-join { --tap-y: 4px; }
 }
