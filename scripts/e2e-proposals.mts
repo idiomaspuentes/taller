@@ -268,7 +268,7 @@ const numberOf = (sentAs: string) => Number(sentAs.replace("#", ""));
 
 await step("al cerrar la lista se lleva a cabo lo acordado y el paso queda hecho: la nota se escribe en el borrador del equipo, solo ella", async () => {
   // What «Cerrar el paso» does once touched: each agreed proposal carried out and said done, then the step. The screen
-  // offers it when the open hours are over; nothing written here depends on the time, so they are not waited out.
+  // offers it once the open hours are over, or everybody seated has spoken; nothing written here depends on the time, so they are not waited out.
   for (const view of (await views()).filter((v) => v.state === "agreed")) {
     if (ours(view.proposal.resource)) {
       await applyProposal({ session: bea, ctx, pmConfig: DEFAULT_PM_CONFIG, board, proposal: view.proposal });
@@ -348,7 +348,7 @@ await step("al escribir, una versión hecha de la nota como está ahora sí pasa
   assert.ok(note.includes("(cambiado por acuerdo del equipo, con un ajuste)") && note.includes("(y lo que pedía la otra persona)"), "lo de las dos personas");
 });
 
-await step("una nota que faltaba, acordada, se agrega a las notas del equipo en su versículo, y aplicada otra vez no se repite", async () => {
+await step("al escribir, una nota que faltaba se agrega a las notas del equipo en su versículo, y aplicada otra vez no se repite", async () => {
   const was = rowsOf((await notes()).text);
   const fresh = { id: "pr-e2e-new", resource: "notas", field: "Note", rowId: "zz9z", where: row.Reference!, after: "Una nota que faltaba en este versículo.", add: true as const, fields: { Quote: "δοῦλος", Occurrence: "1" }, about: "siervo" };
   assert.ok(!was.some((r) => r.ID === fresh.rowId));
@@ -426,6 +426,7 @@ await step("una nota dividida en dos: la que estaba queda con su parte y la otra
   assert.equal(await kept(list.target.repo, "master", `tn_${BOOK}.tsv`), before.text, "lo publicado no se toca");
 });
 
+// Back to the list that was closed: its subtask is handed in from «Mis tareas».
 await step("cerrado su último paso, la subtarea se entrega («Entregar»): queda cerrada, con una marca de cómo dejó las notas", async () => {
   const finished = await getPmIssue(bea, ORG, issue.number);
   assert.equal(finished.state, "open", "cerrar la lista no la entrega");
