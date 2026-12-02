@@ -7,7 +7,7 @@ import { cleanOpened, continueTarget, latestOpened, type LastOpened } from "../s
 import { LOG_DAYS, noteOpen, slotIn, slotLabel, usualSlot, type OpenLog } from "../src/domain/usualHour";
 import { cleanReport, reminderDue, reminderSlot, type ReminderState } from "../src/domain/reminder";
 import { reminderOf, type Kept } from "../push-worker/src/reminders";
-import { keepTask, readTask, seguirKey } from "../push-worker/src/seguir";
+import { keepTask, readTask, seguirKey, TASK_FRESH_MS } from "../push-worker/src/seguir";
 import type { BoardCard } from "../src/domain/myTasksBoard";
 
 let passed = 0;
@@ -57,6 +57,7 @@ await test("of this device and the Worker, the later opening wins; a broken reco
   assert.equal(cleanOpened({ issue: 3, org: "es-419_gl", repo: "taller", at: 5 })?.issue, 3);
   assert.equal(cleanOpened({ issue: 0, org: "a", repo: "b", at: 5 }), null);
   assert.equal(cleanOpened({ issue: 3, org: "../x", repo: "b", at: 5 }), null);
+  assert.equal(cleanOpened({ issue: 3, org: "..", repo: "b", at: 5 }), null, "a name of dots only would walk the address");
 });
 
 // ---- the usual half hour ----
@@ -70,12 +71,12 @@ await test("the half hours are those of the person's zone", () => {
   assert.equal(slotLabel(14), "7:00");
 });
 
-await test("weekends are not noted; the same half hour twice in a day counts once", () => {
+await test("only the first opening of a weekday is noted: when the person came in", () => {
   let log: OpenLog = {};
   log = noteOpen(log, at("2026-12-05", "10:00"), TZ); // Saturday
   assert.deepEqual(log, {});
   log = noteOpen(log, at("2026-12-02", "20:10"), TZ);
-  log = noteOpen(log, at("2026-12-02", "20:20"), TZ);
+  log = noteOpen(log, at("2026-12-02", "22:20"), TZ);
   assert.deepEqual(log, { "2026-12-02": [40] });
 });
 
@@ -89,9 +90,19 @@ await test("fewer than five days: not known yet", () => {
   assert.equal(usualSlot({ a: [40], b: [40], c: [40], d: [40] }), null);
 });
 
-await test("the half hour most days have, the earliest of a tie", () => {
-  assert.equal(usualSlot({ a: [40], b: [40, 41], c: [16, 40], d: [16], e: [41] }), 40);
+await test("the half hour most days begin at, the earliest of a tie", () => {
+  assert.equal(usualSlot({ a: [40], b: [40], c: [16], d: [41], e: [41], f: [40] }), 40);
   assert.equal(usualSlot({ a: [16], b: [16], c: [40], d: [40], e: [30] }), 16);
+});
+
+await test("comings at random say no hour: no half hour on two days, none is used", () => {
+  assert.equal(usualSlot({ a: [14], b: [20], c: [30], d: [36], e: [40] }), null);
+});
+
+await test("a usual hour at night is not one to be woken at (only 6:00–21:30)", () => {
+  assert.equal(usualSlot({ a: [2], b: [2], c: [2], d: [2], e: [40] }), null);
+  assert.equal(usualSlot({ a: [46], b: [46], c: [46], d: [46], e: [40] }), null);
+  assert.equal(usualSlot({ a: [12], b: [12], c: [40], d: [43], e: [43] }), 12);
 });
 
 // ---- when the notice is due ----
@@ -133,7 +144,7 @@ const kept: Kept = { ...state({}), host: "https://qa.door43.org", login: "ana" }
 const task = { ...opened(12, 1), names: { es: "Nehemías 1:6–7 · Traducir notas", pt: "Neemias 1:6–7 · Traduzir notas" } };
 
 await test("with a task left unfinished: «Continúa donde lo dejaste», its name, and `#/seguir`", () => {
-  const notice = reminderOf(kept, "https://taller.example", task);
+  const notice = reminderOf(kept, "https://taller.example", task, 1000);
   assert.equal(notice.url, "https://taller.example/#/seguir");
   assert.equal(notice.words("es").title, "Continúa donde lo dejaste");
   assert.match(notice.words("es").body, /^Nehemías 1:6–7 · Traducir notas: se abre justo donde quedó\.$/);
@@ -148,18 +159,25 @@ await test("without one, the reminder of always, to «Mis tareas»", () => {
 });
 
 await test("only free work waiting: not «continúa», even if a task was kept", () => {
-  assert.equal(reminderOf({ ...kept, mine: 0, free: 3 }, "https://taller.example", task).url, "https://taller.example/#/mis-tareas");
+  assert.equal(reminderOf({ ...kept, mine: 0, free: 3 }, "https://taller.example", task, 1000).url, "https://taller.example/#/mis-tareas");
+});
+
+await test("a task last opened more than a week ago is not named: likely done elsewhere or in other hands", () => {
+  assert.equal(reminderOf(kept, "https://taller.example", task, task.at + TASK_FRESH_MS).url, "https://taller.example/#/seguir");
+  assert.equal(reminderOf(kept, "https://taller.example", task, task.at + TASK_FRESH_MS + 1).url, "https://taller.example/#/mis-tareas");
 });
 
 // ---- the Worker keeps the task, named from Door43 ----
 
 class MiniKV {
   data = new Map<string, string>();
+  ttl = new Map<string, number | undefined>();
   async get(key: string) {
     return this.data.get(key) ?? null;
   }
-  async put(key: string, value: string) {
+  async put(key: string, value: string, opts?: { expirationTtl?: number }) {
     this.data.set(key, value);
+    this.ttl.set(key, opts?.expirationTtl);
   }
   async delete(key: string) {
     this.data.delete(key);
@@ -180,6 +198,7 @@ await test("a reported task is read from Door43 with the person's token and name
   assert.match(got.names.es, /Traducir notas/);
   assert.equal((await readTask(kv, "https://qa.door43.org", "ana"))?.issue, 12);
   assert.ok((kv as unknown as MiniKV).data.has(seguirKey("https://qa.door43.org", "ana")));
+  assert.equal((kv as unknown as MiniKV).ttl.get(seguirKey("https://qa.door43.org", "ana")), 14 * 24 * 3600, "it goes by itself after two weeks");
   assert.equal(await keepTask(kv, door43, "https://qa.door43.org", "ana", "tok", { issue: 0 }, 2000), null);
   assert.equal(await readTask(kv, "https://qa.door43.org", "ana"), null);
 });

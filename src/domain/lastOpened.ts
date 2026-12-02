@@ -17,7 +17,8 @@ export function cleanOpened(raw: unknown): LastOpened | null {
   const r = raw as Partial<LastOpened> | null;
   if (!r || typeof r !== "object") return null;
   const issue = Number(r.issue), at = Number(r.at);
-  const name = /^[A-Za-z0-9._-]{1,100}$/;
+  // A name of dots only (`..`) would walk the address to another place of Door43.
+  const name = /^(?!\.+$)[A-Za-z0-9._-]{1,100}$/;
   if (!Number.isInteger(issue) || issue < 1 || !Number.isFinite(at) || at < 0) return null;
   if (typeof r.org !== "string" || !name.test(r.org) || typeof r.repo !== "string" || !name.test(r.repo)) return null;
   return { issue, org: r.org, repo: r.repo, at };

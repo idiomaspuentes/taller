@@ -127,7 +127,7 @@ import { ProjectWorkView } from "./components/ProjectWorkView";
 import { landingRoute, useHashRoute } from "./router";
 import { decodeSolverLaunchContext } from "./domain/solverLaunch";
 import { isLabLaunch } from "./domain/solverLab";
-import { askContinue, rememberReturnTo } from "./domain/returnTo";
+import { askContinue, doneContinue, rememberReturnTo } from "./domain/returnTo";
 import {
   effectiveCanManage as computeEffectiveCanManage,
   loadViewMode,
@@ -299,6 +299,8 @@ export function App() {
   // `#/seguir`: «Mis tareas» opens the task left unfinished once it has read what is the person's now. Replaced in
   // the history, so going back from the tool does not land here and open it again. Signed out, it waits for sign-in.
   useEffect(() => {
+    // Gone somewhere else before «Mis tareas» answered: nothing is to open by itself when the person comes back.
+    if (route.name !== "seguir" && route.name !== "mis-tareas") doneContinue();
     if (route.name !== "seguir" || !session) return;
     askContinue();
     window.history.replaceState(null, "", "#/mis-tareas");

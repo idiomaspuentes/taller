@@ -493,4 +493,30 @@ await test("el sábado y el domingo no hay recordatorio, y el lunes vuelve", asy
   assert.equal((await runReminders(env, { fetch: fakeFetch, now: () => clock })).due, 0, "en Manila ya es sábado");
 });
 
+await test("/seguir: only with a Door43 token; keeps the caller's task, named from Door43, and gives it back", async () => {
+  const seguir = (token: string, method: "GET" | "POST", body?: unknown) =>
+    handle(
+      new Request("https://tas-push.example/seguir", {
+        method,
+        headers: { authorization: `token ${token}`, "x-door43-host": "https://qa.door43.org", "content-type": "application/json", origin: "https://app.example.org" },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      }),
+      env,
+    );
+  assert.equal((await seguir("tok-nadie", "GET")).status, 401);
+  assert.equal((await seguir("tok-nadie", "POST", { issue: 67, org: "BSOJ", repo: "gateway-tasks" })).status, 401);
+  assert.deepEqual(await (await seguir("tok-ana", "GET")).json(), { issue: 0 });
+  const put = await seguir("tok-ana", "POST", { issue: 67, org: "BSOJ", repo: "gateway-tasks" });
+  assert.equal(put.status, 200);
+  assert.equal(put.headers.get("access-control-allow-origin"), "https://app.example.org");
+  const got = (await (await seguir("tok-ana", "GET")).json()) as { issue: number; at: number };
+  assert.equal(got.issue, 67);
+  assert.equal(got.at, clock, "the Worker's clock: every device compares the same one");
+  assert.equal((await (await seguir("tok-bea", "GET")).json() as { issue: number }).issue, 0, "nobody else's");
+  assert.equal((await seguir("tok-ana", "POST", { issue: 99, org: "BSOJ", repo: "gateway-tasks" })).status, 400, "a subtarea Door43 does not give is not kept");
+  assert.equal((await (await seguir("tok-ana", "GET")).json() as { issue: number }).issue, 67);
+  await seguir("tok-ana", "POST", { issue: 0 });
+  assert.deepEqual(await (await seguir("tok-ana", "GET")).json(), { issue: 0 });
+});
+
 console.log(`\nverify-push-worker: ${passed} checks passed.`);

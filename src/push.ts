@@ -186,11 +186,21 @@ const SAY_AGAIN_MS = 30 * 60 * 1000;
 /** The subtarea opened last on this device, by this person. */
 export const openedHere = (session: Pick<GtSession, "host" | "username">): LastOpened | null => cleanOpened(readLocal(lastKey(session)));
 
+/**
+ * Tell the Worker the task to go on with (`issue: 0`: none). What it keeps carries its own clock: the record on this
+ * device takes that time, so that devices whose clocks differ compare the same clock (`latestOpened`).
+ */
 async function tellWorker(deps: PushDeps, session: Pick<GtSession, "token" | "host" | "username">, body: { issue: number; org?: string; repo?: string }): Promise<LastOpened | null> {
-  const res = await deps.fetch(`${deps.url}/seguir`, { method: "POST", headers: headers(session), body: JSON.stringify(body) }).catch(() => null);
-  if (!res?.ok) return null;
-  const said = cleanOpened(await res.json().catch(() => null));
+  // Noted before asking: two openings in the same moment (a screen drawn twice) ask once.
   writeLocal(SAID_KEY, { who: lastKey(session), issue: body.issue, at: Date.now() });
+  const res = await deps.fetch(`${deps.url}/seguir`, { method: "POST", headers: headers(session), body: JSON.stringify(body) }).catch(() => null);
+  if (!res?.ok) {
+    writeLocal(SAID_KEY, null);
+    return null;
+  }
+  const said = cleanOpened(await res.json().catch(() => null));
+  const here = openedHere(session);
+  if (said && here?.issue === said.issue) writeLocal(lastKey(session), { ...here, at: said.at });
   return said;
 }
 
@@ -209,11 +219,17 @@ export async function noteOpenedTask(session: Pick<GtSession, "token" | "host" |
   await tellWorker(deps, session, task);
 }
 
-/** The subtarea the person opened last on any device, as the Worker keeps it; null without a Worker or an answer. */
-export async function openedAnywhere(session: Pick<GtSession, "token" | "host" | "username">, deps: PushDeps = browserPushDeps()): Promise<LastOpened | null> {
-  if (!deps.url) return null;
+/**
+ * The subtarea the person opened last on any device, as the Worker keeps it: null when it keeps none, "unknown"
+ * without a Worker or an answer. Unknown is not none: what this device has is then not told over what the Worker has.
+ */
+export async function openedAnywhere(session: Pick<GtSession, "token" | "host" | "username">, deps: PushDeps = browserPushDeps()): Promise<LastOpened | null | "unknown"> {
+  if (!deps.url) return "unknown";
   const res = await deps.fetch(`${deps.url}/seguir`, { headers: headers(session) }).catch(() => null);
-  return res?.ok ? cleanOpened(await res.json().catch(() => null)) : null;
+  if (!res?.ok) return "unknown";
+  const body = (await res.json().catch(() => null)) as { issue?: unknown } | null;
+  if (!body) return "unknown";
+  return Number(body.issue) === 0 ? null : cleanOpened(body);
 }
 
 /**

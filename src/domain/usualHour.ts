@@ -10,13 +10,16 @@
 /** A half hour of the day, 0 (00:00) to 47 (23:30). */
 export type Slot = number;
 
-/** Per day (`2026-12-02`, in the person's zone), the half hours Taller was open in. Weekdays only. */
+/** Per day (`2026-12-02`, in the person's zone), the half hour Taller was first opened in. Weekdays only. */
 export type OpenLog = Record<string, Slot[]>;
 
 /** Days kept: three weeks. */
 export const LOG_DAYS = 21;
 /** Days needed before the usual half hour is trusted over the hour chosen by hand. */
 export const MIN_DAYS = 5;
+/** The half hours a notice may come at: from 6:00 to 21:30. A usual hour at night is not one to be woken at. */
+export const EARLIEST: Slot = 12;
+export const LATEST: Slot = 43;
 
 const DAY_MS = 24 * 3600 * 1000;
 
@@ -40,30 +43,36 @@ function parts(now: number, tz: string): { day: string; slot: Slot; weekend: boo
 /** The half hour it is for the person, in their zone. */
 export const slotIn = (now: number, tz: string): Slot => parts(now, tz).slot;
 
-/** The log with this moment noted (a weekday only), days older than three weeks left out. Unchanged if already noted. */
+/**
+ * The log with this moment noted, if it is the first of its day (a weekday only); days older than three weeks left
+ * out. The first opening is when the person came in: later ones in the day say nothing of that.
+ */
 export function noteOpen(log: OpenLog, now: number, tz: string): OpenLog {
   const { day, slot, weekend } = parts(now, tz);
   const oldest = parts(now - (LOG_DAYS - 1) * DAY_MS, tz).day;
   const kept: OpenLog = {};
   for (const [d, slots] of Object.entries(log)) if (d >= oldest && Array.isArray(slots)) kept[d] = slots.filter((s) => Number.isInteger(s) && s >= 0 && s < 48);
   if (weekend) return kept;
-  const today = kept[day] ?? [];
-  if (!today.includes(slot)) kept[day] = [...today, slot].sort((a, b) => a - b);
+  if (!kept[day]?.length) kept[day] = [slot];
   return kept;
 }
 
 /**
- * The half hour the person is most often in Taller, counted by days (a day open all afternoon counts once for each
- * half hour); the earliest of a tie. Null with fewer than `MIN_DAYS` days: not yet known.
+ * The half hour the person most often comes in (the first opening of each day), the earliest of a tie. Null while
+ * it is not known: fewer than `MIN_DAYS` days, no half hour that came back on two days at least (comings at random
+ * say no hour), or one outside 6:00–21:30. Then the hour chosen is used.
  */
 export function usualSlot(log: OpenLog): Slot | null {
-  const days = Object.values(log).filter((slots) => Array.isArray(slots) && slots.length);
-  if (days.length < MIN_DAYS) return null;
+  const firsts = Object.values(log)
+    .map((slots) => (Array.isArray(slots) ? slots[0] : undefined))
+    .filter((s): s is number => Number.isInteger(s) && (s as number) >= 0 && (s as number) < 48);
+  if (firsts.length < MIN_DAYS) return null;
   const count = new Array<number>(48).fill(0);
-  for (const slots of days) for (const s of new Set(slots)) if (Number.isInteger(s) && s >= 0 && s < 48) count[s]++;
-  let best = -1;
-  for (let s = 0; s < 48; s++) if (count[s] > (best < 0 ? 0 : count[best])) best = s;
-  return best < 0 ? null : best;
+  for (const s of firsts) count[s]++;
+  let best = 0;
+  for (let s = 1; s < 48; s++) if (count[s] > count[best]) best = s;
+  if (count[best] < 2 || best < EARLIEST || best > LATEST) return null;
+  return best;
 }
 
 /** «19:30» for a half hour. */

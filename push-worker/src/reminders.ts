@@ -19,7 +19,7 @@
 import { continueNotice, reminderNotice } from "../../src/domain/noticeText";
 import { dayIn, reminderDue, seen, type ReminderReport, type ReminderState } from "../../src/domain/reminder";
 import type { Notice } from "./webhook";
-import { readTask, type KeptTask } from "./seguir";
+import { readTask, seguirKey, taskFresh, type KeptTask } from "./seguir";
 
 export const reminderKey = (host: string, login: string) => `r:${host}:${login.toLowerCase()}`;
 
@@ -58,8 +58,8 @@ export async function reportSeen(kv: KVNamespace, host: string, login: string, r
  * it names that task and opens `#/seguir`, which opens it where it was left (Abel, 2 December 2026); else it says
  * what waits and opens «Mis tareas».
  */
-export function reminderOf(kept: Kept, appUrl: string, task?: KeptTask | null): Notice {
-  if (task && kept.mine > 0) {
+export function reminderOf(kept: Kept, appUrl: string, task?: KeptTask | null, now = Date.now()): Notice {
+  if (task && kept.mine > 0 && taskFresh(task, now)) {
     const words = (lang: "es" | "pt") => continueNotice(task.names[lang] || task.names.es, lang);
     return { login: kept.login, url: `${appUrl}/#/seguir`, tag: "recordatorio", words, ...words("es") };
   }
@@ -103,8 +103,10 @@ export async function remindDue(kv: KVNamespace, now: number, appUrl: string, re
       const to = await reach(kept.host, kept.login);
       result.calls++;
       if (to.devices === 0) {
+        // The task they left goes with them: it named a subtarea, and nothing will read it any more.
         await kv.delete(name);
-        result.calls++;
+        await kv.delete(seguirKey(kept.host, kept.login));
+        result.calls += 2;
         result.forgotten++;
         continue;
       }
@@ -112,10 +114,11 @@ export async function remindDue(kv: KVNamespace, now: number, appUrl: string, re
         result.left++;
         continue;
       }
-      const task = await readTask(kv, kept.host, kept.login);
-      const done = await to.send(reminderOf(kept, appUrl, task));
+      // Read only when it could be named: something of the person's own waits.
+      const task = kept.mine > 0 ? await readTask(kv, kept.host, kept.login) : null;
+      const done = await to.send(reminderOf(kept, appUrl, task, now));
       notices += to.devices;
-      result.calls += 1 + to.devices + done.calls;
+      result.calls += (kept.mine > 0 ? 1 : 0) + to.devices + done.calls;
       if (done.sent > 0) result.reminded++;
       // Marked even when no device took it: a device that failed is not asked again every run of the hour.
       await keep(kv, name, { ...kept, sentDay: dayIn(now, kept.tz) });

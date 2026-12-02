@@ -12,6 +12,17 @@ import type { FetchFn } from "./env";
 
 export const seguirKey = (host: string, login: string) => `s:${host}:${login.toLowerCase()}`;
 
+/**
+ * How long a task is named as «left unfinished»: a week after it was last opened. Older, the person likely did it
+ * elsewhere or it changed hands, and only «Mis tareas» read again could say; the reminder of always says it better.
+ * The key itself goes after two weeks, as the reminder's counts are no longer trusted then either.
+ */
+export const TASK_FRESH_MS = 7 * 24 * 3600 * 1000;
+const TASK_KEPT_S = 14 * 24 * 3600;
+
+/** Whether a kept task may still be named in a notice. */
+export const taskFresh = (task: { at: number }, now: number): boolean => now - task.at <= TASK_FRESH_MS;
+
 /** What is kept: the record, and the subtarea's name in each language a device may ask for. */
 export type KeptTask = LastOpened & { names: { es: string; pt: string } };
 
@@ -42,6 +53,6 @@ export async function keepTask(kv: KVNamespace, fetchFn: FetchFn, host: string, 
   const issue = (await res.json().catch(() => null)) as NoticeIssue | null;
   if (!issue) return "unreadable";
   const kept: KeptTask = { ...opened, names: { es: subtaskName(issue, "es"), pt: subtaskName(issue, "pt") } };
-  await kv.put(seguirKey(host, login), JSON.stringify(kept));
+  await kv.put(seguirKey(host, login), JSON.stringify(kept), { expirationTtl: TASK_KEPT_S });
   return kept;
 }
