@@ -4,7 +4,8 @@ import { getPmIssue } from "./portionPr";
 import { readReturnedSha } from "./reviewComments";
 import { updateTaskProgress } from "./taskProgressUpdate";
 import { parsePortionPrMarker } from "../domain/portionPr";
-import { canRetakeUnopened, takeBack, withReviewOpened } from "../domain/stepClaim";
+import { canRetakeUnopened, reviewedStepId, takeBack, withReviewOpened } from "../domain/stepClaim";
+import { isStepDone } from "../domain/taskProgress";
 import type { TaskStep } from "../domain/types";
 
 type Where = { session: GtSession; pmOrg: string; issueNumber: number; steps: TaskStep[]; step: TaskStep };
@@ -29,6 +30,9 @@ export async function saveReviewOpened({ session, pmOrg, issueNumber, steps, ste
  * next round of the review compares against it.
  */
 export async function retakeUnopened({ session, pmOrg, issueNumber, steps, step }: Where): Promise<{ taken: boolean }> {
+  const draft = reviewedStepId(steps, step);
+  /** Already back with her (taken from another device a moment ago): nothing to write, and it opens all the same. */
+  let already = false;
   // The review the subtarea links to does not change with its progress: read first, for the version.
   const linked = parsePortionPrMarker((await getPmIssue(session, pmOrg, issueNumber)).body ?? undefined);
   const sha = linked ? await readReturnedSha(session, linked) : null;
@@ -38,8 +42,12 @@ export async function retakeUnopened({ session, pmOrg, issueNumber, steps, step 
     issueNumber,
     change: (progress, issue) => {
       const author = authorOf(issue);
+      if (draft && !isStepDone(progress, draft) && !isStepDone(progress, step.id) && (author ?? "").toLowerCase() === session.username.toLowerCase()) {
+        already = true;
+        return progress;
+      }
       return canRetakeUnopened(session.username, steps, progress, step, author) ? takeBack(progress, steps, step, session.username, author, sha ?? undefined) : null;
     },
   });
-  return { taken: Boolean(saved?.wrote) };
+  return { taken: Boolean(saved?.wrote) || already };
 }
