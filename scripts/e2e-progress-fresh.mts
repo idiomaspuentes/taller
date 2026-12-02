@@ -198,7 +198,10 @@ await step("cerrar lo hecho fuera de Taller guarda lo escrito después de listar
   const order: WorkOrder = { key: `${BOOK}|${task.id}|c1a`, teamId: task.id, teamName: task.name, book: BOOK, resource: task.rules.length === 1 ? (task.rules[0]!.resource as never) : "bundle", chapter: 1, portionIds: ["c1a"], itemIds: ["porcion:c1a"], itemTypes: ["porcion"], label: `1:1–4 · ${task.name}` };
   await saveProjectToDcs({ session: ana, org: ORG, lang: "es-419", book: BOOK, assignments: board, inventory });
   await publishWorkOrders({ session: ana, org: ORG, board, inventory, orders: [order], retireOrphans: false });
-  const listed = (await listProjectIssues(ana, ORG, BOOK)).issues.find((issue) => issueTaskId(issue) === task.id)!.number;
+  const found = (await listProjectIssues(ana, ORG, BOOK)).issues.find((issue) => issueTaskId(issue) === task.id);
+  // This test publishes the plan of the book: a mock it ran on before has its subtarea closed already.
+  assert.ok(found && found.state === "open", `el mock ya tiene ${BOOK} de una corrida anterior: hay que arrancarlo de nuevo`);
+  const listed = found.number;
   let marked: Promise<unknown> = Promise.resolve();
   const out = await closeDeliveredElsewhere({
     session: ana,
@@ -221,6 +224,40 @@ await step("cerrar lo hecho fuera de Taller guarda lo escrito después de listar
   assert.equal(progress.brought?.from, "translationCore");
   assert.deepEqual([...progress.doneStepIds].sort(), (task.steps ?? []).map((row) => row.id).sort());
   assert.ok("5:1 tn-jjjj" in reviewMarksOf(progress, "revisar", "bea"), now.body ?? "");
+});
+
+await step("lo hecho fuera de Taller que otra persona cerró entretanto se cuenta como ya cerrado, y no se toca", async () => {
+  const BOOK = "JON";
+  const empty = { projectId: BOOK, book: BOOK, books: [BOOK], lang: "es-419", contentOrg: ORG, teams: [], phases: [], people: [], assignments: [] } as unknown as AssignmentsDoc;
+  const board = applyWorkflowToBoard(empty, shippedWorkflow("fcr-base")!);
+  const task = board.teams[0]!;
+  const portion = { id: "c1a", ref: "1:1-4", chapter: 1, verses: [1, 2, 3, 4], tpl: 1, tps: 1, notas: 1, preguntas: 1, tplItems: [], tpsItems: [], notasItems: [], preguntasItems: [], academia: [], palabras: [] };
+  const inventory = { book: BOOK, lang: "es-419", contentOrg: ORG, portions: [portion], articles: [] } as unknown as InventoryDoc;
+  const order: WorkOrder = { key: `${BOOK}|${task.id}|c1a`, teamId: task.id, teamName: task.name, book: BOOK, resource: task.rules.length === 1 ? (task.rules[0]!.resource as never) : "bundle", chapter: 1, portionIds: ["c1a"], itemIds: ["porcion:c1a"], itemTypes: ["porcion"], label: `1:1–4 · ${task.name}` };
+  await saveProjectToDcs({ session: ana, org: ORG, lang: "es-419", book: BOOK, assignments: board, inventory });
+  await publishWorkOrders({ session: ana, org: ORG, board, inventory, orders: [order], retireOrphans: false });
+  const found = (await listProjectIssues(ana, ORG, BOOK)).issues.find((issue) => issueTaskId(issue) === task.id);
+  // This test publishes the plan of the book: a mock it ran on before has its subtarea closed already.
+  assert.ok(found && found.state === "open", `el mock ya tiene ${BOOK} de una corrida anterior: hay que arrancarlo de nuevo`);
+  const listed = found.number;
+  const before = (await getPmIssue(ana, ORG, listed)).body;
+  let closing: Promise<unknown> = Promise.resolve();
+  const out = await closeDeliveredElsewhere({
+    session: ana,
+    org: ORG,
+    board,
+    inventory,
+    from: "translationCore",
+    // Listed open; closed by whoever coordinates before it is written.
+    delivered: (taskId) => {
+      if (taskId !== task.id) return false;
+      closing = updateIssueBody({ session: bea, pmOrg: ORG, issueNumber: listed, change: (issue) => issue.body ?? "", also: { state: "closed" } });
+      return true;
+    },
+  });
+  await closing;
+  assert.deepEqual([out.closed, out.alreadyClosed, out.byTask[task.id]!.closed], [0, 1, 0]);
+  assert.equal((await getPmIssue(ana, ORG, listed)).body, before, "su cuerpo no cambió");
 });
 
 await step("un cambio del cuerpo que ya no se puede hacer no escribe nada, ni lo que va con él", async () => {

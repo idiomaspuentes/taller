@@ -646,6 +646,9 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         change: (now, issue) => {
           owner = issue.assignee?.login || issue.assignees?.[0]?.login || author;
           alone = Boolean(owner) && owner!.toLowerCase() !== me.toLowerCase() && reviewerHandsIn(ctx.taskId, step);
+          // Already given meanwhile (from another device), or the step closed by the others: the review in Door43 is
+          // approved above, and that is so here too; nothing is written and nothing said to be wrong.
+          if (isStepDone(now, step.id) || getStepRuntime(now, step.id).approvals.some((login) => login.toLowerCase() === me.toLowerCase())) return now;
           return canApproveStep(me, now, step, owner) ? approveStep(now, step, me, owner, { withoutAuthor: alone }) : null;
         },
         refused: setIssue,

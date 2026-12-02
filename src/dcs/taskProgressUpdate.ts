@@ -21,10 +21,12 @@ export type ProgressUpdate = {
 /**
  * Changes the progress of a subtarea. The marker is written whole, so it is read again right before and only the
  * change is made on what it says now: a copy read earlier (a list loaded minutes ago) wrote back what it had, and a
- * mark, an approval or a count saved meanwhile from the phone was lost (#158). Every write of the progress goes here,
- * in the queue of its subtarea (see `issueQueue.ts`), and through `setIssueTaskProgress`, which says who closed a
- * step and when. Returns `null` when `change` says it cannot be made; `refused`, if given, is told the subtarea as it
- * was read then (a screen shows it as it is now).
+ * mark, an approval or a count saved meanwhile from the phone was lost (#158). Every change of the progress made by
+ * somebody working goes here, in the queue of its subtarea (see `issueQueue.ts`), and through `setIssueTaskProgress`,
+ * which says who closed a step and when, and tells whoever comes next. The two that close a subtarea whole without
+ * that (work brought from elsewhere, a list of proposals finished) change the marker through `updateIssueBody`.
+ * Returns `null` when `change` says it cannot be made; `refused`, if given, is told the subtarea as it was read then
+ * (a screen shows it as it is now).
  */
 export function updateTaskProgress(params: { session: GtSession; pmOrg: string; issueNumber: number; change: ProgressChange; refused?: (issue: DcsIssue) => void }): Promise<ProgressUpdate | null> {
   const { session, pmOrg, issueNumber, change } = params;

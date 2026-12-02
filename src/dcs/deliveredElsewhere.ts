@@ -41,7 +41,7 @@ export async function closeDeliveredElsewhere(params: {
   const { issues } = await listProjectIssues(session, org, board.projectId);
   const out: DeliveredElsewhere = { closed: 0, alreadyClosed: 0, left: 0, byTask: {} };
   const broughtAt = new Date().toISOString();
-  const todo: { number: number; steps: string[] }[] = [];
+  const todo: { number: number; taskId: string; steps: string[] }[] = [];
   for (const issue of issues) {
     const order = parseWorkOrderMarker(issue.body ?? "");
     const task = order && board.teams.find((row) => row.id === order.teamId);
@@ -65,24 +65,33 @@ export async function closeDeliveredElsewhere(params: {
     row.closed++;
     out.closed++;
     // Every step done: a subtarea closed with steps left is read as withdrawn from the plan, not as delivered.
-    todo.push({ number: issue.number, steps: (task.steps ?? []).map((step) => step.id) });
+    todo.push({ number: issue.number, taskId: task.id, steps: (task.steps ?? []).map((step) => step.id) });
   }
   if (params.dryRun) return out;
   // Written on each subtarea read again (see `updateIssueBody`): the listing above may be minutes old for the last
   // of hundreds, and a mark or a count saved meanwhile is kept. One closed meanwhile is left as it is.
-  const close = (row: (typeof todo)[number]) =>
-    updateIssueBody({
+  const close = async (row: (typeof todo)[number]) => {
+    let closedMeanwhile = false;
+    await updateIssueBody({
       session,
       pmOrg: org,
       issueNumber: row.number,
       change: (issue) => {
-        if ((issue.state ?? "").toLowerCase() === "closed") return null;
+        closedMeanwhile = (issue.state ?? "").toLowerCase() === "closed";
+        if (closedMeanwhile) return null;
         const had = parseTaskProgressMarker(issue.body ?? "");
         // Marked as brought: it counts for how far the book is, not for the pace of the team (see `Brought`).
         return upsertTaskProgressInBody(issue.body ?? "", { ...had, doneStepIds: [...new Set([...had.doneStepIds, ...row.steps])], brought: { from: params.from, at: broughtAt } });
       },
       also: { state: "closed" },
     });
+    // Counted as closed here from the listing; somebody closed it first.
+    if (closedMeanwhile) {
+      out.closed--;
+      out.byTask[row.taskId]!.closed--;
+      out.alreadyClosed++;
+    }
+  };
   let at = 0;
   for (let i = 0; i < todo.length; i += 6) {
     await Promise.all(todo.slice(i, i + 6).map(close));

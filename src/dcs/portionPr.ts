@@ -111,8 +111,8 @@ async function writeMarkerOnIssue(
   issue: DcsIssue,
   marker: PortionPrMarker,
 ): Promise<DcsIssue> {
-  if (upsertPortionPrInBody(issue.body, marker) === (issue.body ?? "")) return issue;
-  // On the body read again: the copy in hand may be older than progress saved meanwhile (see `updateIssueBody`).
+  // On the body read again: the copy in hand may be older than progress saved meanwhile (see `updateIssueBody`). Not
+  // skipped when the copy already says it: the marker may have been taken away since.
   return updateIssueBody({ session, pmOrg, issueNumber: issue.number, change: (fresh) => upsertPortionPrInBody(fresh.body, marker) });
 }
 
@@ -125,8 +125,19 @@ async function unlinkPortionPrMarker(
   pmOrg: string,
   issue: DcsIssue,
 ): Promise<DcsIssue> {
-  if (removePortionPrFromBody(issue.body) === (issue.body ?? "")) return issue;
-  return updateIssueBody({ session, pmOrg, issueNumber: issue.number, change: (fresh) => removePortionPrFromBody(fresh.body) });
+  // The review that was judged gone is the one in the copy in hand: a review linked meanwhile (another tab, another
+  // person) is another one, and stays.
+  const judged = parsePortionPrMarker(issue.body);
+  return updateIssueBody({
+    session,
+    pmOrg,
+    issueNumber: issue.number,
+    change: (fresh) => {
+      const now = parsePortionPrMarker(fresh.body);
+      if (!now || !judged || now.number !== judged.number || now.owner !== judged.owner || now.repo !== judged.repo) return fresh.body ?? "";
+      return removePortionPrFromBody(fresh.body);
+    },
+  });
 }
 
 export async function ensurePortionPr(
