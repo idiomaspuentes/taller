@@ -8,7 +8,7 @@
  * Lost with a reload too: the card then reads «Falta entregar» first in «En curso», so nothing is hidden.
  *
  * A tool opened from «Mi trabajo» goes back there (Abel, 2 December 2026: «no creo que deba redirigirse a mis tareas
- * nunca»), unless it left something to do that only «Mis tareas» does.
+ * nunca»), and «Mi trabajo» does what it left to do, as the list does.
  */
 export type ReturnThen = "finished" | "deliver";
 
@@ -18,6 +18,7 @@ export type OpenedFrom = "mis-tareas" | "mi-trabajo";
 let pending: number | null = null;
 let then: { issue: number; then: ReturnThen; at: number } | null = null;
 let carried: ReturnThen | undefined;
+let carriedFor: OpenedFrom = "mis-tareas";
 let from: { issue: number; screen: OpenedFrom } | null = null;
 
 /**
@@ -31,15 +32,21 @@ export function markThen(issueNumber: number, what: ReturnThen, at = Date.now())
   then = issueNumber > 0 ? { issue: issueNumber, then: what, at } : null;
 }
 
-export function rememberReturnTo(issueNumber: number, at = Date.now()): void {
+/** `screen`: the one the tool goes back to, the only one that acts on what it left to do. */
+export function rememberReturnTo(issueNumber: number, at = Date.now(), screen: OpenedFrom = "mis-tareas"): void {
   pending = issueNumber > 0 ? issueNumber : null;
   // Only a word of this same subtarea, said just now, comes along; any other is forgotten here.
   carried = then && then.issue === pending && at - then.at <= FRESH_MS ? then.then : undefined;
+  carriedFor = screen;
   then = null;
 }
 
-/** The subtarea to come back to, and what its tool left to do, once: asking forgets both. */
-export function takeReturnTo(): { issue: number; then?: ReturnThen } | null {
+/**
+ * The subtarea to come back to, and what its tool left to do, once: asking forgets both. Only for the screen it went
+ * back to: a word for «Mis tareas» is not handed in by «Mi trabajo» when the person goes there first, nor the reverse.
+ */
+export function takeReturnTo(screen: OpenedFrom = "mis-tareas"): { issue: number; then?: ReturnThen } | null {
+  if (pending && carriedFor !== screen) return null;
   const issue = pending;
   const what = carried;
   pending = null;
@@ -52,6 +59,19 @@ export function noteOpenedFrom(issueNumber: number, screen: OpenedFrom): void {
   from = issueNumber > 0 ? { issue: issueNumber, screen } : null;
 }
 
+/** The screen the open tool goes back to, for its button to name it («Volver a mi trabajo»); asking forgets nothing. */
+export function openedFromScreen(): OpenedFrom {
+  return from?.screen ?? "mis-tareas";
+}
+
+/**
+ * A tool is on screen for a subtarea: one of another subtarea (a tool that opens the next one) goes back as any
+ * other, so its button and its «Cerrar» say and do the same.
+ */
+export function toolShownFor(issueNumber: number): void {
+  if (from && from.issue !== issueNumber) from = null;
+}
+
 /** Out of a tool some other way than its «Cerrar», or one opened in another window: nothing to go back to. */
 export function forgetOpenedFrom(): void {
   from = null;
@@ -59,13 +79,16 @@ export function forgetOpenedFrom(): void {
 
 /**
  * Where a tool goes as it closes: back to «Mi trabajo» when it was opened there, and to «Mis tareas» (at its card)
- * otherwise, or when it left a word for the list (`markThen`), which only that list acts on. Asking forgets it.
+ * otherwise. The word it left (`markThen`) goes along to either, which acts on it (Abel, 2 December 2026: «Mi
+ * trabajo» too, so nothing ever goes through «Mis tareas»). Asking forgets where it was opened.
  */
 export function returnFromTool(issueNumber: number, at = Date.now()): OpenedFrom {
   const opened = from;
   from = null;
-  const word = Boolean(then && then.issue === issueNumber && at - then.at <= FRESH_MS);
-  if (issueNumber > 0 && opened?.issue === issueNumber && opened.screen === "mi-trabajo" && !word) {
+  if (issueNumber > 0 && opened?.issue === issueNumber && opened.screen === "mi-trabajo") {
+    const word = Boolean(then && then.issue === issueNumber && at - then.at <= FRESH_MS);
+    // Only a word is kept, for «Mi trabajo» alone: with none, nothing is left for «Mis tareas» to find on its next visit.
+    if (word) rememberReturnTo(issueNumber, at, "mi-trabajo");
     then = null;
     return "mi-trabajo";
   }

@@ -1,4 +1,5 @@
 import { toolHeading } from "./toolHeading";
+import { backWord } from "./backWord";
 import { ToolHeader } from "./ToolHeader";
 import { StepAsk } from "./StepAsk";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -447,7 +448,7 @@ export function EndorsementView({ ctxEncoded, mode, onClose, announce }: Props) 
         <div className="round__done round__done--leave">
           <p>{t("en.endorsed")}</p>
           <Button type="button" size="lg" variant="outline" onClick={onClose}>
-            {t("fa.back")}
+            {backWord(t)}
           </Button>
         </div>
       ) : null}
@@ -602,7 +603,7 @@ export function EndorsementView({ ctxEncoded, mode, onClose, announce }: Props) 
               // Handed in: what is left to do here is to leave. The button that stood out said «Volver a entregar»,
               // as if something were still owed; that is for whoever changes an answer.
               <Button type="button" size="lg" onClick={onClose}>
-                {t("fa.back")}
+                {backWord(t)}
               </Button>
             ) : null}
             <Button type="button" size="lg" variant={mine.delivered ? "outline" : undefined} disabled={saving || questions.some((q) => mine.answers[q.id] === undefined)} onClick={() => void saveMine({ ...mine, delivered: true }, t("en.delivered"))}>
@@ -677,7 +678,7 @@ export function EndorsementView({ ctxEncoded, mode, onClose, announce }: Props) 
                   </ul>
                   {corrections.some((row) => row.open) ? (
                     <Button type="button" size="lg" onClick={onClose}>
-                      {t("fa.back")}
+                      {backWord(t)}
                     </Button>
                   ) : null}
                 </div>

@@ -1,4 +1,5 @@
 import { isOfTeam, Hints, StepAsk, useTextDecisions, useVerseDecisions } from "./StepAsk";
+import { backWord } from "./backWord";
 import { readRaw } from "../dcs/afinacionLoad";
 import { resolveSourcePackage, sourcePackageLang } from "../domain/sourcePackage";
 import { itemChecks, paragraphsFor } from "../domain/stepChecks";
@@ -2152,7 +2153,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         {t("rv.deliver")}
       </Button>
       <Button type="button" variant="ghost" className="tool-foot__back" onClick={() => whenSent(onClose, true)}>
-        {t("fa.back")}
+        {backWord(t)}
       </Button>
     </>
   ) : stepDone || approved ? null : canApprove && canAsk && !askFinish ? (
@@ -2407,7 +2408,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 // Nothing left to decide here: the way back, and changing the review where it can be changed.
                 <div className="rv-end">
                   <button type="button" className="rv-end__back" onClick={() => whenSent(onClose, true)}>
-                    {t("fa.back")}
+                    {backWord(t)}
                   </button>
                   {canChange ? (
                     <button type="button" className="rv-link" disabled={acting} onClick={() => setChanging(true)}>
@@ -2484,7 +2485,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         open={askedWindow}
         title={t("rv.askedTitle").replace("{who}", draftOwner ? nameOf(draftOwner) : t("rv.theAuthor"))}
         text={t("rv.askedText")}
-        go={t("rv.askedGo")}
+        go={backWord(t, "rv.askedGo")}
         onGo={() => {
           setAskedWindow(false);
           onClose();

@@ -1,4 +1,5 @@
 import { toolHeading } from "./toolHeading";
+import { backWord } from "./backWord";
 import { helpsAddressOf } from "../config";
 import { ToolHeader } from "./ToolHeader";
 import { StepAsk } from "./StepAsk";
@@ -2071,7 +2072,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
             <div className="round__done round__done--leave">
               <p>{t("ck.stepClosed")}</p>
               <Button type="button" size="lg" variant="outline" onClick={onClose}>
-                {t("fa.back")}
+                {backWord(t)}
               </Button>
             </div>
           ) : waitingToClose && closesHere ? (

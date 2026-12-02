@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { backWord } from "./backWord";
 import { Button } from "@/components/ui/button";
 import type { ItemTally, RoundSummary } from "../domain/reviewRound";
 import { useT } from "../i18n/messages";
@@ -50,7 +51,7 @@ export function RoundPanel(props: {
           <div className="round__done round__done--leave">
             <p>{t(props.delivered ? "round.closedDeliveredLong" : "round.closed")}</p>
             <Button type="button" size="lg" variant="outline" onClick={props.onLeave}>
-              {t("fa.back")}
+              {backWord(t)}
             </Button>
           </div>
         ) : (

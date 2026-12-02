@@ -1,4 +1,5 @@
 import { toolHeading } from "./toolHeading";
+import { backWord } from "./backWord";
 import { draftTaskId } from "../dcs/afinacionLoad";
 import { commentOnIssue } from "../dcs/issues";
 import { refComment } from "../domain/commentPlace";
@@ -1846,7 +1847,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                     // Nothing is left to align: what is left is to say so, or, once said, to go back.
                     stepDone ? (
                       <Button type="button" className="al-actionbar__main" onClick={onClose}>
-                        {t("fa.back")}
+                        {backWord(t)}
                       </Button>
                     ) : (
                       <Button type="button" className="al-actionbar__main" onClick={() => void finishAligning()} disabled={saving} data-guide="al-finish">
