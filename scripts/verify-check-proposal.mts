@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { PROPOSAL_FREE, appliedWords, byPlaceAndHelp, diffExcerpt, othersNeeded, proposalAnswer, proposalAsk, proposalDone, proposalFit, proposalHelp, proposalKeeping, readable, proposalSaying, proposalWords, proposalsOf, proposalsSettled, versionsOf, proposalDecided, disputeStalled, sameWording, sharedHelp, trialChecksKey, withoutWithdrawn, wordDiff, type ProposalPayload } from "../src/domain/checkProposal";
 import { summarizeChecklist, type CheckAnswer } from "../src/domain/checklist";
-import { adjustmentDeclined, proposalMark } from "../src/domain/singleProposal";
+import { CHANGE_DOUBTED, adjustmentDeclined, proposalMark } from "../src/domain/singleProposal";
 import { correctionTitle } from "../src/domain/corrections";
 import { applyHelpsTsvEdits, freshRowId } from "../src/domain/helpsDraft";
 import { setActiveScope } from "../src/domain/scope";
@@ -500,7 +500,10 @@ test("un cambio al texto propuesto desde la nota no compite con el de la nota: c
 test("de un cambio al texto, que no se comprueba con preguntas, un «no» no es apoyarlo, y decir después que sí lo retira", () => {
   const rule = { ...single, questionsOf: (view: { proposal: ProposalPayload }) => (view.proposal.resource === "notas" ? ["sentido"] : []) };
   const text = wrote("ana", T("10:00"), P("pr-t", "v", { resource: "tps", rowId: undefined, field: undefined }), "tps");
-  const no = [text, proposalMark("pr-t", "tps", "bea", T("10:10"), "no", "no dice eso")];
+  const free = wrote("ana", T("10:00"), P("pr-t", "v", { resource: "tps", rowId: undefined, field: undefined }), PROPOSAL_FREE);
+  const doubted = pick(proposalsOf([free, proposalMark("pr-t", CHANGE_DOUBTED, "bea", T("10:10"), "no", "no dice eso")], 3, () => true, rule), "pr-t");
+  assert.deepEqual([doubted.inFavour, doubted.noBy], [["ana"], ["bea"]], "propuesta desde «Otra cosa»");
+  const no = [text, proposalMark("pr-t", CHANGE_DOUBTED, "bea", T("10:10"), "no", "no dice eso")];
   const said = pick(proposalsOf(no, 3, () => true, rule), "pr-t");
   assert.deepEqual([said.inFavour, said.noBy, said.choices], [["ana"], ["bea"], { ana: "pr-t" }]);
   const after = pick(proposalsOf([...no, proposalSaying("pr-t", "bea", T("10:20"), true), proposalSaying("pr-t", "carla", T("10:30"), true)], 3, () => true, rule), "pr-t");

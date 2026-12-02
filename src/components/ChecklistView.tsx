@@ -36,7 +36,7 @@ import { thingOf, DISPUTE_DAYS, disputeStalled, ITEM_SAYS, KEEP_OPTION, itemSayi
 import { NoteConversation, OPEN_TALK, type TalkLine, type TalkStatus } from "./NoteConversation";
 import { NoteOptions, type HelpOption, type OptionMessage } from "./NoteOptions";
 import type { ProposalCheckGroup } from "./ProposalCheck";
-import { adjustmentDeclined, proposalMark } from "../domain/singleProposal";
+import { CHANGE_DOUBTED, adjustmentDeclined, proposalMark } from "../domain/singleProposal";
 import { agreementRows, noteSituation, type NoteSituation, spokenOf, thingInView, thingsOf } from "../domain/noteSituation";
 import { NoteAnswer } from "./NoteAnswer";
 import { NoteThread, THREAD_BOX } from "./NoteThread";
@@ -1653,7 +1653,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                     const now = new Date().toISOString();
                     // Said of the step in view; with a proposal, the points marked «no» are its «no», with this reason.
                     // A change of a text has no points to mark: «No del todo…» is a «no» to it, with this reason.
-                    const failed = reviewHead && doubting && textReviewed && !reviewQuestions.length ? [reviewHead.questionId] : tickFailing;
+                    const failed = reviewHead && doubting && textReviewed && !reviewQuestions.length ? [CHANGE_DOUBTED] : tickFailing;
                     const rows = [itemSaying(item.id, me, now, text, undefined, group?.about || undefined), ...(reviewHead && failed.length ? failed.map((questionId) => proposalMark(reviewHead.proposal.id, questionId, me, now, "no", text)) : [])];
                     void save(rows, t("ck.talkSent")).then(() => {
                       setCommenting(false);
@@ -1674,7 +1674,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                     <Button type="submit" size="lg" disabled={saving || !commentDraft.trim()}>
                       <MessageCircle size={16} aria-hidden /> {t(stays ? "ck.talkSend" : "ck.sayAndGoOn")}
                     </Button>
-                    <Button type="button" size="lg" variant="outline" disabled={saving} onClick={() => setCommenting(false)}>
+                    <Button type="button" size="lg" variant="outline" disabled={saving} onClick={() => { setCommenting(false); if (textReviewed && !reviewQuestions.length) setDoubting(false); }}>
                       {t("af.cancel")}
                     </Button>
                   </div>

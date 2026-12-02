@@ -22,6 +22,12 @@ export function adjustmentDeclined(adjustmentId: string, by: string, at: string,
 }
 
 /**
+ * The «no» to a proposal with no questions to check it with (a change of a text). Not the question it was proposed
+ * from: one proposed from «Otra cosa» has a mark of the app there, which is read as no mark.
+ */
+export const CHANGE_DOUBTED = "duda";
+
+/**
  * What a person says of one question of a proposal (27 October): a proposal is checked as the note is, with the
  * step's questions, instead of being chosen with a touch. `versionId` is the version they read.
  */
