@@ -11,6 +11,7 @@ export function HelpListSheet({
   entries,
   current,
   pending,
+  reviewed,
   nameOf,
   onPick,
   onClose,
@@ -20,6 +21,8 @@ export function HelpListSheet({
   current: string;
   /** The entries with something still to translate. */
   pending: Set<string>;
+  /** In a review: the entries already gone through («✓ Revisada»); the others are not told apart. */
+  reviewed?: Set<string>;
   /** What an entry is called: its verse, or which introduction it is. */
   nameOf: (entry: HelpEntry) => string;
   onPick: (id: string) => void;
@@ -38,12 +41,13 @@ export function HelpListSheet({
           {entries.map((entry) => {
             const here = entry.id === current;
             const missing = pending.has(entry.id);
+            const seen = Boolean(reviewed?.has(entry.id));
             return (
               <li key={entry.id}>
-                <button type="button" className="hl-entry" aria-current={here ? "true" : undefined} data-pending={missing ? "true" : undefined} onClick={() => onPick(entry.id)}>
+                <button type="button" className="hl-entry" aria-current={here ? "true" : undefined} data-pending={missing ? "true" : undefined} data-reviewed={seen ? "true" : undefined} onClick={() => onPick(entry.id)}>
                   <span className="hl-entry__name">
                     {nameOf(entry)}
-                    {here ? <span className="hl-entry__tag">{t("he.listHere")}</span> : missing ? <span className="hl-entry__tag hl-entry__tag--pending">{t("he.listPending")}</span> : null}
+                    {here ? <span className="hl-entry__tag">{t("he.listHere")}</span> : seen ? <span className="hl-entry__tag hl-entry__tag--reviewed">{t("rv.listReviewed")}</span> : missing ? <span className="hl-entry__tag hl-entry__tag--pending">{t("he.listPending")}</span> : null}
                   </span>
                   {entry.label ? <span className="hl-entry__text">{entry.label}</span> : null}
                 </button>

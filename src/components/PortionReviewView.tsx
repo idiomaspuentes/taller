@@ -1,6 +1,6 @@
 import { isOfTeam, Hints, StepAsk, useTextDecisions, useVerseDecisions } from "./StepAsk";
 import { readRaw } from "../dcs/afinacionLoad";
-import { resolveSourcePackage } from "../domain/sourcePackage";
+import { resolveSourcePackage, sourcePackageLang } from "../domain/sourcePackage";
 import { itemChecks, paragraphsFor } from "../domain/stepChecks";
 import { activeRules, ruleMadeFrom, ruleText } from "../domain/teamRules";
 import { addRuleToTeam, useManagesTeamRules, useTeamRules } from "../useTeamRules";
@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { holdAt } from "./pieceMotion";
 import type { DcsIssue } from "@ip-lms/dcs-client";
-import { Check, MessageSquare } from "lucide-react";
+import { Check, ChevronDown, MessageSquare } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { loadSession, type GtSession } from "../dcs/auth";
@@ -47,7 +47,12 @@ import { parseTsvTable } from "../prep/tsv";
 import { DEFAULT_PM_CONFIG } from "../domain/roles";
 import { decodeSolverLaunchContext, openSolverApp, type SolverLaunchContext } from "../domain/solverLaunch";
 import { approveStep, askForChanges, canApproveStep, canAskForChanges, canChangeReview, canClaimStep, canTakeBack, changeReview, changesPending, claimStep, isEligibleForStep, isStepUnlocked, readersOfMyDraft, reviewedStepId, takeBack, takenBackByAuthor } from "../domain/stepClaim";
-import { allStepsDone, getStepRuntime, isStepDone, parseTaskProgressMarker } from "../domain/taskProgress";
+import { allStepsDone, getStepRuntime, isStepDone, parseTaskProgressMarker, reviewMarksOf } from "../domain/taskProgress";
+import { isReviewed, textStamp } from "../domain/reviewMarks";
+import { saveReviewMark } from "../dcs/reviewMarks";
+import { isLabLaunch } from "../domain/solverLab";
+import { entryPosition, type HelpEntry } from "../domain/helpTexts";
+import { HelpListSheet } from "./HelpListSheet";
 import { markThen } from "../domain/returnTo";
 import { localized, reviewerHandsIn } from "../domain/processes";
 import { localizeName } from "../domain/templateNames";
@@ -59,7 +64,7 @@ import { portionRange, type RefRange } from "../domain/usfmEdit";
 import { useUiLanguage } from "../i18n/language";
 import { tNow, useT } from "../i18n/messages";
 import { HelpMarkdownView } from "./HelpMarkdownView";
-import { NoteQuote, noteHeading, useHelpSources } from "./HelpSources";
+import { ChapterColumn, NoteQuote, noteHeading, useHelpSourcesRead, type ChapterFocus } from "./HelpSources";
 import { noteFromTsv } from "../domain/helpMarkup";
 import { ArticleBlocks } from "./ArticleBlocks";
 import { usePieces } from "./usePieces";
@@ -177,6 +182,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const [sourceRowsRead, setSourceRowsRead] = useState(false);
   /** The introductions (of the book, of the chapter) a draft of notes is reviewed with, each with its source. */
   const [intros, setIntros] = useState<(IntroItem & { source: string })[]>([]);
+  /** Whether the introductions were looked for (or could not be): until then the entries of a review of helps are not all known. */
+  const [introsRead, setIntrosRead] = useState(false);
   const pieces = usePieces((id) => `rv-${id}`);
   const firstOpened = useRef(false);
   /** The place of the piece open among the verses and rows (an article's own pieces are `pieces.active`). */
@@ -203,6 +210,21 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const [colRead, setColRead] = useState<"own" | "other">("own");
   /** Whether a piece was opened in this visit: until then a line over the passage says how. */
   const [everOpened, setEverOpened] = useState(false);
+  /** Notes and questions are read one at a time: which one (an introduction's or a row's key), and the list that leads to the others. */
+  const [entryId, setEntryId] = useState("");
+  const [listOpen, setListOpen] = useState(false);
+  /** The entries that were on the screen in this visit: with the ones marked as reviewed, what the foot counts as read. */
+  const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set());
+  /** What was marked «revisada» in this visit, by place, before (or without, in the lab) Door43 says it. */
+  const [localMarks, setLocalMarks] = useState<Readonly<Record<string, string>>>({});
+  /** The entry whose «Revisada» could not be kept: it is told there, by name, and the person is taken back to it. */
+  const [markFailed, setMarkFailed] = useState("");
+  /** The language of the source package: the one the chapter beside the notes is read in. */
+  const [sourceLang, setSourceLang] = useState("");
+  const positionRef = useRef<HTMLElement | null>(null);
+  const markWrites = useRef<Promise<unknown>>(Promise.resolve());
+  /** On a phone the review and the chapter are one at a time; the review stays mounted under the chapter. */
+  const [pane, setPane] = useState<"review" | "chapter">("review");
   // Off at the start: the first round reads the text, and marks only where the team already had words (spec 3.5).
   const [showChanges, setShowChanges] = useState(false);
   /**
@@ -302,6 +324,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       setArticleFiles([]);
       setSourcesRead(false);
       setIntros([]);
+      setIntrosRead(false);
       setSourceRows({});
       setSourceRowsRead(false);
       setHeadFiles([]);
@@ -366,6 +389,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           // Each row is read against the same row of the source package. The questions repository sits beside the
           // notes one: `en_tn` → `en_tq`.
           const pkg = resolveSourcePackage(board?.settings);
+          setSourceLang(sourcePackageLang(pkg));
           const raw = await readRaw(sess, pkg.owner, questions ? pkg.tn.replace(/_tn$/, "_tq") : pkg.tn, helpsTsvFilename(questions ? "preguntas" : "notas", ctx.book)).catch(() => null);
           const said: Record<string, { text: string; secondary?: string }> = {};
           for (const row of raw ? parseTsvTable(raw).rows : []) {
@@ -375,13 +399,17 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           setSourceTsv(raw ?? "");
           setSourceRows(said);
           setSourceRowsRead(true);
-          if (questions) return;
+          if (questions) return void setIntrosRead(true);
           // An introduction is a note of pages, and not on a verse: it is read as the long text it is, against its source.
           const inventory = await loadInventoryFromDcs(sess, ctx.pmOrg, ctx.lang, ctx.book).catch(() => null);
           const planned = new Set(selectTsvRowsForPortion(parseTsvTable(text).rows, ctx, inventory).map(tsvRowId));
           const found = introItems(text, before ?? "", range.chapter, (id) => planned.has(id));
           setIntros(found.map((row) => ({ ...row, source: said[row.key]?.text ?? "" })));
-        })().catch(() => setSourceRowsRead(true));
+          setIntrosRead(true);
+        })().catch(() => {
+          setSourceRowsRead(true);
+          setIntrosRead(true);
+        });
       }
     } catch (err) {
       setError(explainError(err));
@@ -396,7 +424,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
 
   // A note is about a phrase of the verse: it is found in the source texts through the alignment, as where it is
   // translated. Wanted wherever notes are shown: in their own review, and beside the verses of a text or a question.
-  const helpSources = useHelpSources(session, (ctx?.book || "").toUpperCase(), range?.chapter ?? 0, Boolean(ctx && ctx.resource !== "academia" && ctx.resource !== "palabras"));
+  const { sources: helpSources, done: helpSourcesDone } = useHelpSourcesRead(session, (ctx?.book || "").toUpperCase(), range?.chapter ?? 0, Boolean(ctx && ctx.resource !== "academia" && ctx.resource !== "palabras"));
   // The English text a draft of the Bible is translated from, aligned with the original: what a decision of the
   // glossary is found by, at a verse. A help says English words of its own: its decisions are found by those.
   const alignments = (helpSources.find((source) => (ctx?.resource === "tps" ? /ust|gst|tps/i : /ult|glt|tpl/i).test(source.short)) ?? helpSources[ctx?.resource === "tps" ? 1 : 0])?.alignments;
@@ -496,6 +524,9 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     setActing(true);
     setError("");
     try {
+      // A «Revisada» still on its way writes the issue's body from what it read: a decision made meanwhile would be
+      // undone by it (an approval lost, the step open again). The decisions wait for the marks.
+      await markWrites.current.catch(() => undefined);
       await run();
       return true;
     } catch (err) {
@@ -617,6 +648,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const placeInView = (): string | undefined => {
     if (openItem) return openItem;
     const active = pieces.active;
+    // Notes and questions: an introduction in hand is the place, even before one of its paragraphs is open.
+    if (!active && helpMode && currentEntry?.kind === "intro") return introPieceRef(intros.find((row) => row.key === currentEntry.id)?.chapter, 0);
     if (!active) return ctx?.focus;
     const intro = intros.find((row) => row.key === active.id);
     return intro ? introPieceRef(intro.chapter, active.index) : pieceRef(active.id, active.index);
@@ -769,14 +802,143 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   };
   const helpRowsRead = items.filter((item) => item.help && item.state !== "removed" && sourceRows[item.key]);
   const helpRowsMissing = helpRowsRead.filter(rowPending);
-  // The two notes left untranslated in a passage of thirty-five were sixteen and thirty screens down on a phone, with
-  // nothing but the count to say they were there: the count leads to the first, and each of them to the next.
-  const toMissing = (after?: string) => {
-    const next = helpRowsMissing[(after ? helpRowsMissing.findIndex((item) => item.key === after) + 1 : 0) % helpRowsMissing.length];
-    if (next) pieces.pane.current?.querySelector(`.rv-item[data-row="${CSS.escape(next.key)}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
-  };
   /** Where a comment about an item is filed: a row of a help under its own name (`helpRowRef`), the rest under their reference. */
   const placeOf = (item: ReviewItem) => (item.help ? helpRowRef(item.ref, item.key) : item.ref);
+
+  // Notes and questions are reviewed one at a time (as they are translated): the entries are the introductions and then
+  // the rows, as the draft has them. Their list, with what each one is, is a touch away (`HelpListSheet`).
+  const isNotes = ctx?.resource === "notas";
+  const helpMode = (isNotes || ctx?.resource === "preguntas") && items.some((item) => item.help);
+  const helpsReady = sourceRowsRead && introsRead;
+  const introName = (intro: IntroItem) => (intro.chapter ? t("fa.chapterIntro").replace("{n}", String(intro.chapter)) : t("fa.bookIntro"));
+  const entries = useMemo<HelpEntry[]>(() => {
+    if (!helpMode) return [];
+    const firstLine = (text: string) => text.split("\n").map((line) => line.replace(/[#*_>`[\]]/g, "").trim()).find(Boolean) ?? "";
+    return [
+      ...intros.map((intro): HelpEntry => ({ id: intro.key, kind: "intro", ref: intro.chapter ? String(intro.chapter) : "", label: firstLine(intro.now) || firstLine(intro.source) })),
+      ...items.filter((item) => item.help).map((item): HelpEntry => ({ id: item.key, kind: "help", ref: item.ref, label: firstLine(item.help!.text) || firstLine(sourceRows[item.key]?.text ?? "") })),
+    ];
+  }, [helpMode, intros, items, sourceRows]);
+  const itemOfEntry = (entry: HelpEntry) => items.find((item) => item.key === entry.id);
+  /** Where a mark of «revisada» is kept: the place of a row, the key of an introduction. */
+  const markPlace = (entry: HelpEntry) => {
+    const item = itemOfEntry(entry);
+    return item ? placeOf(item) : entry.id;
+  };
+  /** What the author's text says now, as a stamp: a mark counts only while the text is the one that was read. */
+  const markStamp = (entry: HelpEntry) => {
+    const item = itemOfEntry(entry);
+    return item?.help ? textStamp(item.help.text, item.help.secondary) : textStamp(intros.find((intro) => intro.key === entry.id)?.now ?? "");
+  };
+  const allMarks = { ...(step && me ? reviewMarksOf(progress, step.id, me) : {}), ...localMarks };
+  const reviewedIds = new Set(entries.filter((entry) => isReviewed(allMarks, markPlace(entry), markStamp(entry))).map((entry) => entry.id));
+  const pendingIds = new Set(items.filter((item) => item.help && rowPending(item)).map((item) => item.key));
+  const canMark = Boolean(step && me && !mine && !stepDone && unlocked && (seated || canApprove));
+  const currentId = entries.some((entry) => entry.id === entryId) ? entryId : "";
+  const currentEntry = entries.find((entry) => entry.id === currentId);
+  const entryName = (entry: HelpEntry) => (entry.kind === "intro" ? introName(intros.find((intro) => intro.key === entry.id)!) : entry.ref);
+  const positionOf = (entry: HelpEntry) => {
+    const { index, total } = entryPosition(entries, entry.id);
+    const where = entry.kind === "intro" ? t("he.positionIntro").replace("{name}", entryName(entry)) : t(isNotes ? "he.positionNote" : "he.positionQuestion").replace("{ref}", `${bookLabel((ctx?.book || "").toUpperCase(), language)} ${entry.ref}`.trim());
+    return where.replace("{n}", String(index)).replace("{total}", String(total));
+  };
+  /** Go to an entry: a row opens by itself, an introduction at its first paragraph; what scrolls goes back to its top. */
+  const goEntry = (id: string) => {
+    const entry = entries.find((row) => row.id === id);
+    if (!entry) return;
+    const item = itemOfEntry(entry);
+    flushSync(() => {
+      setEntryId(id);
+      pieces.setActive(null);
+      setOpenItem(item ? placeOf(item) : null);
+    });
+    if (!item && pieces.counts[id]?.count) pieces.show(id, 0);
+    else if (pieces.pane.current) pieces.pane.current.scrollTop = 0;
+  };
+  /** The entry a place (of a row, of its verse, or of a paragraph of an introduction) belongs to. */
+  const entryAt = (ref: string): HelpEntry | undefined => {
+    const item = items.find((other) => other.help && placeOf(other) === ref) ?? items.find((other) => other.help && other.ref === ref);
+    if (item) return entries.find((entry) => entry.id === item.key);
+    const intro = /^(?:(\d+):)?intro ¶\d+$/.exec(ref);
+    return intro ? entries.find((entry) => entry.kind === "intro" && (entry.ref || "") === (intro[1] ?? "")) : undefined;
+  };
+  /** «Revisada»: kept on the subtarea, one write after another so that none loses what the one before wrote. */
+  const markReviewed = (entry: HelpEntry, on?: HelpEntry) => {
+    const place = markPlace(entry);
+    const stamp = markStamp(entry);
+    if (on) goEntry(on.id);
+    setLocalMarks((now) => ({ ...now, [place]: stamp }));
+    // The lab has no subtarea: it is kept in this visit only.
+    if (!session || !ctx || !step || isLabLaunch(ctx)) return;
+    const stepOf = step.id;
+    markWrites.current = markWrites.current.then(() =>
+      saveReviewMark({ session, pmOrg: ctx.pmOrg, issueNumber: ctx.issueNumber, stepId: stepOf, place, stamp })
+        .then((saved) => {
+          setIssue(saved);
+          setMarkFailed((now) => (now === entry.id ? "" : now));
+        })
+        .catch(() => {
+          // Not kept after all: it is not said to be, and the person is taken back to where it was said.
+          setLocalMarks((now) => Object.fromEntries(Object.entries(now).filter(([key]) => key !== place)));
+          setMarkFailed(entry.id);
+          // Not while words are being written elsewhere: the line is said aloud (`role="status"`) and waits there.
+          const writing = [...document.querySelectorAll<HTMLTextAreaElement>(".rv-screen textarea")].some((box) => box.value.trim());
+          if (!writing) goEntry(entry.id);
+        }),
+    );
+  };
+  // Coming in: where it was left (the place a comment is about, else the first not yet reviewed, else the last).
+  const started = useRef(false);
+  /** Where an entry chosen from an effect still has to be brought: its paragraph, or the top (see `selectEntry`). */
+  const settle = useRef<{ id: string; index: number } | null>(null);
+  /** Choose an entry without `flushSync` (an effect may not): what needs it on screen waits for the next render. */
+  const selectEntry = (id: string, index = 0) => {
+    const item = itemOfEntry(entries.find((row) => row.id === id)!);
+    setEntryId(id);
+    pieces.setActive(null);
+    setOpenItem(item ? placeOf(item) : null);
+    settle.current = { id, index };
+  };
+  useEffect(() => {
+    const want = settle.current;
+    if (!want || want.id !== currentId) return;
+    const intro = intros.find((row) => row.key === want.id);
+    if (intro && introByPieces(intro)) {
+      // Its paragraphs are counted by the text itself once it is on the screen.
+      if (!pieces.counts[want.id]?.count) return;
+      pieces.show(want.id, Math.min(want.index, pieces.counts[want.id]!.count - 1));
+    } else if (pieces.pane.current) pieces.pane.current.scrollTop = 0;
+    settle.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentId, pieces.counts]);
+  // Another entry: the finger is where the way between them is, and the change is said.
+  const lastEntry = useRef("");
+  useEffect(() => {
+    const was = lastEntry.current;
+    lastEntry.current = currentId;
+    if (currentId && was && was !== currentId) positionRef.current?.focus({ preventScroll: true });
+  }, [currentId]);
+  useEffect(() => {
+    if (started.current || !helpMode || !helpsReady || busy || !entries.length || !commentsRead) return;
+    started.current = true;
+    const focused = ctx?.focus ? entryAt(ctx.focus) : undefined;
+    const left = entries.find((entry) => !reviewedIds.has(entry.id) && !pendingIds.has(entry.id));
+    // A paragraph of an introduction (`3:intro ¶3`) is opened at that paragraph.
+    const paragraph = focused?.kind === "intro" && ctx?.focus ? /¶(\d+)$/.exec(ctx.focus) : null;
+    selectEntry((focused ?? left ?? entries[entries.length - 1]!).id, paragraph ? Number(paragraph[1]) - 1 : 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [helpMode, helpsReady, busy, entries.length, commentsRead]);
+  useEffect(() => {
+    if (currentId) setVisited((now) => (now.has(currentId) ? now : new Set(now).add(currentId)));
+  }, [currentId]);
+  const chapterFocus = useMemo<ChapterFocus | null>(() => {
+    const item = currentEntry ? itemOfEntry(currentEntry) : undefined;
+    const help = item?.help;
+    return item && help && item.verse && item.chapter === range?.chapter ? { verse: item.verse, quote: isNotes ? (help.quote ?? "") : "", occurrence: help.occurrence ?? 1, whole: !isNotes || !help.quote, question: !isNotes } : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentId, items, isNotes, range?.chapter]);
+  // The chapter beside the review, as the editor has it: a column on a computer, the other panel on a phone.
+  const helpColumn = helpMode && Boolean(range);
   const notesOf = (verse: number) => notes.filter((note) => note.verse === verse);
   const when = (iso: string) => (iso ? new Date(iso).toLocaleDateString(language, { day: "numeric", month: "short" }) : "");
 
@@ -1139,6 +1301,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     const first = unsent[0]?.[0];
     // The box that holds the words may be the one hidden by the other of the piece: it is shown first.
     if (first && unsent[0]![2] !== undefined && first !== GENERAL_BOX) show(first, unsent[0]![2]);
+    // With notes one at a time the box may be of another: its note is brought back first.
+    if (helpMode && first?.startsWith("v:")) goEntry(first.slice(2));
+    // The box about the whole passage lives under the last one.
+    if (helpMode && first === GENERAL_BOX && entries.length) goEntry(entries[entries.length - 1]!.id);
     window.setTimeout(() => {
       const box = first ? pieces.pane.current?.querySelector<HTMLTextAreaElement>(`textarea[data-box="${CSS.escape(first)}"]`) : null;
       box?.scrollIntoView({ block: "center" });
@@ -1159,7 +1325,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   // whole passage fits, it was on the screen when it opened. A push to read, not a lock.
   const lastKey = lastPieceToSee(readingKeys, roundSha && changedRefs?.length ? readingKeys.filter((key) => changedSet.has(key)) : null);
   // Before the pieces are on the screen nothing is known to be read: the button waits outlined, and asks.
-  const readToEnd = readingKeys.length > 0 && Boolean(lastKey) && seen.has(lastKey!);
+  // Notes and questions: every entry was gone through (or marked as reviewed, which Door43 remembers between visits).
+  // A second round counts only what changed.
+  const changedEntries = roundSha && changedRefs?.length ? entries.filter((entry) => changedRefs.some((ref) => entryAt(ref)?.id === entry.id)) : [];
+  // What changed may be only rows the author removed, which have no entry: then every entry counts, as in a first round.
+  const roundEntries = changedEntries.length ? changedEntries : entries;
+  const readToEnd = helpMode ? roundEntries.length > 0 && roundEntries.every((entry) => visited.has(entry.id) || reviewedIds.has(entry.id)) : readingKeys.length > 0 && Boolean(lastKey) && seen.has(lastKey!);
   // Somebody else left something open: no button, the line says who.
   const othersOpen = open.filter((row) => row.by.toLowerCase() !== me.toLowerCase());
   const openByOthers = !mine && othersOpen.length > 0;
@@ -1191,7 +1362,11 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 ? t("rv.correctingOwn")
                 : t("rv.authorCorrecting").replace("{who}", author ? nameOf(author) : t("rv.theAuthor"))
               : t(mine ? "rv.changesForYou" : askedByMe ? "rv.youAskedChanges" : "rv.changesPending")
-            : t(mine ? "rv.finishDraftFirst" : "rv.draftNotFinished")
+            : mine
+              ? t("rv.finishDraftFirst")
+              : helpMode
+                ? t(isNotes ? "rv.notesProgress" : "rv.questionsProgress").replace("{who}", draftOwner ? nameOf(draftOwner) : t("rv.theAuthor")).replace("{done}", String(helpRowsRead.length - helpRowsMissing.length)).replace("{total}", String(helpRowsRead.length))
+                : t("rv.draftNotFinished")
         : canApprove
           ? canAsk
             ? `${t(mineOpen.length === 1 ? "rv.askForOne" : "rv.askForMany").replace("{n}", String(mineOpen.length)).replace("{who}", draftOwner ? nameOf(draftOwner) : t("rv.theAuthor"))}${othersOpen.length ? t(othersPeople > 1 ? "rv.askAlsoMany" : "rv.askAlso").replace("{who}", othersNamed) : ""}`
@@ -1428,6 +1603,25 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     );
   };
 
+  /**
+   * What leads on from an entry: «Revisada · siguiente» marks it and opens the next (the last only marks); an entry
+   * already reviewed, or not translated, or one this person does not review, just says which one comes next.
+   */
+  const markFailedEntry = entries.find((entry) => entry.id === markFailed);
+  const markFailedLine = markFailedEntry ? t("rv.markFailed").replace("{name}", positionOf(markFailedEntry)) : "";
+  const wayOn = (entry: HelpEntry) => {
+    const at = entries.indexOf(entry);
+    const after = entries[at + 1];
+    const marking = canMark && !reviewedIds.has(entry.id) && !pendingIds.has(entry.id);
+    if (!after && !marking) return null;
+    const nextWord = after ? (after.kind === "intro" ? t("rv.nextIntro") : t(isNotes ? "rv.nextNote" : "rv.nextQuestion").replace("{n}", String(at + 2))) : "";
+    return (
+      <button type="button" className="rv-next" data-mark={marking || undefined} onClick={() => (marking ? markReviewed(entry, after) : goEntry(after!.id))}>
+        {marking ? t(after ? "rv.markReviewed" : "rv.markReviewedLast") : nextWord}
+      </button>
+    );
+  };
+
   /** One piece of what is reviewed that is not an article shown by its own pieces: a verse, a row of a help, a whole file. */
   // The guide points at one verse: the first that changed, where there is one to read.
   const guideItem = (items.find((item) => item.state === "changed") ?? items[0])?.key;
@@ -1448,6 +1642,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     const help = item.help;
     const source = help ? sourceRows[item.key] : undefined;
     const pending = rowPending(item);
+    const who = draftOwner ? nameOf(draftOwner) : t("rv.theAuthor");
     const corrected = rowCorrected(item);
     const firstOfVerse = items.find((other) => other.chapter === item.chapter && other.verse === item.verse)?.key === item.key;
     // What was said about this note. A comment from before names only the verse: it goes once, with the first of them.
@@ -1486,7 +1681,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             <>
               {help.secondary !== undefined && !partsPending(item).text ? <HelpMarkdownView content={help.text} /> : null}
               <p className="rv-help__none">
-                {t(help.secondary === undefined || (partsPending(item).text && partsPending(item).secondary) ? "ab.untranslated" : partsPending(item).secondary ? "rv.answerUntranslated" : "rv.questionUntranslated")}
+                {t(help.secondary === undefined || (partsPending(item).text && partsPending(item).secondary) ? "rv.notTranslated" : partsPending(item).secondary ? "rv.answerUntranslated" : "rv.questionUntranslated").replace("{who}", who)}
               </p>
               {help.secondary && !partsPending(item).secondary ? <HelpMarkdownView content={help.secondary} /> : null}
             </>
@@ -1516,6 +1711,89 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       }
       return <p className={`rv-item__text${item.chapter ? "" : " rv-item__text--raw"}`}>{item.state === "changed" && teamMarks ? marked(item.before, item.now) : item.state === "removed" ? <del>{item.before}</del> : (item.chapter ? textAt?.(place)?.text : undefined) || item.now}</p>;
     };
+
+    const checks =
+      (own.length || decided.length) && item.state !== "removed" && item.state !== "empty" && !pending ? (
+        <div className="rv-checks">
+          <Hints
+            lead={t("sa.mind")}
+            context={{ ref: item.ref, source: itemSource, sourceName: text ? ownSource?.short : undefined, translation: help ? help.text : item.now }}
+            lines={[
+              ...decided,
+              ...own.map((check) => {
+                const said = check.texts?.[language] ?? check.text;
+                // In an article the check says in which paragraphs of the English it comes up.
+                const where = !item.chapter && itemSource ? paragraphsFor(check, itemSource) : [];
+                return { id: check.id, by: check.by, text: where.length ? `${said} · ${t(where.length === 1 ? "rv.paragraphOne" : "rv.paragraphMany").replace("{n}", where.join(", "))}` : said };
+              }),
+            ]}
+          />
+        </div>
+      ) : null;
+
+    // A note or a question is read alone, in the order its translator had it: what it is about, the English, what she
+    // wrote, and then what was said. All on white; the groups apart by space (see `.rv-one`).
+    if (help && helpMode) {
+      const entry = entries.find((row) => row.id === item.key);
+      const reviewed = reviewedIds.has(item.key);
+      return (
+        <li key={item.key} className="rv-item rv-piece rv-one" data-guide={item.key === guideItem ? "rv-item" : undefined} data-piece="" data-ref={item.ref} data-place={place} data-row={item.key} data-state={pending ? "same" : item.state} data-open="true" data-changed={round ? "true" : undefined}>
+          <div className="rv-one__group">
+            {item.chapter && item.verse ? <NoteQuote sources={helpSources} book={book} chapter={item.chapter} verse={item.verse} quote={isNotes ? (help.quote ?? "") : ""} occurrence={help.occurrence ?? 1} verseOnly={!isNotes} noVerse={helpColumn} /> : null}
+            {source ? (
+              <>
+                <div className="rv-help__part">
+                  <p className="rv-help__label">{t(isNotes ? "rv.helpEnNote" : "rv.helpEnQuestion")}</p>
+                  <div className="rv-help__en" lang="en">
+                    <HelpMarkdownView content={source.text} />
+                  </div>
+                </div>
+                {source.secondary ? (
+                  <div className="rv-help__part">
+                    <p className="rv-help__label">{t("rv.helpEnAnswer")}</p>
+                    <div className="rv-help__en" lang="en">
+                      <HelpMarkdownView content={source.secondary} />
+                    </div>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+          <div className="rv-one__group">
+            <div className="rv-help__part">
+              <p className="rv-help__label">{t("rv.helpOf").replace("{who}", who)}</p>
+              <div className="rv-help__es" lang={ctx?.lang || undefined}>
+                {readText()}
+              </div>
+            </div>
+            {/* Said by a touch: there is nothing else to say about a note nobody translated. */}
+            {pending && !mine && !saidByMe ? (
+              <button type="button" className="rv-help__say" disabled={acting} onClick={() => comment(place, t("rv.missingSaid"))}>
+                {t("rv.sayMissing")}
+              </button>
+            ) : null}
+            {reviewed ? (
+              <p className="rv-help__done">
+                <Check size={14} aria-hidden /> {t("rv.reviewedDone")}
+              </p>
+            ) : null}
+            {checks}
+          </div>
+          {commentList(about, `v:${item.key}`, (row) => commentRow(row, itemSource, { chapter: item.chapter, verse: item.verse, text }))}
+          <div className="rv-say" data-slot="not-quite">
+            {sayUnder({
+              key: `v:${item.key}`,
+              ref: place,
+              initial: item.state === "removed" || item.state === "empty" || pending ? undefined : textAt?.(place),
+              placeholder: t("rv.commentOn").replace("{ref}", item.ref),
+              guide: item.key === guideItem,
+              next: entry ? wayOn(entry) : null,
+            })}
+          </div>
+          {markFailed === item.key ? <p className="rv-help__error">{markFailedLine}</p> : null}
+        </li>
+      );
+    }
 
     return (
       <li key={item.key} className="rv-item rv-piece" data-guide={item.key === guideItem ? "rv-item" : undefined} data-piece="" data-ref={item.ref} data-place={place} data-row={help ? item.key : undefined} data-state={pending ? "same" : item.state} data-open={isOpen ? "true" : undefined} data-changed={round ? "true" : undefined}>
@@ -1564,37 +1842,11 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           <div className="rv-piece__more">
             {/* What the piece is read against, and what helps to read it: one band, the only box of the piece. */}
             <div className="rv-band">
-            {help?.quote !== undefined ? (
-              <NoteQuote sources={helpSources} book={(ctx?.book || "").toUpperCase()} chapter={item.chapter} verse={item.verse} quote={help.quote} occurrence={help.occurrence ?? 1} />
-            ) : help ? (
-              // Several questions may be of one verse: it is read once, with the first of them.
-              firstOfVerse ? versesOf(item.verse) : null
-            ) : text && item.chapter ? (
+            {text && item.chapter ? (
               sourceBand(item, place, item.key === guideItem)
             ) : (
               versesOf(item.verse)
             )}
-            {source ? (
-              <div className="rv-help__source">
-                <HelpMarkdownView content={source.text} />
-                {source.secondary ? <HelpMarkdownView content={source.secondary} /> : null}
-              </div>
-            ) : null}
-            {help && pending ? (
-              <>
-                {/* Said by a touch: there is nothing else to say about a note nobody translated. */}
-                {!mine && !saidByMe ? (
-                  <button type="button" className="rv-help__say" disabled={acting} onClick={() => comment(place, t("rv.missingSaid"))}>
-                    <MessageSquare size={16} aria-hidden /> {t("rv.sayMissing")}
-                  </button>
-                ) : null}
-                {helpRowsMissing.length > 1 ? (
-                  <button type="button" className="rv-item__add" onClick={() => toMissing(item.key)}>
-                    {t("rv.nextMissing")}
-                  </button>
-                ) : null}
-              </>
-            ) : null}
             {/* Under a note the notes of its verse would be itself and its neighbours again; a verse reads its own one at a time, in the band. */}
             {verseNotes.length && help?.quote === undefined && !(text && item.chapter && !help) ? (
               <details className="rv-notes">
@@ -1613,23 +1865,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 </ul>
               </details>
             ) : null}
-            {(own.length || decided.length) && item.state !== "removed" && item.state !== "empty" && !pending ? (
-              <div className="rv-checks">
-                <Hints
-                  lead={t("sa.mind")}
-                  context={{ ref: item.ref, source: itemSource, sourceName: text ? ownSource?.short : undefined, translation: help ? help.text : item.now }}
-                  lines={[
-                    ...decided,
-                    ...own.map((check) => {
-                      const said = check.texts?.[language] ?? check.text;
-                      // In an article the check says in which paragraphs of the English it comes up.
-                      const where = !item.chapter && itemSource ? paragraphsFor(check, itemSource) : [];
-                      return { id: check.id, by: check.by, text: where.length ? `${said} · ${t(where.length === 1 ? "rv.paragraphOne" : "rv.paragraphMany").replace("{n}", where.join(", "))}` : said };
-                    }),
-                  ]}
-                />
-              </div>
-            ) : null}
+            {checks}
             </div>
             {commentList(about, `v:${item.key}`, (row) => commentRow(row, itemSource, { chapter: item.chapter, verse: item.verse, text }))}
             {/* «Comentar»: other words for this piece, or a comment. */}
@@ -1672,7 +1908,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
 
   // Whoever comes to review finds the first piece open: where to start, and how the rest is opened.
   useEffect(() => {
-    if (firstOpened.current || !longIds.length || longIds.some((id) => !pieces.counts[id])) return;
+    if (helpMode || firstOpened.current || !longIds.length || longIds.some((id) => !pieces.counts[id])) return;
     firstOpened.current = true;
     // Opened from a comment about a paragraph (the conversation): that paragraph is the one found open.
     const named = (id: string, refOf: (index: number) => string) => {
@@ -1692,8 +1928,21 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   // somewhere in between: the foot leads to each in turn. One about a note or a verse is brought to the top; one about
   // a paragraph of an article or of an introduction opens that paragraph; one about the whole draft is at the end.
   const openAt = useRef(-1);
+  /** A paragraph of an introduction: with notes and questions its entry is the one shown first. */
+  const showIntro = (key: string, index: number) => {
+    if (helpMode) {
+      setEntryId(key);
+      setOpenItem(null);
+    }
+    pieces.show(key, index);
+  };
   /** Open the verse or row that holds what is said at `ref` (its comments are drawn only inside the open piece). */
   const openItemAt = (ref: string) => {
+    if (helpMode) {
+      const entry = entryAt(ref);
+      if (entry) goEntry(entry.id);
+      return;
+    }
     const item = items.find((other) => placeOf(other) === ref) ?? items.find((other) => other.ref === ref);
     if (!item) return;
     flushSync(() => {
@@ -1711,12 +1960,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     const shown = pane?.querySelector(`.rv-comment[data-comment="${row.id}"]`);
     if (shown) return scrollClearOfFoot(shown);
     // A comment is kept under a piece's place, or under the verse of a help row (drawn under that row).
-    if (row.ref && pane?.querySelector(`.rv-item[data-place="${CSS.escape(row.ref)}"], .rv-item[data-ref="${CSS.escape(row.ref)}"]`)) {
+    if (row.ref && (helpMode ? entryAt(row.ref)?.kind === "help" : pane?.querySelector(`.rv-item[data-place="${CSS.escape(row.ref)}"], .rv-item[data-ref="${CSS.escape(row.ref)}"]`))) {
       // A closed verse or row: open it, and reach the comment once it is drawn.
       openItemAt(row.ref);
       const reach = (tries: number) =>
         requestAnimationFrame(() => {
-          const drawn = pane.querySelector(`.rv-comment[data-comment="${row.id}"]`);
+          const drawn = pane?.querySelector(`.rv-comment[data-comment="${row.id}"]`);
           if (drawn) scrollClearOfFoot(drawn);
           else if (tries > 0) reach(tries - 1);
         });
@@ -1729,7 +1978,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     }
     for (const intro of intros.filter(introByPieces)) {
       const index = at(intro.key, (i) => introPieceRef(intro.chapter, i));
-      if (index >= 0) return pieces.show(intro.key, index);
+      if (index >= 0) return showIntro(intro.key, index);
+    }
+    if (helpMode) {
+      const last = entries[entries.length - 1];
+      if (last) goEntry(last.id);
+      return void requestAnimationFrame(() => pane?.querySelector(".rv-general")?.scrollIntoView({ block: "start", behavior: "smooth" }));
     }
     pane?.querySelector(".rv-general")?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
@@ -1737,6 +1991,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   /** Bring a piece to the screen by its place: a verse or a row is scrolled to, a paragraph is opened. */
   const goToPiece = (ref: string) => {
     const pane = pieces.pane.current;
+    const entry = helpMode ? entryAt(ref) : undefined;
+    if (entry?.kind === "help") return goEntry(entry.id);
     const row = pane?.querySelector(`.rv-item[data-place="${CSS.escape(ref)}"]`);
     if (row) return row.scrollIntoView({ block: "start", behavior: "smooth" });
     const at = (id: string, refOf: (index: number) => string) => Array.from({ length: pieces.counts[id]?.count ?? 0 }, (_, index) => refOf(index)).indexOf(ref);
@@ -1746,7 +2002,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     }
     for (const intro of intros.filter(introByPieces)) {
       const index = at(intro.key, (i) => introPieceRef(intro.chapter, i));
-      if (index >= 0) return pieces.show(intro.key, index);
+      if (index >= 0) return showIntro(intro.key, index);
     }
   };
 
@@ -1776,14 +2032,14 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     if (!openItem) return;
     setEverOpened(true);
     const verse = items.find((item) => placeOf(item) === openItem)?.verse;
-    if (verse) document.querySelector(`.rv-col [data-v="${verse}"]`)?.scrollIntoView({ block: "nearest" });
+    if (verse && !helpMode) document.querySelector(`.rv-col [data-v="${verse}"]`)?.scrollIntoView({ block: "nearest" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openItem]);
 
   // Opened from a comment about a verse: its row is brought to the top.
   const rowFocused = useRef(false);
   useEffect(() => {
-    if (rowFocused.current || busy || !ctx?.focus || !items.length || !commentsRead) return;
+    if (helpMode || rowFocused.current || busy || !ctx?.focus || !items.length || !commentsRead) return;
     const find = () => pieces.pane.current?.querySelector(`.rv-item[data-place="${CSS.escape(ctx.focus!)}"]`) ?? pieces.pane.current?.querySelector(`.rv-item[data-ref="${CSS.escape(ctx.focus!)}"]`);
     if (!find()) return;
     rowFocused.current = true;
@@ -1886,7 +2142,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const endGroup = Boolean(marker && !hasFoot);
 
   return (
-    <div className="scripture-editor fam rv-screen">
+    <div className="scripture-editor fam rv-screen" data-pane={helpColumn ? pane : undefined}>
       <ToolHeader
         title={passageName}
         onBack={() => whenSent(onClose, true)}
@@ -1912,10 +2168,19 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       {busy ? (
         <LoadingState shape="tool" label={t("pr.loading")} />
       ) : issue && range ? (
-        <div className="fam__split rv-split" data-col={withColumn && marker ? "true" : undefined}>
-        {marker ? sourceColumn() : null}
+        <div className="fam__split rv-split" data-col={(withColumn || helpColumn) && marker ? "true" : undefined}>
+        {marker ? (
+          helpColumn ? (
+            // The chapter of the notes and the questions, as «Traducir notas» has it: it follows the one in hand.
+            <aside className="rv-col" id="rv-chapter" aria-label={t("hs.tabChapter").replace("{n}", String(range.chapter))}>
+              <ChapterColumn sources={helpSources} book={book} chapter={range.chapter} from={range.from} to={range.to} focus={chapterFocus} intro={currentEntry?.kind === "intro"} view={pane} done={helpSourcesDone} lang={sourceLang || "en"} />
+            </aside>
+          ) : (
+            sourceColumn()
+          )
+        ) : null}
         <div className="rv-main">
-        <div className="fam__body" ref={pieces.pane} data-seen={seen.size} data-open-piece={openPiece ?? undefined}>
+        <div className="fam__body" id="rv-work" ref={pieces.pane} data-seen={seen.size} data-open-piece={openPiece ?? undefined}>
           {!marker ? (
             <div className="rv-empty">
               <p>{t(article ? "rv.noDraftYetArticle" : "rv.noDraftYet")}</p>
@@ -1931,7 +2196,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 </p>
               ) : null}
               {roundLine}
-              {!everOpened && items.length > 0 && !articleFiles.length ? <p className="rv-tap">{t("rv.tapToSee").replace("{piece}", t(pieceWord))}</p> : null}
+              {!everOpened && items.length > 0 && !articleFiles.length && !helpMode ? <p className="rv-tap">{t("rv.tapToSee").replace("{piece}", t(pieceWord))}</p> : null}
               {articleFiles.length ? (
                 // An article is read as an article: each piece opens against its source, with what is said about it.
                 !sourcesRead ? (
@@ -1976,23 +2241,42 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 )
               ) : (
               <>
-              {helpRowsMissing.length || showChangesToggle ? (
+              {showChangesToggle ? (
                 <div className="rv-bar">
-                  {helpRowsMissing.length ? (
-                    <button type="button" className="rv-bar__missing" onClick={() => toMissing()}>
-                      {t(helpRowsMissing.length === 1 ? "rv.seeMissingOne" : "rv.seeMissingMany").replace("{n}", String(helpRowsMissing.length))}
-                    </button>
-                  ) : null}
-                  {showChangesToggle ? (
-                    <label className="rv-toggle">
-                      <input type="checkbox" checked={showChanges} onChange={(e) => setShowChanges(e.target.checked)} /> {t("rv.showChanges")}
-                    </label>
-                  ) : null}
+                  <label className="rv-toggle">
+                    <input type="checkbox" checked={showChanges} onChange={(e) => setShowChanges(e.target.checked)} /> {t("rv.showChanges")}
+                  </label>
                 </div>
+              ) : null}
+              {helpMode ? (
+                !helpsReady ? (
+                  <p className="pe-hint" aria-busy="true">{t("hs.loading")}</p>
+                ) : (
+                  <>
+                    {/* Said when it changes, and when something could not be kept: the region is there before its words. */}
+                    <p className="sr-only" role="status" aria-live="polite">
+                      {markFailedLine || (currentEntry ? positionOf(currentEntry) : "")}
+                    </p>
+                    {/* A mark that could not be kept while the person was writing elsewhere: said here, where they are. */}
+                    {markFailed && markFailed !== currentEntry?.id ? <p className="rv-help__error">{markFailedLine}</p> : null}
+                    {currentEntry && entries.length > 1 ? (
+                      // Where it is among them all, and the list of them a touch away.
+                      <button type="button" className="he-position" ref={(node) => void (positionRef.current = node)} aria-haspopup="dialog" onClick={() => setListOpen(true)}>
+                        {positionOf(currentEntry)}
+                        <ChevronDown size={18} aria-hidden />
+                      </button>
+                    ) : currentEntry ? (
+                      // One only: no list to open, but it says which it is.
+                      <p className="he-position he-position--line" tabIndex={-1} ref={(node) => void (positionRef.current = node)}>
+                        {entryName(currentEntry) ? (currentEntry.kind === "intro" ? entryName(currentEntry) : `${bookLabel((ctx?.book || "").toUpperCase(), language)} ${entryName(currentEntry)}`.trim()) : ""}
+                      </p>
+                    ) : null}
+                  </>
+                )
               ) : null}
 
               {intros.map((intro) => (
-                <section key={intro.key} className="he-intro">
+                <section key={intro.key} className="he-intro" hidden={helpMode && intro.key !== currentId}>
                   <h2 className="he-intro__name">{intro.chapter ? t("fa.chapterIntro").replace("{n}", String(intro.chapter)) : t("fa.bookIntro")}</h2>
                   {introByPieces(intro) ? (
                     <>
@@ -2009,8 +2293,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                           pieces.open(intro.key, index, element);
                         }}
                         onProgress={(done, total, firstPending, count) => pieces.report(intro.key, done, total, firstPending, count)}
-                        hasNext={pieces.active?.id === intro.key ? Boolean(pieces.after(longIds, intro.key, pieces.active.index)) : false}
-                        onNext={(index) => pieces.next(longIds, intro.key, index)}
+                        hasNext={pieces.active?.id === intro.key ? Boolean(pieces.after(helpMode ? [intro.key] : longIds, intro.key, pieces.active.index)) : false}
+                        onNext={(index) => pieces.next(helpMode ? [intro.key] : longIds, intro.key, index)}
                         placeOf={(index) => introPieceRef(intro.chapter, index)}
                         dotsOf={(index) => dotsAt(introPieceRef(intro.chapter, index))}
                         markedOf={(index) => markedAt(introPieceRef(intro.chapter, index))}
@@ -2021,18 +2305,23 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                     // Without its source, or in a shape that cannot be read by pieces: as it is, whole.
                     <HelpMarkdownView className="rv-item__text rv-item__text--article" content={intro.now} />
                   )}
+                  {markFailed === intro.key ? <p className="rv-help__error">{markFailedLine}</p> : null}
+                  {helpMode && entries.find((entry) => entry.id === intro.key) ? (
+                    <div className="rv-say rv-say--intro">{wayOn(entries.find((entry) => entry.id === intro.key)!)}</div>
+                  ) : null}
                 </section>
               ))}
 
               {!items.length && !intros.length ? <p className="pe-hint">{t("rv.noText")}</p> : null}
 
               <ol className="rv-list">
-                {items.map(itemRow)}
+                {(helpMode ? items.filter((item) => item.help && item.key === currentId) : items).map(itemRow)}
               </ol>
               </>
               )}
 
-              <section className="rv-general">
+              {/* With one note at a time, what is about the whole passage waits under the last. */}
+              <section className="rv-general" hidden={helpMode && currentId !== entries[entries.length - 1]?.id}>
                 {/* What was said about the whole passage, under its own title, before the way to add to it. */}
                 {general.length ? <h3 className="rv-general__title">{t(article ? "rv.generalTitleArticle" : "rv.generalTitle")}</h3> : null}
                 {commentList(general, "g:", (row) => commentRow(row, undefined, undefined, row.ref || undefined))}
@@ -2070,6 +2359,17 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           )}
 
         </div>
+          {helpColumn ? (
+            // On a phone the review and the chapter are one at a time; the way between them sits under the thumb.
+            <div className="he-panels" role="group" aria-label={t("he.panelsAria")}>
+              <button type="button" className="he-panels__btn" aria-pressed={pane === "review"} aria-controls="rv-work" onClick={() => setPane("review")}>
+                {t("rv.tabReview")}
+              </button>
+              <button type="button" className="he-panels__btn" aria-pressed={pane === "chapter"} aria-controls="rv-chapter" onClick={() => setPane("chapter")}>
+                {t("hs.tabChapter").replace("{n}", String(range.chapter))}
+              </button>
+            </div>
+          ) : null}
           {hasFoot ? (
             <div className="tool-foot rv-foot">
               <p className="rv-foot__line">
@@ -2089,6 +2389,22 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           ) : null}
         </div>
         </div>
+      ) : null}
+      {helpMode ? (
+        <HelpListSheet
+          open={listOpen}
+          entries={entries}
+          current={currentId}
+          pending={pendingIds}
+          reviewed={reviewedIds}
+          nameOf={entryName}
+          onPick={(id) => {
+            setListOpen(false);
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+            goEntry(id);
+          }}
+          onClose={() => setListOpen(false)}
+        />
       ) : null}
       <ConfirmDialog
         open={agreeAsk}
