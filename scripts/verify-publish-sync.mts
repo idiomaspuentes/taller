@@ -107,6 +107,11 @@ function installFakeDcs(seed: FakeIssue[]) {
     const labelsMatch = path.match(new RegExp(`^${base}/issues/(\\d+)/labels$`));
     if (labelsMatch && method === "POST") return json([]);
     const issueMatch = path.match(new RegExp(`^${base}/issues/(\\d+)$`));
+    // A subtarea whose text the plan changes is read again before it is written (#162).
+    if (issueMatch && method === "GET") {
+      const issue = issues.get(Number(issueMatch[1]));
+      return issue ? json(toApi(issue)) : json({ message: "not found" }, 404);
+    }
     if (issueMatch && method === "PATCH") {
       const issue = issues.get(Number(issueMatch[1]));
       if (!issue) return json({ message: "not found" }, 404);

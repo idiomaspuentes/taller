@@ -799,13 +799,18 @@ export async function publishWorkOrders(params: {
         // A closed subtarea means the work finished; the plan carries no "reopen" signal,
         // so publishing again only refreshes its text and never touches its state. Nor what its text keeps of the
         // work in hand: its steps and its review.
-        const edited = await editIssue(config, org, PM_REPO_NAME, found.number, {
-          token: session.token,
+        const fields = {
           title,
-          body: refreshedIssueBody(order, found.body),
           milestone: milestoneId,
           ...(params.keepAssignees && !order.assignee ? {} : { assignees: order.assignee ? [order.assignee.personId] : [] }),
-        });
+        };
+        // The listing above may be minutes old by the last of hundreds: a text the plan changes is written on the
+        // subtarea read again, in its queue, so a mark or a count saved meanwhile is kept (#162). A text it does not
+        // change is not sent, and needs no reading.
+        const edited =
+          refreshedIssueBody(order, found.body) === (found.body ?? "")
+            ? await editIssue(config, org, PM_REPO_NAME, found.number, { token: session.token, ...fields })
+            : await updateIssueBody({ session, pmOrg: org, issueNumber: found.number, change: (latest) => refreshedIssueBody(order, latest.body), also: fields });
         if (labelIds.length) {
           try {
             await addIssueLabels(config, org, PM_REPO_NAME, found.number, labelIds, session.token);
