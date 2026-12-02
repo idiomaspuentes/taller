@@ -37,6 +37,11 @@ export type StepRuntime = {
    * while its text is still the one that was read, so a second round re-opens by itself what the author changed.
    */
   reviewed?: Record<string, Record<string, string>>;
+  /**
+   * Who opened the review of a draft handed in again, and when (Abel, 1 December 2026): until a reviewer has, the
+   * author may still take back what she sent and change it. Forgotten when the draft goes back to its author.
+   */
+  opened?: StepDone;
 };
 
 export type StepReturned = { sha: string; seated: string[] };
@@ -86,13 +91,13 @@ function normalizeStepRuntimes(raw: unknown): Record<string, StepRuntime> | unde
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     const id = String(key).trim();
     if (!id || !value || typeof value !== "object") continue;
-    const row = value as { assignees?: unknown; approvals?: unknown; returnedBy?: unknown; done?: unknown; sources?: unknown; work?: unknown; returned?: unknown; reviewed?: unknown };
+    const row = value as { assignees?: unknown; approvals?: unknown; returnedBy?: unknown; done?: unknown; sources?: unknown; work?: unknown; returned?: unknown; reviewed?: unknown; opened?: unknown };
     const returnedBy = typeof row.returnedBy === "string" ? row.returnedBy.trim() : "";
     out[id] = {
       assignees: normalizeLoginList(row.assignees),
       approvals: normalizeLoginList(row.approvals),
       ...(returnedBy ? { returnedBy } : {}),
-      ...kept({ done: row.done, sources: row.sources, work: row.work, returned: row.returned, reviewed: row.reviewed }),
+      ...kept({ done: row.done, sources: row.sources, work: row.work, returned: row.returned, reviewed: row.reviewed, opened: row.opened }),
     };
   }
   return Object.keys(out).length ? out : undefined;
@@ -147,13 +152,14 @@ function normalizeReviewed(raw: unknown): StepRuntime["reviewed"] {
   return Object.keys(out).length ? out : undefined;
 }
 
-function kept(row: { done?: unknown; sources?: unknown; work?: unknown; returned?: unknown; reviewed?: unknown }): Pick<StepRuntime, "done" | "sources" | "work" | "returned" | "reviewed"> {
+function kept(row: { done?: unknown; sources?: unknown; work?: unknown; returned?: unknown; reviewed?: unknown; opened?: unknown }): Pick<StepRuntime, "done" | "sources" | "work" | "returned" | "reviewed" | "opened"> {
   const done = normalizeDone(row.done);
   const sources = normalizeSources(row.sources);
   const work = normalizeWork(row.work);
   const returned = normalizeReturned(row.returned);
   const reviewed = normalizeReviewed(row.reviewed);
-  return { ...(done ? { done } : {}), ...(sources ? { sources } : {}), ...(work ? { work } : {}), ...(returned ? { returned } : {}), ...(reviewed ? { reviewed } : {}) };
+  const opened = normalizeDone(row.opened);
+  return { ...(done ? { done } : {}), ...(sources ? { sources } : {}), ...(work ? { work } : {}), ...(returned ? { returned } : {}), ...(reviewed ? { reviewed } : {}), ...(opened ? { opened } : {}) };
 }
 
 export function emptyTaskProgress(): TaskProgressMarker {
@@ -240,7 +246,7 @@ export function withStepRuntime(
         ...(runtime.returnedBy?.trim() ? { returnedBy: runtime.returnedBy.trim() } : {}),
         // Who sits on a step changes without touching when it was closed, against what, or how far it is: those
         // are carried over.
-        ...kept({ done: runtime.done ?? marker.steps?.[stepId]?.done, sources: runtime.sources ?? marker.steps?.[stepId]?.sources, work: runtime.work ?? marker.steps?.[stepId]?.work, returned: runtime.returned ?? marker.steps?.[stepId]?.returned, reviewed: runtime.reviewed ?? marker.steps?.[stepId]?.reviewed }),
+        ...kept({ done: runtime.done ?? marker.steps?.[stepId]?.done, sources: runtime.sources ?? marker.steps?.[stepId]?.sources, work: runtime.work ?? marker.steps?.[stepId]?.work, returned: runtime.returned ?? marker.steps?.[stepId]?.returned, reviewed: runtime.reviewed ?? marker.steps?.[stepId]?.reviewed, opened: runtime.opened ?? marker.steps?.[stepId]?.opened }),
       },
     },
   };

@@ -20,6 +20,7 @@
     "verify:seqmatch": "tsx scripts/verify-seqmatch.mts",
     "verify:status": "tsx scripts/verify-status.mts",
     "verify:step-claim": "tsx scripts/verify-step-claim.mts",
+    "verify:retake-unopened": "tsx scripts/verify-retake-unopened.mts",
     "verify:review-marks": "tsx scripts/verify-review-marks.mts",
     "verify:portion-pr": "tsx scripts/verify-portion-pr.mts",
     "verify:book-bootstrap": "tsx scripts/verify-book-bootstrap.mts",

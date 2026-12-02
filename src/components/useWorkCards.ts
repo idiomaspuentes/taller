@@ -12,6 +12,9 @@ import { useUiLanguage } from "../i18n/language";
 import { useT } from "../i18n/messages";
 import { useDoor43Names } from "../useDoor43Names";
 import { cardWords } from "./cardWords";
+import { canRetakeUnopened, handedInAgain } from "../domain/stepClaim";
+import { getStepRuntime, parseTaskProgressMarker } from "../domain/taskProgress";
+import type { TaskStep } from "../domain/types";
 
 /** What «Mi trabajo» says of a task still open, as its card in «Mis tareas» says it. */
 export type WorkCard = {
@@ -21,7 +24,21 @@ export type WorkCard = {
   button?: string;
   /** The card's own line: where the task stands for the person («Esperan su revisión», …). */
   line: string;
+  /**
+   * What the person handed in and nobody has opened yet, which she may take back to change (Abel, 1 December 2026):
+   * the review step it goes back from, and what the card says instead of its own line.
+   */
+  retake?: { step: TaskStep; line: string };
 };
+
+/** The review of the person's own draft she may take back from her card, while nobody has opened what she handed in. */
+function retakeStep(card: BoardCard, login: string): TaskStep | undefined {
+  if (card.group === "done") return undefined;
+  const steps = card.task?.steps ?? [];
+  const progress = parseTaskProgressMarker(card.issue.body ?? undefined);
+  const author = card.issue.assignee?.login || card.issue.assignees?.[0]?.login || undefined;
+  return steps.find((step) => canRetakeUnopened(login, steps, progress, step, author));
+}
 
 type Where = { session: GtSession; pmOrg: string; lang: string; contentOrg: string; cursor: ReadCursorDoc };
 
@@ -74,7 +91,8 @@ export function useWorkCards({ session, pmOrg, lang, contentOrg, cursor }: Where
     for (const group of GROUP_ORDER) if (group !== "done") for (const card of read.board[group]) if (!out.has(card.issue.number)) out.set(card.issue.number, card);
     return [...out.values()];
   }, [read]);
-  const nameOf = useDoor43Names(cards.flatMap((card) => card.situation.who ?? []));
+  // The reviewers who have not opened a draft handed in again are named on its card too.
+  const nameOf = useDoor43Names(cards.flatMap((card) => [...(card.situation.who ?? []), ...(card.task?.steps ?? []).flatMap((step) => getStepRuntime(parseTaskProgressMarker(card.issue.body ?? undefined), step.id).assignees)]));
 
   return useMemo(() => {
     if (read === undefined || read === null) return read;
@@ -82,8 +100,18 @@ export function useWorkCards({ session, pmOrg, lang, contentOrg, cursor }: Where
     const out = new Map<number, WorkCard>();
     for (const card of cards) {
       const words = cardWords(card, { t, language, externalTool: cardOpensOutside(card, read.catalog), now, nameOf });
-      out.set(card.issue.number, { card, line: words.line, ...(words.button && opensTheTask(card.action) ? { button: words.button } : {}) });
+      const back = retakeStep(card, session.username);
+      let retake: WorkCard["retake"];
+      if (back) {
+        const progress = parseTaskProgressMarker(card.issue.body ?? undefined);
+        const reviewers = getStepRuntime(progress, back.id).assignees;
+        // Handed in again: whoever reviews has not opened the new version. The first time nobody took the review,
+        // which the card's own line already says («Su borrador espera a quien lo revise»).
+        const line = handedInAgain(card.task?.steps ?? [], progress, back) && reviewers.length ? t("mw.notOpenedYet").replace("{who}", reviewers.map(nameOf).join(", ")) : words.line;
+        retake = { step: back, line };
+      }
+      out.set(card.issue.number, { card, line: words.line, ...(retake ? { retake } : {}), ...(words.button && opensTheTask(card.action) ? { button: words.button } : {}) });
     }
     return out;
-  }, [read, cards, t, language, nameOf]);
+  }, [read, cards, t, language, nameOf, session.username]);
 }

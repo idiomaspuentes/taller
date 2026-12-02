@@ -8,6 +8,9 @@ import { subtaskName } from "../domain/noticeText";
 import type { ReadCursorDoc } from "../domain/readCursor";
 import { useWorkCards } from "./useWorkCards";
 import { markThen, rememberReturnTo } from "../domain/returnTo";
+import { retakeUnopened } from "../dcs/retakeDraft";
+import { explainError } from "../dcs/userError";
+import type { WorkCard } from "./useWorkCards";
 import { useUiLanguage } from "../i18n/language";
 import { useT, type MessageKey } from "../i18n/messages";
 import { useColumns } from "./MyTasksBoard";
@@ -151,6 +154,14 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
 
   // Each task still open as its card in «Mis tareas» says it: the same reading and rules (`useWorkCards`).
   const workCards = useWorkCards({ session, pmOrg, lang: spaceLang, contentOrg, cursor });
+  /** The card whose draft is being taken back, and what was said on a card when it could not be. */
+  const [retaking, setRetaking] = useState<number | null>(null);
+  const [said, setSaid] = useState<{ issue: number; text: string } | null>(null);
+  /**
+   * Drafts found opened by a reviewer when they were to be taken back: not offered again in this visit. Read again,
+   * the list could still say otherwise for a while (each book is kept a moment in memory).
+   */
+  const [opened, setOpened] = useState<ReadonlySet<number>>(() => new Set());
   /** The words of the way in, the arrow kept with the last word when they wrap. */
   const split = (text: string) => {
     const cut = text.lastIndexOf(" ") + 1;
@@ -165,19 +176,43 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
     onOpenMyTasks();
   };
 
+  // What she handed in and nobody opened yet, taken back to change it (Abel, 1 December 2026): written first, then
+  // into the draft through its card in «Mis tareas», whose button now goes on with the draft. Read again before
+  // writing: when a reviewer opened it a moment ago it is not taken, and the card says so.
+  const retake = async (entry: WorkEntry, card: WorkCard) => {
+    if (!card.retake || retaking) return;
+    setRetaking(entry.number);
+    setSaid(null);
+    try {
+      const done = await retakeUnopened({ session, pmOrg, issueNumber: entry.number, steps: card.card.task?.steps ?? [], step: card.retake.step });
+      if (done.taken) return goOn(entry);
+      setSaid({ issue: entry.number, text: t("mw.openedMeanwhile") });
+      setOpened((now) => new Set(now).add(entry.number));
+    } catch (err) {
+      setSaid({ issue: entry.number, text: explainError(err) });
+    } finally {
+      setRetaking(null);
+    }
+  };
+
   const renderCard = (entry: WorkEntry) => {
     const line = lineOf(entry);
     // Still open: its card in «Mis tareas» says how it stands for the person, and its button, when it opens the task,
     // is the way in from here with the same words. Nothing while the cards are read: a button that changes words a
     // moment later is worse than one that comes.
     const card = entry.closed ? undefined : workCards?.get(entry.number);
-    const go = card?.button ? split(card.button) : undefined;
+    const back = opened.has(entry.number) ? undefined : card?.retake;
+    const go = back ? split(t("rv.correct")) : card?.button ? split(card.button) : undefined;
     // Nothing of the person's to open now (Abel, 1 December): what its card says of it, or that nothing is theirs for
     // now when «Mis tareas» has no card of it, and its conversation, where what happens with it is said.
     const waits = !entry.closed && workCards !== undefined && !go;
     // Its card's line, or that nothing is the person's now; nothing said when the cards could not be read, where the
     // conversation is still offered.
-    const where = waits && workCards ? (card?.line || t("mw.nothingNow")) : "";
+    // A draft under review says who is reviewing it, or that nobody has opened it yet when it can be taken back.
+    const reviewed = card?.card.situation.state === "beingReviewed";
+    const note = said?.issue === entry.number ? said.text : "";
+    // What was said on the card just now replaces its line, which may be a moment old.
+    const where = note ? "" : back ? back.line : (waits || reviewed) && workCards ? (card?.line || t("mw.nothingNow")) : "";
     const talk = split(t("mw.openThread"));
     return (
       <article key={entry.number} className="task-card my-work__card" data-done={entry.closed || undefined}>
@@ -188,6 +223,11 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
         </p>
         {line ? <p className="task-card__meta">{line}</p> : null}
         {where ? <p className="task-card__meta my-work__where">{where}</p> : null}
+        {note ? (
+          <p className="task-card__meta my-work__where" role="status">
+            {note}
+          </p>
+        ) : null}
         {waits ? (
           <button type="button" className="task-card__go my-work__go" onClick={() => onOpenThread(entry.number)}>
             {talk.head}
@@ -198,7 +238,7 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
           </button>
         ) : null}
         {go ? (
-          <button type="button" className="task-card__go my-work__go" onClick={() => goOn(entry)}>
+          <button type="button" className="task-card__go my-work__go" disabled={retaking === entry.number} onClick={() => (back && card ? void retake(entry, card) : goOn(entry))}>
             {go.head}
             <span className="my-work__go-end">
               {go.last}
