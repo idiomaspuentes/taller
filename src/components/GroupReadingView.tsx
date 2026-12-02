@@ -16,6 +16,8 @@ import { loadSession, type GtSession } from "../dcs/auth";
 import { door43Person, type Door43Person } from "../dcs/door43People";
 import { loadGroupReading, type GroupReadingData, type GroupReadingText } from "../dcs/groupReading";
 import { commentOnIssue } from "../dcs/issues";
+import { deliverSharedSubtask } from "../dcs/deliverShared";
+import { noLaterBookOpen } from "../dcs/handIn";
 import { completeStepFromTool, stepIsDone } from "../dcs/roundClose";
 import { useOpenWindow, useSayUntil } from "../useOpenWindow";
 import { useStepWork } from "../dcs/stepWork";
@@ -100,6 +102,10 @@ export function GroupReadingView({ ctxEncoded, onClose, announce }: Props) {
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [stepDone, setStepDone] = useState(false);
+  /** «Cerrar la lectura grupal» asks first: closing it delivers the task too. */
+  const [closeAsk, setCloseAsk] = useState(false);
+  /** Closed here, and the task delivered with it. */
+  const [delivered, setDelivered] = useState(false);
   const [error, setError] = useState("");
   const pane = useRef<HTMLDivElement | null>(null);
 
@@ -339,7 +345,15 @@ export function GroupReadingView({ ctxEncoded, onClose, announce }: Props) {
     try {
       await completeStepFromTool({ session, pmOrg: ctx.pmOrg, issueNumber: ctx.issueNumber, stepId: step.id });
       setStepDone(true);
-      announce(t("gr.closed"));
+      // The reading was the task's last step, so closing it is the delivery (as a round of review does, see
+      // `deliverSharedSubtask`). It was left for one of those seated to find «Entregar mi trabajo» on their list, and
+      // what comes after the reading waited for that second tap (#72).
+      const board = data?.board;
+      const where = { session, pmOrg: ctx.pmOrg, lang: ctx.lang, contentOrg: ctx.contentOrg };
+      // A delivery that fails leaves the reading closed and says why: the card still offers «Entregar mi trabajo».
+      const done = board ? await deliverSharedSubtask({ ...where, board, issueNumber: ctx.issueNumber, nextBook: noLaterBookOpen({ ...where, board }) }).catch((err) => (setError(explainError(err)), false)) : false;
+      setDelivered(done);
+      announce(t(done ? "gr.closedDelivered" : "gr.closed"));
     } catch (err) {
       setError(explainError(err));
     } finally {
@@ -689,7 +703,7 @@ export function GroupReadingView({ ctxEncoded, onClose, announce }: Props) {
   /** The foot: where the reading stands, without numbers, and one button (filled unless a passage's button is). */
   const foot = (() => {
     if (!data || !progress || !text) return { line: null as ReactNode, filled: true };
-    if (stepDone) return { line: t("gr.alreadyClosed"), filled: true };
+    if (stepDone) return { line: t(delivered ? "gr.closedDeliveredLong" : "gr.alreadyClosed"), filled: true };
     if (progress.complete) return { line: t("gr.readyToClose"), filled: true };
     if (!progress.items) return { line: t("gr.nothingYet"), filled: true };
     const order = [text, ...data.texts.filter((row) => row !== text)];
@@ -797,7 +811,7 @@ export function GroupReadingView({ ctxEncoded, onClose, announce }: Props) {
           <div className="tool-foot">
             <p>{foot.line}</p>
             {progress.complete && !stepDone && ctx?.issueNumber ? (
-              <Button type="button" disabled={saving} onClick={() => void close()}>
+              <Button type="button" disabled={saving} onClick={() => setCloseAsk(true)}>
                 {saving ? t("wf.saving") : t("gr.close")}
               </Button>
             ) : (
@@ -808,6 +822,17 @@ export function GroupReadingView({ ctxEncoded, onClose, announce }: Props) {
           </div>
         </>
       ) : null}
+      <ConfirmDialog
+        open={closeAsk}
+        title={t("gr.closeAskTitle")}
+        text={t("gr.closeAskText")}
+        yes={t("gr.closeAskYes")}
+        onYes={() => {
+          setCloseAsk(false);
+          void close();
+        }}
+        onNo={() => setCloseAsk(false)}
+      />
       <ConfirmDialog
         open={agreeAsk !== null}
         safe
