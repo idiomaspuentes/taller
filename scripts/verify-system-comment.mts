@@ -730,6 +730,11 @@ await test("conflictos de versículos: Taller arma las tarjetas con el registro 
   assert.equal(item.kind, "decision", "sigue siendo una decisión de la conversación");
   assert.equal(item.event?.data && (item.event.data as { texts: { entrante: string } }).texts.entrante, "Texto de Ana <b>x</b> `y` \\z", "los textos, enteros en los datos, para la pantalla");
   assert.equal((await sistema("tok-ana", conflictCard("entrante", DELIVERED))).body.estado, "ya-estaba");
+  // Whoever wrote the displaced text, if not of the organization, is not named: the card goes all the same.
+  conflictPlace();
+  const stranger = await sistema("tok-ana", conflictCard("desplazado", OTHER, { otra: { subtarea: OTHER, login: "eva" } }));
+  assert.equal(stranger.body.estado, "publicado", JSON.stringify(stranger.body));
+  assert.doesNotMatch(posted.at(-1)!.body.replace(/`[^`]*`/g, ""), /@eva/);
 });
 
 const attended = (lang: string, extra: Record<string, unknown> = {}) => ({ tipo: "correccion-atendida", org: ORG, repo: PM, numero: PARENT, lang, datos: { cerrada: 50, quedan: 0, pidio: "carla", ...extra } });

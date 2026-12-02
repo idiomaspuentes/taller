@@ -466,10 +466,11 @@ async function build(req: Request, d: Door43, by: string, now: Date, bot: string
       // Every range has the form a card is built from, and the branch the card writes to is this pull request's.
       if (!fitsConflictRecord(record, base) || !record.conflicts[data.conflicto]) return refuse(400, "El registro de conflictos tiene datos que Taller no dice.");
       const checked = { issue: record.issue, bookRef: record.bookRef, trunkSha: record.trunkSha, conflicts: record.conflicts };
-      for (const who of [data.cerro, data.otra?.login].filter((one): one is string => Boolean(one))) {
-        if (!(await isMember(d, req.org, who, known))) return refuse(400, `@${who} no es de la organización.`);
-      }
-      const other = data.otra ? { otherIssue: data.otra.subtarea, otherLogin: data.otra.login ?? null } : null;
+      if (!(await isMember(d, req.org, data.cerro, known))) return refuse(400, `@${data.cerro} no es de la organización.`);
+      // Who wrote the displaced text is read from a commit, and may be a name nobody here has: the card goes all the
+      // same, without naming them, since without it nobody would decide the verse.
+      const otherLogin = data.otra?.login && (await isMember(d, req.org, data.otra.login, known)) ? data.otra.login : null;
+      const other = data.otra ? { otherIssue: data.otra.subtarea, otherLogin } : null;
       const said = conflictCardComment({ by, pr: { owner: data.owner, repo: data.repo, number: data.pr }, record: checked, index: data.conflicto, side: data.lado, closer: data.cerro, other, book });
       return said ? { comment: said } : refuse(400, "Esa tarjeta no se puede armar.");
     }

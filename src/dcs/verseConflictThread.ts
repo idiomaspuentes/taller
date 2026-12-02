@@ -16,6 +16,8 @@ import { buildVerseConflictPosts } from "../domain/verseConflictEvent";
 import { PM_REPO_NAME } from "../domain/types";
 import { bookUsfmName } from "../prep/discover";
 import { conflictCardComment, fitsConflictRecord } from "../domain/systemComment";
+import { issueOfWorkHead } from "../domain/workRefNames";
+import { BOOKS } from "../domain/books";
 import { loadPortionPrConflicts } from "./portionPr";
 import { postSystemComment } from "./systemComment";
 
@@ -83,6 +85,7 @@ export async function publishVerseConflictEvents(
   const sameRecord =
     own && own.issue === params.issueNumber && own.bookRef === bookRef && fitsConflictRecord(own, marker.base || bookRef) &&
     params.closer.toLowerCase() === session.username.toLowerCase() &&
+    issueOfWorkHead(marker.head ?? "") === params.issueNumber && BOOKS.some((one) => one.code === book) &&
     own.trunkSha === payload.trunkSha && JSON.stringify(own.conflicts) === JSON.stringify(payload.conflicts);
   if (own && sameRecord) {
     const record = { issue: own.issue, bookRef: own.bookRef, trunkSha: own.trunkSha!, conflicts: own.conflicts };

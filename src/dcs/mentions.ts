@@ -32,7 +32,7 @@ type CommentRow = { body?: string; user?: { login?: string }; created_at?: strin
 
 const namingRe = (login: string) => new RegExp(`@${login.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i");
 // Inside code nobody is named, as Door43 reads it too: that is how Taller quotes a person's words (`inert`).
-const naming = (login: string) => ({ test: (body: string) => namingRe(login).test(body.replace(/`[^`\n]*`/g, "")) });
+const naming = (login: string) => ({ test: (body: string) => namingRe(login).test(body.replace(/`[^`\n]*`/g, " ")) });
 // Whose a comment is: of one the Taller account posted, whoever made it post it (`botAccount.ts`).
 const authorOf = (row: CommentRow) => causedBy(row).toLowerCase();
 const newestFirst = (a: CommentRow, b: CommentRow) => (b.created_at ?? "").localeCompare(a.created_at ?? "");
