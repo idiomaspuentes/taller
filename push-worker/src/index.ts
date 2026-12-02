@@ -1,13 +1,14 @@
 import { allowedHost, loginOf, tokenOf } from "./auth";
 import { list, type Env, type FetchFn } from "./env";
-import { sendPush, type Vapid } from "./send";
+import { sendPush, type PushLog, type Vapid } from "./send";
 import { listDevices, removeSubscription, saveSubscription, validSubscription } from "./store";
 import { askedNotices, hostOf, isAskedKind, noticesFor, validSignature, type GiteaPayload, type Notice } from "./webhook";
 import { remindDue, reportSeen, type RoundResult } from "./reminders";
 import { cleanReport } from "../../src/domain/reminder";
 import { keepTask, readTask } from "./seguir";
 
-type Deps = { fetch: FetchFn; now: () => number };
+/** `log`: where a line about each push goes; the deployed Worker writes it to its logs, tests leave it out. */
+type Deps = { fetch: FetchFn; now: () => number; log?: PushLog };
 
 function cors(request: Request, env: Env): Record<string, string> {
   const origin = request.headers.get("origin") ?? "";
@@ -37,7 +38,7 @@ async function deliver(notices: Notice[], host: string, env: Env, deps: Deps): P
   let sent = 0;
   for (const notice of notices) {
     for (const device of await listDevices(env.SUBSCRIPTIONS, host, notice.login)) {
-      const result = await sendPush(deps.fetch, device.sub, notice, vapid, device.lang);
+      const result = await sendPush(deps.fetch, device.sub, notice, vapid, device.lang, deps.log);
       if (result === "sent") sent++;
       if (result === "gone") await removeSubscription(env.SUBSCRIPTIONS, host, notice.login, device.sub.endpoint);
     }
@@ -195,7 +196,7 @@ export function runReminders(env: Env, deps: Deps): Promise<RoundResult> {
       send: async (notice) => {
         let sent = 0, calls = 0;
         for (const device of devices) {
-          const result = await sendPush(deps.fetch, device.sub, notice, vapid, device.lang);
+          const result = await sendPush(deps.fetch, device.sub, notice, vapid, device.lang, deps.log);
           if (result === "sent") sent++;
           if (result === "gone") {
             await removeSubscription(env.SUBSCRIPTIONS, host, login, device.sub.endpoint);
@@ -208,10 +209,19 @@ export function runReminders(env: Env, deps: Deps): Promise<RoundResult> {
   });
 }
 
-const deps: Deps = { fetch: (input, init) => fetch(input, init), now: () => Date.now() };
+const deps: Deps = { fetch: (input, init) => fetch(input, init), now: () => Date.now(), log: (line) => console.log(line) };
 const handle = createHandler(deps);
 
 export default {
   fetch: handle,
-  scheduled: (_event, env, ctx) => ctx.waitUntil(runReminders(env, deps)),
+  // One line per round too: how many were due and reminded, so a notice that never came can be told from one never sent.
+  scheduled: (_event, env, ctx) => ctx.waitUntil(
+    runReminders(env, deps).then(
+      (round) => console.log({ round }),
+      (error) => {
+        console.log({ round: "failed", error: String(error).slice(0, 300) });
+        throw error;
+      },
+    ),
+  ),
 } satisfies ExportedHandler<Env>;

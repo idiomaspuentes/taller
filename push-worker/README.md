@@ -123,6 +123,8 @@ La app tiene que servirse por **HTTPS** (los avisos push no funcionan por `http:
 ## Si algo no llega
 
 - `npx wrangler tail` muestra en vivo lo que recibe el Worker.
+- Cada envío deja una línea: `push` (`sent`, `failed` o `gone`), el `status` con que respondió el servicio de avisos (Google, Mozilla, Apple), el aparato (los últimos 8 caracteres de su dirección, la misma que guarda la clave `u:`) y, si lo rechazó, su `reason`. Cada vuelta del recordatorio deja otra con `round`. Se guardan unos días en Workers Logs (panel de Cloudflare → el Worker → Logs), así que se pueden mirar después.
+- Si el envío salió `sent` y el aviso no se vio, el fallo está en el aparato: permisos del navegador o de la app instalada, ahorro de batería, «No molestar».
 - En Door43, el webhook tiene una lista de entregas con la respuesta del Worker (debe ser 200; 401 = el secreto no coincide).
 - Un dispositivo que dejó de existir se borra solo la próxima vez que se le intenta avisar.
 
