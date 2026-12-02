@@ -67,9 +67,13 @@ asignada a Ana. Con `{ review: true }` deja hechos los pasos antes de la revisi�
 cambia el primer párrafo del artículo en la rama de Ana. Así se recorre la revisión en pares de un artículo: proponer
 otras palabras, que Ana las use en el editor de ayudas, y la segunda vuelta con solo ese párrafo marcado.
 
-`npm run verify:proposals-mock` (con `MOCK_HOST=http://localhost:8797` si no está en el 8787) recorre ahí una
-propuesta de cambio: se propone sobre una nota, otra persona la acuerda, se escribe en el borrador del equipo, y
-cada una da su acuerdo al paso. Sin un mock con ese libro, no se ejecuta.
+`npm run verify:proposals-mock` (con `MOCK_HOST=http://localhost:8797` si no está en el 8787), con el mock sembrado
+con `TIT`, recorre la lista de armonización de notas: una persona propone un cambio, lo que otra escribe encima es un
+ajuste que quien propuso acepta o no, otras dos lo apoyan y la nota queda abierta 72 horas para quien falta opinar; al
+cerrar la lista se escribe en el borrador del equipo (y lo acordado sobre el texto se pide a quien lo mantiene), y la
+subtarea se entrega. Publica su propio plan del libro. Pide un mock recién arrancado: con trabajo ya hecho sobre sus
+notas, o sin un mock con ese libro, no se ejecuta (`POST /__mock/reset` también borra lo sembrado: hay que arrancarlo
+de nuevo). El mock empieza a atender antes de terminar de sembrar; espere a la línea de los artículos.
 
 ## Como Door43, donde las pruebas se apoyan
 
