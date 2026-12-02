@@ -440,6 +440,8 @@ function sentBack(reopened: TaskProgressMarker, progress: TaskProgressMarker, st
   const version = sha?.trim();
   if (version) row.returned = { sha: version, seated: [...runtime.assignees] };
   else delete row.returned;
+  // What is handed in next is a new version: nobody has opened it yet.
+  delete row.opened;
   return next;
 }
 
@@ -535,6 +537,38 @@ export function handedInAgain(steps: TaskStep[], progress: TaskProgressMarker, s
   if (isStepDone(progress, step.id) || !getStepRuntime(progress, step.id).returnedBy) return false;
   const reviewed = reviewedStepId(steps, step);
   return Boolean(reviewed && isStepDone(progress, reviewed));
+}
+
+/**
+ * Whether whoever reviews has opened what the author handed in last. The first time, taking the review is opening
+ * it (the review opens as it is taken). Once the draft came back and was handed in again, the reviewers keep their
+ * seats, so it is whether one of them opened the review since (`opened`, see `withReviewOpened`).
+ */
+export function reviewOpened(steps: TaskStep[], progress: TaskProgressMarker, step: TaskStep): boolean {
+  const runtime = getStepRuntime(progress, step.id);
+  if (handedInAgain(steps, progress, step)) return Boolean(runtime.opened);
+  return runtime.assignees.length > 0;
+}
+
+/**
+ * The author may take back what she handed in, from her card, while nobody has opened it (Abel, 1 December 2026:
+ * Elisha sent her corrections by mistake and needed to change something before Abel looked at them again). Once it
+ * is open, what she would change is said in the review; the review itself keeps its own «Corregir mi borrador».
+ */
+export function canRetakeUnopened(login: string, steps: TaskStep[], progress: TaskProgressMarker, step: TaskStep, author: string | undefined): boolean {
+  return canTakeBack(login, steps, progress, step, author) && !reviewOpened(steps, progress, step);
+}
+
+/**
+ * A reviewer seated on a draft handed in again opens its review: that is noted, once, so the author's card stops
+ * offering to take it back. Anybody else, or a review that is not of a draft handed in again, changes nothing.
+ */
+export function withReviewOpened(progress: TaskProgressMarker, steps: TaskStep[], step: TaskStep, login: string, at: string): TaskProgressMarker {
+  const user = login.trim().toLowerCase();
+  const runtime = getStepRuntime(progress, step.id);
+  if (!user || runtime.opened || !handedInAgain(steps, progress, step)) return progress;
+  if (!runtime.assignees.some((seat) => seat.toLowerCase() === user)) return progress;
+  return withStepRuntime(progress, step.id, { ...runtime, opened: { by: login.trim(), at } });
 }
 
 /** Whether this step should appear as a claimable card for the user. */

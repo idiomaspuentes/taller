@@ -46,10 +46,11 @@ import { helpsTsvFilename } from "../domain/helpsTarget";
 import { parseTsvTable } from "../prep/tsv";
 import { DEFAULT_PM_CONFIG } from "../domain/roles";
 import { decodeSolverLaunchContext, openSolverApp, type SolverLaunchContext } from "../domain/solverLaunch";
-import { approveStep, askForChanges, canApproveStep, canAskForChanges, canChangeReview, canClaimStep, canTakeBack, changeReview, changesPending, claimStep, isEligibleForStep, isStepUnlocked, readersOfMyDraft, reviewedStepId, takeBack, takenBackByAuthor } from "../domain/stepClaim";
+import { approveStep, askForChanges, canApproveStep, canAskForChanges, canChangeReview, canClaimStep, canTakeBack, changeReview, changesPending, claimStep, handedInAgain, isEligibleForStep, isStepUnlocked, readersOfMyDraft, reviewedStepId, takeBack, takenBackByAuthor } from "../domain/stepClaim";
 import { allStepsDone, getStepRuntime, isStepDone, parseTaskProgressMarker, reviewMarksOf } from "../domain/taskProgress";
 import { isReviewed, textStamp } from "../domain/reviewMarks";
 import { saveReviewMark } from "../dcs/reviewMarks";
+import { saveReviewOpened } from "../dcs/retakeDraft";
 import { isLabLaunch } from "../domain/solverLab";
 import { entryPosition, type HelpEntry } from "../domain/helpTexts";
 import { HelpListSheet } from "./HelpListSheet";
@@ -458,6 +459,27 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const byAuthor = Boolean(step && takenBackByAuthor(steps, progress, step, author));
   // Who asked for the changes, where the subtarea says it; before it did, whoever sat on the review was taken to have.
   const askedByMe = runtime?.returnedBy ? runtime.returnedBy.toLowerCase() === me.toLowerCase() : seated;
+  // The seated reviewer opens a draft handed in again: noted once, so that its author's card in «Mi trabajo» stops
+  // offering to take it back (Abel, 1 December 2026; `withReviewOpened`). Queued with the marks: neither loses the other.
+  const againUnopened = Boolean(step && seated && runtime && !runtime.opened && handedInAgain(steps, progress, step));
+  const openedNoted = useRef("");
+  useEffect(() => {
+    if (!againUnopened || !session || !ctx || !step || isLabLaunch(ctx)) return;
+    const key = `${ctx.issueNumber}:${step.id}`;
+    if (openedNoted.current === key) return;
+    openedNoted.current = key;
+    const where = { session, pmOrg: ctx.pmOrg, issueNumber: ctx.issueNumber, steps, step };
+    markWrites.current = markWrites.current.then(() =>
+      saveReviewOpened(where)
+        .then(setIssue)
+        .catch(() => {
+          // Not noted: the author's card still offers to take it back; tried again the next time it is opened.
+          openedNoted.current = "";
+        }),
+    );
+    // Once per draft handed in again, when it is seen to be one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [againUnopened]);
 
   const draftOwner = marker ? translatorLoginFromHead(marker.head, [author, me]) : (author ?? "");
   const mine = Boolean(draftOwner) && draftOwner.toLowerCase() === me.toLowerCase();

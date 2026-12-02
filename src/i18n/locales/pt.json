@@ -3254,6 +3254,8 @@
   "mw.finished": "Terminada em {date}",
   "mw.finishedNoDate": "Terminada",
   "mw.nothingNow": "Por enquanto não há nada para fazer.",
+  "mw.notOpenedYet": "{who} ainda não abriu a nova versão.",
+  "mw.openedMeanwhile": "Já estão revisando seu rascunho. O que quiser mudar, diga na revisão.",
   "mw.openThread": "Ver a conversa",
   "mw.open": "Continua aberta",
   "mw.closedStepOf": "Terminou a sua parte na tarefa de {who}",
