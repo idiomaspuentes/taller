@@ -127,7 +127,7 @@ import { ProjectWorkView } from "./components/ProjectWorkView";
 import { landingRoute, useHashRoute } from "./router";
 import { decodeSolverLaunchContext } from "./domain/solverLaunch";
 import { isLabLaunch } from "./domain/solverLab";
-import { askContinue, doneContinue, forgetOpenedFrom, returnFromTool } from "./domain/returnTo";
+import { askContinue, doneContinue, forgetOpenedFrom, returnFromTool, toolShownFor } from "./domain/returnTo";
 import {
   effectiveCanManage as computeEffectiveCanManage,
   loadViewMode,
@@ -314,6 +314,10 @@ export function App() {
   }, [route.name, session?.token]); // eslint-disable-line react-hooks/exhaustive-deps
   // A tool of a subtarea opened: the task to go on with, here and on the person's other devices.
   const solverCtx = route.name.startsWith("solver-") && "ctx" in route ? route.ctx : "";
+  // Before the tool draws its way back (`backWord`): a tool of another subtarea than the one opened from «Mi trabajo»
+  // goes back to «Mis tareas», and says so. Idempotent, so it may be said while drawing.
+  const shownIssue = solverCtx ? (decodeSolverLaunchContext(solverCtx)?.issueNumber ?? 0) : 0;
+  if (shownIssue > 0) toolShownFor(shownIssue);
   useEffect(() => {
     if (!solverCtx || !session) return;
     const launched = decodeSolverLaunchContext(solverCtx);

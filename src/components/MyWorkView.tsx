@@ -1,5 +1,5 @@
 import { Check, ChevronRight } from "lucide-react";
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { GtSession } from "../dcs/auth";
 import { keptWork, refreshMyWork } from "../dcs/myWork";
 import { bookLabel } from "../domain/books";
@@ -11,7 +11,10 @@ import { retakeUnopened } from "../dcs/retakeDraft";
 import { saveOnceSteps } from "../dcs/listStepActions";
 import { explainError } from "../dcs/userError";
 import type { WorkCard } from "./useWorkCards";
-import type { BoardCard } from "../domain/myTasksBoard";
+import { GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, othersStepLeft, type BoardCard } from "../domain/myTasksBoard";
+import { takeReturnTo } from "../domain/returnTo";
+import { getPmIssue } from "../dcs/portionPr";
+import { StageWindow } from "./StageWindow";
 import { parsePortionPrMarker } from "../domain/portionPr";
 import { readersOfMyDraft, reviewedStepId } from "../domain/stepClaim";
 import { parseTaskProgressMarker } from "../domain/taskProgress";
@@ -230,17 +233,71 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
 
   // Into the task to do it, as its card in «Mis tareas» does (Abel, 1 December 2026): the window on what the step is
   // for the first time, then its tool.
-  const goOn = (card: WorkCard) => {
-    onTaskTouched?.(card.card.issue.number);
-    const step = workCards ? introStepOf(card.card, workCards.catalog, lang) : null;
-    if (step) return setIntro({ card: card.card, step });
-    go(card.card);
+  const goOn = (card: BoardCard) => {
+    onTaskTouched?.(card.issue.number);
+    const step = workCards ? introStepOf(card, workCards.catalog, lang) : null;
+    if (step) return setIntro({ card, step });
+    go(card);
   };
 
-  /** Hands in what the card asked to, once the person said yes; what it became is said on the card. */
-  const handIn = async (card: BoardCard) => {
+  /**
+   * Back from a tool with what it left to do (`returnTo.ts`), as «Mis tareas» does it: a draft just finished offers
+   * the next passage; the author's word from the review hands the text to the group, without asking again (that was
+   * the touch), once the subtarea read again says it is still hers to hand in.
+   */
+  const [after, setAfter] = useState<{ card?: BoardCard; title?: string; finished?: boolean } | null>(null);
+  // Taken as the screen opens, not once the cards are read: a reading that fails, or a person who leaves before it
+  // ends, must not leave the word for «Mis tareas» to act on later by surprise. Kept in a ref across React's second
+  // run of the effect in development.
+  const word = useRef<ReturnType<typeof takeReturnTo> | undefined>(undefined);
+  useEffect(() => {
+    if (word.current === undefined) word.current = takeReturnTo("mi-trabajo");
+  }, []);
+  // The list read last: while it is read again after a delivery, the window still offers the passage that follows.
+  const lastCards = useRef(workCards);
+  if (workCards) lastCards.current = workCards;
+  const loaded = Boolean(workCards);
+  useEffect(() => {
+    // Not read: the word is let go, not acted on minutes later after «Reintentar».
+    if (workCards === null) word.current = null;
+    if (!workCards) return;
+    const back = word.current;
+    word.current = null;
+    if (!back?.then) return;
+    const card = GROUP_ORDER.flatMap((group) => workCards.board[group]).find((c) => c.issue.number === back.issue);
+    if (back.then === "finished") {
+      if (card) setAfter({ card, finished: true });
+      return;
+    }
+    // Somebody else handed it in first (another tab, whoever coordinates): said, as «Mis tareas» says it.
+    const already = () => {
+      announce(t("mt.alreadyDelivered"));
+      setAfter({ ...(card ? { card } : {}), title: t("mt.alreadyDelivered") });
+    };
+    const first = handInOnArrival(card, false);
+    if (first === "already") return already();
+    if (first === "skip") return;
+    // Without its card (handed in meanwhile, so not among what is open), it is read only to say so.
+    void getPmIssue(session, pmOrg, back.issue)
+      .then(async (fresh) => {
+        const now = handInAfterRead(fresh, card, session.username);
+        if (now === "already") return already();
+        if (now !== "deliver" || !card) return;
+        const said = await handIn(card, fresh);
+        if (said) setAfter({ card, title: said });
+      })
+      .catch((err) => setSaid({ issue: back.issue, text: explainError(err) }));
+    // Once the cards are read: asking forgets the word, and re-reading after a delivery finds none.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+
+  /**
+   * Hands in what the card asked to, once the person said yes (or the subtarea just read, as its tool asked); what it
+   * became is said on the card, and returned.
+   */
+  const handIn = async (card: BoardCard, issue: DcsIssue = card.issue): Promise<string | undefined> => {
     const board = card.bucket?.board;
-    if (!board || !workCards) return;
+    if (!board || !workCards) return undefined;
     const n = card.issue.number;
     setActing(n);
     setSaid(null);
@@ -248,13 +305,15 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
       // Books overlap by phase: whoever coordinates is told when this delivery calls for the next book.
       const startOf = (doc: { workflowAppliedAt?: string }) => Date.parse(doc.workflowAppliedAt ?? "");
       const nextBook = !workCards.boards.some((other) => startOf(other) > startOf(board));
-      const handed = await handInCard({ session, pmOrg, lang: spaceLang, contentOrg }, card.issue, board, { nextBook }, t, lang);
+      const handed = await handInCard({ session, pmOrg, lang: spaceLang, contentOrg }, issue, board, { nextBook }, t, lang);
       // Where it went, and what could not be done on the way when something could not.
       setSaid({ issue: n, text: handed.warning ? `${handed.said} ${handed.warning}` : handed.said });
       announce(handed.said);
       setAttempt((a) => a + 1);
+      return handed.said;
     } catch (err) {
       setSaid({ issue: n, text: explainError(err) });
+      return undefined;
     } finally {
       setActing(null);
     }
@@ -331,7 +390,7 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
           </button>
         ) : null}
         {go ? (
-          <button type="button" className="task-card__go my-work__go" disabled={acting === entry.number} onClick={() => card && (back ? void retake(card) : goOn(card))}>
+          <button type="button" className="task-card__go my-work__go" disabled={acting === entry.number} onClick={() => card && (back ? void retake(card) : goOn(card.card))}>
             {go.head}
             <span className="my-work__go-end">
               {go.last}
@@ -565,6 +624,34 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
           go(card);
         }}
       />
+      {after
+        ? (() => {
+            // Of the list as it is now: a passage taken meanwhile by somebody else is not offered.
+            const shown = workCards ?? lastCards.current;
+            const next = shown && after.card ? nextPassage(shown.board, after.card) : undefined;
+            const leave = () => setAfter(null);
+            // The words of its own card's button, so the window and the card say the same thing.
+            const label = next ? (shown?.byIssue.get(next.issue.number)?.button ?? "") : "";
+            return (
+              <StageWindow
+                open
+                title={after.title ?? t("mt.draftDoneTitle")}
+                text={after.finished && after.card && othersStepLeft(after.card) ? t("mt.draftDoneText") : undefined}
+                go={next ? t("mt.goPassage").replace("{action}", label).replace("{place}", next.place).trim() : t("mw.back")}
+                onGo={
+                  next
+                    ? () => {
+                        leave();
+                        goOn(next);
+                      }
+                    : leave
+                }
+                {...(next ? { show: t("mw.back"), onShow: leave } : {})}
+                onClose={leave}
+              />
+            );
+          })()
+        : null}
       <ConfirmDialog
         open={Boolean(handing)}
         title={t("tb.deliverTitle")}
