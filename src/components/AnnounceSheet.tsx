@@ -74,7 +74,7 @@ export function AnnounceSheet({ open, onClose, session, pmOrg, teams, teamName, 
     }
   }
 
-  const nameOf = (login: string) => people.find((p) => p.id.toLowerCase() === login)?.name || login;
+  const nameOf = (login: string) => people.find((p) => p.id.toLowerCase() === login.toLowerCase())?.name || login;
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
@@ -91,7 +91,7 @@ export function AnnounceSheet({ open, onClose, session, pmOrg, teams, teamName, 
               </p>
               {result.unreached.length ? (
                 <p className="ann-hint">
-                  {t("ann.unreached")} {result.unreached.map((login) => `@${login}`).join(", ")}
+                  {t("ann.unreached")} {result.unreached.map(nameOf).join(", ")}
                 </p>
               ) : null}
               <Button type="button" variant="outline" onClick={onClose}>

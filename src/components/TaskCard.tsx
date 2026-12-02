@@ -18,6 +18,7 @@ import { percentOf, stepFraction } from "../domain/workProgress";
 import { useUiLanguage } from "../i18n/language";
 import { useT, type MessageKey } from "../i18n/messages";
 import { useDoor43Names } from "../useDoor43Names";
+import { mentionedLogins } from "../domain/mentionNames";
 import { useSourcesNow } from "../useSourcesNow";
 import { ProgressBar } from "./ProgressBar";
 import { PathBar } from "./PathBar";
@@ -117,6 +118,7 @@ export function TaskCard(props: Props) {
     ...(card.arrivals?.missing.map((row) => row.who) ?? []),
     ...(card.arrivals?.joined ?? []),
     ...Object.values(progress.steps ?? {}).map((row) => row?.done?.by),
+    ...mentionedLogins(card.holdText ?? ""),
   ]);
   const words = cardWords(card, { t, language, externalTool: props.externalTool, now, nameOf });
 

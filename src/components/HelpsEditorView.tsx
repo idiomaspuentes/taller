@@ -89,6 +89,7 @@ import { explainError } from "../dcs/userError";
 import { LoadingState } from "./LoadingState";
 import { HelpsGuide } from "./screenGuides";
 import { guideDid } from "../guide";
+import { useDoor43Names } from "../useDoor43Names";
 
 type Props = {
   ctxEncoded: string;
@@ -1032,6 +1033,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     () => reviewAll.filter((row) => reviewComments.includes(row) || (row.proposal && !row.resolved && row.by.toLowerCase() !== reviewOwner.toLowerCase() && proposalUsed(row.proposal, boxTextAt(row.ref)))),
     [reviewAll, reviewComments, reviewOwner, boxTextAt],
   );
+  const commenter = useDoor43Names(reviewAll.map((row) => row.by));
   /** Only in her own draft, never in the team's (`shared`). */
   const ownDraft = !shared && Boolean(reviewOwner && session?.username && reviewOwner.toLowerCase() === session.username.toLowerCase());
   const commentsOn = (text: HelpText, index: number, withUsed = false) => {
@@ -1096,7 +1098,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         ) : (
           <p className="rv-comment__text">{row.text}</p>
         )}
-        <p className="rv-comment__meta">{[withRef ? row.ref : "", row.by ? `@${row.by}` : "", when(row.at)].filter(Boolean).join(" · ")}</p>
+        <p className="rv-comment__meta">{[withRef ? row.ref : "", row.by ? commenter(row.by) : "", when(row.at)].filter(Boolean).join(" · ")}</p>
       </li>
     );
   };

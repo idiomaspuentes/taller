@@ -89,6 +89,7 @@ import { placeName } from "../commentPlaceText";
 import { groupTopics, type TopicRow } from "../domain/conversationTopics";
 import { localized } from "../domain/processes";
 import { PersonPhoto } from "./PersonPhoto";
+import { useDoor43Names, useNamedMentions } from "../useDoor43Names";
 
 export type ConversationDemo = {
   issue: DcsIssue;
@@ -295,6 +296,7 @@ function ConversationThread({
   const [board, setBoard] = useState<AssignmentsDoc | null>(null);
   const [catalog, setCatalog] = useState<SolversCatalog>(DEFAULT_SOLVERS_CATALOG);
   const [header, setHeader] = useState<ConversationHeader | null>(null);
+  const assigneeName = useDoor43Names(header?.assignees ?? []);
   const [sources, setSources] = useState<ThreadSourceState[]>([]);
   const [retrying, setRetrying] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -739,7 +741,7 @@ function ConversationThread({
     taskLabel && !title.includes(taskLabel) ? taskLabel : "",
     // A delivered subtarea has no step in hand: naming one sent whoever read it to do it again.
     header?.step && issue?.state !== "closed" ? t("cv.step").replace("{name}", localizeName(header.step.name, language)) : "",
-    header?.assignees.length ? header.assignees.map((a) => `@${a}`).join(", ") : "",
+    header?.assignees.length ? header.assignees.map(assigneeName).join(", ") : "",
   ].filter(Boolean);
 
   const showAside = siblings.length > 1;
@@ -1333,6 +1335,7 @@ function TimelineRow({
 }) {
   const t = useT();
   const language = useUiLanguage();
+  const withNames = useNamedMentions(item.kind !== "humano" && item.event ? [resolveChatEvent(item.event).title] : []);
   const breaks = Boolean(day) || showNewDivider;
   const dividers = (
     <>
@@ -1359,7 +1362,7 @@ function TimelineRow({
         </>
       );
     }
-    const title = item.event.type === "saved" ? t("cv.savedWork") : localizeThread(resolved.title, language);
+    const title = item.event.type === "saved" ? t("cv.savedWork") : withNames(localizeThread(resolved.title, language));
     // Not again whoever the line starts with, nor anybody for what the app posted by itself (`systemLineWho`).
     const named = systemLineWho(item, resolved.title, me);
     const who = typeof named === "string" ? named : t("cv.you");

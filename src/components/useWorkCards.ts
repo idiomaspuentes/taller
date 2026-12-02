@@ -11,6 +11,7 @@ import type { SolversCatalog } from "../domain/solvers";
 import { useUiLanguage } from "../i18n/language";
 import { useT } from "../i18n/messages";
 import { useDoor43Names } from "../useDoor43Names";
+import { mentionedLogins } from "../domain/mentionNames";
 import { cardWords } from "./cardWords";
 import { canRetakeUnopened, handedInAgain } from "../domain/stepClaim";
 import { getStepRuntime, parseTaskProgressMarker } from "../domain/taskProgress";
@@ -103,7 +104,7 @@ export function useWorkCards({ session, pmOrg, lang, contentOrg, cursor, again =
     return [...out.values()];
   }, [read]);
   // The reviewers who have not opened a draft handed in again are named on its card too.
-  const nameOf = useDoor43Names(cards.flatMap((card) => [...(card.situation.who ?? []), ...(card.task?.steps ?? []).flatMap((step) => getStepRuntime(parseTaskProgressMarker(card.issue.body ?? undefined), step.id).assignees)]));
+  const nameOf = useDoor43Names(cards.flatMap((card) => [...(card.situation.who ?? []), ...mentionedLogins(card.holdText ?? ""), ...(card.task?.steps ?? []).flatMap((step) => getStepRuntime(parseTaskProgressMarker(card.issue.body ?? undefined), step.id).assignees)]));
 
   return useMemo(() => {
     if (read === undefined || read === null) return read;

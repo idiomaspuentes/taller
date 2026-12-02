@@ -12,6 +12,7 @@ import {
 } from "../domain/chatEvents/registry";
 import { formatLaunchRef } from "../domain/solverLab";
 import { DecisionCustomPanel } from "./DecisionCustomPanel";
+import { useNamedMentions } from "../useDoor43Names";
 import { Button } from "@/components/ui/button";
 import { useT } from "../i18n/messages";
 import { useUiLanguage } from "../i18n/language";
@@ -55,7 +56,6 @@ export function DecisionCard({
   const t = useT();
   const language = useUiLanguage();
   const cite = useContext(CiteScope);
-  const loc = (text: string) => localizeThread(text, language);
   const event = item.event!;
   const definition = resolved.definition;
   const resolution = status?.resolution;
@@ -131,7 +131,7 @@ export function DecisionCard({
         setPrepareError(after.prepareError);
       }
     } catch (err) {
-      setError(explainError(err));
+      setError(named(explainError(err)));
     } finally {
       running.current = false;
       setBusy(null);
@@ -144,6 +144,15 @@ export function DecisionCard({
   // A card that draws alignment boxes is taller than a phone: its buttons stay in reach while it is read. Any other
   // card has them at its end, where they covered nothing.
   const tall = allPanels.some((panel) => panel.custom?.kind === "cajas");
+  // The lines of the card as they are written, to name whoever they mention with «@».
+  const named = useNamedMentions([
+    resolved.title,
+    decided?.title ?? "",
+    resolution ? resolveChatEvent(resolution).title : "",
+    ...allPanels.flatMap((panel) => [panel.label, panel.tag ?? ""]),
+    ...options.flatMap((option) => [option.label, option.confirm ?? "", option.blockReason ?? "", option.input?.label ?? "", option.input?.second?.label ?? "", option.busyLabel ?? ""]),
+  ]);
+  const loc = (text: string) => named(localizeThread(text, language));
   const panelOf = (panel: (typeof allPanels)[number]) => (
     <figure key={panel.label} className={`chat-decision__panel${panel.custom?.kind === "cajas" ? " chat-decision__panel--wide" : ""}`}>
       <figcaption className="chat-decision__label">

@@ -10,6 +10,7 @@ import { buildManifest } from "../src/manifest";
 import { displayName, initialsOf, uploadedAvatar, levelName, memberSince, publicProfileUrl, safeLink, settingsUrl } from "../src/domain/profile";
 import { parseServerParam, readServerFromUrl, serverChoiceVisible } from "../src/serverChoice";
 import { localizeHold, localizeName, localizeToday } from "../src/domain/templateNames";
+import { mentionedLogins, nameMentions } from "../src/domain/mentionNames";
 import { localizeScope } from "../src/domain/scopeNames";
 import { articleFilterHelp, articleFilterLabel, assignableCountLabel, grainChoiceLabel, grainHelp, scriptureIntro, stayInChapterHelp, DISTRIBUTE_POLICY_HELP, DISTRIBUTE_POLICY_LABEL, DISTRIBUTE_UNIT_HELP, DISTRIBUTE_UNIT_LABEL, SCOPE_KEYS, ARTICLE_FILTERS, ARTICLE_FILTER_LABEL, GRAIN_LABEL } from "../src/domain/types";
 import { localizeThread } from "../src/domain/threadNames";
@@ -466,6 +467,19 @@ await test("la interfaz nombra a cada persona sin «@»; solo lo que avisa en Do
     const mentioning = Object.keys(messages).filter((key) => /@\{[a-zA-Z]+\}/.test(messages[key]!));
     assert.deepEqual(mentioning.sort(), [...notices].sort(), `${file}: frases con «@{…}»`);
   }
+});
+
+await test("una frase que la app armó con «@usuario» se muestra con el nombre, sin tocar lo citado", () => {
+  const names: Record<string, string> = { ana: "Ana Ruiz", bea: "Bea" };
+  const nameOf = (login: string) => names[login] ?? `@${login}`;
+  const line = "@ana retiró el voto en contra de @bea. «Lo hablé con @carla»";
+  assert.deepEqual(mentionedLogins(line), ["ana", "bea"]);
+  assert.equal(nameMentions(line, nameOf), "Ana Ruiz retiró el voto en contra de Bea. «Lo hablé con @carla»");
+  assert.equal(nameMentions("Espera a «Traducir TPL» de @ana y 1 más", nameOf), "Espera a «Traducir TPL» de Ana Ruiz y 1 más");
+  assert.equal(nameMentions("(@bea) y @sin-nombre: escriba a x@ejemplo.org.", nameOf), "(Bea) y @sin-nombre: escriba a x@ejemplo.org.");
+  assert.equal(nameMentions("Pregunte a @ana.", nameOf), "Pregunte a Ana Ruiz.");
+  assert.equal(nameMentions("@bea no está de acuerdo: «Dijo «no» y @ana estaba».", nameOf), "Bea no está de acuerdo: «Dijo «no» y @ana estaba».");
+  for (const typed of ["Comentario resuelto: pregunten a @ana", "Comentário reaberto: pergunte a @ana", "En el glosario: @ana"]) assert.equal(nameMentions(typed, nameOf), typed);
 });
 
 await test("los avisos de revisión y de publicar versión se traducen", () => {
