@@ -26,6 +26,9 @@ const SENTENCES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^Objeción de (@\S+) en (.+)$/, (m) => `Objeção de ${m[1]} em ${phrased(m[2] ?? "")}`],
   [/^Propuesta de (@\S+) para cambiar el texto de (.+)$/, (m) => `Proposta de ${m[1]} para mudar o texto de ${phrased(m[2] ?? "")}`],
   [/^Propuesta de (@\S+) para (.+)$/, (m) => `Proposta de ${m[1]} para ${phrased(m[2] ?? "")}`],
+  // A later version names its author last («…, de @ana»); the lazy login stops before the card's tail («. Digan …»),
+  // so a login with a dot in it («@a.b») still comes through whole.
+  [/^Versión (\d+) de la propuesta para (\S+ \d+:\d+), de (@\S+?)((?:\. .*)?)$/s, (m) => `Versão ${m[1]} da proposta para ${m[2]}, de ${m[3]}${phrased(m[4] ?? "")}`],
   [/^Lo que dice (@\S+)$/, (m) => `O que diz ${m[1]}`],
   [/^Retirar el voto en contra de (@\S+)$/, (m) => `Retirar o voto contra de ${m[1]}`],
   [/^¿Por qué lo retira(?:s)?\? Por ejemplo, (@\S+) no está disponible$/, (m) => `Por que você o retira? Por exemplo, ${m[1]} não está disponível`],
