@@ -540,8 +540,9 @@ export function handedInAgain(steps: TaskStep[], progress: TaskProgressMarker, s
 }
 
 /**
- * Whether whoever reviews has opened what the author handed in last. The first time, taking the review is opening
- * it (the review opens as it is taken). Once the draft came back and was handed in again, the reviewers keep their
+ * Whether whoever reviews has opened what the author handed in last. The first time, a seat on the review counts as
+ * opening it: the review opens as it is taken (a seat taken before the draft was handed in counts too, so the card
+ * errs on the side of not pulling a draft from under a reviewer). Once the draft came back and was handed in again, the reviewers keep their
  * seats, so it is whether one of them opened the review since (`opened`, see `withReviewOpened`).
  */
 export function reviewOpened(steps: TaskStep[], progress: TaskProgressMarker, step: TaskStep): boolean {

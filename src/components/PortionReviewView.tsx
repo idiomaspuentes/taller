@@ -464,6 +464,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const againUnopened = Boolean(step && seated && runtime && !runtime.opened && handedInAgain(steps, progress, step));
   const openedNoted = useRef("");
   useEffect(() => {
+    // Sent back meanwhile (or taken back by its author): the next version handed in is to be noted again.
+    if (!againUnopened) openedNoted.current = "";
     if (!againUnopened || !session || !ctx || !step || isLabLaunch(ctx)) return;
     const key = `${ctx.issueNumber}:${step.id}`;
     if (openedNoted.current === key) return;
