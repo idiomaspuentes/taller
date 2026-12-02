@@ -12488,7 +12488,9 @@ html[data-text] .rv-screen .rv-toggle { font-size: calc(0.9375rem * var(--ts)); 
 /* Among the pieces of an article (or an introduction) the one in hand carries the rule of what is in hand; a note or
    a question is one piece alone, and needs none. */
 .he-screen .ab-open:not(.he-note .ab-open) { margin-block: 0.5rem; padding-left: 0.75rem; border-left: 3px solid var(--accent-400); }
-.he-screen .ab-peek.scripture-editor__help-md { font-size: 1rem; line-height: 1.6; color: var(--text); }
+/* The English being translated, quieter than what is written from it (Abel, 2 December, as in the pair review): a
+   size smaller and a shade lighter, still read at 14:1. */
+.he-screen .ab-peek.scripture-editor__help-md { font-size: 0.9375rem; line-height: 1.6; color: var(--gray-800); }
 .he-screen .ab-over .hs-quote { font-size: 1rem; }
 .he-screen .hs-phrases { gap: 0.25rem; }
 .he-screen .hs-phrases dt { font-size: 0.8125rem; }
@@ -12526,7 +12528,8 @@ html[data-text] .rv-screen .rv-toggle { font-size: calc(0.9375rem * var(--ts)); 
 html[data-text] .he-col__text { font-size: calc(1rem * var(--ts)); }
 @media (min-width: 64rem) { html[data-text] .he-screen .he-split[data-col] .he-col__text { font-size: calc(1.0625rem * var(--ts)); } }
 html[data-text] .he-col__legend, html[data-text] .he-screen .hs-phrases dt { font-size: calc(0.8125rem * var(--ts)); }
-html[data-text] .he-screen .hs-phrases dd, html[data-text] .he-screen .ab-over .hs-quote, html[data-text] .he-screen .ab-peek.scripture-editor__help-md { font-size: calc(1rem * var(--ts)); }
+html[data-text] .he-screen .hs-phrases dd, html[data-text] .he-screen .ab-over .hs-quote { font-size: calc(1rem * var(--ts)); }
+html[data-text] .he-screen .ab-peek.scripture-editor__help-md { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] .he-panels__btn { font-size: calc(0.875rem * var(--ts)); }
 
 /* Review of notes and questions, one at a time (Abel, 1 December 2026, variant B of the sketch): the phrase, the English,
