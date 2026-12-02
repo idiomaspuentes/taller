@@ -5,7 +5,7 @@ import { helpsTsvFilename, type HelpsTarget } from "../domain/helpsTarget";
 import type { SolverLaunchContext } from "../domain/solverLaunch";
 import { resolveSourcePackage, sourcePackageLang } from "../domain/sourcePackage";
 import { parseTsvTable } from "../prep/tsv";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { AlignmentMap } from "@usfm-tools/types";
 import type { GtSession } from "../dcs/auth";
 import { wordSpans } from "../domain/afinacionSelection";
@@ -19,9 +19,20 @@ export type HelpSource = { short: string; verses: VerseTextMap; alignments?: Ali
 
 /** The literal and the simple source texts of the chapter, read once for the whole editor. */
 export function useHelpSources(session: GtSession | undefined, book: string, chapter: number, wanted: boolean): HelpSource[] {
+  return useHelpSourcesRead(session, book, chapter, wanted).sources;
+}
+
+/** The same, and whether the reading is over: none found then is none to be had (not signed in, not readable). */
+export function useHelpSourcesRead(session: GtSession | undefined, book: string, chapter: number, wanted: boolean): { sources: HelpSource[]; done: boolean } {
   const [sources, setSources] = useState<HelpSource[]>([]);
+  const [readFor, setReadFor] = useState("");
+  // What is asked for: a key that stays the same while what is to be read does, so «done» is of this reading.
+  const key = `${session?.host}|${Boolean(session?.token)}|${book}|${chapter}|${wanted}`;
   useEffect(() => {
-    if (!session?.token || !book || !chapter || !wanted) return;
+    if (!session?.token || !book || !chapter || !wanted) {
+      setReadFor(key);
+      return;
+    }
     let alive = true;
     void Promise.all(
       (["ult", "ust"] as const).map(async (kind) => {
@@ -30,13 +41,16 @@ export function useHelpSources(session: GtSession | undefined, book: string, cha
         const verses = parsed ? verseTextsFromUsj(parsed.usj, { chapter, from: 1, to: 200 }) : null;
         return loaded && parsed && verses ? { short: loaded.meta.short, verses, alignments: parsed.alignments } : null;
       }),
-    ).then((found) => alive && setSources(found.flatMap((row) => (row ? [row] : []))));
+    )
+      .then((found) => alive && setSources(found.flatMap((row) => (row ? [row] : []))))
+      .catch(() => alive && setSources([]))
+      .finally(() => alive && setReadFor(key));
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.token, session?.host, book, chapter, wanted]);
-  return sources;
+  return { sources, done: readFor === key };
 }
 
 /**
@@ -70,9 +84,13 @@ function Marked({ text, marked }: { text: string; marked: number[] }) {
  *
  * `verseOnly` is for a question: it is about the whole verse, so the line of phrases would only say «the whole verse»
  * in each text; the verse one tap away is what it needs.
+ *
+ * `noVerse`: the chapter is read beside it (`ChapterColumn`), with the phrase marked; the verse one tap away is not
+ * repeated, and a question has nothing over it.
  */
-export function NoteQuote({ sources, book, chapter, verse, quote, occurrence, verseOnly }: { sources: HelpSource[]; book: string; chapter: number; verse: number; quote: string; occurrence: number; verseOnly?: boolean }) {
+export function NoteQuote({ sources, book, chapter, verse, quote, occurrence, verseOnly, noVerse }: { sources: HelpSource[]; book: string; chapter: number; verse: number; quote: string; occurrence: number; verseOnly?: boolean; noVerse?: boolean }) {
   const t = useT();
+  if (verseOnly && noVerse) return null;
   const hits = sources.map((source) => {
     const text = source.verses[verse] ?? "";
     const hit = text && quote ? alignedGatewayQuoteForHelpQuote({ verseText: text, quote, occurrence, alignments: source.alignments, book, chapter, verse }) : { gatewayText: null, tokenIndices: [] as number[] };
@@ -91,50 +109,141 @@ export function NoteQuote({ sources, book, chapter, verse, quote, occurrence, ve
           ))}
         </dl>
       )}
-      <details className="hs-verse">
-        <summary>{t("hs.seeVerse").replace("{ref}", `${chapter}:${verse}`)}</summary>
-        {hits.map(({ source, text, hit }) =>
-          text ? (
-            <p key={source.short}>
-              <b>{source.short}</b> <Marked text={text} marked={hit.tokenIndices} />
-            </p>
-          ) : null,
-        )}
-      </details>
+      {noVerse ? null : (
+        <details className="hs-verse">
+          <summary>{t("hs.seeVerse").replace("{ref}", `${chapter}:${verse}`)}</summary>
+          {hits.map(({ source, text, hit }) =>
+            text ? (
+              <p key={source.short}>
+                <b>{source.short}</b> <Marked text={text} marked={hit.tokenIndices} />
+              </p>
+            ) : null,
+          )}
+        </details>
+      )}
     </div>
   );
 }
 
-/** The source texts of the whole chapter, to read the help in its place: one text at a time, each in full. */
-export function ChapterSources({ sources, chapter, from, to }: { sources: HelpSource[]; chapter: number; from?: number; to?: number }) {
+/** What the help in hand is about, for the chapter beside it: its verse, and its words there or the whole verse. */
+export type ChapterFocus = { verse: number; quote: string; occurrence: number; whole: boolean; question: boolean };
+
+/** A verse with the words a help is about marked as one run each, so that a phrase reads as one mark and not word by word. */
+function MarkedVerse({ text, marked, what }: { text: string; marked: Set<number>; what: string }) {
+  const runs: { words: string[]; marked: boolean }[] = [];
+  for (const word of wordSpans(text)) {
+    const on = marked.has(word.index);
+    const last = runs[runs.length - 1];
+    if (last && last.marked === on) last.words.push(word.text);
+    else runs.push({ words: [word.text], marked: on });
+  }
+  return (
+    <>
+      {runs.map((run, index) => (
+        <Fragment key={index}>
+          {index ? " " : null}
+          {run.marked ? (
+            <mark className="he-mark">
+              {run.words.join(" ")}
+              <span className="sr-only"> ({what})</span>
+            </mark>
+          ) : (
+            run.words.join(" ")
+          )}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/**
+ * The chapter beside the helps being translated (Abel, 1 December: «a un lado las notas que se están traduciendo y al
+ * otro el capítulo con el pasaje marcado… como lo mostramos en el solver de borrador»). One text at a time, read on
+ * white as «Estudiar» reads; the passage carries its rule, and the words of the help in hand are marked. The column
+ * follows the help: when another is opened it goes to its verse; touching the chapter never changes the help.
+ */
+export function ChapterColumn({ sources, book, chapter, from, to, focus, intro, view, done, lang }: { sources: HelpSource[]; book: string; chapter: number; from: number; to: number; focus: ChapterFocus | null; intro: boolean; view?: string; done: boolean; lang: string }) {
   const t = useT();
   const [shown, setShown] = useState(0);
-  if (!sources.length) return <p className="hs-wait">{t("hs.loading")}</p>;
-  const source = sources[Math.min(shown, sources.length - 1)]!;
+  const box = useRef<HTMLDivElement>(null);
+  const source = sources.length ? sources[Math.min(shown, sources.length - 1)]! : null;
+  const hit = useMemo(() => {
+    if (!source || !focus) return null;
+    const text = source.verses[focus.verse] ?? "";
+    if (!text) return null;
+    if (focus.whole || !focus.quote) return new Set(wordSpans(text).map((word) => word.index));
+    const found = alignedGatewayQuoteForHelpQuote({ verseText: text, quote: focus.quote, occurrence: focus.occurrence, alignments: source.alignments, book, chapter, verse: focus.verse });
+    return new Set(found.tokenIndices);
+  }, [source, focus?.verse, focus?.quote, focus?.occurrence, focus?.whole, book, chapter]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Brought to the verse of the help in hand, inside the column (the page does not move); to the top for what is of no
+  // verse. Not while the column is out of sight (the other panel of a phone): it is measured again when it comes back.
+  useEffect(() => {
+    const scroller = box.current;
+    if (!scroller || !scroller.getClientRects().length) return;
+    const verse = focus ? scroller.querySelector<HTMLElement>(`[data-v="${focus.verse}"]`) : null;
+    if (!verse) {
+      scroller.scrollTo({ top: 0, behavior: "auto" });
+      return;
+    }
+    const top = verse.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 48;
+    scroller.scrollTo({ top: Math.max(0, top), behavior: "auto" });
+  }, [focus?.verse, view, shown, Boolean(source)]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!source) return <p className="hs-wait he-col__wait">{t(done ? "he.colNone" : "hs.loading")}</p>;
   const verses = Object.keys(source.verses)
     .map(Number)
     .sort((a, b) => a - b);
+  const what = t(focus?.question ? "he.colQuestionQuotes" : "he.colNoteQuotes");
+  const verseOf = (verse: number) => (
+    <p key={verse} className="sp-vt" data-v={verse}>
+      <span className="sp-vn">{verse}</span>
+      {focus?.verse === verse && hit?.size ? <MarkedVerse text={source.verses[verse] ?? ""} marked={hit} what={what} /> : source.verses[verse]}
+    </p>
+  );
+  const before = verses.filter((verse) => verse < from);
+  const passage = verses.filter((verse) => verse >= from && verse <= to);
+  const after = verses.filter((verse) => verse > to);
+  const kindOf = (row: HelpSource) => (/ust|gst|tps/i.test(row.short) ? "fa.simple" : "fa.literal");
   return (
-    <div className="hs-chapter">
-      {sources.length > 1 ? (
-        <div className="mde-kinds" role="tablist" aria-label={t("hs.whichText")}>
-          {sources.map((row, index) => (
-            <button key={row.short} type="button" role="tab" className="mde-kind" aria-selected={index === shown} onClick={() => setShown(index)}>
-              {row.short}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      {from ? <p className="hs-wait">{t("hs.passageMarked").replace("{ref}", `${chapter}:${from}${to && to > from ? `–${to}` : ""}`)}</p> : null}
-      <div className="hs-chapter__text">
-        {verses.map((verse) => (
-          // The verses of the passage in hand stand out; the rest of the chapter is there to read around them.
-          <p key={verse} className="hs-v" data-here={from && verse >= from && verse <= (to ?? from) ? "true" : undefined}>
-            <sup>{verse}</sup> {source.verses[verse]}
+    <>
+      <div className="he-col__top">
+        {sources.length > 1 ? (
+          <div className="pe-seg sp-which" role="radiogroup" aria-label={t("fa.whichText")}>
+            {sources.map((row, index) => (
+              <button key={row.short} type="button" role="radio" aria-checked={index === shown} className="pe-seg__opt" onClick={() => setShown(index)}>
+                {t(kindOf(row))} · {row.short}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {focus && hit?.size ? (
+          <p className="he-col__legend">
+            <span className="he-col__swatch" aria-hidden />
+            {what}
           </p>
-        ))}
+        ) : intro ? (
+          <p className="he-col__legend">{t("he.colIntro")}</p>
+        ) : null}
       </div>
-    </div>
+      <div className="he-col__text sp-text" ref={box} lang={lang}>
+        {before.length ? <div className="sp-around">{before.map(verseOf)}</div> : null}
+        <section className="sp-passage" aria-label={`${t("fa.yourPassage")} · ${chapter}:${from}${to > from ? `–${to}` : ""}`}>
+          <div className="sp-passage__head">
+            <p className="sp-passage__label">
+              {t("fa.yourPassage")} · {chapter}:{from}
+              {to > from ? `–${to}` : ""}
+            </p>
+          </div>
+          {passage.map(verseOf)}
+        </section>
+        {after.length ? <div className="sp-around">{after.map(verseOf)}</div> : null}
+      </div>
+      {/* Said to who cannot see the column move: where it went. */}
+      <p className="sr-only" aria-live="polite">
+        {focus ? t("he.colAt").replace("{c}", String(chapter)).replace("{v}", String(focus.verse)) : ""}
+      </p>
+    </>
   );
 }
 
