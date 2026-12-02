@@ -274,8 +274,15 @@ await step("publicar el plan otra vez guarda lo escrito después de listar las s
   const found = (await listProjectIssues(ana, ORG, BOOK)).issues.find((issue) => issueTaskId(issue) === task.id);
   assert.ok(found && found.state === "open", `el mock ya tiene ${BOOK} de una corrida anterior: hay que arrancarlo de nuevo`);
   const listed = found.number;
-  /** Published again; once the subtareas are listed (the first report, before any is written), the phone marks a note. */
+  /** Single subtareas read since `POST /__mock/stats/reset`: the mark reads one, a refresh of the text another. */
+  const reads = async () => ((await fetch(`${HOST}/__mock/stats`).then((r) => r.json())) as { rows: { kind: string; requests: number }[] }).rows.find((row) => row.kind === "GET /repos/{repo}/issues/{n}")?.requests ?? 0;
+  /**
+   * Published again; once the subtareas are listed (the first report, before any is written), the phone marks a note.
+   * The mark goes into the subtarea's queue before the refresh does, so here it is always saved first; the static
+   * guard above is what fails on a refresh written outside the queue.
+   */
   const republish = async (again: WorkOrder, place: string) => {
+    await fetch(`${HOST}/__mock/stats/reset`, { method: "POST" });
     let marked: Promise<unknown> = Promise.resolve();
     let first = true;
     await publishWorkOrders({
@@ -292,15 +299,18 @@ await step("publicar el plan otra vez guarda lo escrito después de listar las s
       },
     });
     await marked;
-    return getPmIssue(ana, ORG, listed);
+    const read = await reads();
+    return { now: await getPmIssue(ana, ORG, listed), read };
   };
   // The plan names the passage otherwise: its text changes, and is written on the subtarea read again.
   const renamed = { ...order, label: `1:1–4 · ${task.name} (nuevo nombre)` };
-  let now = await republish(renamed, "6:1 tn-kkkk");
+  let { now, read } = await republish(renamed, "6:1 tn-kkkk");
+  assert.equal(read, 2, "la marca y el refresco leen la subtarea");
   assert.ok((now.body ?? "").includes("(nuevo nombre)") && (now.title ?? "").includes("(nuevo nombre)"), now.body ?? "");
   assert.ok("6:1 tn-kkkk" in reviewMarksOf(parseTaskProgressMarker(now.body), "revisar", "bea"), now.body ?? "");
   // The same plan again: its text is not sent, and what was saved meanwhile stays.
-  now = await republish(renamed, "6:2 tn-llll");
+  ({ now, read } = await republish(renamed, "6:2 tn-llll"));
+  assert.equal(read, 1, "sin texto nuevo, publicar no lee la subtarea: solo la marca la lee");
   const marks = reviewMarksOf(parseTaskProgressMarker(now.body), "revisar", "bea");
   assert.ok("6:1 tn-kkkk" in marks && "6:2 tn-llll" in marks, now.body ?? "");
   assert.equal(now.state, "open");
