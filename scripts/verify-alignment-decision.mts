@@ -131,6 +131,12 @@ test("abrir una propuesta y aplicarla avisa a todo el equipo, a cada persona una
   assert.deepEqual(toldOf({ by: "bea", aligners: ["ana"], tell: undefined as unknown as string[] }, "carla"), ["bea", "ana"]);
 });
 
+test("al pedir que se ajuste la alineación, a una persona se le habla de «tú» y a varias de «ustedes»", () => {
+  const data = { id: "x2", kind: "objection", book: "NEH", chapter: 1, verse: 1, by: "bea", aligners: ["ana"], tell: [], deadline } as unknown as DecisionEventData;
+  assert.match(buildCloseEvent({ issue: 7, data, outcome: "realinear", how: "consenso", by: "carla", aligners: ["ana"] }).summary, / @ana, por favor ajústala\.$/);
+  assert.match(buildCloseEvent({ issue: 7, data, outcome: "realinear", how: "consenso", by: "carla", aligners: ["ana", "dora"] }).summary, / @ana y @dora, por favor ajústenla\.$/);
+});
+
 test("una objeción usa sus propias opciones y nunca aplica una alineación", () => {
   assert.deepEqual(optionsFor("objection"), { yes: "cambiar", no: "mantener" });
   const t = tallyDecision({ ...base, kind: "objection", votes: [vote("carla", "cambiar")] });

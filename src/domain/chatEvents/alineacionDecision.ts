@@ -366,7 +366,8 @@ function closeSaid(outcome: DecisionOutcome, d: DecisionEventData): string {
 
 export function buildCloseEvent(params: { issue: number; data: DecisionEventData; outcome: DecisionOutcome; how: "consenso" | "coordinacion"; by: string; aligners?: string[] }): Omit<ChatEvent, "schema"> {
   const who = params.how === "consenso" ? `Lo confirmó @${params.by} por el equipo.` : `Lo decidió @${params.by}, que coordina.`;
-  const ask = params.outcome === "realinear" && params.aligners?.length ? ` ${peopleSaid(params.aligners)}, por favor ajústenla.` : "";
+  // «tú» to one person, as the notices speak; «ustedes» to several.
+  const ask = params.outcome === "realinear" && params.aligners?.length ? ` ${peopleSaid(params.aligners)}, por favor ${params.aligners.length > 1 ? "ajústenla" : "ajústala"}.` : "";
   return {
     type: CLOSE_EVENT,
     emitter: "afinacion",

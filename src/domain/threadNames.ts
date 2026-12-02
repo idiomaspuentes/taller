@@ -112,6 +112,7 @@ const PHRASES: [RegExp, string][] = [
   [/Lo confirmó (@\S+) por el equipo\./g, "$1 confirmou pela equipe."],
   [/Lo decidió (@\S+), que coordina\./g, "Decidido por $1, que coordena."],
   [/, por favor ajústenla\./g, ", por favor ajustem."],
+  [/, por favor ajústala\./g, ", por favor ajuste."],
   [/: ya pasó el plazo para opinar sobre /g, ": já passou o prazo para opinar sobre "],
   [/: mañana vence el plazo para opinar sobre /g, ": amanhã vence o prazo para opinar sobre "],
   [/: falta su voto sobre /g, ": falta o seu voto sobre "],
@@ -123,6 +124,8 @@ const PHRASES: [RegExp, string][] = [
   [/ Si quieren opinar, todavía pueden\./g, " Se quiserem opinar, ainda podem."],
   [/ Ahora, si nadie está en contra, basta con que una persona que no la propuso ni alineó el versículo esté de acuerdo\./g, " Agora, se ninguém for contra, basta que uma pessoa que não a propôs nem alinhou o versículo concorde."],
   [/ Ahora, si nadie está en contra, basta con que (\d+) personas que no la propusieron ni alinearon el versículo estén de acuerdo\./g, " Agora, se ninguém for contra, basta que $1 pessoas que não a propuseram nem alinharam o versículo concordem."],
+  // Posted before 2 December 2026, with the verb in plural for one person.
+  [/ Ahora, si nadie está en contra, basta con que una persona que no la propusieron ni alinearon el versículo esté de acuerdo\./g, " Agora, se ninguém for contra, basta que uma pessoa que não a propôs nem alinhou o versículo concorde."],
   [/ Ahora la decide quien coordina el equipo\./g, " Agora quem coordena a equipe decide."],
   [/ Si quieres opinar, todavía puedes\./g, " Se quiser opinar, ainda pode."],
   [/\. Falta su voto\./g, ". Falta o seu voto."],
