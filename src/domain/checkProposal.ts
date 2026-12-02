@@ -336,18 +336,24 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
     // One proposal per item (27 October): what else is written about it adjusts it (see `singleProposal`).
     const roots = group.filter((view) => !view.proposal.replaces || !byId.has(view.proposal.replaces)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     // A proposal stands while it is neither taken back nor carried out, nor left aside by whoever coordinates: one
-    // written after it was applied is another proposal, not an adjustment to what is done.
-    const standing = (root: string) => {
+    // written after that is another proposal, not an adjustment to what is done. What was written about it before
+    // stays about it, or an adjustment already taken would come back as a proposal once its version is written.
+    const closedAt = (root: string): string | undefined => {
       const head = headOf(root);
-      return Boolean(head) && head!.state !== "applied" && head!.state !== "sent" && !(head!.state === "rejected" && head!.decidedBy);
+      if (!head) return undefined;
+      const done = head.state === "applied" || head.state === "sent";
+      if (!done && !(head.state === "rejected" && head.decidedBy)) return undefined;
+      const versions = new Set(chainOf(root).map((view) => view.proposal.id));
+      return byTime.filter((row) => row.questionId === (done ? PROPOSAL_DONE : PROPOSAL_DECIDED) && versions.has(row.itemId)).pop()?.at;
     };
+    const standing = (root: string) => Boolean(headOf(root)) && !closedAt(root);
     const declinedRoot = (root: string) => Boolean(declinedBy(root, rootOf(byId.get(root)!.proposal.suggests ?? root)));
     // Only proposals about the same words are one proposal: a change of the text and one of the note are two.
     const about = (view: ProposalView) => `${view.proposal.resource}\u0000${proposalWords(view.proposal)}`;
     const options: string[] = [];
     const adjusts = new Map<string, string>();
     for (const key of new Set(roots.map(about))) {
-      const found = optionsAndAdjustments(roots.filter((root) => about(root) === key), standing, rootOf, declinedRoot);
+      const found = optionsAndAdjustments(roots.filter((root) => about(root) === key), standing, rootOf, declinedRoot, closedAt);
       options.push(...found.options);
       for (const [root, option] of found.adjusts) adjusts.set(root, option);
     }
@@ -490,7 +496,7 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
     for (const [root, option] of adjusts) {
       for (const view of chainOf(root)) out.set(view.proposal.id, { ...out.get(view.proposal.id)!, adjusts: option });
       const head = headOf(root);
-      const optionHead = live.get(option);
+      const optionHead = live.get(option) ?? headOf(option);
       if (!head || !optionHead) continue;
       const versions = new Set(chainOf(root).map((view) => view.proposal.id));
       const declined = declinedBy(root, option);
@@ -506,7 +512,8 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
             : sameWording(optionHead.proposal.after ?? "", head.proposal.after ?? "")
               ? "accepted"
               : "stale";
-      const state: ProposalState = adjustment === "accepted" ? "replaced" : adjustment === "declined" || winner ? "rejected" : "open";
+      // Of a proposal already carried out or left aside, nothing waits any more.
+      const state: ProposalState = adjustment === "accepted" ? "replaced" : adjustment === "declined" || winner || !live.has(option) ? "rejected" : "open";
       const next: ProposalView = { ...out.get(head.proposal.id)!, adjusts: option, adjustment, state, inFavour: [head.by], against: [], ...(adjustment === "declined" ? { declinedBy: declined } : {}) };
       delete next.choices;
       delete next.staleFor;

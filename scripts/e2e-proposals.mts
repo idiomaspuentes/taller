@@ -285,9 +285,8 @@ await step("al cerrar la lista se lleva a cabo lo acordado y el paso queda hecho
   assert.equal(is.length, was.length);
   assert.deepEqual(is.filter((r, i) => JSON.stringify(r) !== JSON.stringify(was[i])).map((r) => [r.ID, r.Note]), [[row.ID, agreed.after]]);
   assert.equal(await kept(list.target.repo, "master", `tn_${BOOK}.tsv`), before.text, "lo publicado no se toca");
-  // The adjustment that was taken is left out: it shows as open again once the version that took it is written (#176).
-  const all = (await views(ana)).filter((v) => v.proposal.id !== adjustment.id);
-  assert.deepEqual(all.map((v) => [v.proposal.id, v.state]), [[proposal.id, "replaced"], [rival.id, "rejected"], [agreed.id, "applied"],[theirs.id, "sent"], [alsoTheirs.id, "sent"], ["pr-e2e-no", "withdrawn"]]);
+  const all = await views(ana);
+  assert.deepEqual(all.map((v) => [v.proposal.id, v.state]), [[proposal.id, "replaced"], [rival.id, "rejected"], [adjustment.id, "replaced"], [agreed.id, "applied"],[theirs.id, "sent"], [alsoTheirs.id, "sent"], ["pr-e2e-no", "withdrawn"]]);
   assert.equal(proposalsSettled(all), true);
   assert.ok(isStepDone(parseTaskProgressMarker((await getPmIssue(ana, ORG, issue.number)).body), listStep.id));
 });
