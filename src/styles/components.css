@@ -12494,7 +12494,7 @@ html[data-text] .rv-screen .rv-toggle { font-size: calc(0.9375rem * var(--ts)); 
 .he-screen .ab-over .hs-quote { font-size: 1rem; }
 .he-screen .hs-phrases { gap: 0.25rem; }
 .he-screen .hs-phrases dt { font-size: 0.8125rem; }
-.he-screen .hs-phrases dd { font-size: 1rem; }
+.he-screen .hs-phrases dd { font-size: 1.0625rem; }
 /* The chapter: the reading of «Estudiar», with the words of the help in hand marked as the editor marks them. */
 .he-col__top { flex: none; display: grid; gap: 0.5rem; padding: 0.75rem calc(1rem + var(--fam-gutter)); border-bottom: 1px solid var(--border); }
 .he-col__legend { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 0.8125rem; font-weight: 700; line-height: 1.4; color: var(--text-muted); }
@@ -12528,7 +12528,8 @@ html[data-text] .rv-screen .rv-toggle { font-size: calc(0.9375rem * var(--ts)); 
 html[data-text] .he-col__text { font-size: calc(1rem * var(--ts)); }
 @media (min-width: 64rem) { html[data-text] .he-screen .he-split[data-col] .he-col__text { font-size: calc(1.0625rem * var(--ts)); } }
 html[data-text] .he-col__legend, html[data-text] .he-screen .hs-phrases dt { font-size: calc(0.8125rem * var(--ts)); }
-html[data-text] .he-screen .hs-phrases dd, html[data-text] .he-screen .ab-over .hs-quote { font-size: calc(1rem * var(--ts)); }
+html[data-text] .he-screen .hs-phrases dd { font-size: calc(1.0625rem * var(--ts)); }
+html[data-text] .he-screen .ab-over .hs-quote { font-size: calc(1rem * var(--ts)); }
 html[data-text] .he-screen .ab-peek.scripture-editor__help-md { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] .he-panels__btn { font-size: calc(0.875rem * var(--ts)); }
 
@@ -12595,3 +12596,40 @@ html[data-text] .rv-screen .rv-help__error, html[data-text] .rv-screen .rv-one .
 html[data-text] .rv-screen .rv-one .hs-phrases dt { font-size: calc(0.8125rem * var(--ts)); }
 html[data-text] .rv-screen .rv-one .hs-phrases dd { font-size: calc(1.0625rem * var(--ts)); }
 html[data-text] .rv-screen .rv-help__en { font-size: calc(0.9375rem * var(--ts)); }
+
+/* «Traducir notas»: the way on and «Comentar» as in the pair review (Abel, 2 December; sketch «notas-comentar»). Under the
+   box, one row: «Comentar» at the left, the arrow back and «Siguiente» at the right, 44 px each. The row is the foot of
+   the bar that holds over the keyboard, so it is never covered. What was said about the help is read under it, on an
+   amber rule (what somebody said), also in the pair review. */
+.mde-footer { flex: 0 0 100%; min-width: 0; }
+.ab-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; padding-top: 0.5rem; }
+.ab-row__start { display: flex; min-width: 0; }
+.ab-row__steps { display: inline-flex; align-items: center; gap: 0.5rem; margin-left: auto; }
+.ab-row__steps .ab-next--done { min-height: 44px; }
+.he-screen .ab-say { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 44px; padding: 0 1rem; border: 1.5px solid var(--accent-500); border-radius: 999px; background: var(--surface); font-size: 0.9375rem; font-weight: 700; color: var(--accent-700); white-space: nowrap; cursor: pointer; }
+.he-screen .ab-say[aria-expanded="true"] { background: var(--accent-50); }
+.ab-row__prev, .ab-row__next { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; border: 0; border-radius: 999px; background: var(--accent-100); color: var(--accent-800); cursor: pointer; touch-action: manipulation; }
+.ab-row__prev { width: 44px; padding: 0; }
+.ab-row__next { gap: 0.25rem; padding: 0 0.875rem 0 1.125rem; font-size: 0.9375rem; font-weight: 800; white-space: nowrap; }
+.ab-row__prev:hover, .ab-row__next:hover { background: var(--accent-200); }
+.ab-row__prev svg, .ab-row__next svg { width: 1.25rem; height: 1.25rem; }
+.hm--said { margin-top: 0; padding-top: 0; border-top: 0; gap: 0.75rem; }
+.hm--said .hm__form { display: grid; gap: 0.5rem; }
+.hm--said .hm__actions { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.hm--said .hm__cancel { min-height: 44px; padding: 0; border: 0; background: none; font-size: 0.9375rem; font-weight: 700; color: var(--accent-700); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; }
+.hm--said .hm__send { min-height: 44px; padding: 0 1.125rem; border: 0; border-radius: 999px; background: var(--accent-100); color: var(--accent-800); font-size: 0.9375rem; font-weight: 800; cursor: pointer; }
+.hm--said .hm__send:disabled { opacity: 0.55; cursor: default; }
+.hm--said .rv-comments { gap: 0.75rem; }
+.hm--said .rv-comment { display: grid; gap: 0.125rem; padding: 0 0 0 0.75rem; border: 0; border-left: 3px solid var(--warning-500); border-radius: 0; background: none; }
+.hm--said .rv-comment__text { font-size: 1rem; line-height: 1.5; }
+.hm--said .rv-comment__meta { font-size: 0.8125rem; font-weight: 700; color: var(--gray-600); }
+html[data-text] .he-screen .ab-say, html[data-text] .he-screen .ab-row__next, html[data-text] .hm--said .hm__send, html[data-text] .hm--said .hm__cancel { font-size: calc(0.9375rem * var(--ts)); }
+html[data-text] .hm--said .rv-comment__text { font-size: calc(1rem * var(--ts)); }
+html[data-text] .hm--said .rv-comment__meta { font-size: calc(0.8125rem * var(--ts)); }
+.rv-screen .rv-one .hm--said { margin-top: 0; }
+/* With the keyboard up the bar over it is all the room there is (Abel, phone first): the way on stays, as arrows on
+   the line of the tools; «Comentar» waits until the keyboard goes down. */
+:root[data-typing="true"] .mde-footer { flex: 0 0 auto; margin-left: auto; }
+:root[data-typing="true"] .ab-row { padding-top: 0; }
+:root[data-typing="true"] .ab-row__start, :root[data-typing="true"] .ab-row__word { display: none; }
+:root[data-typing="true"] .ab-row__next { width: 44px; padding: 0; }

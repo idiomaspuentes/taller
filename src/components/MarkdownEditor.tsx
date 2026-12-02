@@ -25,6 +25,8 @@ type Props = {
   aside?: React.ReactNode;
   /** Shown at the end of that line, always: where the way on from this piece goes. */
   trailing?: React.ReactNode;
+  /** A row of its own under the tools, in the same bar: it holds to the foot with them, over the keyboard. */
+  footer?: React.ReactNode;
   /** The `data-guide` a screen's guide points at the box by. */
   guide?: string;
   /** A plain sentence (a question, its answer): nothing in it is made bold or linked, and no tool offers to. */
@@ -204,7 +206,7 @@ export type MarkdownEditorHandle = {
   insertAtCursor: (markdown: string) => boolean;
 };
 
-export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor({ id, value, onChange, placeholder, book, rows = 6, compact, emptyAs, aside, trailing, plain, guide }, ref) {
+export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor({ id, value, onChange, placeholder, book, rows = 6, compact, emptyAs, aside, trailing, footer, plain, guide }, ref) {
   const t = useT();
   const names = useMemo(() => ({ academia: t("mde.academy"), palabra: t("mde.word") }), [t]);
   const safe = useMemo(() => roundTrips(value), [value]);
@@ -390,6 +392,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
           </button>
         )}
         {compact && trailing ? <div className="mde-trailing">{trailing}</div> : null}
+        {compact && footer ? <div className="mde-footer">{footer}</div> : null}
       </div>
 
       {linking && !source ? (

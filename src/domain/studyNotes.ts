@@ -159,6 +159,22 @@ export function articleMessageKey(path: string): string {
   return `ta:${path.trim().toLowerCase()}`;
 }
 
+/**
+ * What messages about a help are named by, wherever they are written or read: the id of the row of a note, a question
+ * or an introduction; `tw:kind/slug` for a word (its file is `bible/kind/slug.md`); `ta:path` for an Academy article
+ * (its file is `path/01.md`, or its title or sub-title). Empty when the help has no such name.
+ */
+export function helpMessageAbout(resource: string | undefined, help: { id: string; filepath?: string }): string {
+  if (resource === "notas" || resource === "preguntas") return help.id;
+  const path = (help.filepath ?? "").replace(/\.md$/i, "");
+  if (resource === "palabras") {
+    const word = /^bible\/([^/]+)\/(.+)$/.exec(path);
+    return word ? termMessageKey(word[1]!, word[2]!) : "";
+  }
+  if (resource === "academia" && path) return articleMessageKey(path.replace(/\/(01|title|sub-title|subtitle)$/i, ""));
+  return "";
+}
+
 /** What a message is known by across the files of everybody: who wrote it and its id in their file. */
 export const messageRef = (note: Pick<StudyNote, "by" | "id">): string => `${note.by.trim().toLowerCase()}/${note.id}`;
 

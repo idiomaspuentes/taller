@@ -4462,5 +4462,14 @@
   "tc.line.askedChangesAnon": "Espera a que se corrija.",
   "tc.line.authorCorrectingAnon": "Se está corrigiendo el borrador.",
   "tc.line.correctedLookAnon": "Ya se corrigió. Mírelo otra vez.",
-  "tc.line.authorDeliversAnon": "Falta entregarlo."
+  "tc.line.authorDeliversAnon": "Falta entregarlo.",
+  "hm.comment": "Comentar",
+  "hm.commentPlaceholder": "Escriba su comentario",
+  "hm.commentSend": "Dejar el comentario",
+  "hm.ledeCommentNote": "Para quien revise o armonice esta nota. No cambia la traducción.",
+  "hm.ledeCommentQuestion": "Para quien revise o armonice esta pregunta. No cambia la traducción.",
+  "hm.ledeCommentIntro": "Para quien revise o armonice esta introducción. No cambia la traducción.",
+  "hm.ledeCommentArticle": "Para quien revise o armonice este artículo. No cambia la traducción.",
+  "hm.ledeAboutNote": "Comentarios sobre esta nota",
+  "hm.ledeAboutQuestion": "Comentarios sobre esta pregunta"
 }

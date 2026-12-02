@@ -1,4 +1,6 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, MessageSquare } from "lucide-react";
+import { HelpMessages } from "./HelpMessages";
+import { helpMessageAbout } from "../domain/studyNotes";
 import { Hints, StepAsk, useItemHints, useTextDecisions } from "./StepAsk";
 import { helpsTsvFilename } from "../domain/helpsTarget";
 import { ensureHelpsFileFromSource, resolveBookBranchName } from "../dcs/bookBootstrap";
@@ -193,6 +195,10 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [reviewOwner, setReviewOwner] = useState("");
   /** Whether that was read (there is nothing to read while the draft is not in review): the piece found open depends on it. */
   const [reviewRead, setReviewRead] = useState(false);
+  /** The helps whose «Comentar» is open, by id: the box to leave a message about them is there. */
+  const [commenting, setCommenting] = useState<ReadonlySet<string>>(() => new Set());
+  /** What was typed in a box of «Comentar» and not sent, by help: closing the box on another piece does not lose it. */
+  const [unsent, setUnsent] = useState<Readonly<Record<string, string>>>({});
   const loading = useRef(0);
   /**
    * The task that opened the editor does not translate this resource (it harmonizes, it validates): it corrects the
@@ -244,6 +250,8 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   /** The pieces of the article: the one being written is the only one open, with its source over it. */
   const pieces = usePieces((id) => `help-${id}`);
   const { active, counts: progress } = pieces;
+  // «Comentar» belongs to the piece in hand: on another piece it is closed (what was typed stays, see `unsent`).
+  useEffect(() => setCommenting(new Set()), [active?.id, active?.index]);
   /** Whether the first piece still to be translated was already opened for whoever came in. */
   const autoOpened = useRef(false);
   /** The files whose starting text was already settled in this opening (see `startingText`). */
@@ -1156,6 +1164,38 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   const checksKind = helpKindOfResource(ctx?.resource);
   const decisionsIn = useTextDecisions(session, ctx);
 
+  /**
+   * «Comentar» under a help, and what was left said about it, read under it: for whoever reviews it and whoever
+   * harmonizes it after. Not in a trial (nothing is saved there), and not without a session.
+   */
+  const stepRowOf = (item: HelpsDraftItem) => {
+    const about = helpMessageAbout(ctx?.resource, item);
+    if (!session || !ctx || isLabLaunch(ctx) || !about || !ctx.book || !ctx.pmOrg || !ctx.projectId) return undefined;
+    const on = commenting.has(item.id);
+    const sayId = `say-${item.id}`;
+    const setOn = (open: boolean, back = false) => {
+      setCommenting((prev) => {
+        const next = new Set(prev);
+        if (open) next.add(item.id);
+        else next.delete(item.id);
+        return next;
+      });
+      // Closed by the person (cancel, or sent), the focus goes back to the button that opened it.
+      if (!open && back) requestAnimationFrame(() => document.getElementById(sayId)?.focus());
+    };
+    const lede = item.intro ? "hm.ledeCommentIntro" : item.kind === "markdown" ? "hm.ledeCommentArticle" : ctx.resource === "preguntas" ? "hm.ledeCommentQuestion" : "hm.ledeCommentNote";
+    return {
+      start: (
+        <button type="button" id={sayId} className="ab-say" aria-expanded={on} aria-controls={on ? `${sayId}-box` : undefined} onClick={() => setOn(!on, true)}>
+          <MessageSquare size={16} aria-hidden /> {t("hm.comment")}
+        </button>
+      ),
+      under: (
+        <HelpMessages key={item.id} session={session} pmOrg={ctx.pmOrg} lang={ctx.lang} projectId={ctx.projectId} book={ctx.book} chapter={item.chapter ?? ctx.chapter} verse={item.verse ?? 0} about={about} resource={ctx.resource} taskName={ctx.taskName} lede={on ? t(lede) : ""} id={`${sayId}-box`} draft={unsent[item.id] ?? ""} onDraft={(text) => setUnsent((prev) => ({ ...prev, [item.id]: text }))} showForm={on} onClose={() => setOn(false, true)} placeholder={t("hm.commentPlaceholder")} sendLabel={t("hm.commentSend")} />
+      ),
+    };
+  };
+
   /** A text worked by pieces, tied to the piece that is open on the screen, the way on from it and what is left. */
   const piecesOf = (text: HelpText, extra: Partial<React.ComponentProps<typeof ArticleBlocks>> = {}, key?: string) => (
     <ArticleBlocks
@@ -1180,6 +1220,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       hasPrev={active?.id === text.id ? Boolean(pieces.before(inPieces, text.id, active.index)) : false}
       onPrev={(index) => pieces.prev(inPieces, text.id, index, opensQuiet)}
       arrows={{ prev: t("he.prevHelp"), next: t("he.nextHelp") }}
+      stepRow={stepRowOf(text.item) ?? {}}
       onDone={() => {
         guideDid("he:next");
         pieces.close();
