@@ -905,7 +905,8 @@ export async function closeOwnedPortionPrIfSafe(params: {
 
   try {
     const next = await unlinkPortionPrMarker(session, pmOrg, issue);
-    const unlinked = next.body !== issue.body;
+    // Taken away here: the body read again may differ for other reasons (progress saved meanwhile).
+    const unlinked = Boolean(parsePortionPrMarker(issue.body)) && !parsePortionPrMarker(next.body);
     return { closed, unlinked };
   } catch (err) {
     const status = err instanceof DcsApiError ? err.status : undefined;

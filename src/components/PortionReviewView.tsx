@@ -656,7 +656,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       if (!written) throw new Error(tNow("mt.cannotApproveStep"));
       const { issue: saved, progress: next } = written;
       setIssue(saved);
-      if (alone && isStepDone(next, step.id) && steps.length > 0 && allStepsDone(steps.map((row) => row.id), next) && (saved.state ?? "open").toLowerCase() !== "closed") {
+      // Handed in by whoever wrote the approval that closed it: one given already from another device hands nothing.
+      if (written.wrote && alone && isStepDone(next, step.id) && steps.length > 0 && allStepsDone(steps.map((row) => row.id), next) && (saved.state ?? "open").toLowerCase() !== "closed") {
         let board: AssignmentsDoc;
         let handed: Awaited<ReturnType<typeof handInSubtask>>;
         try {
