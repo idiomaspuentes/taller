@@ -408,7 +408,7 @@ await test("el recordatorio menciona solo a quien falta por votar, y deja de hac
   assert.deepEqual(who, ["ana"], "ni bea (propuso) ni carla (votó); dora no es habilitada");
   const last = (comments.get(n) ?? []).at(-1)!;
   assert.deepEqual(parseChatEvent(last.body)?.mentions, ["ana"]);
-  assert.match(parseChatEvent(last.body)!.summary, /^@ana: falta su voto sobre la propuesta de @bea sobre NEH 1:1\. Se decide antes del \d+ de \p{L}+\.$/u);
+  assert.match(parseChatEvent(last.body)!.summary, /^@ana: falta tu voto sobre la propuesta de @bea sobre NEH 1:1\. Se decide antes del \d+ de \p{L}+\.$/u);
   await postVote(session("ana"), "BSOJ", n, data, "aceptar");
   assert.deepEqual(await remindDecisionVoters({ session: session("ana"), pmOrg: "BSOJ", issue: n, team }), [], "ya votaron todas");
   await closeAlignmentDecision({ session: session("carla"), pmOrg: "BSOJ", threadIssue: n, data, option: "aceptar", how: "consenso" });

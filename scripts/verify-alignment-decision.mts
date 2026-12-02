@@ -131,6 +131,12 @@ test("abrir una propuesta y aplicarla avisa a todo el equipo, a cada persona una
   assert.deepEqual(toldOf({ by: "bea", aligners: ["ana"], tell: undefined as unknown as string[] }, "carla"), ["bea", "ana"]);
 });
 
+test("al pedir que se ajuste la alineación, a una persona se le habla de «tú» y a varias de «ustedes»", () => {
+  const data = { id: "x2", kind: "objection", book: "NEH", chapter: 1, verse: 1, by: "bea", aligners: ["ana"], tell: [], deadline } as unknown as DecisionEventData;
+  assert.match(buildCloseEvent({ issue: 7, data, outcome: "realinear", how: "consenso", by: "carla", aligners: ["ana"] }).summary, / @ana, por favor ajústala\.$/);
+  assert.match(buildCloseEvent({ issue: 7, data, outcome: "realinear", how: "consenso", by: "carla", aligners: ["ana", "dora"] }).summary, / @ana y @dora, por favor ajústenla\.$/);
+});
+
 test("una objeción usa sus propias opciones y nunca aplica una alineación", () => {
   assert.deepEqual(optionsFor("objection"), { yes: "cambiar", no: "mantener" });
   const t = tallyDecision({ ...base, kind: "objection", votes: [vote("carla", "cambiar")] });
@@ -251,7 +257,7 @@ test("confirmar una propuesta del texto dice que se aplica el texto, no una alin
 
 test("los votos, el acuerdo y el cierre se dicen como los diría una persona, y lo que solo pedía confirmar se calla al cerrarse", () => {
   const data = { id: "x2", kind: "proposal", book: "EZR", chapter: 4, verse: 13, by: "Keneramk", aligners: [], tell: ["anerg", "bismarck"], deadline: "2026-11-02T01:07:01.353Z", oldText: "que si ellos", newText: "que, si ellos", path: "p", baseHash: "h", draft: { owner: "o", repo: "r", branch: "b", filepath: "f" }, source: { id: "s", layerDir: "l" } } as unknown as DecisionEventData;
-  assert.match(buildDecisionEvent(data, 1474).summary, /^Propuesta de @Keneramk para cambiar el texto de EZR 4:13\. Diga aquí si está de acuerdo, antes del \d de noviembre\.$/);
+  assert.match(buildDecisionEvent(data, 1474).summary, /^Propuesta de @Keneramk para cambiar el texto de EZR 4:13\. Digan aquí si están de acuerdo, antes del \d de noviembre\.$/);
   assert.equal(buildVoteEvent({ issue: 1474, data, by: "AnerG", option: "aceptar" }).summary, "@AnerG está de acuerdo con la propuesta.");
   assert.equal(buildVoteEvent({ issue: 1474, data, by: "bea", option: "rechazar", reason: "falta  la coma" }).summary, "@bea no está de acuerdo con la propuesta: «falta la coma»");
   const consensus = buildConsensusEvent({ issue: 1474, data, winner: "aceptar", people: ["Keneramk", "AnerG", "bismarck"] });
@@ -271,7 +277,7 @@ test("los votos, el acuerdo y el cierre se dicen como los diría una persona, y 
 });
 
 test("el recordatorio de plazo vencido dice lo que de verdad cierra la decisión: una propuesta, con pocas personas; una objeción, quien coordina", () => {
-  const base = { who: "@ana y @carla", by: "bea", ref: "NEH 1:1", deadline: "2026-11-20T12:00:00Z" };
+  const base = { who: "@ana y @carla", many: true, by: "bea", ref: "NEH 1:1", deadline: "2026-11-20T12:00:00Z" };
   const proposal = reminderSaid({ ...base, due: "vencido", kind: "proposal", minIndependent: 3 });
   assert.match(proposal, /basta con que 2 personas/);
   assert.match(reminderSaid({ ...base, due: "vencido", kind: "proposal", minIndependent: 1 }), /basta con que una persona/);
@@ -281,6 +287,18 @@ test("el recordatorio de plazo vencido dice lo que de verdad cierra la decisión
   assert.match(objection, /^@ana y @carla: ya pasó el plazo para opinar sobre la objeción de @bea sobre NEH 1:1\. Ahora la decide quien coordina el equipo\./);
   assert.match(reminderSaid({ ...base, due: "cerca", kind: "objection", minIndependent: 3 }), /mañana vence el plazo/);
   assert.match(reminderSaid({ ...base, due: null, kind: "proposal", minIndependent: 3 }), /Se decide antes del \d+ de noviembre\.$/);
+});
+
+test("el recordatorio trata de «tú» a una sola persona y de «ustedes» a varias, como los avisos", () => {
+  const one = { who: "@ana", many: false, by: "bea", ref: "NEH 1:1", deadline: "2026-11-20T12:00:00Z", kind: "proposal" as const, minIndependent: 3 };
+  assert.match(reminderSaid({ ...one, due: null }), /^@ana: falta tu voto sobre /);
+  assert.match(reminderSaid({ ...one, due: "cerca" }), /\. Falta tu voto\.$/);
+  assert.match(reminderSaid({ ...one, due: "vencido" }), / Si quieres opinar, todavía puedes\.$/);
+  const many = { ...one, who: "@ana y @carla", many: true };
+  assert.match(reminderSaid({ ...many, due: null }), /^@ana y @carla: falta su voto sobre /);
+  assert.match(reminderSaid({ ...many, due: "cerca" }), /\. Falta su voto\.$/);
+  assert.match(reminderSaid({ ...many, due: "vencido" }), / Si quieren opinar, todavía pueden\.$/);
+  for (const due of [null, "cerca", "vencido"] as const) assert.doesNotMatch(reminderSaid({ ...one, due }), /\bsu voto\b|quieren|pueden/, "a una persona nunca de «usted»");
 });
 
 test("el recordatorio automático lo publica solo alguien del equipo que no esté entre los recordados", () => {

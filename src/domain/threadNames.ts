@@ -21,9 +21,11 @@ const OWNER = "(la versión de (.+?)|la otra versión)";
 
 /** A whole sentence with parts to carry over, tried in order; the first that matches wins. */
 const SENTENCES: [RegExp, (m: RegExpExecArray) => string][] = [
-  [/^Objeción de (@\S+) en (.+)$/, (m) => `Objeção de ${m[1]} em ${m[2]}`],
-  [/^Propuesta de (@\S+) para cambiar el texto de (.+)$/, (m) => `Proposta de ${m[1]} para mudar o texto de ${m[2]}`],
-  [/^Propuesta de (@\S+) para (.+)$/, (m) => `Proposta de ${m[1]} para ${m[2]}`],
+  // The card that opens a decision goes on after its title («… NEH 1:1. Digan aquí si están de acuerdo, antes del …»):
+  // what follows is read with the phrases, or it stayed in Spanish.
+  [/^Objeción de (@\S+) en (.+)$/, (m) => `Objeção de ${m[1]} em ${phrased(m[2] ?? "")}`],
+  [/^Propuesta de (@\S+) para cambiar el texto de (.+)$/, (m) => `Proposta de ${m[1]} para mudar o texto de ${phrased(m[2] ?? "")}`],
+  [/^Propuesta de (@\S+) para (.+)$/, (m) => `Proposta de ${m[1]} para ${phrased(m[2] ?? "")}`],
   [/^Lo que dice (@\S+)$/, (m) => `O que diz ${m[1]}`],
   [/^Retirar el voto en contra de (@\S+)$/, (m) => `Retirar o voto contra de ${m[1]}`],
   [/^¿Por qué lo retira(?:s)?\? Por ejemplo, (@\S+) no está disponible$/, (m) => `Por que você o retira? Por exemplo, ${m[1]} não está disponível`],
@@ -110,16 +112,27 @@ const PHRASES: [RegExp, string][] = [
   [/Lo confirmó (@\S+) por el equipo\./g, "$1 confirmou pela equipe."],
   [/Lo decidió (@\S+), que coordina\./g, "Decidido por $1, que coordena."],
   [/, por favor ajústenla\./g, ", por favor ajustem."],
+  [/, por favor ajústala\./g, ", por favor ajuste."],
   [/: ya pasó el plazo para opinar sobre /g, ": já passou o prazo para opinar sobre "],
   [/: mañana vence el plazo para opinar sobre /g, ": amanhã vence o prazo para opinar sobre "],
   [/: falta su voto sobre /g, ": falta o seu voto sobre "],
+  [/: falta tu voto sobre /g, ": falta o seu voto sobre "],
   [/\bla propuesta de (@\S+) sobre /g, "a proposta de $1 sobre "],
   [/\bla objeción de (@\S+) sobre /g, "a objeção de $1 sobre "],
   [/ Ahora, si nadie está en contra, basta con que una persona además de quien la propuso esté de acuerdo\./g, " Agora, se ninguém for contra, basta que uma pessoa além de quem a propôs concorde."],
   [/ Ahora, si nadie está en contra, basta con que (\d+) personas además de quien la propuso estén de acuerdo\./g, " Agora, se ninguém for contra, basta que $1 pessoas além de quem a propôs concordem."],
   [/ Si quieren opinar, todavía pueden\./g, " Se quiserem opinar, ainda podem."],
+  [/ Ahora, si nadie está en contra, basta con que una persona que no la propuso ni alineó el versículo esté de acuerdo\./g, " Agora, se ninguém for contra, basta que uma pessoa que não a propôs nem alinhou o versículo concorde."],
+  [/ Ahora, si nadie está en contra, basta con que (\d+) personas que no la propusieron ni alinearon el versículo estén de acuerdo\./g, " Agora, se ninguém for contra, basta que $1 pessoas que não a propuseram nem alinharam o versículo concordem."],
+  // Posted before 2 December 2026, with the verb in plural for one person.
+  [/ Ahora, si nadie está en contra, basta con que una persona que no la propusieron ni alinearon el versículo esté de acuerdo\./g, " Agora, se ninguém for contra, basta que uma pessoa que não a propôs nem alinhou o versículo concorde."],
+  [/ Ahora la decide quien coordina el equipo\./g, " Agora quem coordena a equipe decide."],
+  [/ Si quieres opinar, todavía puedes\./g, " Se quiser opinar, ainda pode."],
   [/\. Falta su voto\./g, ". Falta o seu voto."],
+  [/\. Falta tu voto\./g, ". Falta o seu voto."],
+  // Cards opened before 2 December 2026 said it as «usted»; they are still read.
   [/ Diga aquí si está de acuerdo, antes del /g, " Diga aqui se concorda, antes de "],
+  [/ Digan aquí si están de acuerdo, antes del /g, " Digam aqui se concordam, antes de "],
   [/ Se decide antes del /g, " Decide-se antes de "],
   [/ de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\./g, " de MONTH:$1."],
   [/(@\S+) votó: /g, "$1 votou: "],
@@ -176,6 +189,13 @@ const REPO_SENTENCES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^«(.+)» parece de producción\. Usa una org de prueba o confirma escritura insegura\.$/, (m) => `«${m[1]}» parece ser de produção. Use uma org de teste ou confirme a escrita insegura.`],
 ];
 
+/** The known phrases and the month, in a part of a sentence. */
+function phrased(text: string): string {
+  let out = text;
+  for (const [re, pt] of PHRASES) out = out.replace(re, pt);
+  return out.replace(/MONTH:(\p{L}+)/gu, (_, month: string) => MONTHS_PT[month] ?? month);
+}
+
 function lookup(text: string): string | undefined {
   const hit = EXACT_MAP.get(text);
   if (hit) return hit;
@@ -198,8 +218,7 @@ export function localizeThread(text: string, language: UiLanguage): string {
   if (whole) return whole;
   let out = text;
   for (const [es, pt] of LABELS) if (out.includes(es)) out = out.split(es).join(pt);
-  for (const [re, pt] of PHRASES) out = out.replace(re, pt);
-  out = out.replace(/MONTH:(\p{L}+)/gu, (_, month: string) => MONTHS_PT[month] ?? month);
+  out = phrased(out);
   for (const [es, pt] of CLOSINGS) if (out.includes(es)) out = out.split(es).join(pt);
   return out;
 }
