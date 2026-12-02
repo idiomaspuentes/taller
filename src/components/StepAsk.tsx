@@ -33,6 +33,7 @@ import { loadPmConfig } from "../dcs/issues";
 import { DEFAULT_PM_CONFIG } from "../domain/roles";
 import { sourcePackageLang, resolveSourcePackage } from "../domain/sourcePackage";
 import type { AssignmentsDoc } from "../domain/types";
+import { useDoor43Names } from "../useDoor43Names";
 
 /**
  * What a step asks of whoever does it: the process's description of the step, the things to keep in mind in it and
@@ -52,18 +53,21 @@ import type { AssignmentsDoc } from "../domain/types";
 /** `by`: who gave the team that rule. `tag`: where the line comes from, when it is not the step or the team («glosario»). */
 export type HintLine = { id: string; text: string; by?: string; tag?: string };
 
-const hintList = (lines: HintLine[]) => (
-  <ul>
-    {lines.map((line) => (
-      <li key={line.id}>
-        {line.text}
-        {/* The space stays outside: who said it goes to the next line whole, without taking the rule's last word. */}
-        {line.by || line.tag ? " " : null}
-        {line.by ? <small className="step-ask__by">· @{line.by}</small> : line.tag ? <small className="step-ask__by">· {line.tag}</small> : null}
-      </li>
-    ))}
-  </ul>
-);
+function HintList({ lines }: { lines: HintLine[] }) {
+  const nameOf = useDoor43Names(lines.map((line) => line.by));
+  return (
+    <ul>
+      {lines.map((line) => (
+        <li key={line.id}>
+          {line.text}
+          {/* The space stays outside: who said it goes to the next line whole, without taking the rule's last word. */}
+          {line.by || line.tag ? " " : null}
+          {line.by ? <small className="step-ask__by">· {nameOf(line.by)}</small> : line.tag ? <small className="step-ask__by">· {line.tag}</small> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** What the hints of an item are about, to read them against: its source and what has been written for it. */
 export type HintContext = { ref?: string; sourceName?: string; source?: string; translation?: string };
@@ -104,7 +108,9 @@ function ItemHints({ lines, lead, context }: { lines: HintLine[]; lead: string; 
                 <p>{context.translation?.trim() ? context.translation : <em>{t("sa.notYet")}</em>}</p>
               </section>
             ) : null}
-            <div className="step-hints">{hintList(lines)}</div>
+            <div className="step-hints">
+              <HintList lines={lines} />
+            </div>
           </div>
         </DialogContent>
       </Dialog>
@@ -117,16 +123,7 @@ export function Hints({ lines, lead, context }: { lines: HintLine[]; lead?: stri
   if (lead) return <ItemHints lines={lines} lead={lead} context={context} />;
   return (
     <div className="step-hints">
-      <ul>
-        {lines.map((line) => (
-          <li key={line.id}>
-            {line.text}
-            {/* The space stays outside: who said it goes to the next line whole, without taking the rule's last word. */}
-            {line.by || line.tag ? " " : null}
-            {line.by ? <small className="step-ask__by">· @{line.by}</small> : line.tag ? <small className="step-ask__by">· {line.tag}</small> : null}
-          </li>
-        ))}
-      </ul>
+      <HintList lines={lines} />
     </div>
   );
 }
@@ -667,6 +664,7 @@ export function TeamRulesPanel({ team, canEdit }: { team: string; canEdit: boole
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const rules = doc ? activeRules(doc) : [];
+  const nameOf = useDoor43Names(rules.map((rule) => rule.by));
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setFailed(false);
@@ -708,7 +706,7 @@ export function TeamRulesPanel({ team, canEdit }: { team: string; canEdit: boole
                     <span className="ce-row__text">
                       {ruleText(rule, language)}
                       <small className="step-ask__by">
-                        {rule.by ? ` · @${rule.by}` : ""}
+                        {rule.by ? ` · ${nameOf(rule.by)}` : ""}
                         {rule.reviewedBy ? "" : ` · ${t("sa.ruleNew")}`}
                       </small>
                     </span>

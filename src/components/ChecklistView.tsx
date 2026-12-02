@@ -313,7 +313,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
   /** Everybody who answered, proposed or replied here, by the name they go by. */
   const personName = useDoor43Names([
     ...answers.map((row) => row.by),
-    ...proposals.flatMap((view) => [view.by, ...view.inFavour, ...view.against, ...(view.noBy ?? []), view.proposal.adjustedBy]),
+    ...proposals.flatMap((view) => [view.by, ...view.inFavour, ...view.against, ...(view.noBy ?? []), view.proposal.adjustedBy, view.declinedBy]),
     ...thread.map((row) => row.by),
   ]);
   /** Where the walk is: a help, or the stop of a verse. */
@@ -1046,7 +1046,6 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
   const reasons = useMemo(() => {
     const out = new Map<string, string>();
     if (!people) return out;
-    const name = (login: string) => data?.board?.people?.find((person) => person.id.toLowerCase() === login.toLowerCase())?.name ?? login;
     for (const row of summary.items) {
       if (row.turn !== "mine") continue;
       const help = checkItems.find((one) => one.id === row.itemId);
@@ -1058,23 +1057,23 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
       const pending = s.kind === "ownProposal" ? proposals.find((view) => view.adjusts === (s.head.option ?? s.head.proposal.id) && view.adjustment === "pending") : undefined;
       const text =
         s.kind === "asked"
-          ? t(wrote ? "ck.whyAnswered" : "ck.whyAsked").replace("{who}", name(s.by))
+          ? t(wrote ? "ck.whyAnswered" : "ck.whyAsked").replace("{who}", personName(s.by))
           : s.kind === "proposal"
-            ? t("ck.whyProposal").replace("{who}", name(s.author))
+            ? t("ck.whyProposal").replace("{who}", personName(s.author))
             : s.kind === "ownProposal"
               ? pending
-                ? t("ck.whyAdjustment").replace("{who}", name(pending.by))
+                ? t("ck.whyAdjustment").replace("{who}", personName(pending.by))
                 : s.doubts.length
-                  ? t("ck.whyDoubt").replace("{who}", name(s.doubts[0]!))
+                  ? t("ck.whyDoubt").replace("{who}", personName(s.doubts[0]!))
                   : ""
               : s.kind === "confirm"
-                ? t("ck.whyReviewed").replace("{who}", name(s.by[0]!))
+                ? t("ck.whyReviewed").replace("{who}", personName(s.by[0]!))
                 : "";
       if (text) out.set(help.id, text);
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [people, summary, checkItems, proposals, answers, questions, me, language]);
+  }, [people, summary, checkItems, proposals, answers, questions, me, language, personName]);
   const roster = useMemo(() => rosterOf({ items: checkItems, summary, sections, me, reasons }), [checkItems, summary, sections, me, reasons]);
   const openedList = useRef(false);
   useEffect(() => {
@@ -2128,7 +2127,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
           onNext={goWhereNeeded}
           nothingLeft={nothingLeft}
           presentOn={(itemId) => peersOn(peers, itemId).map((peer) => ({ login: peer.login, name: peer.name, writing: peer.focus?.doing === "writing" }))}
-          nameOf={(login) => data.board?.people?.find((person) => person.id.toLowerCase() === login.toLowerCase())?.name ?? login}
+          nameOf={personName}
         />
       ) : data && item ? (
         <>

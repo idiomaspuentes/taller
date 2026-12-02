@@ -112,7 +112,7 @@ export function NoteOptions({
   const [inCheck, setInCheck] = useState<string | null>(null);
   const views = options.flatMap((option) => [...option.versions, ...(option.adjustments ?? [])]);
   const door43 = useDoor43Names([
-    ...views.flatMap((view) => [view.by, view.proposal.adjustedBy, ...(view.noBy ?? [])]),
+    ...views.flatMap((view) => [view.by, view.proposal.adjustedBy, view.declinedBy, ...(view.noBy ?? [])]),
     ...Object.keys(choices),
     ...messages.map((message) => message.by),
     decidedBy,
