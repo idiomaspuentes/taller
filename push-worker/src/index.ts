@@ -215,5 +215,13 @@ const handle = createHandler(deps);
 export default {
   fetch: handle,
   // One line per round too: how many were due and reminded, so a notice that never came can be told from one never sent.
-  scheduled: (_event, env, ctx) => ctx.waitUntil(runReminders(env, deps).then((round) => console.log({ round }))),
+  scheduled: (_event, env, ctx) => ctx.waitUntil(
+    runReminders(env, deps).then(
+      (round) => console.log({ round }),
+      (error) => {
+        console.log({ round: "failed", error: String(error).slice(0, 300) });
+        throw error;
+      },
+    ),
+  ),
 } satisfies ExportedHandler<Env>;

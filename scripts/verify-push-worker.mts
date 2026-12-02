@@ -521,7 +521,8 @@ await test("/seguir: only with a Door43 token; keeps the caller's task, named fr
 
 await test("each push leaves a line with the push service's answer, and its reason when it refused (#83)", async () => {
   const lines: Record<string, unknown>[] = [];
-  const log = (line: Record<string, unknown>) => lines.push(line);
+  const all: Record<string, unknown>[] = [];
+  const log = (line: Record<string, unknown>) => (lines.push(line), all.push(line));
   const sub = await deviceSubscription("https://push.example/log-device");
   const notice = { login: "ana", tag: "prueba", url: "https://app.example.org/#/seguir", words: () => ({ title: "T", body: "B" }) };
   const keys = { subject: env.VAPID_SUBJECT, publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY };
@@ -532,11 +533,14 @@ await test("each push leaves a line with the push service's answer, and its reas
   assert.deepEqual(lines.pop(), { push: "failed", status: 403, service: "push.example", device: "g-device", tag: "prueba", reason: "the VAPID key does not match" });
   assert.equal(await sendPush(answering(410), sub, notice, keys, "es", log), "gone");
   assert.equal(lines.pop()!.push, "gone");
+  assert.equal(await sendPush(answering(400, "x".repeat(1000)), sub, notice, keys, "es", log), "failed");
+  assert.equal(String(lines.pop()!.reason).length, 300, "a long refusal is cut");
   const broken = async (): Promise<Response> => { throw new Error("network down"); };
   assert.equal(await sendPush(broken, sub, notice, keys, "es", log), "failed");
   assert.match(String(lines.pop()!.error), /network down/);
   assert.equal(await sendPush(answering(201), sub, notice, keys, "es"), "sent", "without a log, nothing is said and it still sends");
   assert.equal(lines.length, 0);
+  assert.ok(!JSON.stringify(all).includes("push.example/"), "never the whole address of a device");
 });
 
 console.log(`\nverify-push-worker: ${passed} checks passed.`);
