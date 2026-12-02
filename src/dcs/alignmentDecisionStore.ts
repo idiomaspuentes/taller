@@ -592,7 +592,7 @@ export async function remindDecisionVoters(params: {
   const lastReminderAt = events.filter((e) => e.event.type === "alineacion-recordatorio").map((e) => e.at).sort().at(-1);
   const due = params.auto ? reminderDue({ deadline: card.deadline, now, lastReminderAt, waiting }) : null;
   if (params.auto && !due) return [];
-  const summary = reminderSaid({ due, who: peopleSaid(waiting), kind: card.kind, by: card.by, ref: refLabel(card), deadline: card.deadline, minIndependent: card.thresholds.minIndependent });
+  const summary = reminderSaid({ due, who: peopleSaid(waiting), many: waiting.length > 1,kind: card.kind, by: card.by, ref: refLabel(card), deadline: card.deadline, minIndependent: card.thresholds.minIndependent });
   await commentOnIssue(
     session,
     pmOrg,
