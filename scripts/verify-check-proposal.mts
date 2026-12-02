@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { PROPOSAL_FREE, appliedWords, byPlaceAndHelp, diffExcerpt, othersNeeded, proposalAnswer, proposalAsk, proposalDone, proposalFit, proposalHelp, proposalKeeping, readable, proposalSaying, proposalWords, proposalsOf, proposalsSettled, versionsOf, proposalDecided, disputeStalled, sameWording, sharedHelp, trialChecksKey, withoutWithdrawn, wordDiff, type ProposalPayload } from "../src/domain/checkProposal";
 import { summarizeChecklist, type CheckAnswer } from "../src/domain/checklist";
-import { adjustmentDeclined, proposalMark } from "../src/domain/singleProposal";
+import { CHANGE_DOUBTED, adjustmentDeclined, proposalMark } from "../src/domain/singleProposal";
 import { correctionTitle } from "../src/domain/corrections";
 import { applyHelpsTsvEdits, freshRowId } from "../src/domain/helpsDraft";
 import { setActiveScope } from "../src/domain/scope";
@@ -441,10 +441,99 @@ test("una propuesta nueva en una nota cuya propuesta ya se aplicó es otra propu
   assert.equal(pick(views, "pr-n").state, "open");
 });
 
+const agreedBy = (version: string, minute: string) => [proposalSaying(version, "bea", T(`${minute}1`), true), proposalSaying(version, "carla", T(`${minute}2`), true)];
+
+test("al escribir la versión que aceptó un ajuste, el ajuste sigue aceptado y la nota resuelta", () => {
+  const rows = [wrote("ana", T("10:00"), P("pr-a", "b")), adjusting("bea", T("10:10"), "aj-1", "c"), wrote("ana", T("10:20"), P("pr-a2", "c", { replaces: "pr-a", accepts: "aj-1", adjustedBy: "bea" })), ...agreedBy("pr-a2", "10:3"), proposalDone("pr-a2", "bea", T("10:40"))];
+  const views = proposalsOf(rows, 3, () => true, single);
+  assert.deepEqual(["pr-a", "aj-1", "pr-a2"].map((id) => pick(views, id).state), ["replaced", "replaced", "applied"]);
+  assert.deepEqual([pick(views, "aj-1").adjustment, pick(views, "aj-1").adjusts], ["accepted", "pr-a"]);
+  const summary = summarizeChecklist({ items: [{ id: "n1", verseKey: "1:1" }], questions: [{ id: "sentido", text: "¿Tiene sentido?" }], answers: rows, agreement: { people: 3, proposals: views } });
+  assert.deepEqual([summary.items[0]!.state, summary.items[0]!.slots!.sentido!.open.length], ["ok", 0]);
+});
+
+test("un ajuste que el acuerdo dejó fuera, o que no se aceptó, no se vuelve propuesta al escribir", () => {
+  const rows = [wrote("ana", T("10:00"), P("pr-a", "b")), adjusting("bea", T("10:10"), "aj-1", "c"), adjusting("carla", T("10:12"), "aj-2", "d"), adjustmentDeclined("aj-2", "ana", T("10:15")), ...agreedBy("pr-a", "10:2"), proposalDone("pr-a", "bea", T("10:30"))];
+  const views = proposalsOf(rows, 3, () => true, single);
+  assert.deepEqual(["aj-1", "aj-2"].map((id) => [pick(views, id).adjusts, pick(views, id).state]), [["pr-a", "rejected"], ["pr-a", "rejected"]]);
+  assert.equal(pick(views, "aj-2").adjustment, "declined");
+  // Written after it, a proposal is its own, and the old adjustments do not hang from it.
+  const later = proposalsOf([...rows, wrote("carla", T("11:00"), P("pr-n", "e"))], 3, () => true, single);
+  assert.deepEqual([pick(later, "pr-n").adjusts, pick(later, "pr-n").state], [undefined, "open"]);
+  assert.equal(pick(later, "aj-1").adjusts, "pr-a");
+});
+
+test("dicho dos veces que se escribió, lo propuesto entre medias sigue siendo otra propuesta", () => {
+  const rows = [wrote("ana", T("10:00"), P("pr-a", "b")), ...agreedBy("pr-a", "10:2"), proposalDone("pr-a", "bea", T("10:30")), wrote("carla", T("11:00"), P("pr-n", "c")), proposalDone("pr-a", "carla", T("11:30"))];
+  // Written by this team, or asked of the one that maintains it.
+  for (const ours of [true, false]) {
+    const views = proposalsOf(rows, 3, () => ours, single);
+    assert.deepEqual([pick(views, "pr-a").state, pick(views, "pr-n").adjusts, pick(views, "pr-n").state], [ours ? "applied" : "sent", undefined, "open"]);
+  }
+});
+
+test("si quien coordina deja la nota como está, un ajuste que esperaba no pasa a ser la propuesta", () => {
+  const rows = [wrote("ana", T("10:00"), P("pr-a", "b")), adjusting("bea", T("10:10"), "aj-1", "c"), proposalDecided("pr-a", "tito", T("10:20"), false)];
+  const views = proposalsOf(rows, 3, () => true, single);
+  assert.deepEqual([pick(views, "pr-a").state, pick(views, "aj-1").state, pick(views, "aj-1").adjusts], ["rejected", "rejected", "pr-a"]);
+});
+
 test("una propuesta del TPL y otra de la nota en el mismo ítem no se juntan", () => {
   const tpl = P("pr-t", "nuevo verso", { resource: "tpl", rowId: undefined, field: undefined });
   const views = proposalsOf([wrote("ana", T("10:00"), tpl), wrote("bea", T("10:10"), P("pr-n", "c"))], 3, () => true, single);
   assert.equal(pick(views, "pr-n").adjusts, undefined);
+});
+
+const textChange = P("pr-t", "nuevo verso", { resource: "tps", rowId: undefined, field: undefined });
+const noteThenText = [wrote("ana", T("10:00"), P("pr-a", "b")), ...agreedBy("pr-a", "10:1"), wrote("ana", T("10:30"), textChange, "tps")];
+
+test("un cambio al texto propuesto desde la nota no compite con el de la nota: cada uno se acuerda por su lado", () => {
+  const waiting = proposalsOf(noteThenText, 3, () => true, single);
+  assert.deepEqual([pick(waiting, "pr-a").state, pick(waiting, "pr-t").state], ["agreed", "open"]);
+  const both = proposalsOf([...noteThenText, ...agreedBy("pr-t", "10:4")], 3, () => true, single);
+  assert.deepEqual([pick(both, "pr-a").state, pick(both, "pr-t").state], ["agreed", "agreed"]);
+  assert.deepEqual(pick(both, "pr-a").inFavour, ["ana", "bea", "carla"]);
+  const kept = proposalsOf([...noteThenText, proposalKeeping("pr-t", "bea", T("10:41"), true), proposalKeeping("pr-t", "carla", T("10:42"), true), proposalSaying("pr-t", "ana", T("10:43"), false)], 3, () => true, single);
+  assert.deepEqual([pick(kept, "pr-a").state, pick(kept, "pr-t").state], ["agreed", "withdrawn"]);
+});
+
+test("de un cambio al texto, que no se comprueba con preguntas, un «no» no es apoyarlo, y decir después que sí lo retira", () => {
+  const rule = { ...single, questionsOf: (view: { proposal: ProposalPayload }) => (view.proposal.resource === "notas" ? ["sentido"] : []) };
+  const text = wrote("ana", T("10:00"), P("pr-t", "v", { resource: "tps", rowId: undefined, field: undefined }), "tps");
+  const free = wrote("ana", T("10:00"), P("pr-t", "v", { resource: "tps", rowId: undefined, field: undefined }), PROPOSAL_FREE);
+  const doubted = pick(proposalsOf([free, proposalMark("pr-t", CHANGE_DOUBTED, "bea", T("10:10"), "no", "no dice eso")], 3, () => true, rule), "pr-t");
+  assert.deepEqual([doubted.inFavour, doubted.noBy], [["ana"], ["bea"]], "propuesta desde «Otra cosa»");
+  const no = [text, proposalMark("pr-t", CHANGE_DOUBTED, "bea", T("10:10"), "no", "no dice eso")];
+  const said = pick(proposalsOf(no, 3, () => true, rule), "pr-t");
+  assert.deepEqual([said.inFavour, said.noBy, said.choices], [["ana"], ["bea"], { ana: "pr-t" }]);
+  const after = pick(proposalsOf([...no, proposalSaying("pr-t", "bea", T("10:20"), true), proposalSaying("pr-t", "carla", T("10:30"), true)], 3, () => true, rule), "pr-t");
+  assert.deepEqual([after.state, after.noBy], ["agreed", undefined]);
+});
+
+test("la nota no queda resuelta hasta que lo están los dos, y es turno de quien solo opinó de uno", () => {
+  const items = [{ id: "n1", verseKey: "1:1" }];
+  const questions = [{ id: "sentido", text: "¿Tiene sentido?" }, { id: "tps", text: "¿Y el TPS?" }];
+  const tally = (answers: CheckAnswer[], me: string) => summarizeChecklist({ items, questions, answers, agreement: { people: 3, me, proposals: proposalsOf(answers, 3, () => true, single) } }).items[0]!;
+  const rows = [wrote("ana", T("10:00"), P("pr-a", "b"), "sentido"), wrote("ana", T("10:00"), P("pr-t", "v", { resource: "tps", rowId: undefined, field: undefined }), "tps"), proposalSaying("pr-a", "bea", T("10:10"), true)];
+  assert.equal(tally(rows, "bea").turn, "mine");
+  assert.equal(tally([...rows, proposalSaying("pr-t", "bea", T("10:11"), true)], "bea").turn, "waiting");
+  const one = [...rows, proposalSaying("pr-a", "carla", T("10:20"), true)];
+  assert.equal(tally(one, "ana").state, "pending");
+  assert.equal(tally([...one, ...agreedBy("pr-t", "10:3")], "ana").state, "ok");
+});
+
+test("lo que decide quien coordina es de lo que había: otra propuesta escrita después se decide de nuevo", () => {
+  for (const apply of [false, true]) {
+    const rows = [wrote("ana", T("10:00"), P("pr-a", "b")), proposalKeeping("pr-a", "bea", T("10:05"), true), proposalKeeping("pr-a", "carla", T("10:06"), true), proposalDecided("pr-a", "tito", T("10:20"), apply), ...(apply ? [proposalDone("pr-a", "tito", T("10:30"))] : []), wrote("carla", T("11:00"), P("pr-n", "c")), adjusting("bea", T("11:10"), "aj-n", "d", "pr-n")];
+    const views = proposalsOf(rows, 3, () => true, single);
+    assert.deepEqual([pick(views, "pr-a").state, pick(views, "pr-n").state, pick(views, "pr-n").decidedBy], [apply ? "applied" : "rejected", "open", undefined]);
+    assert.deepEqual([pick(views, "aj-n").state, pick(views, "pr-n").choices], ["open", { carla: "pr-n" }]);
+  }
+});
+
+test("lo que decide quien coordina sobre la nota no decide el cambio al texto", () => {
+  const views = proposalsOf([...noteThenText, proposalDecided("pr-a", "tito", T("10:50"), false)], 3, () => true, single);
+  assert.deepEqual([pick(views, "pr-a").state, pick(views, "pr-t").state], ["rejected", "open"]);
 });
 
 test("la autora retira entera una propuesta con un ajuste aceptado: el ajuste pasa a ser la propuesta", () => {
@@ -469,6 +558,18 @@ const checked = { ...single, questionsOf: () => ["tpl", "tps", "acad"] };
 const proposed = (after = "b") => wrote("ana", T("10:00"), P("pr-a", after), "tpl");
 const marksBy = (who: string, version: string, minute: number, questionIds = ["tpl", "tps", "acad"]) => questionIds.map((qid, i) => proposalMark(version, qid, who, T(`11:${String(minute + i).padStart(2, "0")}`), "yes"));
 const head = (rows: CheckAnswer[], id = "pr-a", rule: Parameters<typeof proposalsOf>[3] = checked) => pick(proposalsOf(rows, 3, () => true, rule), id);
+
+test("escrita una propuesta comprobada con las preguntas del paso, la nota sigue resuelta en todas", () => {
+  const items = [{ id: "n1", verseKey: "1:1" }];
+  const questions = ["tpl", "tps", "acad"].map((id) => ({ id, text: id }));
+  const agreed = [proposed(), ...marksBy("ana", "pr-a", 0), ...marksBy("bea", "pr-a", 10), ...marksBy("carla", "pr-a", 20)];
+  const closed = { escrita: [...agreed, proposalDone("pr-a", "bea", T("12:00"))], "dejada como está": [proposed(), proposalDecided("pr-a", "tito", T("12:00"), false)] };
+  for (const [how, rows] of Object.entries(closed)) {
+    const views = proposalsOf(rows, 3, () => true, checked);
+    const row = summarizeChecklist({ items, questions, answers: rows, agreement: { people: 3, me: "bea", proposals: views } }).items[0]!;
+    assert.deepEqual([row.state, row.turn], ["ok", "done"], how);
+  }
+});
 
 test("con «Sí» en todas las preguntas de la propuesta, la persona la elige; con una sin marcar, no", () => {
   assert.equal(head([proposed(), ...marksBy("bea", "pr-a", 0, ["tpl", "tps"])]).choices?.bea, undefined);

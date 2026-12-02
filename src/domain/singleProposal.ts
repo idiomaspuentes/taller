@@ -22,6 +22,12 @@ export function adjustmentDeclined(adjustmentId: string, by: string, at: string,
 }
 
 /**
+ * The «no» to a proposal with no questions to check it with (a change of a text). Not the question it was proposed
+ * from: one proposed from «Otra cosa» has a mark of the app there, which is read as no mark.
+ */
+export const CHANGE_DOUBTED = "duda";
+
+/**
  * What a person says of one question of a proposal (27 October): a proposal is checked as the note is, with the
  * step's questions, instead of being chosen with a touch. `versionId` is the version they read.
  */
@@ -33,7 +39,8 @@ export function proposalMark(versionId: string, questionId: string, by: string, 
  * Which of the proposals of one item are its options and which adjust one of them. `roots`: the first version of
  * each chain of versions, oldest first. `live`: whether a chain still stands (not taken back, not carried out).
  * `rootOf`: the chain a version belongs to. `declined`: an adjustment its option's author did not accept, which is
- * not the proposal even if that option is taken back.
+ * not the proposal even if that option is taken back. `closed`: when a chain was carried out, or left aside by
+ * whoever coordinates; it is no option any more, but what was written about it until then still adjusts it.
  *
  * An adjustment names the version it was written over (`suggests`). One that names none, written since
  * `SINGLE_PROPOSAL_FROM` when the item already had a proposal (two people proposing at once), adjusts the first
@@ -45,17 +52,29 @@ export function optionsAndAdjustments(
   live: (rootId: string) => boolean,
   rootOf: (versionId: string) => string,
   declined: (rootId: string) => boolean = () => false,
+  closed: (rootId: string) => string | undefined = () => undefined,
 ): { options: string[]; adjusts: Map<string, string> } {
   const options: string[] = [];
   const adjusts = new Map<string, string>();
+  // The options and the closed proposals, in the order written: what an adjustment can be about.
+  const targets: string[] = [];
   for (const root of roots) {
     const id = root.proposal.id;
+    if (closed(id)) {
+      targets.push(id);
+      continue;
+    }
     if (!live(id)) continue;
+    const open = (option: string) => Date.parse(root.at) <= Date.parse(closed(option) ?? root.at);
     const target = root.proposal.suggests ? rootOf(root.proposal.suggests) : undefined;
-    const option = target === undefined ? undefined : options.includes(target) ? target : adjusts.get(target);
-    if (option) adjusts.set(id, option);
-    else if ((root.proposal.suggests || root.at >= SINGLE_PROPOSAL_FROM) && options.length) adjusts.set(id, options[0]!);
-    else if (!(root.proposal.suggests && declined(id))) options.push(id);
+    const named = target === undefined ? undefined : targets.includes(target) ? target : adjusts.get(target);
+    const first = targets.find(open);
+    if (named && open(named)) adjusts.set(id, named);
+    else if ((root.proposal.suggests || root.at >= SINGLE_PROPOSAL_FROM) && first) adjusts.set(id, first);
+    else if (!(root.proposal.suggests && declined(id))) {
+      options.push(id);
+      targets.push(id);
+    }
   }
   return { options, adjusts };
 }

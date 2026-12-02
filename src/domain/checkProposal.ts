@@ -304,11 +304,12 @@ export function proposalsOf(answers: CheckAnswer[], needed: number, ours: (resou
 }
 
 /**
- * Decided by agreement of all, the proposals for an item are options, with leaving it as it is (Abel, 21 October:
- * somebody may think a simpler change than the one proposed solves it, and propose it from the note as it is). Each
- * person chooses one: by proposing it or editing it, by being for it, or by saying the item is right or would rather
- * leave it as it is; what they said last is their choice. The item is settled when at least `needed` chose and all of
- * them chose the same; or when whoever coordinates the team decides, once the team could not agree.
+ * Decided by agreement of all, the proposals for the same words of an item are options, with leaving them as they are
+ * (Abel, 21 October: somebody may think a simpler change than the one proposed solves it, and propose it from the note
+ * as it is). Each person chooses one: by proposing it or editing it, by being for it, or by saying the item is right or
+ * would rather leave it as it is; what they said last is their choice. It is settled when at least `needed` chose and
+ * all of them chose the same; or when whoever coordinates the team decides, once the team could not agree. A change of
+ * the note and one of a text, made from the same item, are not alternatives: each is agreed on its own (2 December).
  */
 function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, rule: ProposalRule): ProposalView[] {
   const byId = new Map(views.map((view) => [view.proposal.id, view]));
@@ -323,8 +324,11 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
   };
   const heads = views.filter((view) => view.state !== "replaced" && view.state !== "withdrawn");
   const out = new Map<string, ProposalView>(views.map((view) => [view.proposal.id, { ...view, option: rootOf(view.proposal.id) }]));
-  for (const itemId of new Set(views.map((view) => view.itemId))) {
-    const group = views.filter((view) => view.itemId === itemId);
+  // A chain is about what its first version was about.
+  const agreedWithin = (view: ProposalView) => `${view.itemId}\u0000${thingOf(byId.get(rootOf(view.proposal.id))!)}`;
+  for (const key of new Set(views.map(agreedWithin))) {
+    const group = views.filter((view) => agreedWithin(view) === key);
+    const itemId = group[0]!.itemId;
     const headOf = (root: string) => heads.find((view) => view.itemId === itemId && rootOf(view.proposal.id) === root);
     const chainOf = (root: string) => group.filter((view) => rootOf(view.proposal.id) === root);
     // Who did not accept an adjustment, when it was the author of the option it adjusts or whoever coordinates.
@@ -336,21 +340,21 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
     // One proposal per item (27 October): what else is written about it adjusts it (see `singleProposal`).
     const roots = group.filter((view) => !view.proposal.replaces || !byId.has(view.proposal.replaces)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     // A proposal stands while it is neither taken back nor carried out, nor left aside by whoever coordinates: one
-    // written after it was applied is another proposal, not an adjustment to what is done.
-    const standing = (root: string) => {
+    // written after that is another proposal, not an adjustment to what is done. What was written about it before
+    // stays about it, or an adjustment already taken would come back as a proposal once its version is written.
+    const closedAt = (root: string): string | undefined => {
       const head = headOf(root);
-      return Boolean(head) && head!.state !== "applied" && head!.state !== "sent" && !(head!.state === "rejected" && head!.decidedBy);
+      if (!head) return undefined;
+      const done = head.state === "applied" || head.state === "sent";
+      if (!done && !(head.state === "rejected" && head.decidedBy)) return undefined;
+      const versions = new Set(chainOf(root).map((view) => view.proposal.id));
+      const rows = byTime.filter((row) => versions.has(row.itemId) && (done ? row.questionId === PROPOSAL_DONE : row.questionId === PROPOSAL_DECIDED && rule.decides?.(row.by)));
+      // Since when: said again (two people writing it, a late sync), it closed no later.
+      return rows.slice(done ? 0 : rows.map((row) => row.value).lastIndexOf("yes") + 1)[0]?.at;
     };
+    const standing = (root: string) => Boolean(headOf(root)) && !closedAt(root);
     const declinedRoot = (root: string) => Boolean(declinedBy(root, rootOf(byId.get(root)!.proposal.suggests ?? root)));
-    // Only proposals about the same words are one proposal: a change of the text and one of the note are two.
-    const about = (view: ProposalView) => `${view.proposal.resource}\u0000${proposalWords(view.proposal)}`;
-    const options: string[] = [];
-    const adjusts = new Map<string, string>();
-    for (const key of new Set(roots.map(about))) {
-      const found = optionsAndAdjustments(roots.filter((root) => about(root) === key), standing, rootOf, declinedRoot);
-      options.push(...found.options);
-      for (const [root, option] of found.adjusts) adjusts.set(root, option);
-    }
+    const { options, adjusts } = optionsAndAdjustments(roots, standing, rootOf, declinedRoot, closedAt);
     const adjusting = new Set(group.filter((view) => adjusts.has(rootOf(view.proposal.id))).map((view) => view.proposal.id));
     const ids = new Set(group.map((view) => view.proposal.id).filter((id) => !adjusting.has(id)));
     const live = new Map(options.map((root) => [root, headOf(root)!]));
@@ -381,12 +385,14 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
       }
       return out;
     };
+    const checkedByQuestions = (version: string) => Boolean(byId.has(version) && asks?.(byId.get(version)!).length);
     const complete = (who: string, version: string) => {
       const view = byId.get(version);
-      if (!asks || !view) return false;
+      // One with no questions to check it with (a change of a text) is not chosen by marking: «every one of none».
+      if (!view || !checkedByQuestions(version)) return false;
       const marks = effective(who, version);
       const own = same(authorOf(version), who) ? originOf(version) : [];
-      return asks(view).every((qid) => marks.get(qid) === "yes" || own.includes(qid));
+      return asks!(view).every((qid) => marks.get(qid) === "yes" || own.includes(qid));
     };
     const saysNo = (who: string, version: string) => [...effective(who, version).values()].includes("no");
     // The version of each option in force at this point of the reading, and who says «no» to which version.
@@ -417,14 +423,21 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
       return unanimous && (unanimous === KEEP_OPTION || !noByOf(unanimous).length) ? unanimous : undefined;
     };
     let agreedSince: string | undefined;
+    // What whoever coordinates decided is about the proposals there were: one written since is decided anew.
+    const ruled = (option: string) => Boolean(decision) && Date.parse(byId.get(option)!.at) <= Date.parse(decision!.at);
     for (const row of byTime) {
       const who = row.by.trim().toLowerCase();
+      // The first row of a proposal written after a decision: what was chosen before was not chosen about it.
+      if (decision && row.outcome === "proposal" && row.proposal && ids.has(row.proposal.id) && rootOf(row.proposal.id) === row.proposal.id && byId.get(row.proposal.id)!.at === row.at && Date.parse(row.at) > Date.parse(decision.at)) {
+        choice.clear();
+        since = agreedSince = undefined;
+      }
       // An adjustment, and what is said of it, chooses nothing.
       if (adjusting.has(row.outcome === "proposal" && row.proposal ? row.proposal.id : row.itemId)) continue;
       if (row.outcome === "proposal" && row.proposal && ids.has(row.proposal.id) && row.itemId === itemId) {
         inForce.set(rootOf(row.proposal.id), row.proposal.id);
         // Written since proposals are checked, a version is chosen by its writer once they checked it all.
-        if (asks && row.at >= SINGLE_PROPOSAL_FROM) weigh(who, row.proposal.id, true);
+        if (checkedByQuestions(row.proposal.id) && row.at >= SINGLE_PROPOSAL_FROM) weigh(who, row.proposal.id, true);
         else choice.set(who, { option: rootOf(row.proposal.id), version: row.proposal.id });
       } else if (asks && ids.has(row.itemId) && !row.questionId.startsWith("@")) {
         const mine = marked.get(who) ?? new Map<string, Map<string, "yes" | "no">>();
@@ -436,8 +449,14 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
         weigh(who, row.itemId);
       } else if (ids.has(row.itemId) && row.questionId === PROPOSAL_SAYS) {
         const view = byId.get(row.itemId)!;
-        if (row.value === "yes") choice.set(who, { option: rootOf(row.itemId), version: row.itemId });
-        else if (!same(view.by, row.by) && choice.get(who)?.option === rootOf(row.itemId)) choice.delete(who);
+        if (row.value === "yes") {
+          choice.set(who, { option: rootOf(row.itemId), version: row.itemId });
+          // Of one with no questions, being for it takes back the «no» said before.
+          if (!checkedByQuestions(row.itemId)) {
+            marked.get(who)?.delete(row.itemId);
+            noOn.delete(who);
+          }
+        } else if (!same(view.by, row.by) && choice.get(who)?.option === rootOf(row.itemId)) choice.delete(who);
       } else if (ids.has(row.itemId) && row.questionId === PROPOSAL_KEEPS) {
         if (row.value === "yes") choice.set(who, { option: KEEP_OPTION });
         else if (choice.get(who)?.option === KEEP_OPTION) choice.delete(who);
@@ -459,23 +478,36 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
     const all = new Set(Object.values(choices));
     const decided = decision ? (decision.value === "yes" ? rootOf(decision.itemId) : KEEP_OPTION) : undefined;
     const people = [...marked.keys()];
-    const winner = decided ?? agreedOption();
+    const agreedOn = agreedOption();
+    const winnerOf = (option: string) => (decided !== undefined && ruled(option) ? decided : agreedOn);
     for (const [option, head] of live) {
       const view = out.get(head.proposal.id)!;
       const done = view.state === "applied" || view.state === "sent";
+      const winner = winnerOf(option);
       const state = done ? view.state : winner === option ? "agreed" : winner ? "rejected" : "open";
       const stale = [...choice].filter(([, one]) => one.option === option && one.version !== head.proposal.id).map(([who]) => who);
       const noBy = noByOf(option);
       // Only a version checked with questions carries its marks: one with none (a change of a text) is chosen as before.
-      const checks = asks && asks(head).length ? { marks: Object.fromEntries(people.map((who) => [who, Object.fromEntries(effective(who, head.proposal.id))] as const).filter(([, marks]) => Object.keys(marks).length)), noBy, origin: originOf(head.proposal.id) } : {};
+      const checks = asks && asks(head).length ? { marks: Object.fromEntries(people.map((who) => [who, Object.fromEntries(effective(who, head.proposal.id))] as const).filter(([, marks]) => Object.keys(marks).length)), noBy, origin: originOf(head.proposal.id) } : noBy.length ? { noBy } : {};
       const first = byId.get(option);
       const next: ProposalView = { ...view, inFavour: named(option), against: named(KEEP_OPTION), state, choices, ...(stale.length ? { staleFor: stale } : {}), ...checks, ...(first ? { optionBy: first.by, optionAt: first.at } : {}) };
       delete next.disputedSince;
       delete next.decidedBy;
       if (!winner && since && (all.size > 1 || noBy.length)) next.disputedSince = since;
-      if (decision && decided && !done) next.decidedBy = decision.by;
-      if (winner && !decided && !done && agreedSince) next.agreedAt = agreedSince;
+      const byDecision = decided !== undefined && ruled(option);
+      if (byDecision && !done) next.decidedBy = decision!.by;
+      if (winner && !byDecision && !done && agreedSince) next.agreedAt = agreedSince;
       out.set(head.proposal.id, next);
+    }
+    // Carried out or left aside, a proposal checked with the step's questions still answers all of them: without its
+    // marks only the question it was proposed from stayed settled, and the note waited again once it was written.
+    for (const root of roots.map((view) => view.proposal.id)) {
+      const head = headOf(root);
+      if (!head || adjusts.has(root) || !closedAt(root) || !asks?.(head).length) continue;
+      const view = out.get(head.proposal.id)!;
+      const marks = Object.fromEntries([...marked.keys()].map((who) => [who, Object.fromEntries(effective(who, head.proposal.id))] as const).filter(([, one]) => Object.keys(one).length));
+      const checkedBy = [...marked.keys()].filter((who) => complete(who, head.proposal.id) && !view.inFavour.some((one) => same(one, who))).map((who) => byTime.find((row) => same(row.by, who))?.by ?? who);
+      out.set(head.proposal.id, { ...view, marks, origin: originOf(root), inFavour: [...view.inFavour, ...checkedBy] });
     }
     // An adjustment its author did not accept, left alone when that proposal was taken back, is not accepted: it
     // neither waits nor keeps the item open.
@@ -490,7 +522,7 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
     for (const [root, option] of adjusts) {
       for (const view of chainOf(root)) out.set(view.proposal.id, { ...out.get(view.proposal.id)!, adjusts: option });
       const head = headOf(root);
-      const optionHead = live.get(option);
+      const optionHead = live.get(option) ?? headOf(option);
       if (!head || !optionHead) continue;
       const versions = new Set(chainOf(root).map((view) => view.proposal.id));
       const declined = declinedBy(root, option);
@@ -506,7 +538,8 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
             : sameWording(optionHead.proposal.after ?? "", head.proposal.after ?? "")
               ? "accepted"
               : "stale";
-      const state: ProposalState = adjustment === "accepted" ? "replaced" : adjustment === "declined" || winner ? "rejected" : "open";
+      // Of a proposal already carried out or left aside, nothing waits any more.
+      const state: ProposalState = adjustment === "accepted" ? "replaced" : adjustment === "declined" || !live.has(option) || winnerOf(option) ? "rejected" : "open";
       const next: ProposalView = { ...out.get(head.proposal.id)!, adjusts: option, adjustment, state, inFavour: [head.by], against: [], ...(adjustment === "declined" ? { declinedBy: declined } : {}) };
       delete next.choices;
       delete next.staleFor;
@@ -602,6 +635,11 @@ export function proposalFit(proposal: Pick<ProposalPayload, "before" | "after">,
 export function proposalHelp(proposal: ProposalPayload): string {
   const part = proposal.rowId || proposal.path;
   return part ? `${proposal.resource}:${part}` : "";
+}
+
+/** What a proposal would change: those about the same words are decided against each other, the others each on its own. */
+export function thingOf(view: { proposal: ProposalPayload }): string {
+  return `${view.proposal.resource}\u0000${proposalWords(view.proposal)}`;
 }
 
 /** The words of that help a proposal would write over: of a row, one of its columns. */

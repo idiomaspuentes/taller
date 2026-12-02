@@ -214,14 +214,13 @@ await step(`acordada, la nota queda abierta ${openHours} horas para quien falta 
 });
 
 // What the team does not maintain: the text. Agreed on in the same list, it is asked of whoever refined it. Each is
-// proposed from a note of its verse, and not from the note with a change of its own: there the two are taken as
-// options of one item, and agreeing on the text drops the note's change (#175).
+// A change of the text proposed from the note that has its own change agreed, and another from a note of its own.
 const noteAt = (verse: number) => screen.items.find((item) => item.verse === verse && item.id !== row.ID && item.id !== other.ID)!.id;
 const theirs: ProposalPayload = { id: "pr-e2e-tps", resource: "tps", where: "1:2", before: "con la esperanza de la vida eterna", after: "con la esperanza segura de la vida eterna" };
 const alsoTheirs: ProposalPayload = { id: "pr-e2e-tps-2", resource: "tps", where: "1:3", before: "a su debido tiempo", after: "en el momento que él había decidido" };
 
 await step("un cambio al texto, que mantiene otro equipo, se acuerda en la misma lista con el apoyo de dos personas más", async () => {
-  for (const [payload, itemId] of [[theirs, noteAt(2)], [alsoTheirs, noteAt(3)]] as const) {
+  for (const [payload, itemId] of [[theirs, row.ID!], [alsoTheirs, noteAt(3)]] as const) {
     await propose(ana, itemId, payload, "El texto dice menos que la nota");
     await say(bea, [proposalSaying(payload.id, "bea", now(), true)]);
     assert.equal((await viewOf(payload.id)).state, "open");
@@ -285,9 +284,8 @@ await step("al cerrar la lista se lleva a cabo lo acordado y el paso queda hecho
   assert.equal(is.length, was.length);
   assert.deepEqual(is.filter((r, i) => JSON.stringify(r) !== JSON.stringify(was[i])).map((r) => [r.ID, r.Note]), [[row.ID, agreed.after]]);
   assert.equal(await kept(list.target.repo, "master", `tn_${BOOK}.tsv`), before.text, "lo publicado no se toca");
-  // The adjustment that was taken is left out: it shows as open again once the version that took it is written (#176).
-  const all = (await views(ana)).filter((v) => v.proposal.id !== adjustment.id);
-  assert.deepEqual(all.map((v) => [v.proposal.id, v.state]), [[proposal.id, "replaced"], [rival.id, "rejected"], [agreed.id, "applied"],[theirs.id, "sent"], [alsoTheirs.id, "sent"], ["pr-e2e-no", "withdrawn"]]);
+  const all = await views(ana);
+  assert.deepEqual(all.map((v) => [v.proposal.id, v.state]), [[proposal.id, "replaced"], [rival.id, "rejected"], [adjustment.id, "replaced"], [agreed.id, "applied"],[theirs.id, "sent"], [alsoTheirs.id, "sent"], ["pr-e2e-no", "withdrawn"]]);
   assert.equal(proposalsSettled(all), true);
   assert.ok(isStepDone(parseTaskProgressMarker((await getPmIssue(ana, ORG, issue.number)).body), listStep.id));
 });

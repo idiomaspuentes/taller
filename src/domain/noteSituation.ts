@@ -1,5 +1,5 @@
 import type { CheckAnswer } from "./checklist";
-import { ITEM_SAYS, proposalSaying, type ProposalView } from "./checkProposal";
+import { ITEM_SAYS, proposalSaying, thingOf, type ProposalView } from "./checkProposal";
 import { SINGLE_PROPOSAL_FROM, proposalMark } from "./singleProposal";
 
 /**
@@ -27,20 +27,49 @@ export type NoteSituation =
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const byTime = (rows: CheckAnswer[]) => [...rows].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
+/** What a note is proposed to change, each thing with the proposals about it, in the order they were first written. */
+export function thingsOf(heads: ProposalView[]): { id: string; heads: ProposalView[] }[] {
+  const firstAt = (view: ProposalView) => view.optionAt ?? view.at;
+  const out = new Map<string, ProposalView[]>();
+  for (const view of [...heads].sort((a, b) => firstAt(a).localeCompare(firstAt(b)))) out.set(thingOf(view), [...(out.get(thingOf(view)) ?? []), view]);
+  return [...out].map(([id, list]) => ({ id, heads: list }));
+}
+
+/**
+ * Whether this person said what they think of a thing: chose, or said «no» to a proposal about it. While one is still
+ * to be settled or written, what they said of those written before says nothing of it.
+ */
+export function spokenOf(heads: ProposalView[], me: string): boolean {
+  const waiting = heads.filter((view) => view.state === "open" || view.state === "agreed");
+  return (waiting.length ? waiting : heads).some((view) => [...Object.keys(view.choices ?? {}), ...view.inFavour, ...view.against, ...(view.noBy ?? [])].some((who) => same(who, me)));
+}
+
+/**
+ * The thing of a note this person looks at (2 December): a change of the note and one of a text are agreed one at a
+ * time. The one they `picked`; else the first they have said nothing of; else the first still to be agreed.
+ */
+export function thingInView(heads: ProposalView[], me: string, picked?: string): { id: string; heads: ProposalView[] } | undefined {
+  const things = thingsOf(heads);
+  const unsettled = (thing: { heads: ProposalView[] }) => thing.heads.some((view) => view.state === "open" || view.state === "agreed");
+  return things.find((thing) => thing.id === picked) ?? things.find((thing) => unsettled(thing) && !spokenOf(thing.heads, me)) ?? things.find((thing) => thing.heads.some((view) => view.state === "open")) ?? things.find(unsettled) ?? things[0];
+}
+
 /**
  * The situation of a step for `me`. `options`: the live proposals of the note (heads of their versions, without
- * adjustments), as `proposalsOf` reads them by agreement of all. Asked first, since what somebody wrote waits for an
+ * adjustments), as `proposalsOf` reads them by agreement of all; of several things proposed, the one in view (see
+ * `thingInView`; `thing`: the one picked). Asked first, since what somebody wrote waits for an
  * answer; then a proposal, which is what every step reviews; then a review to confirm; else this person opens it.
  */
-export function noteSituation(p: { me: string; itemId: string; stepRows: StepRow[]; answers: CheckAnswer[]; options: ProposalView[]; agreedApart?: boolean }): NoteSituation {
+export function noteSituation(p: { me: string; itemId: string; stepRows: StepRow[]; answers: CheckAnswer[]; options: ProposalView[]; agreedApart?: boolean; thing?: string }): NoteSituation {
   const rows = byTime(p.answers);
-  const versions = new Set(p.options.flatMap((view) => [view.proposal.id, view.option ?? view.proposal.id]));
+  const options = thingInView(p.options, p.me, p.thing)?.heads ?? [];
+  const versions = new Set(options.flatMap((view) => [view.proposal.id, view.option ?? view.proposal.id]));
   const aboutNote = (row: CheckAnswer) => row.itemId === p.itemId || versions.has(row.itemId) || row.proposal?.rowId === p.itemId || p.stepRows.some((step) => step.answerItemId === row.itemId);
   const myLast = rows.filter((row) => same(row.by, p.me) && aboutNote(row)).pop();
   const said = rows.filter((row) => row.questionId === ITEM_SAYS && row.itemId === p.itemId && row.note).pop();
   // Notes with two or more proposals from before stay as they were, a list of options, whatever is said of them.
-  if (p.options.length > 1) return { kind: "options" };
-  const head = p.options[0];
+  if (options.length > 1) return { kind: "options" };
+  const head = options[0];
   if (said && !same(said.by, p.me) && (!myLast || Date.parse(said.at) > Date.parse(myLast.at))) return { kind: "asked", by: said.by, at: said.at, text: said.note!, ...(head ? { head, author: head.optionBy ?? head.by } : {}) };
   if (head) {
     const author = head.optionBy ?? head.by;

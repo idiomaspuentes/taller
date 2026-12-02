@@ -33,12 +33,12 @@ import { useStepWork } from "../dcs/stepWork";
 import { useOpenWindow, useSayUntil } from "../useOpenWindow";
 import { freshRowId } from "../domain/helpsDraft";
 import { asksOf, consultReply, groupInView, groupsOf, questionsFor, summarizeChecklist, withVerseStops, type CheckAnswer, type CheckItem, type CheckOutcome, type ThreadLine } from "../domain/checklist";
-import { DISPUTE_DAYS, disputeStalled, ITEM_SAYS, KEEP_OPTION, itemSaying, versionsOf as chainOf, PROPOSAL_DECIDED, PROPOSAL_FREE, PROPOSAL_KEEPS, PROPOSAL_SAYS, proposalDecided, loadTrialChecks, proposalAnswer, proposalDone, proposalKeeping, proposalSaying, proposalsOf, readable, saveTrialChecks, withoutWithdrawn, type ProposalPayload, type ProposalView } from "../domain/checkProposal";
+import { thingOf, DISPUTE_DAYS, disputeStalled, ITEM_SAYS, KEEP_OPTION, itemSaying, versionsOf as chainOf, PROPOSAL_DECIDED, PROPOSAL_FREE, PROPOSAL_KEEPS, PROPOSAL_SAYS, proposalDecided, loadTrialChecks, proposalAnswer, proposalDone, proposalKeeping, proposalSaying, proposalsOf, readable, saveTrialChecks, withoutWithdrawn, type ProposalPayload, type ProposalView } from "../domain/checkProposal";
 import { NoteConversation, OPEN_TALK, type TalkLine, type TalkStatus } from "./NoteConversation";
 import { NoteOptions, type HelpOption, type OptionMessage } from "./NoteOptions";
 import type { ProposalCheckGroup } from "./ProposalCheck";
-import { adjustmentDeclined, proposalMark } from "../domain/singleProposal";
-import { agreementRows, noteSituation, type NoteSituation } from "../domain/noteSituation";
+import { CHANGE_DOUBTED, adjustmentDeclined, proposalMark } from "../domain/singleProposal";
+import { agreementRows, noteSituation, type NoteSituation, spokenOf, thingInView, thingsOf } from "../domain/noteSituation";
 import { NoteAnswer } from "./NoteAnswer";
 import { NoteThread, THREAD_BOX } from "./NoteThread";
 import { noteTimeline } from "../domain/noteTimeline";
@@ -844,6 +844,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
       return proposalAnswer({ itemId: base.itemId, questionId: base.questionId, by: base.by, at: base.at, reason: draft.reason, proposal: payload, textHash: base.textHash });
     });
     await save(answered, draft.target.team ? t("ck.proposedOther").replace("{team}", draft.target.team) : t("ck.proposed"));
+    setPicked({ itemId: item.id, thing: thingOf({ proposal: payload }) });
     reopenOthers();
     setProposing(null);
   }
@@ -1367,15 +1368,26 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
           : t("ck.proposalAsk").replace("{who}", personName(openHere[0]!.by))
         : undefined;
   /**
-   * The options for the help in view, decided together: each proposal made for it, with its versions, and what each
-   * person chose; the messages said of each option (an old one, of none, goes to the option in play when it was said).
+   * Which of the things proposed for the help is looked at, when there is more than one (a change of the note and one
+   * of a text): they are agreed one at a time. It holds while it is looked at, so answering does not take it away.
+   */
+  const [picked, setPicked] = useState<{ itemId: string; thing: string } | null>(null);
+  // Left and come back to, a help is looked at again from what is left to hear.
+  useEffect(() => setPicked(null), [item?.id]);
+  const pickedHere = item && picked?.itemId === item.id ? picked.thing : undefined;
+  /**
+   * The options for the help in view, decided together: each proposal made for what is looked at, with its versions,
+   * and what each person chose; the messages said of each option (an old one, of none, goes to the option in play when
+   * it was said).
    */
   const optionsHere = useMemo(() => {
     if (!people || !item || verseStop) return null;
     const slotIds = new Set(rowsHere.map((row) => `${row.answerItemId}\u0000${row.question.id}`));
     const here = proposals.filter((view) => view.state !== "withdrawn" && (slotIds.has(`${view.itemId}\u0000${view.questionId}`) || view.proposal.rowId === item.id));
-    const heads = here.filter((view) => view.state !== "replaced" && !view.adjusts);
-    if (!heads.length) return null;
+    const all = here.filter((view) => view.state !== "replaced" && !view.adjusts);
+    const inView = thingInView(all, me, pickedHere);
+    if (!inView) return null;
+    const heads = inView.heads;
     // The adjustments of each option still to answer, and those its author did not accept, under it (27 October).
     const adjustments = here.filter((view) => view.adjusts && (view.adjustment === "declined" || (view.state === "open" && (view.adjustment === "pending" || view.adjustment === "stale"))));
     const options: HelpOption[] = heads.map((head) => {
@@ -1389,9 +1401,26 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
     const messages: OptionMessage[] = answers
       .filter((row) => row.questionId === ITEM_SAYS && row.itemId === item.id && row.note)
       .map((row) => ({ by: row.by, at: row.at, text: row.note!, about: row.about ?? ([...firsts].filter((one) => one.at <= row.at).sort((a, b) => b.at.localeCompare(a.at))[0]?.id ?? KEEP_OPTION) }));
-    return { heads, options, choices: heads.find((view) => view.choices)?.choices ?? {}, winner, decidedBy: heads.find((view) => view.decidedBy)?.decidedBy, stalled: heads.some((view) => disputeStalled(view)), messages };
+    return { thing: inView.id, things: thingsOf(all).filter((one) => one.heads.some((view) => view.state !== "applied" && view.state !== "sent")), heads, options, choices: heads.find((view) => view.choices)?.choices ?? {}, winner, decidedBy: heads.find((view) => view.decidedBy)?.decidedBy, stalled: heads.some((view) => disputeStalled(view)), messages };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [people, item?.id, verseStop, proposals, answers, rowsHere.length]);
+  }, [people, item?.id, verseStop, proposals, answers, rowsHere.length, pickedHere, me]);
+  useEffect(() => {
+    if (!item || !optionsHere || pickedHere) return;
+    const found = optionsHere.things.find((one) => one.id === optionsHere.thing);
+    // Come to a note at a change of a text, its step is the one in view.
+    if (found && optionsHere.things.length > 1 && otherText(found.heads[0]!)) lookAt(found);
+    else setPicked({ itemId: item.id, thing: optionsHere.thing });
+  }, [item?.id, optionsHere?.thing, pickedHere]);
+  /** The things proposed for the help in view, read after each save: what is left to hear this person on. */
+  const thingsRef = useRef(optionsHere?.things ?? []);
+  thingsRef.current = optionsHere?.things ?? [];
+  const unheardThing = () => thingsRef.current.find((one) => one.id !== optionsHere?.thing && one.heads.some((view) => view.state === "open" || view.state === "agreed") && !spokenOf(one.heads, me));
+  /** On to another thing proposed for the help, at its own step when the list asks one for it. */
+  const lookAt = (thing: { id: string; heads: ProposalView[] }) => {
+    if (!item) return;
+    setPicked({ itemId: item.id, thing: thing.id });
+    setAsked({ itemId: item.id, about: thing.heads[0]!.proposal.resource });
+  };
   /**
    * Where the step in view stands for this person, decided together (Abel, 27 October; see `noteSituation`): whether
    * they open it, or collaborate on a review, a proposal or a question somebody left. Two or more proposals from
@@ -1411,12 +1440,26 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
   };
   /** This person wrote on the note before: what somebody asked now answers them. */
   const wroteHere = Boolean(item && answers.some((row) => row.questionId === ITEM_SAYS && row.itemId === item.id && isMe(row.by)));
+  /** The name of the text a proposal changes, when what it changes is a text and not the help. */
+  const otherText = (view: ProposalView) => ((texts as string[]).includes(view.proposal.resource) ? textLabel(view.proposal.resource as ChecklistText) : undefined);
+  /** What a thing proposed is, said in a word or two. */
+  const thingName = (view: ProposalView) => {
+    const p = view.proposal;
+    if (p.add) return t("ck.thingNew");
+    if (p.path) return t("ck.thingArticle");
+    if (p.resource === kind) return p.field === "Question" ? t("ck.thingAsked") : t(kind === "notas" ? "ck.thingNote" : kind === "preguntas" ? "ck.thingAnswer" : "ck.thingTerm");
+    return textLabel(p.resource as ChecklistText);
+  };
   /** The title of the step, said to a person: undefined keeps the step's own, null leaves it out (a question comes first). */
   const collabHeading: string | null | undefined = !collab
     ? undefined
     : collab.kind === "confirm"
       ? t("ck.headConfirm").replace("{who}", peopleNames(collab.by))
-      : collab.kind === "proposal"
+      : collab.kind === "proposal" && otherText(collab.head)
+        ? t("ck.headChange").replace("{who}", personName(collab.author)).replace("{text}", otherText(collab.head)!)
+        : collab.kind === "ownProposal" && otherText(collab.head)
+          ? t("ck.headOwnChange").replace("{text}", otherText(collab.head)!)
+          : collab.kind === "proposal"
         ? aboutArticle
           ? t("ck.headProposalArticle").replace("{who}", personName(collab.author))
           : t("ck.headProposal").replace("{who}", personName(collab.author)).replace("{text}", against || textLabel(texts[0]!))
@@ -1494,7 +1537,8 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
     const option = optionsHere?.options.find((one) => one.id === (head.option ?? head.proposal.id));
     const author = reviewed.author;
     const adjusted = [...new Set((option?.versions ?? []).map((view) => view.proposal.adjustedBy).filter((by): by is string => Boolean(by)))];
-    const title = isMe(author) ? t("ck.cardProposalMine") : adjusted.length ? t("ck.cardProposalAdjusted").replace("{who}", personName(author)).replace("{names}", peopleNames(adjusted)) : t("ck.cardProposal").replace("{who}", personName(author));
+    const changed = otherText(head);
+    const title = changed ? t(isMe(author) ? "ck.cardChangeMine" : "ck.cardChange").replace("{text}", changed).replace("{who}", personName(author)) : isMe(author) ? t("ck.cardProposalMine") : adjusted.length ? t("ck.cardProposalAdjusted").replace("{who}", personName(author)).replace("{names}", peopleNames(adjusted)) : t("ck.cardProposal").replace("{who}", personName(author));
     const reason = head.reason || option?.versions[0]?.reason || "";
     const who = (by: string) => (isMe(by) ? t("ck.talkYou") : personName(by));
     return (
@@ -1519,6 +1563,8 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
       </>
     );
   })();
+  /** What is reviewed changes a text, not the help: the help is read as it is, with the change under it. */
+  const textReviewed = Boolean(collab && "head" in collab && collab.head && otherText(collab.head));
   /**
    * How this person answers the step, collaborating (Abel, 27 October): agreeing with somebody's review or proposal,
    * or «No del todo…», which opens the points to mark what fails. Asked something, the answer comes first; checking the
@@ -1553,7 +1599,14 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
   /** On to the next step of the note, or from its last to the next note where somebody is needed. */
   const nextStep = () => {
     const at = group ? groups.indexOf(group) : -1;
-    if (item && grouped && at >= 0 && at < groups.length - 1) return setAsked({ itemId: item.id, about: groups[at + 1]!.about });
+    if (item && grouped && at >= 0 && at < groups.length - 1) {
+      // The steps that follow are the help's own: a change of a text just looked at does not stay over them.
+      const help = optionsHere && otherText(optionsHere.heads[0]!) ? thingsRef.current.find((one) => !otherText(one.heads[0]!)) : undefined;
+      if (help) setPicked({ itemId: item.id, thing: help.id });
+      return setAsked({ itemId: item.id, about: groups[at + 1]!.about });
+    }
+    const other = unheardThing();
+    if (other) return lookAt(other);
     goOn();
   };
   /** «Estoy de acuerdo»: what agreeing writes (see `agreementRows`), and, when that settles the note, saying so once. */
@@ -1574,6 +1627,11 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
       announce(t("ck.ansSettled").replace("{names}", peopleNames(voices)));
       return goOn();
     }
+    const viewed = thingsRef.current.find((one) => one.id === optionsHere?.thing);
+    const other = unheardThing();
+    if (viewed && other && spokenOf(viewed.heads, me)) return lookAt(other);
+    // The last of several things was a change of a text, and no step of the help is left: on to the next one.
+    if (viewed && thingsRef.current.length > 1 && otherText(viewed.heads[0]!) && !pendingElsewhere) return goOn();
     nextStep();
   };
   const stays = Boolean(collab && answerMode !== "first");
@@ -1599,13 +1657,17 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                     if (!text) return;
                     const now = new Date().toISOString();
                     // Said of the step in view; with a proposal, the points marked «no» are its «no», with this reason.
-                    const rows = [itemSaying(item.id, me, now, text, undefined, group?.about || undefined), ...(reviewHead && tickFailing.length ? tickFailing.map((questionId) => proposalMark(reviewHead.proposal.id, questionId, me, now, "no", text)) : [])];
+                    // A change of a text has no points to mark: «No del todo…» is a «no» to it, with this reason.
+                    const failed = reviewHead && doubting && textReviewed && !reviewQuestions.length ? [CHANGE_DOUBTED] : tickFailing;
+                    const rows = [itemSaying(item.id, me, now, text, undefined, group?.about || undefined), ...(reviewHead && failed.length ? failed.map((questionId) => proposalMark(reviewHead.proposal.id, questionId, me, now, "no", text)) : [])];
                     void save(rows, t("ck.talkSent")).then(() => {
                       setCommenting(false);
                       setCommentDraft("");
                       setDoubting(false);
                       // Collaborating, the conversation goes on here; opening a note, a doubt said goes on to the next.
-                      if (!stays) goOn();
+                      if (!stays) return goOn();
+                      const other = reviewHead && failed.length && textReviewed ? unheardThing() : undefined;
+                      if (other) lookAt(other);
                     });
                   }}
                 >
@@ -1617,7 +1679,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                     <Button type="submit" size="lg" disabled={saving || !commentDraft.trim()}>
                       <MessageCircle size={16} aria-hidden /> {t(stays ? "ck.talkSend" : "ck.sayAndGoOn")}
                     </Button>
-                    <Button type="button" size="lg" variant="outline" disabled={saving} onClick={() => setCommenting(false)}>
+                    <Button type="button" size="lg" variant="outline" disabled={saving} onClick={() => { setCommenting(false); if (textReviewed && !reviewQuestions.length) setDoubting(false); }}>
                       {t("af.cancel")}
                     </Button>
                   </div>
@@ -2188,6 +2250,23 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
               })}
             </ol>
           ) : null}
+          {optionsHere && optionsHere.things.length > 1 ? (
+            <div className="ck-things">
+              <p className="ck-things__lede">{t("ck.things").replace("{n}", String(optionsHere.things.length))}</p>
+              <div className="ck-things__list">
+                {optionsHere.things.map((one) => {
+                  const heard = spokenOf(one.heads, me);
+                  return (
+                    <button key={one.id} type="button" className="ck-things__one" aria-pressed={one.id === optionsHere.thing} onClick={() => lookAt(one)}>
+                      {heard ? <Check size={14} aria-hidden /> : null}
+                      {thingName(one.heads[0]!)}
+                      {heard ? <span className="sr-only">{t("ck.thingHeard")}</span> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
           {collab ? <SituationLine situation={collab} people={people} me={me} nameOf={personName} answered={wroteHere} /> : null}
           {collabHeading === null ? (
             // Asked something, the question comes first; once the points are opened, the proposal is asked about.
@@ -2250,7 +2329,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                   <span className="ck-chip">{t("ck.noteChip")} · {bookLabel(data.book, language)} {item.chapter}:{item.verse} · <span className="ck-id">{item.id}</span></span> <span className="ck-note-quote__words">«{noteQuote}»</span>
                 </p>
               ) : null}
-              {proposalShown ?? helpRead}
+              {textReviewed ? <>{helpRead}<div className="ck-textchange">{proposalShown}</div></> : (proposalShown ?? helpRead)}
               {/* Several notes may share words of the quote (Abel, 26 October): one line for them all, read one at a time. */}
               {crossNotes.length ? (
                 <button type="button" className="af-link ck-cross" onClick={() => setPeek({ chapter: item.chapter, verse: item.verse, notes: crossNotes.map((other) => other.id) })}>
@@ -2377,7 +2456,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
               <>
             {/* In the article's step the note is what the article is checked for: named, as context. */}
             {aboutArticle && !articleInSource ? <span className="ck-chip">{t("ck.noteChip")}</span> : null}
-            {aboutArticle ? (proposalShown ?? helpRead) : null}
+            {aboutArticle ? (textReviewed ? <>{helpRead}<div className="ck-textchange">{proposalShown}</div></> : (proposalShown ?? helpRead)) : null}
             {strongWarning ? (
               <p className="hc-strong" role="status">
                 {t("hc.strong").replace("{strong}", strongWarning.strongs.join(", "))}
@@ -2537,7 +2616,10 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                     saving={saving}
                     canGoOn={canGoOn}
                     onAgree={() => void agree()}
-                    onDoubt={() => setDoubting(true)}
+                    onDoubt={() => {
+                      setDoubting(true);
+                      if (textReviewed && !reviewQuestions.length) setCommenting(true);
+                    }}
                     onPropose={() => proposeFailing(tickFailing)}
                     onAdjust={() => reviewHead && adjustProposal(reviewHead)}
                     onSayWhat={() => setCommenting(true)}

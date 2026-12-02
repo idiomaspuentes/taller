@@ -1,4 +1,5 @@
 import type { ProposalPayload, ProposalView } from "./checkProposal";
+import { spokenOf, thingsOf } from "./noteSituation";
 import { ITEM_SAYS } from "./checkProposal";
 import { latestOf, openUntilOf, type OpenWindow } from "./openWindow";
 import { SINGLE_PROPOSAL_FROM } from "./singleProposal";
@@ -290,9 +291,13 @@ export function summarizeChecklist(params: {
       const optionIds = new Set(unsettled.flatMap((slot) => slot.open.map((view) => view.option ?? view.proposal.id)));
       const authorOf = (option: string) => (params.agreement!.proposals.find((view) => view.proposal.id === option)?.by ?? "").trim().toLowerCase();
       const toAnswer = params.agreement!.proposals.some((view) => view.adjusts && optionIds.has(view.adjusts) && ((view.adjustment === "pending" && authorOf(view.adjusts) === me) || (view.adjustment === "stale" && view.by.trim().toLowerCase() === me)));
+      // With several things proposed of one item, having spoken of one is not having spoken of the others.
+      const things = thingsOf([...new Set(unsettled.flatMap((slot) => slot.open))]);
+      const several = thingsOf(params.agreement!.proposals.filter((view) => view.itemId === item.id && !view.adjusts && view.state !== "withdrawn" && view.state !== "replaced")).length > 1;
+      const unheard = several && things.some((thing) => !spokenOf(thing.heads, me));
       const turn: CheckTurn = !unsettled.length
         ? "done"
-        : unsettled.some((slot) => slot.voices.length && !slot.voices.some((who) => who.toLowerCase() === me)) || lastWord !== undefined || stale || toAnswer
+        : unsettled.some((slot) => slot.voices.length && !slot.voices.some((who) => who.toLowerCase() === me)) || lastWord !== undefined || stale || toAnswer || unheard
           ? "mine"
           : unsettled.some((slot) => !slot.voices.length)
             ? "new"
