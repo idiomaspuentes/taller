@@ -61,13 +61,16 @@ export async function approveStepSeat(params: Where & { step: TaskStep; beforeWr
  * state the person wants, not a toggle: pressed on a card that was behind, a toggle would undo what was just saved.
  * Saying it done seats the person on it when nobody is, so later steps can exclude whoever did it.
  */
-export function setFreeStepDone(params: Where & { step: TaskStep; done: boolean }): Promise<ProgressUpdate | null> {
+export async function setFreeStepDone(params: Where & { step: TaskStep; done: boolean }): Promise<(ProgressUpdate & { changed: boolean }) | null> {
   const { session, step, done } = params;
-  return updateTaskProgress({
+  // Whether the step itself changed: `wrote` is also true when only the card's once-per-chapter steps were saved.
+  let changed = false;
+  const saved = await updateTaskProgress({
     ...params,
     change: (read) => {
       const progress = withOnce(params, read);
-      if (isStepDone(progress, step.id) === done) return progress;
+      changed = isStepDone(progress, step.id) !== done;
+      if (!changed) return progress;
       let next = toggleStepDone(progress, step.id);
       if (done) {
         const runtime = getStepRuntime(next, step.id);
@@ -76,6 +79,7 @@ export function setFreeStepDone(params: Where & { step: TaskStep; done: boolean 
       return next;
     },
   });
+  return saved && { ...saved, changed };
 }
 
 /** The once-per-chapter steps a card counted as done (see `withOnceSteps`), saved in the subtarea. */

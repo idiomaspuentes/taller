@@ -644,7 +644,7 @@ export function MyTasksView({
     try {
       const saved = (await setFreeStepDone({ session, pmOrg, issueNumber: issue.number, step, done: !wasDone, onceSteps }))!;
       // Already so (said from another device): nothing was changed here, and nothing is asked again.
-      if (saved.wrote) {
+      if (saved.changed) {
         if (!wasDone && stepCompletesDraftForReview(steps, step.id)) await tryEnsurePortionPr(saved.issue, board);
         announce(t(wasDone ? "mt.stepUnmarked" : "mt.stepMarked").replace("{n}", subtaskName(issue, language)));
       }

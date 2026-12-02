@@ -130,7 +130,10 @@ await step("desde el menú de una tarjeta, sin haberla abierto: el paso que espe
 
 await step("«Mis tareas» no escribe el progreso con la copia de la lista: solo con la subtarea leída otra vez", async () => {
   const source = readFileSync(new URL("../src/components/MyTasksView.tsx", import.meta.url), "utf8");
-  const writes = [...source.matchAll(/setIssueTaskProgress\(\s*session,\s*pmOrg,\s*(\w+)/g)].map((match) => match[1]);
+  // The third argument of every call, whatever the first two are: «Corregir mi borrador» still writes, with `fresh`.
+  const writes = [...source.matchAll(/setIssueTaskProgress\(\s*[^,]+,\s*[^,]+,\s*([^,)]+)/g)].map((match) => match[1]!.trim());
+  const calls = source.match(/setIssueTaskProgress\(/g)?.length ?? 0;
+  assert.ok(writes.length >= 1 && writes.length === calls, `se esperaban llamadas legibles: ${calls} llamadas, ${writes.length} leídas`);
   assert.ok(writes.every((name) => name === "fresh"), `escrituras con otra copia: ${writes.join(", ")}`);
 });
 
