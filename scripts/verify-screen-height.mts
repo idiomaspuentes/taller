@@ -18,25 +18,18 @@ function test(name: string, fn: () => void) {
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const css = readFileSync(path.join(root, "src", "styles", "components.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-/** The declarations of the rules whose whole selector is one class, in the order of the file (later wins). */
-function declarationsOf(className: string): [string, string][] {
-  const out: [string, string][] = [];
-  const rule = new RegExp(`(^|[}\\s])\\.${className}\\s*\\{([^}]*)\\}`, "g");
-  for (const match of css.matchAll(rule)) {
-    for (const part of match[2]!.split(";")) {
-      const at = part.indexOf(":");
-      if (at > 0) out.push([part.slice(0, at).trim(), part.slice(at + 1).trim()]);
-    }
-  }
-  return out;
+/**
+ * The top-level rules whose whole selector is this one class, with where they start. A rule of a descendant
+ * (`.x .fam`) or inside a media query (after its `{`) is not one of them.
+ */
+function oneClassRules(source: string, name: string): { index: number; body: string }[] {
+  const rule = new RegExp(`(^|\\})\\s*\\.${name}\\s*\\{([^}]*)\\}`, "g");
+  return [...source.matchAll(rule)].map((match) => ({ index: match.index!, body: match[2]! }));
 }
 
 /** What an element with these classes ends up with for a property, from the one-class rules, in the file's order. */
-function cascaded(classes: string[], property: string): string | undefined {
-  const positioned = classes.flatMap((name) => {
-    const rule = new RegExp(`(^|[}\\s])\\.${name}\\s*\\{([^}]*)\\}`, "g");
-    return [...css.matchAll(rule)].map((match) => ({ index: match.index!, body: match[2]! }));
-  });
+function cascaded(classes: string[], property: string, source = css): string | undefined {
+  const positioned = classes.flatMap((name) => oneClassRules(source, name));
   positioned.sort((a, b) => a.index - b.index);
   let value: string | undefined;
   for (const rule of positioned) {
@@ -48,8 +41,11 @@ function cascaded(classes: string[], property: string): string | undefined {
   return value;
 }
 
-test("la lectura de una regla toma la última declaración del archivo", () => {
-  assert.equal(declarationsOf("fam").some(([name]) => name === "height"), true, ".fam tiene su altura");
+test("se leen las reglas de una sola clase, en orden, y no las de un descendiente ni las de una media query", () => {
+  const sample = ".a { min-height: 100vh; }\n.x .b { min-height: 5vh; }\n@media (max-width: 1px) { .b { min-height: 7vh; } }\n.b { height: 100dvh; min-height: 0; }";
+  assert.equal(cascaded(["a", "b"], "min-height", sample), "0", "la regla de .b, más abajo, gana");
+  assert.equal(cascaded(["b"], "min-height", sample), "0", "ni `.x .b` ni la media query cuentan");
+  assert.equal(cascaded(["a"], "min-height", sample), "100vh");
 });
 
 test("una pantalla de herramienta (.scripture-editor .fam) no es más alta que lo que se ve del teléfono", () => {
