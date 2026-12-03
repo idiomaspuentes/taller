@@ -392,7 +392,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         const read = await Promise.all(
           articles.map(async (name) => {
             const [head, base, atStart] = await Promise.all([readAt(name, linked.head), readAt(name, linked.base), readStart(name)]);
-            return { filename: name, now: head ?? "", before: reviewedTexts({ head, base, start: atStart }).before };
+            return { filename: name, ...reviewedTexts({ head, base, start: atStart }) };
           }),
         );
         setItems(articleItems(read));
