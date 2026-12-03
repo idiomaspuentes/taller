@@ -1090,7 +1090,8 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   const askedView = shownEntries(entries, reviewGroup, askedOnly);
   const askedIds = new Set(askedView.map((entry) => entry.id));
   /** What the arrows go through: the pieces of the helps in view. */
-  const walk = askedOnly ? texts.filter((text) => askedIds.has(text.item.id)).map((text) => text.id) : inPieces;
+  // The help in hand goes along: arrows from one outside the group still lead on, and back.
+  const walk = askedOnly ? texts.filter((text) => askedIds.has(text.item.id) || text.item.id === currentEntry).map((text) => text.id) : inPieces;
   const chooseAsked = (only: boolean) => {
     setOnlyAsked(only);
     if (only && !reviewGroup.ids.includes(currentEntry)) pickEntry(reviewGroup.ids[0]!);

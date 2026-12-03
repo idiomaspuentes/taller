@@ -994,6 +994,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     lastEntry.current = currentId;
     if (currentId && was && was !== currentId) positionRef.current?.focus({ preventScroll: true });
   }, [currentId]);
+  // Decided (or sent back, or handed in): the end screen does not come back by itself if the review opens again.
+  useEffect(() => {
+    if (approved || sentBack || stepDone) setFinishing(false);
+  }, [approved, sentBack, stepDone]);
   // A second round waits for what changed since the draft went back: it says which helps are to be seen again.
   const roundKnown = !returnedSha || changedRefs !== null || !range || !session || !marker;
   useEffect(() => {
@@ -1001,7 +1005,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     started.current = true;
     const focused = ctx?.focus ? entryAt(ctx.focus) : undefined;
     // The author reading what was asked, and whoever checks the correction, go straight to the helps asked about.
-    const asked = group.ids.length > 0 && (mine || Boolean(roundSha));
+    // A link to one help (a notice) still opens that one, among them all.
+    const asked = group.ids.length > 0 && (mine || Boolean(roundSha)) && (!focused || group.ids.includes(focused.id));
     setOnlyAsked(asked);
     const among = asked ? entries.filter((entry) => group.ids.includes(entry.id)) : entries;
     const inFocus = focused && among.includes(focused) ? focused : asked ? undefined : focused;
@@ -1387,7 +1392,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     // With notes one at a time the box may be of another: its note is brought back first.
     if (helpMode && first?.startsWith("v:")) goEntry(first.slice(2));
     // The box about the whole passage lives under the last one.
-    if (helpMode && first === GENERAL_BOX && entries.length) goEntry(entries[entries.length - 1]!.id);
+    if (helpMode && first === GENERAL_BOX && entries.length) goEntry((lastShown ?? entries[entries.length - 1])!.id);
     window.setTimeout(() => {
       const box = first ? pieces.pane.current?.querySelector<HTMLTextAreaElement>(`textarea[data-box="${CSS.escape(first)}"]`) : null;
       box?.scrollIntoView({ block: "center" });
@@ -1424,7 +1429,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   // Whoever corrects and whoever checks the correction read the same words: what was asked of the draft.
   const groupLabel = t(mine || roundSha ? "rv.groupAsked" : "rv.groupCommented");
   // What is still asked counts as asked; a help whose comment was resolved counts as gone through.
-  const tally = reviewTally(entries, group.ids.filter((id) => openAtIds.has(id)), new Set([...visited, ...reviewedIds, ...group.ids]));
+  // A help the author changed is unseen until it is opened again: what changed is what is to be checked.
+  const tally = reviewTally(entries, group.ids.filter((id) => openAtIds.has(id)), new Set([...visited, ...reviewedIds]));
   // The decision is about the whole review, never about the help in view: in helps it is taken on a screen of its own,
   // with all of it counted there. The foot says how the whole stands, and leads there.
   const decidesApart = helpMode && helpsReady && !mine && !stepDone && !approved && !canDeliver && canApprove && entries.length > 0;
@@ -1716,7 +1722,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     const after = at >= 0 ? inView[at + 1] : entries[entries.indexOf(entry) + 1];
     const marking = canMark && !reviewedIds.has(entry.id) && !pendingIds.has(entry.id);
     // After the last, the way on is to the end of the whole review.
-    const finish = !after && decidesApart;
+    const finish = !after && decidesApart && Boolean(decideButtons);
     if (!after && !marking && !finish) return null;
     const nextWord = after ? (after.kind === "intro" ? t("rv.nextIntro") : t(isNotes ? "rv.nextNote" : "rv.nextQuestion").replace("{n}", String(entries.indexOf(after) + 1))) : "";
     const run = () => {
@@ -2242,7 +2248,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       // With a border until the last piece was seen; touching it then asks, it does not block.
       // Helps: on the screen of the whole review, which already says what was not seen. Elsewhere, with a border until
       // the last piece was seen; touching it then asks, it does not block.
-      <Button type="button" variant={readToEnd || helpMode ? "default" : "outline"} disabled={acting} data-read={readToEnd} onClick={() => (readToEnd || helpMode ? whenSent(() => void approve()) : setAgreeAsk(true))}>
+      <Button type="button" variant={readToEnd || decidesApart ? "default" : "outline"} disabled={acting} data-read={readToEnd} onClick={() => (readToEnd || decidesApart ? whenSent(() => void approve()) : setAgreeAsk(true))}>
         <Check size={16} aria-hidden /> {acting ? t("wf.saving") : helpMode ? t(isNotes ? "rv.agreeAllNotes" : "rv.agreeAllQuestions").replace("{n}", String(entries.length)) : t("rv.iAgree")}
       </Button>
     )
@@ -2265,7 +2271,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     return row ? commentWords(row).words.split("\n").find((line) => line.trim())?.trim() ?? "" : "";
   };
   const whoWrote = draftOwner ? nameOf(draftOwner) : t("rv.theAuthor");
-  const generalOpen = open.filter((row) => !row.ref || !entryAt(row.ref));
+  const generalOpen = general.filter((row) => open.includes(row));
   /** What is said of a help in the group with nothing open: its comment was resolved, or it changed unasked. */
   const resolvedAt = new Set(comments.filter((row) => row.resolved && row.ref).map((row) => entryAt(row.ref)?.id ?? ""));
   const notedOf = (id: string) => (!group.alsoChanged.has(id) ? "" : resolvedAt.has(id) ? t("rv.sumResolved") : t("rv.listAlsoChanged").replace("{who}", whoWrote));
@@ -2317,7 +2323,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           <ol className="rv-sum__list">
             {entries
               .filter((entry) => group.ids.includes(entry.id))
-              .map((entry) => sumEntry(entry, askedWords(entry.id) || notedOf(entry.id) || t("rv.sumResolved")))}
+              .map((entry) => sumEntry(entry, openAtIds.has(entry.id) ? askedWords(entry.id) || t("rv.sumOpen") : notedOf(entry.id) || t("rv.sumResolved")))}
           </ol>
         </div>
       ) : null}
@@ -2357,7 +2363,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     .filter(Boolean)
     .join(" · ");
   const statusLine = canDeliver ? t("rv.deliverLine") : decidesApart ? tallyLine : status;
-  const footButtons = decidesApart ? (
+  const footButtons = decidesApart && decideButtons ? (
     <Button type="button" variant="outline" disabled={acting} onClick={openFinish}>
       {t("rv.finishShort")}
     </Button>
@@ -2366,7 +2372,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   );
   // With the helps asked about a touch apart, «Ver el primero» says the same once more.
   const seeOpen =
-    open.length && step && !stepDone && !(helpMode && group.ids.length) ? (
+    open.length && step && !stepDone && !(helpMode && group.ids.length && !generalOpen.length) ? (
       <button type="button" className="tool-foot__link rv-foot__link" onClick={toOpenComment}>
         {t(open.length === 1 ? "rv.seeOpenOne" : "rv.seeOpenMany")}
       </button>

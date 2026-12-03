@@ -67,8 +67,12 @@ export function HelpListSheet({
             <div className="hl-groups">
               <h3 className="hl-group">{group.label}</h3>
               <ol className="hl-list">{entries.filter((entry) => group.ids.includes(entry.id)).map(row)}</ol>
-              <h3 className="hl-group">{t("rv.listRest")}</h3>
-              <ol className="hl-list">{entries.filter((entry) => !group.ids.includes(entry.id)).map(row)}</ol>
+              {entries.some((entry) => !group.ids.includes(entry.id)) ? (
+                <>
+                  <h3 className="hl-group">{t("rv.listRest")}</h3>
+                  <ol className="hl-list">{entries.filter((entry) => !group.ids.includes(entry.id)).map(row)}</ol>
+                </>
+              ) : null}
             </div>
           );
         })()}
