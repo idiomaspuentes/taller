@@ -913,6 +913,8 @@ function normalizeProjectSettings(raw: unknown): ProjectSettings | undefined {
   const extraWork = normalizeExtraWork(row.extraWork);
   if (extraWork) settings.extraWork = extraWork;
   if (row.introsApart === true) settings.introsApart = true;
+  const introsKept = Array.isArray(row.introsKept) ? row.introsKept.filter((id): id is string => typeof id === "string" && id.trim() !== "") : [];
+  if (introsKept.length) settings.introsKept = [...new Set(introsKept)];
   return Object.keys(settings).length ? settings : undefined;
 }
 

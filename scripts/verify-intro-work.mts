@@ -14,7 +14,7 @@ import { chapterFromIssue, refFromIssueTitle } from "../src/domain/solverLaunch"
 import { normalizeInventory } from "../src/domain/store";
 import type { AssignmentsDoc, InventoryDoc } from "../src/domain/types";
 import { waitBlocks } from "../src/domain/waits";
-import { publishableWorkOrders, workOrderIssueBody, workOrderIssueTitle, type WorkOrder } from "../src/domain/workOrder";
+import { introsStarted, publishableWorkOrders, workOrderIssueBody, workOrderIssueTitle, type WorkOrder } from "../src/domain/workOrder";
 import { applyWorkflowToBoard } from "../src/domain/workflows";
 import { parseTsvTable } from "../src/prep/tsv";
 
@@ -132,6 +132,33 @@ test("tomar una introducción no se lleva las otras, y es de quien la tomó aunq
   assert.ok(both.includes("Introducción al libro=bea"), both.join(", "));
   assert.ok(both.includes("Introducción al capítulo 1=ana"), both.join(", "));
   assert.equal(both.filter((name) => name.startsWith("Introducción al libro")).length, 1, "una sola vez: " + both.join(", "));
+});
+
+test("al separarlas con trabajo empezado, la introducción de un pasaje tomado o hecho se queda en él", () => {
+  // Nehemiah as it was published before: 1:1–3 (book's and chapter 1's introductions) is done, 2:1–8 nobody has.
+  const before = notesOf(base);
+  const issues = before.map((order, index) => ({ ...issueOf(order, index + 1), state: order.portionIds.includes("NEH-01-01") ? "closed" : "open", assignees: [] }));
+  assert.deepEqual(introsStarted(base, inventory, issues).sort(), ["k2y2", "y5jf"]);
+  // Somebody has 2:1–8: its introduction stays too.
+  const taken = issues.map((issue, index) => (before[index]!.portionIds.includes("NEH-02-01") ? { ...issue, assignees: [{ login: "elisha" }] } : issue));
+  assert.deepEqual(introsStarted(base, inventory, taken).sort(), ["k2y2", "mj1d", "y5jf"]);
+
+  // Laid apart keeping those of 1:1–3: only chapter 2's is a subtarea, the passages are the same ones.
+  const migrated: AssignmentsDoc = { ...base, settings: { ...base.settings, introsApart: true, introsKept: introsStarted(base, inventory, issues) } };
+  const after = notesOf(migrated);
+  const intros = after.filter((order) => order.itemIds.some((id) => id.startsWith("tarea:")));
+  assert.deepEqual(intros.map((order) => order.label.split(" · ")[0]), ["Introducción al capítulo 2"]);
+  const passages = after.filter((order) => !intros.includes(order));
+  assert.deepEqual(passages.map((order) => order.key), before.map((order) => order.key), "ninguna subtarea de pasaje cambia");
+  const opts = { introsApart: true, introsKept: new Set(migrated.settings!.introsKept) };
+  const rowsOf = (order: WorkOrder) => {
+    const issue = issueOf(order, 1);
+    const ctx = { resource: "notas", portionIds: order.portionIds, itemIds: order.itemIds, ref: refFromIssueTitle(issue.title ?? ""), chapter: chapterFromIssue(issue) };
+    return selectTsvRowsForPortion(rows, ctx, inventory, opts).map((row) => row.ID);
+  };
+  assert.deepEqual(rowsOf(passages.find((order) => order.portionIds.includes("NEH-01-01"))!), ["k2y2", "y5jf", "bi9h", "abc1"], "1:1–3 conserva las suyas");
+  assert.deepEqual(rowsOf(passages.find((order) => order.portionIds.includes("NEH-02-01"))!), ["a23b"], "2:1–8 ya no la muestra");
+  assert.deepEqual(rowsOf(intros[0]!), ["mj1d"]);
 });
 
 test("la introducción de un capítulo espera y detiene como las notas de su capítulo", () => {

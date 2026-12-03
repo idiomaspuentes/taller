@@ -44,7 +44,7 @@ import { parsePortionPrMarker, stepNeedsOpenPortionPr, translatorLoginFromHead, 
 import { englishScriptureKindRef, loadEnglishHelpsForRange, loadEnglishScriptureChapterUsfm, loadNotesForRange, type ReferenceHelpRow } from "../domain/referenceResources";
 import { articleItems, changedSince, diffWords, filesThen, helpRowRef, introItems, pendingParts, refComment, lastPieceToSee, articlesToReview, reviewItems, reviewedFilename, reviewedTexts, secondRoundFor, wordsKnownFrom, type IntroItem, type ReviewItem } from "../domain/reviewItems";
 import { selectTsvRowsForPortion, tsvRowId } from "../domain/helpsDraft";
-import { introOnlyIds, introsApart } from "../domain/intros";
+import { introOnlyIds, introOptions, introsApart } from "../domain/intros";
 import { helpsTsvFilename } from "../domain/helpsTarget";
 import { parseTsvTable } from "../prep/tsv";
 import { DEFAULT_PM_CONFIG } from "../domain/roles";
@@ -439,7 +439,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           setSourceRowsRead(true);
           if (questions) return void setIntrosRead(true);
           // An introduction is a note of pages, and not on a verse: it is read as the long text it is, against its source.
-          const planned = new Set(selectTsvRowsForPortion(parseTsvTable(text).rows, ctx, inventory, { introsApart: introsApart(board?.settings) }).map(tsvRowId));
+          const planned = new Set(selectTsvRowsForPortion(parseTsvTable(text).rows, ctx, inventory, introOptions(board?.settings)).map(tsvRowId));
           const found = introItems(text, before, range.chapter, (id) => planned.has(id));
           setIntros(found.map((row) => ({ ...row, source: said[row.key]?.text ?? "" })));
           setIntrosRead(true);

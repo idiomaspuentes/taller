@@ -26,6 +26,16 @@ export function introsApart(settings: ProjectSettings | undefined | null): boole
   return settings?.introsApart === true;
 }
 
+/** The introductions that stay with their passage although the project lays them apart (`settings.introsKept`). */
+export function introsKept(settings: ProjectSettings | undefined | null): Set<string> {
+  return new Set(introsApart(settings) ? (settings?.introsKept ?? []) : []);
+}
+
+/** How a project lays out its introductions, as the tools that show a passage's notes need it. */
+export function introOptions(settings: ProjectSettings | undefined | null): { introsApart: boolean; introsKept: Set<string> } {
+  return { introsApart: introsApart(settings), introsKept: introsKept(settings) };
+}
+
 /** The introductions the plan gave to a passage: the book's first, then its chapter's. */
 export function introsOfPortion(portion: Pick<Portion, "notasItems">): InventoryTask[] {
   const found = (portion.notasItems ?? []).filter((item) => introOf(item.ref));

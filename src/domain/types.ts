@@ -764,6 +764,12 @@ export type ProjectSettings = {
    * before keeps its introductions where its subtareas already have them (see `intros.ts`).
    */
   introsApart?: boolean;
+  /**
+   * With `introsApart`, the introductions (ids of their notes) that stay with the passage that carries them: a project
+   * that turned it on with work under way keeps there those whose passage was already taken or done (see
+   * `introsStarted` in `workOrder.ts`).
+   */
+  introsKept?: string[];
 };
 
 /** Persisted deliverable + local board state for one project. */
