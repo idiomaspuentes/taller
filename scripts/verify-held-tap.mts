@@ -34,6 +34,7 @@ function recorder(external = false) {
     onToggleStep: (c, s) => ran.push(`toggle:${c.issue.number}:${s.id}`),
     isExternal: () => external,
     finishesInTool: () => false,
+    onTake: (c) => (c.action.kind === "begin" ? () => ran.push(`take:${c.issue.number}`) : undefined),
   };
   return { ran, handlers };
 }
@@ -99,6 +100,18 @@ test("corregir se ofrece como antes, y se hace solo si la tarjeta nueva lo ofrec
   assert.deepEqual(ran, [], "ofrecerlo no lo hace");
   assert.equal(replayHeldTap(board(card(7, "continue")), box.tap!, handlers), true);
   assert.deepEqual(ran, ["correct:7"]);
+});
+
+test("«Asignármela» en la lista guardada espera, y se hace solo si la tarjeta nueva sigue libre", () => {
+  const { ran, handlers } = recorder();
+  const { on, box } = kept(handlers);
+  assert.equal(on.onTake(card(7, "continue")), undefined, "lo que no está libre no lo ofrece");
+  on.onTake(card(7, "begin"))!();
+  assert.deepEqual(ran, [], "nada se toma desde la lista guardada");
+  assert.equal(replayHeldTap(board(card(7, "none")), box.tap!, handlers), false, "otra persona la tomó mientras tanto");
+  on.onTake(card(7, "begin"))!();
+  assert.equal(replayHeldTap(board(card(7, "begin")), box.tap!, handlers), true);
+  assert.deepEqual(ran, ["take:7"]);
 });
 
 test("una conversación o una lista de propuestas se abre sin esperar", () => {

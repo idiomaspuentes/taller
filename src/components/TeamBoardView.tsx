@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import type { GtSession } from "../dcs/auth";
 import { claimIssue, listTeamOpenIssues } from "../dcs/issues";
+import { isAlreadyTaken } from "../domain/takeFree";
 import { loadAssignmentsFromDcs } from "../dcs/persist";
 import { projectAllowsSelfAssign } from "../domain/store";
 import { parseWorkOrderMarker } from "../domain/workOrder";
@@ -110,6 +111,8 @@ export function TeamBoardView({
       announce(t("tb.took").replace("{n}", subtaskName(issue, language)));
       await reload();
     } catch (err) {
+      // Somebody took it a moment before: the list read again no longer offers it (read first: reading clears errors).
+      if (isAlreadyTaken(err)) await reload().catch(() => undefined);
       setError(explainError(err));
     } finally {
       setActing(null);

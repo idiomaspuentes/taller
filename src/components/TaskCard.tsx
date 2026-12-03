@@ -58,6 +58,10 @@ type Props = {
   onOpenStep?: (step: TaskStep) => void;
   /** A free step (no seats): mark it done, or take that back. */
   onToggleStep: (step: TaskStep) => void;
+  /** «Asignármela»: takes free work without opening it. Only on a card the person may take. */
+  onTake?: () => void;
+  /** Somebody took the free work a moment before the person: their login. The card says so instead of its buttons. */
+  takenBy?: string;
 };
 
 /** How each kind of source is called to a person. */
@@ -84,6 +88,11 @@ export function TaskCard(props: Props) {
   const language = useUiLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // «Asignármela» was the button pressed: it says «Un momento…», and the link beside it keeps its words.
+  const [taking, setTaking] = useState(false);
+  useEffect(() => {
+    if (!props.busy) setTaking(false);
+  }, [props.busy]);
   const detailsId = useId();
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -119,6 +128,7 @@ export function TaskCard(props: Props) {
     ...(card.arrivals?.joined ?? []),
     ...Object.values(progress.steps ?? {}).map((row) => row?.done?.by),
     ...mentionedLogins(card.holdText ?? ""),
+    ...(props.takenBy ? [props.takenBy] : []),
   ]);
   const words = cardWords(card, { t, language, externalTool: props.externalTool, now, nameOf });
 
@@ -277,16 +287,21 @@ export function TaskCard(props: Props) {
           </p>
         ) : null}
 
-        {words.button ? (
-          <div className="task-card__actions">
+        {props.takenBy ? (
+          // Taken by somebody else a moment before: said where the person pressed, until the list is read again.
+          <p className="task-card__taken" role="status">
+            {t("tb.alreadyTaken").replace("{who}", nameOf(props.takenBy))}
+          </p>
+        ) : words.button ? (
+          <div className="task-card__actions" data-take={props.onTake ? (props.lead ? "under" : "row") : undefined}>
             {props.lead ? (
               <Button type="button" size="lg" className="task-card__action" disabled={props.busy} onClick={props.onPrimary}>
-                {props.busy ? t("tb.working") : words.button}
+                {props.busy && !taking ? t("tb.working") : words.button}
               </Button>
             ) : (
               // Every other card is a way in, not a second thing to do now: a link, its whole height to touch.
               <button type="button" className="task-card__go" disabled={props.busy} onClick={props.onPrimary}>
-                {props.busy ? t("tb.working") : words.button}
+                {props.busy && !taking ? t("tb.working") : words.button}
                 <ChevronRight aria-hidden />
               </button>
             )}
@@ -299,6 +314,25 @@ export function TaskCard(props: Props) {
             {canFinishStep && stepInHand ? (
               <Button type="button" size="lg" variant="outline" className="task-card__action" disabled={props.busy} onClick={() => props.onToggleStep(stepInHand)}>
                 {t("tb.stepFinishNamed").replace("{step}", stepName(stepInHand))}
+              </Button>
+            ) : null}
+            {props.onTake ? (
+              // Free work kept for later: taken, not opened. The card's own button still takes it and opens it.
+              <Button
+                type="button"
+                size="lg"
+                variant="outline"
+                className="task-card__action task-card__take"
+                disabled={props.busy}
+                // Several cards say «Asignármela»: read out, it names which.
+                aria-label={`${t("tb.takeFree")}: ${title}`}
+                aria-busy={(props.busy && taking) || undefined}
+                onClick={() => {
+                  setTaking(true);
+                  props.onTake?.();
+                }}
+              >
+                {props.busy && taking ? t("tb.working") : t("tb.takeFree")}
               </Button>
             ) : null}
           </div>
