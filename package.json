@@ -92,6 +92,7 @@
     "verify:afinacion-notes": "tsx --tsconfig tsconfig.scripts.json scripts/verify-afinacion-notes.mts",
     "verify:templates": "tsx --tsconfig tsconfig.scripts.json scripts/verify-templates.mts",
     "verify:review-round": "tsx --tsconfig tsconfig.scripts.json scripts/verify-review-round.mts",
+    "verify:help-review-groups": "tsx --tsconfig tsconfig.scripts.json scripts/verify-help-review-groups.mts",
     "verify:alignment-keep": "tsx --tsconfig tsconfig.scripts.json scripts/verify-alignment-keep.mts",
     "verify:team-today": "tsx scripts/verify-team-today.mts",
     "verify:audience": "tsx scripts/verify-audience.mts",

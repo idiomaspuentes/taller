@@ -12,6 +12,7 @@ export function HelpListSheet({
   current,
   pending,
   reviewed,
+  group,
   nameOf,
   onPick,
   onClose,
@@ -23,6 +24,11 @@ export function HelpListSheet({
   pending: Set<string>;
   /** In a review: the entries already gone through («✓ Revisada»); the others are not told apart. */
   reviewed?: Set<string>;
+  /**
+   * The helps with something asked (see `helpReviewGroups`), listed first under their own name; the others follow.
+   * `noted`: what is said under one of them that is in the group only because it changed.
+   */
+  group?: { ids: string[]; label: string; noted: Map<string, string> };
   /** What an entry is called: its verse, or which introduction it is. */
   nameOf: (entry: HelpEntry) => string;
   onPick: (id: string) => void;
@@ -37,8 +43,8 @@ export function HelpListSheet({
           <DialogTitle className="fx-title">{t("he.listTitle")}</DialogTitle>
           {left ? <p className="hl-left">{t(left === 1 ? "he.listLeftOne" : "he.listLeftMany").replace("{n}", String(left))}</p> : null}
         </div>
-        <ol className="hl-list">
-          {entries.map((entry) => {
+        {(() => {
+          const row = (entry: HelpEntry) => {
             const here = entry.id === current;
             const missing = pending.has(entry.id);
             const seen = Boolean(reviewed?.has(entry.id));
@@ -48,13 +54,24 @@ export function HelpListSheet({
                   <span className="hl-entry__name">
                     {nameOf(entry)}
                     {here ? <span className="hl-entry__tag">{t("he.listHere")}</span> : seen ? <span className="hl-entry__tag hl-entry__tag--reviewed">{t("rv.listReviewed")}</span> : missing ? <span className="hl-entry__tag hl-entry__tag--pending">{t("he.listPending")}</span> : null}
+                    {group?.noted.get(entry.id) ? <span className="hl-entry__tag hl-entry__tag--pending">{group.noted.get(entry.id)}</span> : null}
                   </span>
                   {entry.label ? <span className="hl-entry__text">{entry.label}</span> : null}
                 </button>
               </li>
             );
-          })}
-        </ol>
+          };
+          if (!group?.ids.length) return <ol className="hl-list">{entries.map(row)}</ol>;
+          // Coming back to a review: what was asked first, and the rest after it.
+          return (
+            <div className="hl-groups">
+              <h3 className="hl-group">{group.label}</h3>
+              <ol className="hl-list">{entries.filter((entry) => group.ids.includes(entry.id)).map(row)}</ol>
+              <h3 className="hl-group">{t("rv.listRest")}</h3>
+              <ol className="hl-list">{entries.filter((entry) => !group.ids.includes(entry.id)).map(row)}</ol>
+            </div>
+          );
+        })()}
       </DialogContent>
     </Dialog>
   );

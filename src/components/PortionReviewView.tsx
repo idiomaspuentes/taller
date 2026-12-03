@@ -56,6 +56,8 @@ import { saveReviewOpened } from "../dcs/retakeDraft";
 import { isLabLaunch } from "../domain/solverLab";
 import { entryPosition, type HelpEntry } from "../domain/helpTexts";
 import { HelpListSheet } from "./HelpListSheet";
+import { AskedFilter } from "./AskedFilter";
+import { askedGroup, reviewTally, shownEntries } from "../domain/helpReviewGroups";
 import { markThen } from "../domain/returnTo";
 import { localized, reviewerHandsIn } from "../domain/processes";
 import { localizeName } from "../domain/templateNames";
@@ -227,6 +229,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const [localMarks, setLocalMarks] = useState<Readonly<Record<string, string>>>({});
   /** The entry whose «Revisada» could not be kept: it is told there, by name, and the person is taken back to it. */
   const [markFailed, setMarkFailed] = useState("");
+  /** Only the helps with something asked, or all of them; `null` until the screen chooses on coming in. */
+  const [onlyAsked, setOnlyAsked] = useState<boolean | null>(null);
+  /** The helps that were in that group in this visit: one whose comment is resolved stays where it was found. */
+  const keptAsked = useRef<Set<string>>(new Set());
+  /** «Terminar la revisión»: the whole review, and the decision about it, on a screen of its own. */
+  const [finishing, setFinishing] = useState(false);
   /** The language of the source package: the one the chapter beside the notes is read in. */
   const [sourceLang, setSourceLang] = useState("");
   const positionRef = useRef<HTMLElement | null>(null);
@@ -897,6 +905,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const currentEntry = entries.find((entry) => entry.id === currentId);
   const entryName = (entry: HelpEntry) => (entry.kind === "intro" ? introName(intros.find((intro) => intro.key === entry.id)!) : entry.ref);
   const positionOf = (entry: HelpEntry) => {
+    // Going through the helps asked about: where it is among those, not among them all.
+    if (filtered && inView.some((row) => row.id === entry.id)) {
+      const { index, total } = entryPosition(inView, entry.id);
+      const name = entry.kind === "intro" ? entryName(entry) : `${bookLabel((ctx?.book || "").toUpperCase(), language)} ${entry.ref}`.trim();
+      return t("rv.positionAsked").replace("{name}", name).replace("{n}", String(index)).replace("{total}", String(total));
+    }
     const { index, total } = entryPosition(entries, entry.id);
     const where = entry.kind === "intro" ? t("he.positionIntro").replace("{name}", entryName(entry)) : t(isNotes ? "he.positionNote" : "he.positionQuestion").replace("{ref}", `${bookLabel((ctx?.book || "").toUpperCase(), language)} ${entry.ref}`.trim());
     return where.replace("{n}", String(index)).replace("{total}", String(total));
@@ -907,6 +921,9 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     if (!entry) return;
     const item = itemOfEntry(entry);
     flushSync(() => {
+      // Taken to a help outside the group (from a comment, from the list): the group no longer says where it is.
+      if (filtered && !inView.some((row) => row.id === id)) setOnlyAsked(false);
+      setFinishing(false);
       setEntryId(id);
       pieces.setActive(null);
       setOpenItem(item ? placeOf(item) : null);
@@ -977,16 +994,23 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     lastEntry.current = currentId;
     if (currentId && was && was !== currentId) positionRef.current?.focus({ preventScroll: true });
   }, [currentId]);
+  // A second round waits for what changed since the draft went back: it says which helps are to be seen again.
+  const roundKnown = !returnedSha || changedRefs !== null || !range || !session || !marker;
   useEffect(() => {
-    if (started.current || !helpMode || !helpsReady || busy || !entries.length || !commentsRead) return;
+    if (started.current || !helpMode || !helpsReady || busy || !entries.length || !commentsRead || !roundKnown) return;
     started.current = true;
     const focused = ctx?.focus ? entryAt(ctx.focus) : undefined;
-    const left = entries.find((entry) => !reviewedIds.has(entry.id) && !pendingIds.has(entry.id));
+    // The author reading what was asked, and whoever checks the correction, go straight to the helps asked about.
+    const asked = group.ids.length > 0 && (mine || Boolean(roundSha));
+    setOnlyAsked(asked);
+    const among = asked ? entries.filter((entry) => group.ids.includes(entry.id)) : entries;
+    const inFocus = focused && among.includes(focused) ? focused : asked ? undefined : focused;
+    const left = among.find((entry) => !reviewedIds.has(entry.id) && !pendingIds.has(entry.id));
     // A paragraph of an introduction (`3:intro ¶3`) is opened at that paragraph.
-    const paragraph = focused?.kind === "intro" && ctx?.focus ? /¶(\d+)$/.exec(ctx.focus) : null;
-    selectEntry((focused ?? left ?? entries[entries.length - 1]!).id, paragraph ? Number(paragraph[1]) - 1 : 0);
+    const paragraph = inFocus?.kind === "intro" && ctx?.focus ? /¶(\d+)$/.exec(ctx.focus) : null;
+    selectEntry((inFocus ?? left ?? (asked ? among[0] : entries[entries.length - 1])!).id, paragraph ? Number(paragraph[1]) - 1 : 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [helpMode, helpsReady, busy, entries.length, commentsRead]);
+  }, [helpMode, helpsReady, busy, entries.length, commentsRead, roundKnown]);
   useEffect(() => {
     if (currentId) setVisited((now) => (now.has(currentId) ? now : new Set(now).add(currentId)));
   }, [currentId]);
@@ -1390,6 +1414,21 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   // What changed may be only rows the author removed, which have no entry: then every entry counts, as in a first round.
   const roundEntries = changedEntries.length ? changedEntries : entries;
   const readToEnd = helpMode ? roundEntries.length > 0 && roundEntries.every((entry) => visited.has(entry.id) || reviewedIds.has(entry.id)) : readingKeys.length > 0 && Boolean(lastKey) && seen.has(lastKey!);
+  // The helps with something asked: an open comment about them, or (second round) a change since the draft went back.
+  const openAtIds = new Set(open.flatMap((row) => (row.ref ? [entryAt(row.ref)?.id ?? ""] : [])).filter(Boolean));
+  const group = askedGroup(entries, openAtIds, new Set(changedEntries.map((entry) => entry.id)), keptAsked.current);
+  for (const id of openAtIds) keptAsked.current.add(id);
+  const filtered = Boolean(onlyAsked) && group.ids.length > 0;
+  const inView = shownEntries(entries, group, filtered);
+  const lastShown = inView[inView.length - 1];
+  // Whoever corrects and whoever checks the correction read the same words: what was asked of the draft.
+  const groupLabel = t(mine || roundSha ? "rv.groupAsked" : "rv.groupCommented");
+  // What is still asked counts as asked; a help whose comment was resolved counts as gone through.
+  const tally = reviewTally(entries, group.ids.filter((id) => openAtIds.has(id)), new Set([...visited, ...reviewedIds, ...group.ids]));
+  // The decision is about the whole review, never about the help in view: in helps it is taken on a screen of its own,
+  // with all of it counted there. The foot says how the whole stands, and leads there.
+  const decidesApart = helpMode && helpsReady && !mine && !stepDone && !approved && !canDeliver && canApprove && entries.length > 0;
+  const summing = finishing && decidesApart;
   // Somebody else left something open: no button, the line says who.
   const othersOpen = open.filter((row) => row.by.toLowerCase() !== me.toLowerCase());
   const openByOthers = !mine && othersOpen.length > 0;
@@ -1420,7 +1459,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 isAuthor
                 ? t("rv.correctingOwn")
                 : t("rv.authorCorrecting").replace("{who}", author ? nameOf(author) : t("rv.theAuthor"))
-              : t(mine ? "rv.changesForYou" : askedByMe ? "rv.youAskedChanges" : "rv.changesPending")
+              : mine && helpMode && group.ids.length
+                ? // Of the whole draft: asked about some helps, not about the one in view.
+                  t(isNotes ? "rv.changesForYouNotes" : "rv.changesForYouQuestions").replace("{n}", String(group.ids.length)).replace("{total}", String(entries.length))
+                : t(mine ? "rv.changesForYou" : askedByMe ? "rv.youAskedChanges" : "rv.changesPending")
             : mine
               ? t("rv.finishDraftFirst")
               : helpMode
@@ -1669,16 +1711,30 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const markFailedEntry = entries.find((entry) => entry.id === markFailed);
   const markFailedLine = markFailedEntry ? t("rv.markFailed").replace("{name}", positionOf(markFailedEntry)) : "";
   const wayOn = (entry: HelpEntry) => {
-    const at = entries.indexOf(entry);
-    const after = entries[at + 1];
+    // The next among those gone through: the group, when it is chosen.
+    const at = inView.indexOf(entry);
+    const after = at >= 0 ? inView[at + 1] : entries[entries.indexOf(entry) + 1];
     const marking = canMark && !reviewedIds.has(entry.id) && !pendingIds.has(entry.id);
-    if (!after && !marking) return null;
-    const nextWord = after ? (after.kind === "intro" ? t("rv.nextIntro") : t(isNotes ? "rv.nextNote" : "rv.nextQuestion").replace("{n}", String(at + 2))) : "";
+    // After the last, the way on is to the end of the whole review.
+    const finish = !after && decidesApart;
+    if (!after && !marking && !finish) return null;
+    const nextWord = after ? (after.kind === "intro" ? t("rv.nextIntro") : t(isNotes ? "rv.nextNote" : "rv.nextQuestion").replace("{n}", String(entries.indexOf(after) + 1))) : "";
+    const run = () => {
+      if (marking) markReviewed(entry, after);
+      if (after) {
+        if (!marking) goEntry(after.id);
+      } else if (finish) openFinish();
+    };
     return (
-      <button type="button" className="rv-next" data-mark={marking || undefined} onClick={() => (marking ? markReviewed(entry, after) : goEntry(after!.id))}>
-        {marking ? t(after ? "rv.markReviewed" : "rv.markReviewedLast") : nextWord}
+      <button type="button" className="rv-next" data-mark={marking || undefined} onClick={run}>
+        {marking ? t(after ? "rv.markReviewed" : finish ? "rv.markReviewedFinish" : "rv.markReviewedLast") : after ? nextWord : t("rv.finishReview")}
       </button>
     );
+  };
+  /** «Terminar la revisión»: the screen of the whole review, from its top. */
+  const openFinish = () => {
+    flushSync(() => setFinishing(true));
+    if (pieces.pane.current) pieces.pane.current.scrollTop = 0;
   };
 
   /** One piece of what is reviewed that is not an article shown by its own pieces: a verse, a row of a help, a whole file. */
@@ -2160,7 +2216,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     </>
   ) : stepDone || approved ? null : canApprove && canAsk && !askFinish ? (
     <Button type="button" disabled={acting} onClick={askNow}>
-      {acting ? t("wf.saving") : t("rv.askChanges")}
+      {acting ? t("wf.saving") : helpMode ? t("rv.askChangesTo").replace("{who}", draftOwner ? nameOf(draftOwner) : t("rv.theAuthor")) : t("rv.askChanges")}
     </Button>
   ) : canApprove && askFinish ? (
     <>
@@ -2184,8 +2240,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       )
     ) : openByOthers ? null : (
       // With a border until the last piece was seen; touching it then asks, it does not block.
-      <Button type="button" variant={readToEnd ? "default" : "outline"} disabled={acting} data-read={readToEnd} onClick={() => (readToEnd ? whenSent(() => void approve()) : setAgreeAsk(true))}>
-        <Check size={16} aria-hidden /> {acting ? t("wf.saving") : t("rv.iAgree")}
+      // Helps: on the screen of the whole review, which already says what was not seen. Elsewhere, with a border until
+      // the last piece was seen; touching it then asks, it does not block.
+      <Button type="button" variant={readToEnd || helpMode ? "default" : "outline"} disabled={acting} data-read={readToEnd} onClick={() => (readToEnd || helpMode ? whenSent(() => void approve()) : setAgreeAsk(true))}>
+        <Check size={16} aria-hidden /> {acting ? t("wf.saving") : helpMode ? t(isNotes ? "rv.agreeAllNotes" : "rv.agreeAllQuestions").replace("{n}", String(entries.length)) : t("rv.iAgree")}
       </Button>
     )
   ) : canTake ? (
@@ -2193,9 +2251,122 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       {acting ? t("wf.saving") : t("rv.take")}
     </Button>
   ) : null;
-  const statusLine = canDeliver ? t("rv.deliverLine") : status;
+  /** The helps asked about, or all of them: going to the group leaves the help in view only if it is one of them. */
+  const chooseGroup = (only: boolean) => {
+    if (!only) return setOnlyAsked(false);
+    const among = entries.filter((entry) => group.ids.includes(entry.id));
+    flushSync(() => setOnlyAsked(true));
+    if (!among.some((entry) => entry.id === currentId)) goEntry((among.find((entry) => !reviewedIds.has(entry.id)) ?? among[0])!.id);
+  };
+  /** What was asked about a help, in the words of its first open comment (the person's own first). */
+  const askedWords = (id: string) => {
+    const rows = open.filter((row) => row.ref && entryAt(row.ref)?.id === id);
+    const row = rows.find((other) => other.by.toLowerCase() === me.toLowerCase()) ?? rows[0];
+    return row ? commentWords(row).words.split("\n").find((line) => line.trim())?.trim() ?? "" : "";
+  };
+  const whoWrote = draftOwner ? nameOf(draftOwner) : t("rv.theAuthor");
+  const generalOpen = open.filter((row) => !row.ref || !entryAt(row.ref));
+  /** What is said of a help in the group with nothing open: its comment was resolved, or it changed unasked. */
+  const resolvedAt = new Set(comments.filter((row) => row.resolved && row.ref).map((row) => entryAt(row.ref)?.id ?? ""));
+  const notedOf = (id: string) => (!group.alsoChanged.has(id) ? "" : resolvedAt.has(id) ? t("rv.sumResolved") : t("rv.listAlsoChanged").replace("{who}", whoWrote));
+  /** To what was said about the whole passage: it waits under the last help gone through. */
+  const toGeneral = () => {
+    if (lastShown) goEntry(lastShown.id);
+    requestAnimationFrame(() => pieces.pane.current?.querySelector(".rv-general")?.scrollIntoView({ block: "start" }));
+  };
+  /** A help as the end of the review names it: where it is and its number, the same in every list. */
+  const sumName = (entry: HelpEntry) =>
+    entry.kind === "intro" ? entryName(entry) : t(isNotes ? "rv.sumNote" : "rv.sumQuestion").replace("{ref}", `${bookLabel((ctx?.book || "").toUpperCase(), language)} ${entry.ref}`.trim()).replace("{n}", String(entries.indexOf(entry) + 1));
+  const sumEntry = (entry: HelpEntry, said: string) => (
+    <li key={entry.id}>
+      <button type="button" className="rv-sum__it" onClick={() => goEntry(entry.id)}>
+        <span className="rv-sum__ref">{sumName(entry)}</span>
+        {said ? <span className="rv-sum__said">{said}</span> : null}
+      </button>
+    </li>
+  );
+  // The whole review, and the decision about it: what is decided here is the whole draft, never one help.
+  const summary = (
+    <section className="rv-sum" aria-labelledby="rv-sum-title">
+      <div>
+        <h2 id="rv-sum-title" className="rv-sum__title">
+          {t(isNotes ? "rv.sumTitleNotes" : "rv.sumTitleQuestions").replace("{n}", String(entries.length))}
+        </h2>
+        <p className="rv-sum__sub">{t("rv.sumSub").replace("{who}", whoWrote)}</p>
+      </div>
+      <ul className="rv-sum__tally">
+        {tally.fine ? (
+          <li data-kind="fine">
+            <b>{tally.fine}</b> {t("rv.sumFine")}
+          </li>
+        ) : null}
+        {tally.asked ? (
+          <li data-kind="asked">
+            <b>{tally.asked}</b> {t("rv.sumAsked")}
+          </li>
+        ) : null}
+        {tally.unseen.length ? (
+          <li data-kind="unseen">
+            <b>{tally.unseen.length}</b> {t("rv.sumUnseen")}
+          </li>
+        ) : null}
+      </ul>
+      {group.ids.length ? (
+        <div className="rv-sum__group">
+          <h3 className="rv-sum__head">{t("rv.groupAsked")}</h3>
+          <ol className="rv-sum__list">
+            {entries
+              .filter((entry) => group.ids.includes(entry.id))
+              .map((entry) => sumEntry(entry, askedWords(entry.id) || notedOf(entry.id) || t("rv.sumResolved")))}
+          </ol>
+        </div>
+      ) : null}
+      {generalOpen.length ? (
+        // Something open about the whole passage holds the decision too: it is said here, with the way to it.
+        <div className="rv-sum__group">
+          <h3 className="rv-sum__head">{t("rv.generalTitle")}</h3>
+          <ol className="rv-sum__list">
+            <li>
+              <button type="button" className="rv-sum__it" onClick={toGeneral}>
+                <span className="rv-sum__said">{commentWords(generalOpen[0]!).words.split("\n").find((line) => line.trim())?.trim()}</span>
+              </button>
+            </li>
+          </ol>
+        </div>
+      ) : null}
+      {tally.unseen.length ? (
+        <div className="rv-sum__group">
+          <h3 className="rv-sum__head">{t("rv.sumUnseenTitle")}</h3>
+          <ol className="rv-sum__list">{entries.filter((entry) => tally.unseen.includes(entry.id)).map((entry) => sumEntry(entry, entry.label))}</ol>
+        </div>
+      ) : null}
+      <div className="rv-sum__decide">
+        <p className="rv-sum__what">{status}</p>
+        <div className="rv-sum__acts">{decideButtons}</div>
+        <button type="button" className="rv-link rv-sum__back" onClick={() => setFinishing(false)}>
+          {t("rv.keepReviewing")}
+        </button>
+      </div>
+    </section>
+  );
+  // Helps: the foot says how the whole review stands, and leads to where it is decided.
+  const tallyLine = [
+    t(isNotes ? "rv.footSeenNotes" : "rv.footSeenQuestions").replace("{n}", String(tally.fine)).replace("{total}", String(tally.total)),
+    tally.asked ? t(roundSha ? "rv.footAskedRound" : tally.asked === 1 ? "rv.footAskedOne" : "rv.footAsked").replace("{n}", String(tally.asked)) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const statusLine = canDeliver ? t("rv.deliverLine") : decidesApart ? tallyLine : status;
+  const footButtons = decidesApart ? (
+    <Button type="button" variant="outline" disabled={acting} onClick={openFinish}>
+      {t("rv.finishShort")}
+    </Button>
+  ) : (
+    decideButtons
+  );
+  // With the helps asked about a touch apart, «Ver el primero» says the same once more.
   const seeOpen =
-    open.length && step && !stepDone ? (
+    open.length && step && !stepDone && !(helpMode && group.ids.length) ? (
       <button type="button" className="tool-foot__link rv-foot__link" onClick={toOpenComment}>
         {t(open.length === 1 ? "rv.seeOpenOne" : "rv.seeOpenMany")}
       </button>
@@ -2259,7 +2430,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                   {statusLine} {seeOpen}
                 </p>
               ) : null}
-              {roundLine}
+              {summing ? null : roundLine}
               {!everOpened && items.length > 0 && !articleFiles.length && !helpMode ? <p className="rv-tap">{t("rv.tapToSee").replace("{piece}", t(pieceWord))}</p> : null}
               {articleFiles.length ? (
                 // An article is read as an article: each piece opens against its source, with what is said about it.
@@ -2323,7 +2494,11 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                     </p>
                     {/* A mark that could not be kept while the person was writing elsewhere: said here, where they are. */}
                     {markFailed && markFailed !== currentEntry?.id ? <p className="rv-help__error">{markFailedLine}</p> : null}
-                    {currentEntry && entries.length > 1 ? (
+                    {summing ? summary : null}
+                    {!summing && group.ids.length && entries.length > 1 ? (
+                      <AskedFilter label={groupLabel} asked={group.ids.length} total={entries.length} onlyAsked={filtered} onChange={chooseGroup} />
+                    ) : null}
+                    {summing ? null : currentEntry && entries.length > 1 ? (
                       // Where it is among them all, and the list of them a touch away.
                       <button type="button" className="he-position" ref={(node) => void (positionRef.current = node)} aria-haspopup="dialog" onClick={() => setListOpen(true)}>
                         {positionOf(currentEntry)}
@@ -2340,7 +2515,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               ) : null}
 
               {intros.map((intro) => (
-                <section key={intro.key} className="he-intro" hidden={helpMode && intro.key !== currentId}>
+                <section key={intro.key} className="he-intro" hidden={helpMode && (summing || intro.key !== currentId)}>
                   <h2 className="he-intro__name">{intro.chapter ? t("fa.chapterIntro").replace("{n}", String(intro.chapter)) : t("fa.bookIntro")}</h2>
                   {introByPieces(intro) ? (
                     <>
@@ -2379,13 +2554,13 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               {!items.length && !intros.length ? <p className="pe-hint">{t("rv.noText")}</p> : null}
 
               <ol className="rv-list">
-                {(helpMode ? items.filter((item) => item.help && item.key === currentId) : items).map(itemRow)}
+                {(helpMode ? items.filter((item) => item.help && item.key === currentId && !summing) : items).map(itemRow)}
               </ol>
               </>
               )}
 
               {/* With one note at a time, what is about the whole passage waits under the last. */}
-              <section className="rv-general" hidden={helpMode && currentId !== entries[entries.length - 1]?.id}>
+              <section className="rv-general" hidden={helpMode && (summing || currentId !== lastShown?.id)}>
                 {/* What was said about the whole passage, under its own title, before the way to add to it. */}
                 {general.length ? <h3 className="rv-general__title">{t(article ? "rv.generalTitleArticle" : "rv.generalTitle")}</h3> : null}
                 {commentList(general, "g:", (row) => commentRow(row, undefined, undefined, row.ref || undefined))}
@@ -2434,7 +2609,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               </button>
             </div>
           ) : null}
-          {hasFoot ? (
+          {hasFoot && !summing ? (
             <div className="tool-foot rv-foot">
               <p className="rv-foot__line">
                 {statusLine} {seeOpen}
@@ -2447,7 +2622,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                     {t("rv.changeReview")}
                   </Button>
                 ) : null}
-                {decideButtons}
+                {footButtons}
               </div>
             </div>
           ) : null}
@@ -2461,6 +2636,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           current={currentId}
           pending={pendingIds}
           reviewed={reviewedIds}
+          group={group.ids.length ? { ids: group.ids, label: groupLabel, noted: new Map([...group.alsoChanged].map((id) => [id, notedOf(id)])) } : undefined}
           nameOf={entryName}
           onPick={(id) => {
             setListOpen(false);

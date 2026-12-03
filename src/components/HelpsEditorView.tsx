@@ -25,6 +25,8 @@ import { usePieces, type ActivePiece } from "./usePieces";
 import { articleRows, introPieceRef, pieceRef, rowsPossible, startingText } from "../domain/articleBlocks";
 import { answerTextId, entryPosition, helpEntries, helpTexts, helpsLeft, knownWords, type HelpEntry, type HelpText } from "../domain/helpTexts";
 import { HelpListSheet } from "./HelpListSheet";
+import { AskedFilter } from "./AskedFilter";
+import { askedGroup, shownEntries } from "../domain/helpReviewGroups";
 import { loadReviewComments, type ReviewComment } from "../dcs/reviewComments";
 import { openComments } from "../domain/reviewComments";
 import { proposalUsed, type PieceText } from "../domain/reviewProposals";
@@ -272,6 +274,8 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     const thisLoad = ++loading.current;
     setReviewAll([]);
     setReviewRead(false);
+    setOnlyAsked(null);
+    keptAsked.current = new Set();
     const lab = isLabLaunch(decoded);
     const fallbackBranch = portionPrBranchFromCtx(decoded);
 
@@ -950,11 +954,20 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   if (activeEntry && activeEntry !== entryId) setEntryId(activeEntry);
   const currentEntry = activeEntry ?? (entries.some((entry) => entry.id === entryId) ? entryId : (entries[0]?.id ?? ""));
   const [listOpen, setListOpen] = useState(false);
+  /** Only the helps the review asked about, or all; `null` until the comments are known. */
+  const [onlyAsked, setOnlyAsked] = useState<boolean | null>(null);
+  /** The helps asked about in this visit: one whose comment is answered stays where it was found. */
+  const keptAsked = useRef<Set<string>>(new Set());
   const pendingEntries = new Set(texts.filter((text) => progress[text.id] && progress[text.id]!.done < progress[text.id]!.total).map((text) => text.item.id));
   const itemOf = (id: string) => items.find((item) => item.id === id);
   const bookName = bookLabel((ctx?.book || "").toUpperCase(), language);
   const entryName = (entry: HelpEntry) => (entry.kind === "intro" ? introName(itemOf(entry.id)!) : entry.ref);
   const positionOf = (entry: HelpEntry) => {
+    // Going through the helps the review asked about: where it is among those.
+    if (askedOnly && askedView.some((row) => row.id === entry.id)) {
+      const { index, total } = entryPosition(askedView, entry.id);
+      return t("rv.positionAsked").replace("{name}", entry.kind === "intro" ? entryName(entry) : `${bookName} ${entry.ref}`.trim()).replace("{n}", String(index)).replace("{total}", String(total));
+    }
     const { index, total } = entryPosition(entries, entry.id);
     const where = entry.kind === "intro" ? t("he.positionIntro").replace("{name}", entryName(entry)) : t(isNotes ? "he.positionNote" : "he.positionQuestion").replace("{ref}", `${bookName} ${entry.ref}`.trim());
     return where.replace("{n}", String(index)).replace("{total}", String(total));
@@ -962,6 +975,8 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   /** Another help chosen from the list: its first piece still to translate is opened (or its first), without the keyboard. */
   function pickEntry(id: string) {
     setListOpen(false);
+    // One outside the helps asked about: the group no longer says where it is.
+    if (askedOnly && !askedView.some((row) => row.id === id)) setOnlyAsked(false);
     setEntryId(id);
     const own = texts.filter((text) => text.item.id === id);
     const left = own.find((text) => (progress[text.id]?.firstPending ?? -1) >= 0);
@@ -1054,6 +1069,37 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   ]);
   const generalComments = placesKnown ? reviewComments.filter((row) => !places.has(row.ref)) : [];
   const placedComments = placesKnown ? reviewComments.length - generalComments.length : 0;
+  // The helps the review asked about: the author goes through those, and the others are a touch away.
+  const askedAt = new Set(
+    placesKnown
+      ? entries
+          .filter((entry) => {
+            const item = itemOf(entry.id);
+            const own = texts.filter((text) => text.item.id === entry.id);
+            return Boolean(item && commentsOfVerse(item).length) || own.some((text) => Array.from({ length: progress[text.id]?.count ?? 0 }, (_, index) => index).some((index) => commentsOn(text, index).length));
+          })
+          .map((entry) => entry.id)
+      : [],
+  );
+  const reviewGroup = askedGroup(entries, askedAt, new Set(), keptAsked.current);
+  for (const id of askedAt) keptAsked.current.add(id);
+  // Chosen once, when the comments are first known: to the helps asked about, if there are any.
+  if (onlyAsked === null && placesKnown && reviewRead) setOnlyAsked(reviewGroup.ids.length > 0);
+  const askedOnly = Boolean(onlyAsked) && oneAtATime && reviewGroup.ids.length > 0;
+  const askedFilterShown = oneAtATime && sourceReady && reviewGroup.ids.length > 0;
+  const askedView = shownEntries(entries, reviewGroup, askedOnly);
+  const askedIds = new Set(askedView.map((entry) => entry.id));
+  /** What the arrows go through: the pieces of the helps in view. */
+  const walk = askedOnly ? texts.filter((text) => askedIds.has(text.item.id)).map((text) => text.id) : inPieces;
+  const chooseAsked = (only: boolean) => {
+    setOnlyAsked(only);
+    if (only && !reviewGroup.ids.includes(currentEntry)) pickEntry(reviewGroup.ids[0]!);
+  };
+  // Opened on a help nothing was asked about (no place in the link): the first one asked about is brought instead.
+  useEffect(() => {
+    if (onlyAsked && reviewGroup.ids.length && !active && !reviewGroup.ids.includes(currentEntry)) pickEntry(reviewGroup.ids[0]!);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onlyAsked]);
   /** The first piece somebody commented on, as the draft reads: a paragraph, or the first help of a verse. */
   const firstCommented = (): ActivePiece | null => {
     for (const text of texts) {
@@ -1214,13 +1260,13 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       open={active?.id === text.id ? active.index : null}
       onOpen={(index, element) => pieces.open(text.id, index, element, opensQuiet(text.id, index))}
       onProgress={(done, total, firstPending, count, made) => pieces.report(text.id, done, total, firstPending, count, made)}
-      hasNext={active?.id === text.id ? Boolean(pieces.after(inPieces, text.id, active.index)) : false}
+      hasNext={active?.id === text.id ? Boolean(pieces.after(walk, text.id, active.index)) : false}
       onNext={(index) => {
         guideDid("he:next");
-        pieces.next(inPieces, text.id, index, opensQuiet);
+        pieces.next(walk, text.id, index, opensQuiet);
       }}
-      hasPrev={active?.id === text.id ? Boolean(pieces.before(inPieces, text.id, active.index)) : false}
-      onPrev={(index) => pieces.prev(inPieces, text.id, index, opensQuiet)}
+      hasPrev={active?.id === text.id ? Boolean(pieces.before(walk, text.id, active.index)) : false}
+      onPrev={(index) => pieces.prev(walk, text.id, index, opensQuiet)}
       arrows={{ prev: t("he.prevHelp"), next: t("he.nextHelp") }}
       stepRow={stepRowOf(text.item) ?? {}}
       onDone={() => {
@@ -1482,19 +1528,23 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
           )}
           {reviewComments.length && placesKnown ? (
             <div className="he-review">
-              {placedComments ? (
+              {placedComments && !askedFilterShown ? (
                 // The comments are with what they are about, down the draft: said here, where the author comes in.
+                // With the helps asked about a touch apart (`AskedFilter`), that says it already.
                 <button type="button" className="se-review-note" onClick={toFirstComment}>
                   {t(reviewComments.length === 1 ? "se.reviewNoteOne" : "se.reviewNoteMany").replace("{n}", String(reviewComments.length))}
                 </button>
               ) : null}
               {/* With nothing over it to say what the list is, the list says so itself. */}
-              {generalComments.length && !placedComments ? <p className="pe-hint">{t("se.reviewLede")}</p> : null}
+              {generalComments.length && (!placedComments || askedFilterShown) ? <p className="pe-hint">{t("se.reviewLede")}</p> : null}
               {generalComments.length ? <ul className="rv-comments">{[...generalComments].reverse().map((row) => commentRow(row, true))}</ul> : null}
             </div>
           ) : null}
           {articles.length && !sourceReady ? <p className="text-sm text-muted-foreground" aria-busy="true">{t("he.sourceLoading")}</p> : null}
           {wantsSources && items.length && !sourceReady ? <p className="text-sm text-muted-foreground" aria-busy="true">{t("he.loading")}</p> : null}
+          {askedFilterShown ? (
+            <AskedFilter label={t("rv.groupAsked")} asked={reviewGroup.ids.length} total={entries.length} onlyAsked={askedOnly} onChange={chooseAsked} />
+          ) : null}
           {oneAtATime && sourceReady && entries.some((entry) => entry.id === currentEntry) ? (
             <button type="button" className="he-position" aria-haspopup="dialog" onClick={() => setListOpen(true)}>
               {positionOf(entries.find((entry) => entry.id === currentEntry)!)}
@@ -1605,7 +1655,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       )}
 
       {oneAtATime ? (
-        <HelpListSheet open={listOpen} entries={entries} current={currentEntry} pending={pendingEntries} nameOf={entryName} onPick={pickEntry} onClose={() => setListOpen(false)} />
+        <HelpListSheet open={listOpen} entries={entries} current={currentEntry} pending={pendingEntries} group={reviewGroup.ids.length ? { ids: reviewGroup.ids, label: t("rv.groupAsked"), noted: new Map() } : undefined} nameOf={entryName} onPick={pickEntry} onClose={() => setListOpen(false)} />
       ) : null}
       {/* The screen's walk: from a piece to open, through writing it, to «Terminé». */}
       <HelpsGuide ready={!busy && items.length > 0} open={Boolean(active)} watch={active ? `${active.id}:${active.index}` : ""} />
