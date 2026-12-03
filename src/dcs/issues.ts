@@ -2,6 +2,7 @@ import { noticesAfterClose, noticesAfterDecision, noticesAfterProgress, noticesA
 import { activeScope, issueInScope, projectFromMilestone, scopeFolder, scopeLabelName, scopedMilestone } from "../domain/scope";
 import {
   addIssueAssignees,
+  getIssue,
   addIssueLabels,
   addTeamMember,
   addTeamRepo,
@@ -31,6 +32,7 @@ import type { Assignment, AssignmentsDoc, InventoryDoc, Team } from "../domain/t
 import { PM_REPO_NAME } from "../domain/types";
 import { upsertTaskProgressInBody, type TaskProgressMarker, TASK_PROGRESS_SCHEMA, parseTaskProgressMarker, stampDoneSteps } from "../domain/taskProgress";
 import { withSourcesNoted } from "./stepSources";
+import { AlreadyTakenError, afterTake, beforeTake } from "../domain/takeFree";
 import {
   mirroredOrgTeamName,
   normalizePmConfig,
@@ -1436,19 +1438,31 @@ export function isIssueAssignedTo(issue: DcsIssue, username: string): boolean {
   return issueAssigneeLogins(issue).some((login) => login.toLowerCase() === needle);
 }
 
+/**
+ * Takes a subtarea nobody holds. Read again first: the list's copy may be seconds old, and somebody may have taken it
+ * meanwhile (adding an assignee would have left both). Looked at again after, for two who pressed at once (see
+ * `domain/takeFree.ts`). Throws `AlreadyTakenError` with who holds it when it is not the person's.
+ */
 export async function claimIssue(
   session: GtSession,
   org: string,
   issueNumber: number,
 ): Promise<DcsIssue> {
-  return addIssueAssignees(
-    dcsConfig(session.host),
-    org,
-    PM_REPO_NAME,
-    issueNumber,
-    [session.username],
-    session.token,
-  );
+  const config = dcsConfig(session.host);
+  const fresh = await getIssue(config, org, PM_REPO_NAME, issueNumber, session.token);
+  const before = beforeTake(issueAssigneeLogins(fresh), session.username);
+  if (before.kind === "mine") return fresh;
+  if (before.kind === "taken") throw new AlreadyTakenError(before.holder);
+  const added = await addIssueAssignees(config, org, PM_REPO_NAME, issueNumber, [session.username], session.token);
+  const after = afterTake(issueAssigneeLogins(added), session.username);
+  if (after.kind === "kept") return added;
+  await editIssue(config, org, PM_REPO_NAME, issueNumber, { token: session.token, assignees: after.rest });
+  // The other person may have stepped back at the same moment, and their write, landing last, left it to this one:
+  // what is said is what Door43 holds now.
+  const settled = await getIssue(config, org, PM_REPO_NAME, issueNumber, session.token);
+  const now = issueAssigneeLogins(settled);
+  if (beforeTake(now, session.username).kind === "mine") return settled;
+  throw new AlreadyTakenError(now[0] ?? after.holder);
 }
 
 /**

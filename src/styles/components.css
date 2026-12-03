@@ -7336,6 +7336,28 @@ html[data-text] .task-card__decisions { font-size: calc(0.9375rem * var(--ts)); 
   flex-wrap: wrap;
   gap: var(--space-8);
 }
+/* Free work: the link that takes it and opens it, and «Asignármela» on the same row at its other end. */
+.task-card__actions[data-take="row"] {
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-16);
+}
+.task-card__actions[data-take="row"] > .task-card__go { margin: 0; }
+/* On the card that leads, under its filled button at every width: beside it, it read as a second thing to do. */
+.task-card__actions[data-take="under"] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-12);
+}
+.task-card__actions[data-take="under"] > .task-card__take { align-self: flex-start; }
+/* Somebody took it a moment before: said in the card's voice, where its buttons were. */
+.task-card__taken {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--gray-800);
+}
+html[data-text] .task-card__taken { font-size: calc(0.9375rem * var(--ts)); }
 
 .hub-team__coordinator,
 .hub-team__level-text {

@@ -1,5 +1,6 @@
 import { tNow } from "../i18n/messages";
 import { isSessionExpiredError, SESSION_EXPIRED_MESSAGE } from "./sessionExpiry";
+import { isAlreadyTaken } from "../domain/takeFree";
 
 type ApiError = { name?: unknown; status?: unknown; body?: unknown; message?: unknown };
 
@@ -10,6 +11,8 @@ type ApiError = { name?: unknown; status?: unknown; body?: unknown; message?: un
  */
 export function explainError(err: unknown): string {
   if (isSessionExpiredError(err)) return SESSION_EXPIRED_MESSAGE;
+  // Somebody took the subtarea a moment before (`claimIssue`).
+  if (isAlreadyTaken(err)) return tNow("tb.alreadyTaken").replace("{who}", `@${err.holder}`);
   const e = (err && typeof err === "object" ? err : {}) as ApiError;
   if (e.name === "DcsApiError" && typeof e.status === "number") {
     const said = typeof (e.body as { message?: unknown } | undefined)?.message === "string" ? String((e.body as { message: string }).message) : "";

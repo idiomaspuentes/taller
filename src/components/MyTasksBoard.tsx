@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ChevronRight } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { TASK_GROUPS, type TaskGroup } from "../domain/cardSituation";
@@ -53,6 +53,8 @@ export type CardHandlers = {
   isExternal: (card: BoardCard) => boolean;
   /** The tool of a step completes it itself: the card does not offer to. */
   finishesInTool: (card: BoardCard, step: NonNullable<BoardCard["nextStep"]>) => boolean;
+  /** «Asignármela»: takes free work without opening it; undefined on a card the person may not take that way. */
+  onTake: (card: BoardCard) => (() => void) | undefined;
 };
 
 /**
@@ -85,6 +87,8 @@ export function touchingCards(handlers: CardHandlers, touch: (issue: number) => 
     onToggleStep: on(handlers.onToggleStep),
     onOpenThread: later(handlers.onOpenThread),
     onCorrect: later(handlers.onCorrect),
+    // «Asignármela» says it was seen once it is taken (`MyTasksView`): seen at the tap, the card sorted elsewhere and
+    // «Ya la tomó…» was said away from where the person pressed.
   };
 }
 
@@ -155,6 +159,16 @@ export function holdingCards(handlers: CardHandlers, hold: (tap: HeldTap) => voi
               return Boolean(run);
             })
         : undefined,
+    // Taken only if the card read now still offers it: free, and the person may take it.
+    onTake: (card) =>
+      handlers.onTake(card)
+        ? () =>
+            held(card, (h, fresh) => {
+              const run = h.onTake(fresh);
+              run?.();
+              return Boolean(run);
+            })
+        : undefined,
   };
 }
 
@@ -179,6 +193,10 @@ type Props = {
   handlers: CardHandlers;
   /** Where the groups the person opened or closed are kept (`boardFoldsKey`); without it they are kept for this visit. */
   foldsKey?: string;
+  /** Free work somebody took a moment before the person pressed: by subtarea, who took it. */
+  taken?: ReadonlyMap<number, string>;
+  /** A subtarea the person just took: its group is opened and the screen goes to its card. `at` tells two apart. */
+  reveal?: { issue: number; at: number } | null;
 };
 
 /**
@@ -186,7 +204,7 @@ type Props = {
  * intervención», «Grupales» and «Libres». What waits for others, is held, paused, of the next book or done is not
  * shown. «Libres» opens by itself only when the filled button is there, or when nothing else is.
  */
-export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey }: Props) {
+export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey, taken, reveal }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const [search, setSearch] = useState("");
@@ -230,6 +248,30 @@ export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey }: 
     return Object.fromEntries(TASK_GROUPS.map((g) => [g, sections[g].filter(match)])) as TaskGroups;
   }, [sections, needle, language, mixed]);
 
+  // Work just taken from «Libres» is in «Mías» now: that group is opened, whole, and the screen goes to the card,
+  // which shines for a moment as one does on coming back from a tool. The fold opened here is not kept.
+  const revealed = useRef(0);
+  useEffect(() => {
+    if (!reveal || revealed.current === reveal.at) return;
+    const group = TASK_GROUPS.find((g) => sections[g].some((c) => c.issue.number === reveal.issue));
+    // Still free on the board (a reading started earlier landed last): the next reading brings it to «Mías».
+    if (!group || group === "free") return;
+    revealed.current = reveal.at;
+    if (!wide && !isOpenSection(group)) setFolds({ key: foldsKey, toggled: new Map(toggled).set(group, true) });
+    setWhole((prev) => (prev.has(group) ? prev : new Set(prev).add(group)));
+    // Two frames: the first draws the group open, the second finds the card in it.
+    // Not cancelled when the board changes again meanwhile: this runs once per take, and finds the card or does nothing.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const element = document.querySelector<HTMLElement>(`.task-card[data-issue="${reveal.issue}"]`);
+        if (!element) return;
+        element.scrollIntoView({ block: "center" });
+        element.dataset.back = "true";
+        window.setTimeout(() => delete element.dataset.back, 2400);
+      });
+    });
+  }, [reveal?.at, sections]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const toggle = (section: TaskGroup) => {
     const next = new Map(toggled).set(section, !isOpenSection(section));
     keepFolds(foldsKey, next);
@@ -239,7 +281,8 @@ export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey }: 
   const renderCards = (cards: BoardCard[], key: string, first: number) => {
     // Two cards more are not worth a button to see them.
     const cut = !needle && !whole.has(key) && cards.length > first + 1;
-    const shown = cut ? cards.slice(0, first) : cards;
+    // A card that says «Ya la tomó…» stays in sight: touched, it was seen, and could sort below the cut.
+    const shown = cut ? cards.filter((card, at) => at < first || taken?.has(card.issue.number)) : cards;
     return (
       <div className="task-board__cards">
         {shown.map((card) => (
@@ -265,11 +308,13 @@ export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey }: 
             onApproveStep={(step) => handlers.onApproveStep(card, step)}
             onOpenStep={(step) => handlers.onOpenStep(card, step)}
             onToggleStep={(step) => handlers.onToggleStep(card, step)}
+            onTake={handlers.onTake(card)}
+            takenBy={taken?.get(card.issue.number)}
           />
         ))}
         {cut ? (
           <button type="button" className="task-board__rest" onClick={() => setWhole((prev) => new Set(prev).add(key))}>
-            {fill(t("tc.showRest"), { n: cards.length - first })}
+            {fill(t("tc.showRest"), { n: cards.length - shown.length })}
           </button>
         ) : null}
       </div>

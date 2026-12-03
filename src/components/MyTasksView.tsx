@@ -38,6 +38,7 @@ import {
   unclaimIssue,
 } from "../dcs/issues";
 import { readReturnedSha } from "../dcs/reviewComments";
+import { isAlreadyTaken } from "../domain/takeFree";
 import { approveStepSeat, saveOnceSteps, setFreeStepDone, takeStepSeat } from "../dcs/listStepActions";
 import { updateTaskProgress } from "../dcs/taskProgressUpdate";
 import { ensurePortionPr, getPmIssue, retireReleasedWork, submitPortionPrApproval } from "../dcs/portionPr";
@@ -199,6 +200,13 @@ export function MyTasksView({
   const [readAt, setReadAt] = useState<Date | null>(null);
   const [error, setError] = useState("");
   const [acting, setActing] = useState<number | null>(null);
+  /** Free work somebody took a moment before the person pressed: the card says who, until the list is read again. */
+  const [takenBy, setTakenBy] = useState<ReadonlyMap<number, string>>(() => new Map());
+  /** Work the person just took with «Asignármela»: the board goes to its card in «Mías». */
+  const [reveal, setReveal] = useState<{ issue: number; at: number } | null>(null);
+  /** The reading that ends «Ya la tomó…»: one at a time, and none once the screen is left. */
+  const takenTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(takenTimer.current), []);
   /** A delivery set off the preparation of a unit for validation, which takes minutes: said while it lasts. */
   const [staging, setStaging] = useState(false);
   const [conflictIssues, setConflictIssues] = useState<DcsIssue[]>([]);
@@ -291,6 +299,8 @@ export function MyTasksView({
       readNow = true;
       if (mine !== reading.current) return;
       setProjects(nextProjects);
+      // Read now, the cards say who holds each: «Ya la tomó…» has said what it had to.
+      setTakenBy((was) => (was.size ? new Map() : was));
       setConflictIssues(conflicted);
       setClosedIssues(closed);
       setSolversCatalog(catalog);
@@ -806,12 +816,55 @@ export function MyTasksView({
         await claimIssue(session, pmOrg, issue.number);
         announce(t("mt.tookIssue").replace("{n}", subtaskName(issue, language)));
       } catch (err) {
-        setError(explainError(err));
+        if (isAlreadyTaken(err)) tookMeanwhile(issue, err.holder);
+        else setError(explainError(err));
         setActing(null);
         return;
       }
     }
     await resolve(issue, board, { step });
+  }
+
+  /** How long «Ya la tomó…» stays on the card before the list is read again and the card leaves it. */
+  const TAKEN_SAID_MS = 4000;
+  /** How long the board waits for work just taken to be in «Mías» before it stops going to it. */
+  const REVEAL_WAIT_MS = 10_000;
+  /**
+   * Somebody took the free work a moment before: said on its card (`role="status"`, read out too), which leaves once
+   * the list is read again. Not announced as well: on this screen that is a second notice at the top, out of sight.
+   */
+  function tookMeanwhile(issue: DcsIssue, holder: string) {
+    // «Avisos» has no cards to say it on; nor has the list when the card is not on it (a search hides it).
+    if (mode !== "lista" || !document.querySelector(`.task-card[data-issue="${issue.number}"]`)) setError(t("tb.alreadyTaken").replace("{who}", nameOf(holder)));
+    setTakenBy((was) => new Map(was).set(issue.number, holder));
+    window.clearTimeout(takenTimer.current);
+    takenTimer.current = window.setTimeout(() => void reload(), TAKEN_SAID_MS);
+  }
+
+  /** «Asignármela»: takes the free work without opening it; the board then goes to its card in «Mías». */
+  async function takeFree(issue: DcsIssue, board: AssignmentsDoc) {
+    if (!canClaimIssue(session, pmOrg, issue, board, myLevel)) {
+      setError(t("mt.cannotTake"));
+      return;
+    }
+    setActing(issue.number);
+    setError("");
+    try {
+      await claimIssue(session, pmOrg, issue.number);
+      // Seen, now that it is the person's: in «Mías» it is not «Nueva».
+      onTaskTouched?.(issue.number);
+      announce(t("tb.tookFree").replace("{n}", subtaskName(issue, language)));
+      await reload();
+      const at = Date.now();
+      setReveal({ issue: issue.number, at });
+      // Gone to the next reading or not at all: a reading minutes later does not take the screen to it unasked.
+      window.setTimeout(() => setReveal((was) => (was?.at === at ? null : was)), REVEAL_WAIT_MS);
+    } catch (err) {
+      if (isAlreadyTaken(err)) tookMeanwhile(issue, err.holder);
+      else setError(explainError(err));
+    } finally {
+      setActing(null);
+    }
   }
 
   // «Ahora»: the one thing to do next. Decisions first, then work in progress, then the rest of mine.
@@ -1068,6 +1121,13 @@ export function MyTasksView({
         const review = board && card.group !== "done" ? steps.find((step) => canTakeBack(session.username, steps, parseTaskProgressMarker(card.issue.body), step, author)) : undefined;
         return board && review ? () => void correctDraft(card.issue, board, review) : undefined;
       },
+      // Only work of one person that nobody holds («Libres»): not a group step, nor a review offered, which are joined
+      // to be done there and then.
+      onTake: (card) => {
+        const board = card.bucket?.board;
+        if (!board || card.situation.state !== "free" || card.action.kind !== "begin" || takenBy.has(card.issue.number)) return undefined;
+        return canClaimIssue(session, pmOrg, card.issue, board, myLevel) ? () => void takeFree(card.issue, board) : undefined;
+      },
     };
     // Whatever the person does with a card says they saw it: its notices are not to tell it again. A tap held back
     // below says so once it is done.
@@ -1127,6 +1187,8 @@ export function MyTasksView({
               acting={acting ?? heldTap?.issue ?? null}
               handlers={shownHandlers}
               foldsKey={pmOrg ? boardFoldsKey({ host: session.host, username: session.username, pmOrg }) : undefined}
+              taken={takenBy}
+              reveal={reveal}
             />
           </>
         ) : null}
