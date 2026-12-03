@@ -42,7 +42,7 @@ import { explainError } from "../dcs/userError";
 import { bookLabel } from "../domain/books";
 import { parsePortionPrMarker, stepNeedsOpenPortionPr, translatorLoginFromHead, type PortionPrMarker } from "../domain/portionPr";
 import { englishScriptureKindRef, loadEnglishHelpsForRange, loadEnglishScriptureChapterUsfm, loadNotesForRange, type ReferenceHelpRow } from "../domain/referenceResources";
-import { articleItems, changedSince, diffWords, filesThen, helpRowRef, introItems, pendingParts, refComment, lastPieceToSee, articlesToReview, reviewItems, reviewedFilename, secondRoundFor, wordsKnownFrom, type IntroItem, type ReviewItem } from "../domain/reviewItems";
+import { articleItems, changedSince, diffWords, filesThen, helpRowRef, introItems, pendingParts, refComment, lastPieceToSee, articlesToReview, reviewItems, reviewedFilename, reviewedTexts, secondRoundFor, wordsKnownFrom, type IntroItem, type ReviewItem } from "../domain/reviewItems";
 import { selectTsvRowsForPortion, tsvRowId } from "../domain/helpsDraft";
 import { helpsTsvFilename } from "../domain/helpsTarget";
 import { parseTsvTable } from "../prep/tsv";
@@ -372,9 +372,16 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       // A draft of articles handed in as the team's text changed no file: the task's articles are read (#118).
       const taskInventory = !names.length && (ctx.resource === "palabras" || ctx.resource === "academia") ? await loadInventoryFromDcs(sess, ctx.pmOrg, ctx.lang, ctx.book).catch(() => null) : null;
       const articles = articlesToReview(names, ctx, taskInventory);
+      // What the draft changed is read against where its branch was cut, not the team's text of today (see `reviewedTexts`).
+      const start = nextPull.merge_base;
       if (articles.length) {
         // A draft of articles: each one is a piece, whole.
-        const read = await Promise.all(articles.map(async (name) => ({ filename: name, now: (await readAt(name, linked.head)) ?? "", before: (await readAt(name, linked.base)) ?? "" })));
+        const read = await Promise.all(
+          articles.map(async (name) => {
+            const [head, base, atStart] = await Promise.all([readAt(name, linked.head), readAt(name, linked.base), start ? readAt(name, start) : Promise.resolve(undefined)]);
+            return { filename: name, now: head ?? "", before: reviewedTexts({ head: head ?? "", base, start: atStart }).before };
+          }),
+        );
         setItems(articleItems(read));
         // The article as it reads: the files that were worked on, and with them the title and the line under it of
         // an Academy article even when nobody touched them (a title left in the source language is to be seen too).
@@ -394,12 +401,11 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       // A draft handed in as the team's text changed no file: its rows are read in the file of the task's resource.
       const filename = reviewedFilename(names, ctx.resource, ctx.book);
       const read = (branch: string) => readAt(filename, branch);
-      const [now, before] = await Promise.all([read(linked.head), read(linked.base)]);
-      // Once the draft is in the team's text its own copy may be gone: what is reviewed then is the team's text.
-      setItems(reviewItems({ filename, now: now ?? before ?? "", before: before ?? "", range }));
-      setHeadFiles([{ filename, text: now ?? before ?? "" }]);
+      const [head, base, atStart] = await Promise.all([read(linked.head), read(linked.base), start ? read(start) : Promise.resolve(undefined)]);
+      const { now: text, before } = reviewedTexts({ head, base, start: atStart });
+      setItems(reviewItems({ filename, now: text, before, range }));
+      setHeadFiles([{ filename, text }]);
       if ((ctx.resource === "notas" || ctx.resource === "preguntas") && /\.tsv$/i.test(filename)) {
-        const text = now ?? before ?? "";
         const questions = ctx.resource === "preguntas";
         void (async () => {
           // Each row is read against the same row of the source package. The questions repository sits beside the
@@ -419,7 +425,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           // An introduction is a note of pages, and not on a verse: it is read as the long text it is, against its source.
           const inventory = await loadInventoryFromDcs(sess, ctx.pmOrg, ctx.lang, ctx.book).catch(() => null);
           const planned = new Set(selectTsvRowsForPortion(parseTsvTable(text).rows, ctx, inventory).map(tsvRowId));
-          const found = introItems(text, before ?? "", range.chapter, (id) => planned.has(id));
+          const found = introItems(text, before, range.chapter, (id) => planned.has(id));
           setIntros(found.map((row) => ({ ...row, source: said[row.key]?.text ?? "" })));
           setIntrosRead(true);
         })().catch(() => {
