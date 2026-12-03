@@ -2626,16 +2626,18 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               <p className="rv-foot__line">
                 {statusLine} {seeOpen}
               </p>
-              <div className="tool-foot__actions" data-guide="rv-foot">
-                {fixButton}
-                {canChange ? (
-                  // Approved, and something is to be changed: the review opens again for whoever made it.
-                  <Button type="button" variant="outline" disabled={acting} onClick={() => setChanging(true)}>
-                    {t("rv.changeReview")}
-                  </Button>
-                ) : null}
-                {footButtons}
-              </div>
+              {fixButton || canChange || footButtons ? (
+                <div className="tool-foot__actions" data-guide="rv-foot">
+                  {fixButton}
+                  {canChange ? (
+                    // Approved, and something is to be changed: the review opens again for whoever made it.
+                    <Button type="button" variant="outline" disabled={acting} onClick={() => setChanging(true)}>
+                      {t("rv.changeReview")}
+                    </Button>
+                  ) : null}
+                  {footButtons}
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
