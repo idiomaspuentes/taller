@@ -7983,7 +7983,10 @@ input.pf-name { font-size: 1.625rem; }
 .pj-error { margin: var(--space-8) 0 0; color: var(--danger-700, #991b1b); }
 /* ---------- Estudiar: a guided reading before working on a passage ---------- */
 /* The tool fills the screen and the reading scrolls under its header: the shell around it does not scroll. */
-.fam { display: flex; flex-direction: column; width: 100%; max-width: 60rem; height: 100dvh; margin: 0 auto; }
+/* `min-height: 0` undoes the `100vh` of `.scripture-editor`, which these screens also carry: on a phone whose address
+   bar shows, 100vh is taller than what is seen, and the min-height won over the height, so the foot's last row (the
+   button of a review with the letter raised) was cut off below the screen (Abel, 3 December 2026). */
+.fam { display: flex; flex-direction: column; width: 100%; max-width: 60rem; height: 100dvh; min-height: 0; margin: 0 auto; }
 .fam > .scripture-editor__head { flex: 0 0 auto; }
 /* `position: relative`: holds what is placed absolutely inside (a hidden text per verse in a reading), as `.app-main`
    does; otherwise the page grows with a long chapter and moves when a verse is brought into view. */
