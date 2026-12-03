@@ -912,6 +912,7 @@ function normalizeProjectSettings(raw: unknown): ProjectSettings | undefined {
   if (portionStarts) settings.portionStarts = portionStarts;
   const extraWork = normalizeExtraWork(row.extraWork);
   if (extraWork) settings.extraWork = extraWork;
+  if (row.introsApart === true) settings.introsApart = true;
   return Object.keys(settings).length ? settings : undefined;
 }
 

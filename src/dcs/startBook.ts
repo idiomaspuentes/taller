@@ -46,8 +46,9 @@ export async function draftBook(params: {
 }): Promise<AssignmentsDoc> {
   const { session, pmOrg, lang, contentOrg, template } = params;
   const book = normalizeProjectId(params.book);
-  // People take the work themselves (nobody is handed a whole chapter); whoever coordinates can turn it off.
-  const base: AssignmentsDoc = { ...emptyAssignments(book, lang, contentOrg, pmOrg), title: bookName(book), kind: "book", books: [book], settings: { allowSelfAssign: true } };
+  // People take the work themselves (nobody is handed a whole chapter); whoever coordinates can turn it off. Each
+  // introduction of the notes is a subtarea of its own (see `intros.ts`).
+  const base: AssignmentsDoc = { ...emptyAssignments(book, lang, contentOrg, pmOrg), title: bookName(book), kind: "book", books: [book], settings: { allowSelfAssign: true, introsApart: true } };
   if (!template) return base;
   let board = applyWorkflowToBoard(base, template);
   for (const id of params.earlierProjects) {

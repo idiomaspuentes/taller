@@ -53,6 +53,7 @@ import {
 import { HelpsConflictError, saveOwnHelps, type HelpsFile } from "../dcs/ownHelpsSave";
 import { recordOwnSave } from "../domain/pendingEvents";
 import { loadAssignmentsFromDcs, loadInventoryFromDcs } from "../dcs/persist";
+import { introsApart } from "../domain/intros";
 import { saveTeamHelpsFile, saveTeamHelpsRows, teamDraftBranch } from "../dcs/teamHelps";
 import { taskHasOwnDraft } from "../domain/branchNames";
 import {
@@ -514,7 +515,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
           });
           setFiles({ [resolved.filepath]: file });
           const tsvResource = resolved.resource === "preguntas" ? "preguntas" : "notas";
-          const rowsIn = (text: string) => tsvRowsToDraftItems(tsvResource, filepath, selectTsvRowsForPortion(parseTsvTable(text).rows, decoded, inventory));
+          const rowsIn = (text: string) => tsvRowsToDraftItems(tsvResource, filepath, selectTsvRowsForPortion(parseTsvTable(text).rows, decoded, inventory, { introsApart: introsApart(board?.settings) }));
           readItems.current = (files) => rowsIn(files[filepath]?.text ?? "");
           const { items: put, restored } = settle(rowsIn(file.text));
           setItems(!put.length && lab ? labPlaceholderHelpsItems(decoded, resolved) : put);

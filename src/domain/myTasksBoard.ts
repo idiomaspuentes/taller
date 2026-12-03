@@ -20,6 +20,7 @@ import { askedFrom, extraItemId, isExtraItemId } from "./extraWork";
 import { decisionParent, inProposalList, proposalCount, proposalListNumbers } from "./proposalList";
 import { decidesInside } from "./processes";
 import { parseWorkOrderMarker } from "./workOrder";
+import { introOfPlace } from "./intros";
 
 /**
  * «Mis tareas» as a person who is not at ease with computers needs it: one flat list of cards, grouped by what
@@ -520,8 +521,13 @@ function firstPassage(blocks: WaitBlock[]): { waitsFirstPassage?: true } {
   return blocks.length && blocks.every((block) => block.rule.partial) ? { waitsFirstPassage: true } : {};
 }
 
-/** Chapter and verse a subtarea starts at, from its place (`1:3–4`, `2`); what is not of a passage comes after them all. */
+/**
+ * Chapter and verse a subtarea starts at, from its place (`1:3–4`, `2`); what is not of a passage comes after them all.
+ * An introduction goes before the passages it introduces: the book's before chapter 1, a chapter's before its verse 1.
+ */
 function startOf(place: string): [number, number] {
+  const intro = introOfPlace(place);
+  if (intro) return intro.kind === "book" ? [0, 0] : [intro.chapter, 0];
   const at = /^(\d+)(?::(\d+))?/.exec(place.trim());
   return at ? [Number(at[1]), Number(at[2] ?? 0)] : [Number.MAX_SAFE_INTEGER, 0];
 }

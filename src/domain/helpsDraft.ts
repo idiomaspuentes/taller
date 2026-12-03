@@ -3,6 +3,7 @@ import {
   parseTaskItemId,
 } from "./assignment";
 import { portionKey } from "./chapters";
+import { introIds, introOnlyIds } from "./intros";
 import { helpsMarkdownPath, type HelpsResource } from "./helpsTarget";
 import type { SolverLaunchContext } from "./solverLaunch";
 import type { InventoryDoc, Portion } from "./types";
@@ -108,8 +109,15 @@ export function selectTsvRowsForPortion(
   rows: Record<string, string>[],
   ctx: Pick<SolverLaunchContext, "resource" | "portionIds" | "itemIds" | "ref" | "chapter">,
   inventory: InventoryDoc | null,
+  /** The project gives each introduction a subtarea of its own (`settings.introsApart`, see `intros.ts`). */
+  opts: { introsApart?: boolean } = {},
 ): Record<string, string>[] {
+  // A subtarea of an introduction is that introduction alone: its passage only says its chapter.
+  const intro = opts.introsApart ? introOnlyIds(ctx, inventory) : null;
+  if (intro) return rows.filter((row) => intro.has(tsvRowId(row)));
   const ids = tsvIdsForLaunch(ctx, inventory);
+  // Each introduction has its own subtarea: the passage the plan gave it to does not show it.
+  if (ids && inventory && opts.introsApart) for (const id of introIds(inventory)) ids.delete(id);
   // Without a plan to say whose the introduction is, every passage of the chapter shows it. With one, it belongs
   // to the passage the plan gave it to (the first of the chapter), even when this passage has no notes of its own.
   if (!ids && !inventory) return rows.filter((row) => tsvRowInPortion(row, ctx));

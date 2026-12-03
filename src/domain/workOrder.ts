@@ -13,6 +13,7 @@ import {
   chapterRoundsPartition,
   contiguousPartition,
   itemKey,
+  parseItemKey,
   parseTaskItemId,
   resolveDistributePolicy,
   resolveDistributeUnit,
@@ -23,6 +24,7 @@ import {
 import { portionKey, verseRangeLabel } from "./chapters";
 import { isScopedReview, reviewWorkOrders } from "./reviewTask";
 import { extraWorkOrders } from "./extraWork";
+import { introItemKey, introName, introOf, introOfItem, introsApart, introsOfPortion } from "./intros";
 
 export const WORK_ORDER_SCHEMA = "gateway-work-order-1";
 
@@ -542,7 +544,85 @@ export function publishableWorkOrders(
     }
   }
 
-  return [...named([...assigned, ...open], board.settings?.resourceNames, board.teams), ...extraWorkOrders(board, inventory)];
+  const laid = introsApart(board.settings) ? withIntrosApart([...assigned, ...open], board.teams, inventory) : [...assigned, ...open];
+  return [...named(laid, board.settings?.resourceNames, board.teams), ...extraWorkOrders(board, inventory)];
+}
+
+/**
+ * Each introduction of the notes as a subtarea of its own (see `intros.ts`): taken out of the subtarea of notes that
+ * carries it (as its passage, or as one of its notes) and given one of its own, for the same person if somebody has
+ * that passage. It keeps its passage, which says its chapter and where it is in the book. An order left with no
+ * work of its own is dropped.
+ *
+ * Only a passage brings the introductions the plan gave it: a subtarea of single notes (one introduction somebody
+ * took for themselves, say) also names that passage, but only for its chapter. An introduction somebody took is
+ * theirs, whoever has its passage.
+ */
+function withIntrosApart(orders: WorkOrder[], teams: Team[], inventory: InventoryDoc): WorkOrder[] {
+  const out: WorkOrder[] = [];
+  const laid = new Set<string>();
+  const notes = (order: WorkOrder) => order.resource === "notas" && teams.some((row) => row.id === order.teamId);
+  const taken = new Set(
+    orders.filter((order) => notes(order) && order.assignee).flatMap((order) => order.itemIds.flatMap((id) => {
+      const intro = introOfItem(id, inventory);
+      return intro ? [`${order.teamId}|${intro.id}`] : [];
+    })),
+  );
+  for (const order of orders) {
+    const team = teams.find((row) => row.id === order.teamId);
+    if (!notes(order) || !team) {
+      out.push(order);
+      continue;
+    }
+    const intros = order.itemIds.flatMap((id) => {
+      const item = parseItemKey(id);
+      if (item?.type !== "porcion") return [];
+      const portion = inventory.portions.find((row) => row.ref === item.id || portionKey(row) === item.id || row.id === item.id);
+      return portion ? introsOfPortion(portion).filter((intro) => !taken.has(`${order.teamId}|${intro.id}`)) : [];
+    });
+    const keep: number[] = [];
+    order.itemIds.forEach((id, index) => {
+      const intro = introOfItem(id, inventory);
+      if (intro) intros.push(intro);
+      else keep.push(index);
+    });
+    for (const intro of intros) {
+      const key = `${order.teamId}|${intro.id}`;
+      if (laid.has(key)) continue;
+      laid.add(key);
+      const portion = inventory.portions.find((row) => portionKey(row) === intro.portionId || row.id === intro.portionId);
+      out.push(
+        buildWorkOrder({
+          team,
+          book: order.book,
+          resource: "notas",
+          chapter: portion?.chapter || (introOf(intro.ref)?.kind === "chapter" ? intro.chapter : order.chapter),
+          portionIds: portion ? [portionKey(portion)] : order.portionIds.slice(0, 1),
+          itemIds: [introItemKey(intro.id)],
+          itemTypes: ["tarea"],
+          portions: inventory.portions,
+          ...(order.assignee ? { assignee: order.assignee } : {}),
+          named: introName(intro.ref),
+        }),
+      );
+    }
+    if (keep.length === order.itemIds.length) out.push(order);
+    else if (keep.length)
+      out.push(
+        buildWorkOrder({
+          team,
+          book: order.book,
+          resource: order.resource,
+          chapter: order.chapter,
+          portionIds: order.portionIds,
+          itemIds: keep.map((index) => order.itemIds[index]!),
+          itemTypes: keep.map((index) => order.itemTypes[index] ?? "tarea"),
+          portions: inventory.portions,
+          ...(order.assignee ? { assignee: order.assignee } : {}),
+        }),
+      );
+  }
+  return out;
 }
 
 /** Subtareas titled with the name the project's process gives each resource («2:11–13 · Biblia»). */

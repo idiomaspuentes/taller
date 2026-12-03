@@ -758,6 +758,12 @@ export type ProjectSettings = {
   portionStarts?: Record<string, Record<string, number[]>>;
   /** Subtareas somebody added by hand, beside the ones the book gives (see `extraWork.ts`). */
   extraWork?: ExtraWork[];
+  /**
+   * Each introduction of the notes (the book's, each chapter's) is a subtarea of its own instead of going with the
+   * first passage of its chapter: it is pages long (Abel, 3 December). On for projects made since then; a project made
+   * before keeps its introductions where its subtareas already have them (see `intros.ts`).
+   */
+  introsApart?: boolean;
 };
 
 /** Persisted deliverable + local board state for one project. */
