@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { GtSession } from "../dcs/auth";
 import { useHeatmaps } from "../dcs/activity";
 import type { HeatSlot, PersonWork } from "../domain/activity";
+import { useUiLanguage } from "../i18n/language";
 import { useT } from "../i18n/messages";
 import { useDoor43Names } from "../useDoor43Names";
 import { ActivityCalendar, ActivityStrip, useWorkLine, WORK_WEEKS } from "./ActivityCalendar";
@@ -34,20 +35,31 @@ export function TeamPeople({ session, people }: { session: GtSession; people: Pe
   const [open, setOpen] = useState(false);
   const [person, setPerson] = useState("");
   const nameOf = useDoor43Names(people.map((row) => row.login));
+  const language = useUiLanguage();
+  const sorted = useMemo(() => [...people].sort((a, b) => nameOf(a.login).localeCompare(nameOf(b.login), language)), [people, nameOf, language]);
   // Asked of Door43 only when the list is opened: one small answer per person.
   const heat = useHeatmaps(session, open ? people.map((row) => row.login) : []);
   if (!people.length) return null;
   return (
-    <section className="today-group">
-      <button type="button" className="today-group__head" aria-expanded={open} onClick={() => setOpen((prev) => !prev)}>
-        <span className="today-group__title">{t("td.people")}</span>
-        <span className="today-group__count">{people.length}</span>
-      </button>
+    <section className="today-group people-fold" aria-labelledby="people-title">
+      {/* A fold says it opens: its arrow beside the count, like the books. */}
+      <h2 className="people-fold__heading">
+        <button type="button" className="today-group__head people-fold__head" aria-expanded={open} onClick={() => setOpen((prev) => !prev)}>
+          <span id="people-title" className="today-group__title">
+            {t("td.people")}
+          </span>{" "}
+          <span className="people-fold__end">
+            <span className="today-group__count">{people.length}</span>
+            <ChevronRight aria-hidden />
+          </span>
+        </button>
+      </h2>
       {open ? (
         <>
           <p className="today-group__empty">{t("td.peopleLede").replace("{weeks}", String(WORK_WEEKS))}</p>
           <ul className="today-list">
-            {people.map((row) => (
+            {/* In the order of their names, never by how much each did: nobody is compared with anybody. */}
+            {sorted.map((row) => (
               <PersonRow
                 key={row.login}
                 login={row.login}

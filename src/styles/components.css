@@ -5373,7 +5373,25 @@ button.chat-place:focus-visible {
 .today-to-panorama { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 /* «Panorama»: 28 px between its groups (the hub's 20 px plus 8). */
 .panorama > :not(:first-child) { margin-top: 0.5rem; }
-.panorama-stuck { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin-bottom: 0; padding: 0.625rem 0.875rem; border-radius: var(--radius-lg); background: var(--surface-muted); }
+/* Its body: the books, then what stands still and the people (28 px between groups). On a computer, two columns:
+   the books on the left, the rest on the right, where the teams will go. */
+.panorama-body { display: grid; gap: 1.75rem; align-items: start; }
+.panorama-side { display: grid; gap: 1.75rem; }
+@media (min-width: 1024px) {
+  .panorama-body { grid-template-columns: minmax(0, 1.6fr) minmax(18rem, 1fr); column-gap: 2rem; }
+  /* Level with the books' card, under their heading (its line plus the 12 px under it). */
+  .panorama-main + .panorama-side { padding-top: calc(1.25rem * 1.25 + 0.75rem); }
+}
+.panorama-refresh { min-height: 44px; }
+/* Same card as the books and the people: one kind of box on the screen; the number carries the weight. */
+.panorama-stuck { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; min-height: 52px; margin: 0; padding: 0.25rem 1rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.panorama-stuck strong { font-size: 1.0625rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+/* «Personas», folded: 52 px for the finger, the arrow turning when it opens. */
+.people-fold__head { min-height: 52px; }
+.people-fold__heading { margin: 0; font: inherit; }
+.people-fold__end { display: inline-flex; align-items: center; gap: 0.5rem; }
+.people-fold__end svg { width: 1.125rem; height: 1.125rem; color: var(--text-faint); transition: transform 0.15s; }
+.people-fold__head[aria-expanded="true"] .people-fold__end svg { transform: rotate(90deg); }
 .panorama-stuck .chat-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 .today-group__head { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; text-align: left; }
 .today-group__title { font-family: var(--font-display); font-size: 1.0625rem; font-weight: 700; }
@@ -7139,6 +7157,27 @@ html[data-text] .task-card__details, html[data-text] .task-card__detail { font-s
 .book-task .pbar { grid-column: 1 / -1; height: 0.375rem; }
 .book-task__percent { font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .book-task__before { grid-column: 1 / -1; font-size: 0.75rem; color: var(--text-muted); }
+/* «Libros» as a screen («Panorama»): a heading, not a fold. The bars shrink with each level (book 10 px, phase
+   8 px, task 6 px) and the read lines are dark: the hierarchy is in size and weight, not in greys. */
+.books--page { display: grid; gap: 0.75rem; margin: 0; }
+.books__title { display: flex; align-items: baseline; gap: 0.5rem; margin: 0; line-height: 1.25; font-family: var(--font-display); font-size: 1.25rem; font-weight: 800; }
+.books__count { font-size: 1rem; font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.books__note { margin: 0; font-size: 0.875rem; color: var(--gray-700); }
+.books__list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.books--page .book-row:first-child { border-top: 0; }
+.books--page .book-row__name { font-size: 1.0625rem; }
+.books--page .book-row__percent { font-size: 1.125rem; font-weight: 800; }
+.books--page .book-row__head .pbar { height: 0.625rem; }
+.books--page .book-row__line { font-size: 0.875rem; color: var(--gray-700); }
+.books--page .book-row__phases { display: grid; gap: 0; margin: 0 1rem 1rem; padding: 0 0 0 0.75rem; border-left: 2px solid var(--border); }
+/* One touch shows the tasks of every phase: a quiet link under the book's line, the finger's 44 px. */
+.book-row__tasks-toggle { display: flex; align-items: center; min-height: 44px; margin: 0 1rem 0.25rem; color: var(--accent-700); font-size: 0.9375rem; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.book-phase__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.375rem 0.75rem; margin: 0; padding: 0.625rem 0; }
+.book-phase__name { font-size: 0.9375rem; font-weight: 700; }
+.book-phase__percent { font-weight: 700; font-variant-numeric: tabular-nums; }
+.book-phase__row .pbar { grid-column: 1 / -1; }
+.books--page .book-phase__tasks { padding: 0.25rem 0 0.875rem 0.75rem; }
+.books--page .book-task__percent, .books--page .book-task__before { color: var(--gray-700); }
 .today-person { border-top: 1px solid var(--border); }
 .today-person__head { display: grid; gap: 0.25rem; width: 100%; min-height: 44px; padding: 0.75rem 1rem; text-align: left; }
 .today-person__name { display: inline-flex; align-items: center; gap: 0.25rem; font-weight: 700; }

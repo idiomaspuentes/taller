@@ -19,6 +19,18 @@ type Props = {
   onOpenToday?: () => void;
 };
 
+/** «{n} cosas llevan días quietas»: the number in bold, so it is read first. */
+function stuckText(text: string, n: number) {
+  const [before, after] = text.split("{n}");
+  return (
+    <>
+      {before}
+      <strong>{n}</strong>
+      {after}
+    </>
+  );
+}
+
 /**
  * «Panorama»: how each book of the space goes, for whoever follows the work without handing it out
  * («Acompañamiento»), and for whoever manages or coordinates. Nothing is done here, so nothing is filled.
@@ -37,7 +49,7 @@ export function PanoramaView({ session, pmOrg, lang, contentOrg, teams, onOpenTo
           <h1 className="hub-title">{t("pn.title")}</h1>
           <p className="hub-lede">{teams ? t("pn.ledeTeams").replace("{teams}", teamNames) : t("pn.lede")}</p>
         </div>
-        <Button type="button" size="sm" variant="outline" disabled={work.busy} onClick={() => void work.reload()}>
+        <Button type="button" size="sm" variant="outline" className="panorama-refresh" disabled={work.busy} onClick={() => void work.reload()}>
           {work.busy ? t("td.refreshing") : t("td.refresh")}
         </Button>
       </div>
@@ -57,21 +69,31 @@ export function PanoramaView({ session, pmOrg, lang, contentOrg, teams, onOpenTo
         </div>
       ) : null}
 
-      {work.loaded && work.books.length ? <BooksPanel books={work.books} recordMissing={work.elsewhere === null} openFirst /> : null}
-
-      {/* What is stuck, only as a number: whoever can act on it has «Equipo hoy». */}
-      {work.loaded && stuck ? (
-        <p className="panorama-stuck">
-          <span>{stuck === 1 ? t("pn.stuckOne") : t("pn.stuck").replace("{n}", String(stuck))}</span>
-          {onOpenToday ? (
-            <button type="button" className="chat-link" onClick={onOpenToday}>
-              {t("pn.toToday")}
-            </button>
+      {work.loaded && (work.books.length || work.people.length || stuck) ? (
+        <div className="panorama-body">
+          {/* The books are what the screen answers: on a phone first, on a computer the wide column. */}
+          {work.books.length ? (
+            <div className="panorama-main">
+              <BooksPanel books={work.books} recordMissing={work.elsewhere === null} page />
+            </div>
           ) : null}
-        </p>
+          {/* Beside the books on a computer (under them on a phone): what stands still, and the people. */}
+          <div className="panorama-side">
+            {/* What is stuck, only as a number: whoever can act on it has «Equipo hoy». */}
+            {stuck ? (
+              <p className="panorama-stuck">
+                <span>{stuckText(stuck === 1 ? t("pn.stuckOne") : t("pn.stuck"), stuck)}</span>
+                {onOpenToday ? (
+                  <button type="button" className="chat-link" onClick={onOpenToday}>
+                    {t("pn.toToday")}
+                  </button>
+                ) : null}
+              </p>
+            ) : null}
+            <TeamPeople session={session} people={work.people} />
+          </div>
+        </div>
       ) : null}
-
-      {work.loaded ? <TeamPeople session={session} people={work.people} /> : null}
     </div>
   );
 }
