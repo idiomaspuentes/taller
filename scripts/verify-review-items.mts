@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { articleItems, changedSince, filesThen, diffWords, lastPieceToSee, secondRoundFor, introItems, parseRefComment, pendingParts, refComment, reviewItems, reviewedFilename, articlesToReview, wordsKnownFrom } from "../src/domain/reviewItems";
+import { articleItems, changedSince, filesThen, diffWords, lastPieceToSee, secondRoundFor, introItems, parseRefComment, pendingParts, refComment, reviewItems, reviewedFilename, reviewedTexts, articlesToReview, wordsKnownFrom } from "../src/domain/reviewItems";
 import { introPieceRef, pieceRef } from "../src/domain/articleBlocks";
 import { commentPlace, commentsOnVerses, helpRowRef, placedMessage, plainLine } from "../src/domain/commentPlace";
 import { commentNotice, placedLine } from "../src/domain/noticeText";
@@ -107,6 +107,29 @@ test("la introducción que un borrador de notas tradujo se revisa con él, como 
   assert.deepEqual(introItems(now, before, 1, (id) => id === "ch01").map((row) => [row.key, row.chapter, row.now === row.before]), [["bk01", undefined, false], ["ch01", 1, true]]);
   assert.deepEqual(introItems(before, before, 1), [], "un borrador que no tocó ninguna no trae ninguna");
   assert.deepEqual(introItems("Reference\tID\tQuestion\tResponse\n1:1\tq1\t¿Quién?\tJudas", "", 1), [], "las preguntas no tienen introducciones");
+});
+
+test("lo que otro pasaje entregó después de abrir la rama del borrador no se revisa como suyo", () => {
+  const head = "Reference\tID\tTags\tSupportReference\tQuote\tOccurrence\tNote";
+  const file = (book: string, one: string, row10: string) => [head, `front:intro\tbk01\t\t\t\t0\t${book}`, `1:intro\tch01\t\t\t\t0\t${one}`, `1:10\ta010\t\t\tx\t1\t${row10}`].join("\n");
+  // NEH 1:10–11: its branch was cut while the introductions were in English; 1:1–3 translated them into the team's
+  // text afterwards, and someone fixed the row of 1:10 there too. The draft translated only its own row.
+  const start = file("# Introduction to Nehemiah", "# Nehemiah 1 Chapter Introduction", "Nehemiah prays.");
+  const base = file("# Introducción a Nehemías", "# Introducción al capítulo 1", "Nehemías ora (corregida).");
+  const draft = file("# Introduction to Nehemiah", "# Nehemiah 1 Chapter Introduction", "Nehemías ora.");
+  const texts = reviewedTexts({ head: draft, base, start });
+  assert.equal(texts.before, start, "se compara con el texto del equipo tal como estaba al abrir la rama");
+  assert.deepEqual(introItems(texts.now, texts.before, 1), [], "las introducciones que tradujo otro pasaje no se muestran");
+  const [row] = reviewItems({ filename: "tn_NEH.tsv", ...texts, range: { chapter: 1, from: 10, to: 11 } });
+  assert.deepEqual([row?.key, row?.help?.before, row?.help?.text], ["a010", "Nehemiah prays.", "Nehemías ora."], "la fila del pasaje muestra lo que el borrador cambió, no lo que cambió el equipo");
+  // The first passage of the chapter still sees them: the plan gave them to it.
+  assert.deepEqual(introItems(texts.now, texts.before, 1, (id) => id === "bk01" || id === "ch01").map((intro) => intro.key), ["bk01", "ch01"]);
+  // Without the starting point (Door43 did not say it), the team's text of today; once the draft is in the team's
+  // text and its branch is gone, the team's text, unchanged.
+  assert.deepEqual(reviewedTexts({ head: draft, base }), { now: draft, before: base });
+  assert.deepEqual(reviewedTexts({ head: null, base, start }), { now: base, before: base });
+  // A file the draft created: someone else may have created it on the team's text since, but all of it is the draft's.
+  assert.deepEqual(reviewedTexts({ head: draft, base, start: null }), { now: draft, before: "" });
 });
 
 test("un comentario sobre un párrafo de una introducción dice de cuál, y se vuelve a encontrar", () => {

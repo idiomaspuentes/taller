@@ -400,7 +400,7 @@ export async function submitPortionPrApproval(
   return review;
 }
 
-function isNotFound(err: unknown): boolean {
+export function isNotFound(err: unknown): boolean {
   if (err instanceof DcsApiError) return err.status === 404;
   if (err instanceof BootstrapError) return err.status === 404;
   return false;
