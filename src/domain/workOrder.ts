@@ -563,7 +563,7 @@ function withIntrosApart(orders: WorkOrder[], teams: Team[], inventory: Inventor
   const laid = new Set<string>();
   const notes = (order: WorkOrder) => order.resource === "notas" && teams.some((row) => row.id === order.teamId);
   const taken = new Set(
-    orders.filter(notes).flatMap((order) => order.itemIds.flatMap((id) => {
+    orders.filter((order) => notes(order) && order.assignee).flatMap((order) => order.itemIds.flatMap((id) => {
       const intro = introOfItem(id, inventory);
       return intro ? [`${order.teamId}|${intro.id}`] : [];
     })),
