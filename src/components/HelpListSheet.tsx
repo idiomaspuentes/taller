@@ -61,7 +61,7 @@ export function HelpListSheet({
               </li>
             );
           };
-          if (!group?.ids.length) return <ol className="hl-list">{entries.map(row)}</ol>;
+          if (!group || !entries.some((entry) => group.ids.includes(entry.id))) return <ol className="hl-list">{entries.map(row)}</ol>;
           // Coming back to a review: what was asked first, and the rest after it.
           return (
             <div className="hl-groups">

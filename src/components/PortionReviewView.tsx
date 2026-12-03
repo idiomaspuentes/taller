@@ -2323,7 +2323,11 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           <ol className="rv-sum__list">
             {entries
               .filter((entry) => group.ids.includes(entry.id))
-              .map((entry) => sumEntry(entry, openAtIds.has(entry.id) ? askedWords(entry.id) || t("rv.sumOpen") : notedOf(entry.id) || t("rv.sumResolved")))}
+              .map((entry) => {
+                const said = openAtIds.has(entry.id) ? askedWords(entry.id) || t("rv.sumOpen") : notedOf(entry.id) || t("rv.sumResolved");
+                // Changed and not opened yet: said here once, not again under «Sin ver todavía».
+                return sumEntry(entry, tally.unseen.includes(entry.id) ? `${said} · ${t("rv.sumUnseen")}` : said);
+              })}
           </ol>
         </div>
       ) : null}
@@ -2340,10 +2344,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           </ol>
         </div>
       ) : null}
-      {tally.unseen.length ? (
+      {tally.unseen.some((id) => !group.ids.includes(id)) ? (
         <div className="rv-sum__group">
           <h3 className="rv-sum__head">{t("rv.sumUnseenTitle")}</h3>
-          <ol className="rv-sum__list">{entries.filter((entry) => tally.unseen.includes(entry.id)).map((entry) => sumEntry(entry, entry.label))}</ol>
+          <ol className="rv-sum__list">{entries.filter((entry) => tally.unseen.includes(entry.id) && !group.ids.includes(entry.id)).map((entry) => sumEntry(entry, entry.label))}</ol>
         </div>
       ) : null}
       <div className="rv-sum__decide">
@@ -2373,12 +2377,14 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   // With the helps asked about a touch apart, «Ver el primero» says the same once more.
   const seeOpen =
     open.length && step && !stepDone && !(helpMode && group.ids.length && !generalOpen.length) ? (
-      <button type="button" className="tool-foot__link rv-foot__link" onClick={toOpenComment}>
+      // In helps, the touch is there because of something said about the whole passage: it goes there first.
+      <button type="button" className="tool-foot__link rv-foot__link" onClick={helpMode && generalOpen.length ? toGeneral : toOpenComment}>
         {t(open.length === 1 ? "rv.seeOpenOne" : "rv.seeOpenMany")}
       </button>
     ) : null;
   // Without a draft there is nothing to read yet: the empty state says so, and a second line saying "you can read it" contradicted it.
-  const hasFoot = Boolean(statusLine && marker && (fixButton || decideButtons));
+  // A reviewer going through helps keeps the count of the whole in view, even with nothing to decide yet.
+  const hasFoot = Boolean(statusLine && marker && (fixButton || decideButtons || decidesApart));
   const stateOver = Boolean(statusLine && marker && !hasFoot);
   const endGroup = Boolean(marker && !hasFoot);
 

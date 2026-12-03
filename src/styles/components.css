@@ -12741,12 +12741,13 @@ html[data-text] .hm--said .rv-comment__meta { font-size: calc(0.8125rem * var(--
   .al-verse-tab::before { content: ""; position: absolute; inset: -0.3125rem -0.1875rem; }
 }
 /* Coming back to a review of helps: the ones with something asked, or all of them (AskedFilter, also in the editor). */
-.asked-filter { display: inline-grid; grid-auto-flow: column; grid-auto-columns: auto; gap: 0.25rem; justify-self: start; margin: 0 0 1rem; padding: 0.25rem; border-radius: var(--radius-md); background: var(--surface-muted); }
+.asked-filter { display: inline-grid; grid-auto-flow: column; grid-auto-columns: auto; gap: 0.25rem; justify-self: start; align-self: flex-start; width: max-content; margin: 0 0 1rem; padding: 0.25rem; border-radius: var(--radius-md); background: var(--surface-muted); }
 .asked-filter button { display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem; min-height: 44px; padding: 0 0.875rem; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; font-size: 0.9375rem; font-weight: 700; color: var(--text-muted); white-space: nowrap; cursor: pointer; }
 .asked-filter button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(11 23 48 / 0.14); }
 .asked-filter__n { display: inline-grid; place-items: center; min-width: 1.375rem; height: 1.375rem; padding: 0 0.375rem; border-radius: 999px; background: var(--accent-100); color: var(--accent-800); font-size: 0.8125rem; font-weight: 800; line-height: 1; }
 .asked-filter button[aria-pressed="false"] .asked-filter__n { background: var(--gray-150); color: var(--gray-700); }
-@media (max-width: 63.999rem) { .asked-filter { display: grid; grid-auto-columns: 1fr; width: 100%; } .asked-filter button { white-space: normal; padding: 0.375rem 0.625rem; line-height: 1.25; } }
+/* On a phone the two share the width by what they say: a long label wraps only when it has to. */
+@media (max-width: 63.999rem) { .asked-filter { display: flex; width: 100%; } .asked-filter button { flex: 1 1 auto; white-space: normal; padding: 0.375rem 0.625rem; line-height: 1.25; } }
 html[data-text] .asked-filter button { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] .asked-filter__n { font-size: calc(0.8125rem * var(--ts)); }
 /* The list of helps, coming back to a review: what was asked first, under its name, then the rest. */
