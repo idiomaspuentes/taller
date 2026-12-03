@@ -195,6 +195,7 @@
   "td.showMore": "Ver as demais ({n})",
   "td.handEmptyTitle": "Hoje nada precisa de você.",
   "td.handEmptyBody": "{n} tarefas avançam.",
+  "td.handEmptyBodyOne": "1 tarefa avança.",
   "td.handEmptyQuiet": "Não há tarefas em andamento.",
   "td.rest": "Todo o resto",
   "td.restEmpty": "Nada mais por enquanto.",

@@ -350,7 +350,7 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
             <div className="today-hand__empty">
               <p className="today-hand__empty-title">{t("td.handEmptyTitle")}</p>
               <p className="today-hand__empty-body">
-                {rows.running.length ? t("td.handEmptyBody").replace("{n}", String(rows.running.length)) : t("td.handEmptyQuiet")}
+                {rows.running.length === 1 ? t("td.handEmptyBodyOne") : rows.running.length ? t("td.handEmptyBody").replace("{n}", String(rows.running.length)) : t("td.handEmptyQuiet")}
               </p>
             </div>
           )}

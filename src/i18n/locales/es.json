@@ -195,6 +195,7 @@
   "td.showMore": "Ver las demás ({n})",
   "td.handEmptyTitle": "Hoy nada necesita su mano.",
   "td.handEmptyBody": "{n} tareas avanzan.",
+  "td.handEmptyBodyOne": "1 tarea avanza.",
   "td.handEmptyQuiet": "No hay tareas en marcha.",
   "td.rest": "Todo lo demás",
   "td.restEmpty": "Nada más por ahora.",
