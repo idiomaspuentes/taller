@@ -25,7 +25,7 @@ import { handInSubtask, noLaterBookOpen, tellHandedIn } from "../dcs/handIn";
 import { deliveredNotice, handedOnLine } from "./cardWords";
 import { DEFAULT_SOLVERS_CATALOG, findSolverApp, resolveSolverForIssue } from "../domain/solvers";
 import { loadAssignmentsFromDcs, loadInventoryFromDcs } from "../dcs/persist";
-import { commentOnPortionPr, ensurePortionPr, getPmIssue, loadLinkedPull, loadLinkedPullFiles, submitPortionPrApproval } from "../dcs/portionPr";
+import { commentOnPortionPr, ensurePortionPr, getPmIssue, isNotFound, loadLinkedPull, loadLinkedPullFiles, submitPortionPrApproval } from "../dcs/portionPr";
 import type { DcsPull } from "../dcs/pulls";
 import { readRepoFile } from "../dcs/repoFile";
 import { deleteReviewComment, editProposal, editReviewComment, loadReviewComments, markReviewCommentInGlossary, proposeWords, readReturnedSha, setReviewCommentResolved, type ReviewComment as Comment } from "../dcs/reviewComments";
@@ -374,12 +374,25 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       const articles = articlesToReview(names, ctx, taskInventory);
       // What the draft changed is read against where its branch was cut, not the team's text of today (see `reviewedTexts`).
       const start = nextPull.merge_base;
+      // A file not there when the branch was cut is `null` (all of it is the draft's); one that could not be read,
+      // even on a second try, is `undefined`, and the review falls back to the team's text of today.
+      const readStart = async (filepath: string): Promise<string | null | undefined> => {
+        if (!start) return undefined;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            return (await readRepoFile({ session: sess, owner: linked.owner, repo: linked.repo, filepath, branch: start })).text;
+          } catch (err) {
+            if (isNotFound(err)) return null;
+          }
+        }
+        return undefined;
+      };
       if (articles.length) {
         // A draft of articles: each one is a piece, whole.
         const read = await Promise.all(
           articles.map(async (name) => {
-            const [head, base, atStart] = await Promise.all([readAt(name, linked.head), readAt(name, linked.base), start ? readAt(name, start) : Promise.resolve(undefined)]);
-            return { filename: name, now: head ?? "", before: reviewedTexts({ head: head ?? "", base, start: atStart }).before };
+            const [head, base, atStart] = await Promise.all([readAt(name, linked.head), readAt(name, linked.base), readStart(name)]);
+            return { filename: name, now: head ?? "", before: reviewedTexts({ head, base, start: atStart }).before };
           }),
         );
         setItems(articleItems(read));
@@ -401,7 +414,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       // A draft handed in as the team's text changed no file: its rows are read in the file of the task's resource.
       const filename = reviewedFilename(names, ctx.resource, ctx.book);
       const read = (branch: string) => readAt(filename, branch);
-      const [head, base, atStart] = await Promise.all([read(linked.head), read(linked.base), start ? read(start) : Promise.resolve(undefined)]);
+      const [head, base, atStart] = await Promise.all([read(linked.head), read(linked.base), readStart(filename)]);
       const { now: text, before } = reviewedTexts({ head, base, start: atStart });
       setItems(reviewItems({ filename, now: text, before, range }));
       setHeadFiles([{ filename, text }]);

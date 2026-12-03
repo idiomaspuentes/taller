@@ -251,12 +251,14 @@ export function reviewedFilename(changed: string[], resource: string | undefined
  * The two texts a review of a passage compares: the draft, and the team's text as it was when the draft's branch was
  * cut (`start`, the pull's merge base). Compared with the team's text of today, what other passages handed in after
  * the branch was cut looked changed by this draft: NEH 1:10–11 showed the book's and chapter 1's introductions,
- * which 1:1–3 had translated meanwhile, as if this draft had put them back in English. Without a starting point, the
- * team's text of today. Once the draft is in the team's text its own copy may be gone: what is reviewed then is the
- * team's text, unchanged.
+ * which 1:1–3 had translated meanwhile, as if this draft had put them back in English. `start: null` is a file that
+ * was not there then: all of it is the draft's. Without a starting point (`undefined`: none, or it could not be
+ * read), the team's text of today. Once the draft is in the team's text its own copy may be gone: what is reviewed
+ * then is the team's text, unchanged.
  */
 export function reviewedTexts(read: { head: string | null; base: string | null; start?: string | null }): { now: string; before: string } {
   if (read.head === null) return { now: read.base ?? "", before: read.base ?? "" };
+  if (read.start === null) return { now: read.head, before: "" };
   return { now: read.head, before: read.start ?? read.base ?? "" };
 }
 

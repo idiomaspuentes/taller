@@ -128,6 +128,8 @@ test("lo que otro pasaje entregó después de abrir la rama del borrador no se r
   // text and its branch is gone, the team's text, unchanged.
   assert.deepEqual(reviewedTexts({ head: draft, base }), { now: draft, before: base });
   assert.deepEqual(reviewedTexts({ head: null, base, start }), { now: base, before: base });
+  // A file the draft created: someone else may have created it on the team's text since, but all of it is the draft's.
+  assert.deepEqual(reviewedTexts({ head: draft, base, start: null }), { now: draft, before: "" });
 });
 
 test("un comentario sobre un párrafo de una introducción dice de cuál, y se vuelve a encontrar", () => {
