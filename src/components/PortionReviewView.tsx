@@ -1586,12 +1586,15 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     const study: StudySource = { short: source.short, verses: source.verses, alignments: aligned?.alignments };
     return studyVerse({ source: study, book, chapter, verse, notes, keywords: [], questions: [] });
   };
-  /** The words of a verse, with those the note in view is about marked. */
+  /**
+   * The words of a verse, with those the note in view is about marked. As the text writes them, braces included: the
+   * draft copies the braces of the simple text, and the translator saw them under the verse being written.
+   */
   const wordsOf = (study: VerseStudy, lit: ReadonlySet<number>) =>
     study.words.map((word) => (
       <span key={word.index}>
         {/* A phrase is marked whole: the space between two marked words is marked too. */}
-        {lit.has(word.index) ? <mark className="rv-lit">{lit.has(word.index + 1) ? `${word.text} ` : word.text}</mark> : word.text}
+        {lit.has(word.index) ? <mark className="rv-lit">{lit.has(word.index + 1) ? `${word.written} ` : word.written}</mark> : word.written}
         {lit.has(word.index) && lit.has(word.index + 1) ? null : " "}
       </span>
     ));
@@ -1616,7 +1619,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     const shown = page >= 0 ? placed[page]! : null;
     const lit = new Set(shown?.at ?? []);
     const others = sources.filter((source) => source !== ownSource && source.verses[item.verse]);
-    const phrase = shown && own && shown.at.length ? shown.at.map((index) => own.words[index]?.text ?? "").join(" ") : shown ? noteHeading(helpSources, book, item.chapter, shown.help) : null;
+    const phrase = shown && own && shown.at.length ? shown.at.map((index) => own.words[index]?.written ?? "").join(" ") : shown ? noteHeading(helpSources, book, item.chapter, shown.help) : null;
     return (
       <>
         {ownSource?.verses[item.verse] ? (
