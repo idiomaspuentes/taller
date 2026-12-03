@@ -59,16 +59,18 @@ import {
   articleRefsToDraftItems,
   collectHelpsArticleRefs,
   selectTsvRowsForPortion,
+  applyHelpsTsvEdits,
   tsvFieldsForItem,
   tsvRowsToDraftItems,
   type HelpsDraftItem,
 } from "../domain/helpsDraft";
 import { discardKeptDraft, draftLaunch, passageLabel, type DraftLaunch, type KeptDraft } from "../domain/draftCache";
-import { helpsDraftCacheLostItsBranch, helpsDraftCacheOpening, loadHelpsDraftCache, rebaseHelpsDraftCache, saveHelpsDraftCache, type HelpsDraftCacheEntry } from "../domain/helpsDraftCache";
+import { helpsDraftCacheLostItsBranch, helpsDraftCacheOpening, loadHelpsDraftCache, saveHelpsDraftCache, type HelpsDraftCacheEntry } from "../domain/helpsDraftCache";
 import { resolveHelpsTarget, type HelpsTarget } from "../domain/helpsTarget";
 import { portionPrBranchFromCtx, workBranchParamsFromCtx, type PortionPrMarker } from "../domain/portionPr";
 import { loadContext } from "../domain/store";
 import { KeptDraftNote } from "./KeptDraftNote";
+import { useSaveOnLeave } from "./useSaveOnLeave";
 import {
   decodeSolverLaunchContext,
   type SolverLaunchContext,
@@ -229,6 +231,14 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   filesRef.current = files;
   const branchRef = useRef(branch);
   branchRef.current = branch;
+  /** Whether this screen is still open: a save that ends after it is gone leaves what is kept here alone. */
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   /** A save's result is known to the next one at once, before the screen draws it. */
   const keepFiles = (next: Record<string, FileMeta>) => {
     filesRef.current = next;
@@ -394,14 +404,29 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         };
         const inDraft = (item: HelpsDraftItem) => ({ text: keptText(item), secondary: cache?.secondary?.[item.id] ?? item.secondary });
         const same = remote.every((item) => inDraft(item).text === item.text && (inDraft(item).secondary ?? "") === (item.secondary ?? ""));
-        const answer = opening.answered({ now, same, blank: remote.every(isBlank) });
+        // Help by help (#205): what the person wrote, over a help Door43 still has as she found it; what somebody
+        // else wrote since, over one she did not touch. Only a help changed on both sides keeps the draft apart.
+        const before = cache?.typedOver;
+        const keptStamp = (item: HelpsDraftItem) => stampOf({ ...item, ...inDraft(item) });
+        const hers = (item: HelpsDraftItem) => keptStamp(item) !== before?.[item.id];
+        // A help she wrote in that Door43 no longer has (removed, or out of the passage now) is hers on one side and
+        // gone on the other: the draft is kept apart, not put back without it.
+        const goneOfHers = (id: string) =>
+          !(id in now) && cache?.texts[id] != null && JSON.stringify([cache.texts[id], cache.secondary?.[id] ?? ""]) !== before?.[id];
+        const noneOnBothSides = before
+          ? remote.every((item) => keptStamp(item) === now[item.id] || !hers(item) || before[item.id] === now[item.id]) && !Object.keys(before).some(goneOfHers)
+          : undefined;
+        const answer = opening.answered({ now, same, blank: remote.every(isBlank), noneOnBothSides });
         const mine = answer.aside;
         if (mine) setSetAside((prev) => [mine, ...prev.filter((draft) => draft.key !== mine.key)]);
-        const restored = answer.standing === "restore";
+        const put = (item: HelpsDraftItem) => (before && !hers(item) ? item : { ...item, ...inDraft(item) });
+        // Put back only when something of hers comes back: a draft whose every help Door43 has, or changed where
+        // she had not written, has nothing to restore.
+        const restored = answer.standing === "restore" && remote.some((item) => stampOf(put(item)) !== now[item.id]);
         opened.current = now;
         typedOver.current = { ...now };
         unsaved.current = restored;
-        return { items: restored ? remote.map((item) => ({ ...item, ...inDraft(item) })) : remote, restored };
+        return { items: restored ? remote.map(put) : remote, restored };
       };
       let review: PortionPrMarker | null = null;
       if (!onTeamDraft && !lab && decoded.issueNumber > 0 && decoded.pmOrg) {
@@ -622,14 +647,58 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
      * from here though still on screen, and the next opening took it for work that had reached Door43.
      */
     const settleSaved = (head: string, written: Record<string, FileMeta>) => {
-      typedOver.current = stampsOf(readItems.current ? readItems.current(written) : items);
+      // The screen is gone (left while this save was on its way): what it keeps here is not touched, since the
+      // task may already be open again and keeping its own.
+      if (!alive.current) return;
+      const before = typedOver.current ?? {};
+      const now = readItems.current ? readItems.current(written) : items;
+      const sent = stampsOf(items);
+      const after = stampsOf(now);
+      typedOver.current = { ...after };
+      // Helps somebody else changed on the branch, which this save kept as they left them (`composeOnBranch`):
+      // neither what this person found nor what she sent.
+      const theirs = now.filter((item) => before[item.id] !== undefined && after[item.id] !== before[item.id] && after[item.id] !== sent[item.id]);
+      const onScreen = new Map(itemsRef.current.map((item) => [item.id, item]));
+      const untouched = new Map<string, HelpsDraftItem>();
+      for (const item of theirs) {
+        const shown = onScreen.get(item.id);
+        if (sent[item.id] === before[item.id] && shown && stampOf(shown) === sent[item.id]) untouched.set(item.id, item);
+      }
+      // One she had not touched is shown as they wrote it. Left with the older words on screen, the next save took
+      // them for her change and wrote them over theirs.
+      if (untouched.size) {
+        const keep = (prev: HelpsDraftItem[]) => prev.map((item) => (untouched.has(item.id) && stampOf(item) === sent[item.id] ? { ...item, text: untouched.get(item.id)!.text, secondary: untouched.get(item.id)!.secondary } : item));
+        itemsRef.current = keep(itemsRef.current);
+        setItems(keep);
+        // On the team's draft only what changed here is written: theirs, now on screen, is not.
+        if (shared) for (const id of untouched.keys()) opened.current[id] = after[id];
+      }
+      // One she began to change while this save was on its way was typed over the older words, not theirs: it
+      // stays typed over those, and the next save reads the branch and finds it changed on both sides. Taken as
+      // typed over theirs, that save wrote hers over theirs with nothing said.
+      const raced = theirs.filter((item) => !untouched.has(item.id));
+      if (raced.length && !shared) {
+        const back = { ...written };
+        for (const item of raced) {
+          typedOver.current[item.id] = before[item.id]!;
+          const old = items.find((it) => it.id === item.id);
+          if (!old) continue;
+          if (target?.kind === "tsv" && target.filepath && back[target.filepath]) {
+            const resource = target.resource === "preguntas" ? "preguntas" : "notas";
+            // Without its sha: the next save reads the branch rather than write straight over it.
+            back[target.filepath] = { ...back[target.filepath]!, text: applyHelpsTsvEdits(back[target.filepath]!.text, [{ id: item.id, fields: tsvFieldsForItem(resource, old) }]), sha: undefined };
+          } else if (files[item.filepath]) {
+            back[item.filepath] = { ...back[item.filepath], text: files[item.filepath]!.text, sha: undefined };
+          }
+        }
+        keepFiles(back);
+      }
       if (editCount.current === editsAtStart) {
         unsaved.current = false;
         setDirty(false);
-        persistLocal(items, head);
-      } else {
-        rebaseHelpsDraftCache(keptHelpsOf(ctx, session, shared && head ? [head] : []), { branch: head, typedOver: typedOver.current });
       }
+      // What is kept here says what the screen says: a help shown as they wrote it is not kept with the older words.
+      persistLocal(itemsRef.current, head);
     };
     if (!session) {
       if (!quiet) announce(tNow("se.savedLocalAnnounce"));
@@ -790,6 +859,29 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     // `save` reads what it writes from refs; a new `save` each render is not a reason to wait again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [due, items]);
+
+  // Leaving before that moment saves at once (#204): what is typed is not left on this device only. Not the wait
+  // after a failure: leaving is worth one more try. Not while handing in, which saves by itself.
+  const leaveDue = autosaveDue({
+    shared,
+    hasSession: Boolean(session),
+    dirty: true,
+    saving: false,
+    finishing,
+    openingPr,
+    busy,
+    hasItems: items.length > 0,
+    confirming: false,
+    blocked: autosaveBlocked,
+    failedSinceEdit: false,
+  });
+  const leave = useSaveOnLeave({ pending: () => leaveDue && unsaved.current === true, save: () => save({ quiet: true }) });
+  /** «Volver» could not save: whether to leave what was typed on this device and go. */
+  const [leaveFailed, setLeaveFailed] = useState(false);
+  async function goBack() {
+    if (await leave()) onClose();
+    else setLeaveFailed(true);
+  }
 
   /** After a failed save only, beside handing in: tried again by hand, it says how it went. */
   // Not after a conflict, nor where nothing can be saved: trying again would do nothing new.
@@ -1438,7 +1530,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     <div className="scripture-editor fam he-screen" data-pane={withColumn ? pane : undefined}>
       <ToolHeader
         title={title}
-        onBack={onClose}
+        onBack={() => void goBack()}
         meta={[ctx?.stepName ? localizeName(ctx.stepName, language) : "", ctx?.taskName ? localizeName(ctx.taskName, language) : ""].filter(Boolean).join(" · ") || undefined}
       />
       <div className="step-ask-bar">
@@ -1674,6 +1766,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         }}
         onDismiss={() => setConfirming(false)}
       />
+      <ConfirmDialog open={leaveFailed} safe title={t("sl.title")} text={t("sl.text")} yes={t("sl.leave")} no={t("sl.stay")} onYes={onClose} onNo={() => setLeaveFailed(false)} />
     </div>
   );
 }

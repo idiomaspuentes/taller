@@ -58,10 +58,31 @@ function passageStamps(items: HelpsDraftItem[]): Map<string, string> {
   return new Map(items.map((item) => [item.id, JSON.stringify([item.text, item.secondary ?? ""])]));
 }
 
-function samePassage(a: HelpsDraftItem[], b: HelpsDraftItem[]): boolean {
-  const left = passageStamps(a);
-  const right = passageStamps(b);
-  return left.size === right.size && [...left].every(([id, stamp]) => right.get(id) === stamp);
+/**
+ * Which of the person's rows to write over the branch, help by help (#205). A help she did not change is not
+ * written: the branch keeps what it has, whoever wrote it. One she changed is written when the branch still says
+ * what she typed over, or already says what she wrote. Changed on both sides into different words, it is a
+ * conflict, and so is one she changed that the branch no longer has.
+ *
+ * The passage was compared whole: a note changed in another tab or on another device stopped the save of every
+ * other note of the passage.
+ */
+function rowsToWrite(p: { onBranch: string; base: string; edits: HelpsRowEdit[]; passage: (text: string) => HelpsDraftItem[] }): HelpsRowEdit[] | null {
+  const before = passageStamps(p.passage(p.base));
+  const there = passageStamps(p.passage(p.onBranch));
+  const mine = passageStamps(p.passage(applyHelpsTsvEdits(p.base, p.edits)));
+  const write: HelpsRowEdit[] = [];
+  for (const edit of p.edits) {
+    const typed = mine.get(edit.id);
+    // A help the file this editor read does not have: what she wrote has nowhere to go but over what is there now.
+    if (typed === undefined) return null;
+    if (typed === before.get(edit.id)) continue;
+    const now = there.get(edit.id);
+    if (now === undefined) return null;
+    if (now === before.get(edit.id) || now === typed) write.push(edit);
+    else return null;
+  }
+  return write;
 }
 
 /**
@@ -69,10 +90,11 @@ function samePassage(a: HelpsDraftItem[], b: HelpsDraftItem[]): boolean {
  * `null` when it has no such file) and what this editor last read or wrote of it (`base`).
  *
  * - Not there: created, and only created; a file that appears meanwhile is refused.
- * - A book's TSV of notes or questions: the person's rows go over the file as the branch has it, so the rows of
- *   other passages stay as they are there. Only when this passage's rows say there what they said to the editor:
- *   otherwise somebody else wrote them, and that is a conflict.
- * - An article: written over the branch's text when it is the one the editor had; otherwise, a conflict.
+ * - A book's TSV of notes or questions: the rows the person changed go over the file as the branch has it, so every
+ *   other row stays as it is there, of this passage or another (`rowsToWrite`). A row somebody else changed too,
+ *   into other words, is a conflict.
+ * - An article: one the person did not change is left as the branch has it; one she changed is written over the
+ *   branch's text when it is the one the editor had; otherwise, a conflict.
  */
 export function composeOnBranch(
   p:
@@ -81,10 +103,13 @@ export function composeOnBranch(
 ): Composed {
   if (p.kind === "tsv") {
     if (!p.onBranch) return { content: applyHelpsTsvEdits(p.base, p.edits), mustCreate: true };
-    if (!samePassage(p.passage(p.onBranch.text), p.passage(p.base))) return { conflict: true };
-    return { content: applyHelpsTsvEdits(p.onBranch.text, p.edits), sha: p.onBranch.sha };
+    const write = rowsToWrite({ onBranch: p.onBranch.text, base: p.base, edits: p.edits, passage: p.passage });
+    if (!write) return { conflict: true };
+    return { content: applyHelpsTsvEdits(p.onBranch.text, write), sha: p.onBranch.sha };
   }
   if (!p.onBranch) return { content: articleAsWritten(p.base, p.text), mustCreate: true };
+  // An article she did not change is not written: the branch keeps what it has, whoever wrote it.
+  if (articleAsWritten(p.base, p.text) === p.base) return { content: p.onBranch.text, sha: p.onBranch.sha };
   if (p.onBranch.text !== p.base) return { conflict: true };
   return { content: articleAsWritten(p.onBranch.text, p.text), sha: p.onBranch.sha };
 }

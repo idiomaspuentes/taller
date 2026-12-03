@@ -1202,15 +1202,16 @@ export function App() {
         {sessionExpiredAlert}
         <GuideOverlay />
         {route.name === "solver-scripture" ? (
+          // Keyed on the task too: another task opens in a new editor, and the one left saves what it had (#204).
           <ScriptureEditorView
-            key={sessionEpoch}
+            key={`${sessionEpoch}-${route.ctx}`}
             ctxEncoded={route.ctx}
             announce={announce}
             onClose={onSolverClose}
           />
         ) : route.name === "solver-helps" ? (
           <HelpsEditorView
-            key={sessionEpoch}
+            key={`${sessionEpoch}-${route.ctx}`}
             ctxEncoded={route.ctx}
             announce={announce}
             onClose={onSolverClose}
