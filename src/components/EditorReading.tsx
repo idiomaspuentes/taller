@@ -120,6 +120,7 @@ export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead,
           current={current}
           currentLabel={t("se.nowInDraft")}
           wordsAsButtons={Boolean(glossary && read === own)}
+          asWritten
           initialOpen={initialOpen}
           onOpenChange={(open) => setAdding((now) => (now && open?.kind === "word" && open.verse === now.verse && open.index === now.index ? now : null))}
           extra={(verse) => {

@@ -126,13 +126,19 @@ type ReadingProps<T extends StudyHelp> = {
    * glossary, in the editor), the keyboard and a screen reader reach every word too.
    */
   wordsAsButtons?: boolean;
+  /**
+   * The words as the text writes them, braces included. The editor of the draft reads the source this way: the
+   * team copies the braces of the simple text into its own, and the source under the verse being written shows them.
+   * «Estudiar» leaves them out, as it was decided on 16 October.
+   */
+  asWritten?: boolean;
 };
 
 /**
  * The verses of a passage as «Estudiar» reads them: each word touched, the key words marked, and at the end of each
  * verse what it has; one help open at a time, under its verse. «Estudiar» and the editor of the draft read the same way.
  */
-export function StudyReading<T extends StudyHelp>({ source, other, book, range, notes, keywords, questions, onJot, current, currentLabel, extra, wordPart, pick, initialOpen, onOpenChange, wordsAsButtons }: ReadingProps<T>) {
+export function StudyReading<T extends StudyHelp>({ source, other, book, range, notes, keywords, questions, onJot, current, currentLabel, extra, wordPart, pick, initialOpen, onOpenChange, wordsAsButtons, asWritten }: ReadingProps<T>) {
   const [open, setOpen] = useState<StudyOpen | null>(initialOpen ?? null);
   const [jotted, setJotted] = useState("");
   useEffect(() => onOpenChange?.(open), [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -158,6 +164,7 @@ export function StudyReading<T extends StudyHelp>({ source, other, book, range, 
           extra={extra?.(verse.verse) ?? null}
           wordPart={wordPart}
           wordsAsButtons={wordsAsButtons}
+          asWritten={asWritten}
           pick={pick && pick.verse === verse.verse ? pick : null}
           onToggle={toggle}
           onPage={(page) => setOpen((now) => (now ? { ...now, page } : now))}
@@ -188,6 +195,7 @@ function Verse<T extends StudyHelp>({
   extra,
   wordPart,
   wordsAsButtons,
+  asWritten,
   pick,
   onToggle,
   onPage,
@@ -197,6 +205,7 @@ function Verse<T extends StudyHelp>({
   onJot,
 }: {
   wordsAsButtons?: boolean;
+  asWritten?: boolean;
   verse: VerseStudy<T>;
   open: StudyOpen | null;
   where: string;
@@ -240,11 +249,11 @@ function Verse<T extends StudyHelp>({
                   editor) and while words are taken for an expression, every word is a button. */}
               {marked.has(word.index) || wordsAsButtons || pick ? (
                 <button type="button" className={className} aria-expanded={pick ? undefined : touched} aria-pressed={pick ? lit.has(word.index) : undefined} aria-controls={touched ? cardId : undefined} onClick={touch}>
-                  {word.text}
+                  {asWritten ? word.written : word.text}
                 </button>
               ) : (
                 <span className={className} onClick={touch}>
-                  {word.text}
+                  {asWritten ? word.written : word.text}
                 </span>
               )}{" "}
             </span>
