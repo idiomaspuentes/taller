@@ -185,7 +185,7 @@
   "td.remind": "Recordar",
   "td.reminded": "Recordado",
   "td.remindVoters": "Recordar a quien falta",
-  "td.pingText": "@{who} ¿Cómo va esta tarea? Si necesitas ayuda, escríbelo aquí.",
+  "td.pingText": "@{who} ¿Cómo va esta tarea? Si necesita ayuda, escríbalo aquí.",
   "td.didRemind": "Se le recordó a {who}",
   "td.didRemindMany": "Se les recordó a {who}",
   "td.remindedToday": "Ya se les recordó hoy",

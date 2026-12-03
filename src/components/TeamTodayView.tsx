@@ -68,6 +68,8 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
   const [open, setOpen] = useState<Set<TodayGroup>>(new Set(["waiting", "running"]));
   const [restOpen, setRestOpen] = useState(false);
   const [handAll, setHandAll] = useState(false);
+  // The groups of «Todo lo demás» whose every row was asked for with «Ver las demás».
+  const [restAll, setRestAll] = useState<Set<TodayGroup>>(new Set());
   // What came from outside: how many suggestions wait, and whether the texts can receive them at all.
   const [outside, setOutside] = useState<{ waiting: number; ready: boolean } | null>(null);
   useEffect(() => {
@@ -128,8 +130,18 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
   const multiProject = projects.length > 1;
   const teamNames = (teams ?? []).map((name) => displayOrgTeamName(name)).join(", ");
 
-  // One row, the same in the hand list and in the rest: what it is, why it is here, and its one button.
+  // One row, the same in the hand list and in the rest: what it is, why it is here, and what can be done about it.
+  // One bordered button at most; when there are two things to do (remind, or hand the task to someone else), the
+  // second is a link, so the row still has one obvious thing to tap. Work that moves needs no hand: handing it to
+  // someone else is a link there too.
   function renderRow(row: TodayRow & { project: string }) {
+    const canAssign = session.canManage && row.group !== "done" && row.group !== "waiting" && row.group !== "decisions" && row.candidates.length > 0;
+    const canRemind = row.group === "stuck" && !!row.assignee;
+    const isAssigning = assigning === row.issue.number;
+    const openAssign = () => {
+      setAssigning(row.issue.number);
+      setPick("");
+    };
     return (
       <li key={row.issue.number} className="today-row" data-group={row.group}>
         <div className="today-row__main">
@@ -137,57 +149,57 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
             {localizeName(shortTitle(row), language)}
             <ChevronRight aria-hidden />
           </button>
+          <p className="today-row__reason">{nameMentions(localizeToday(row.reason, language), nameOf)}</p>
           <p className="today-row__meta">
             {[multiProject ? row.project : "", localizeName(row.phaseName, language), row.assignee ? nameOf(row.assignee) : row.seated?.length ? row.seated.map(nameOf).join(", ") : t("td.noPerson")]
               .filter(Boolean)
               .join(" · ")}
           </p>
-          <p className="today-row__reason">{nameMentions(localizeToday(row.reason, language), nameOf)}</p>
         </div>
-        {row.group === "decisions" ? (
-          <Button type="button" size="sm" variant="outline" disabled={reminded.has(row.issue.number)} onClick={() => void remindVoters(row)}>
-            {reminded.has(row.issue.number) ? t("td.reminded") : t("td.remindVoters")}
-          </Button>
-        ) : null}
-        {session.canManage && row.group !== "done" && row.group !== "waiting" && row.group !== "decisions" && row.candidates.length ? (
-          assigning === row.issue.number ? (
-            <div className="today-assign">
-              <label className="sr-only" htmlFor={`assign-${row.issue.number}`}>
-                {t("td.person")}
-              </label>
-              <select id={`assign-${row.issue.number}`} value={pick} onChange={(e) => setPick(e.target.value)}>
-                <option value="">{t("td.choosePerson")}</option>
-                {row.candidates.map((login) => (
-                  <option key={login} value={login}>
-                    {nameOf(login)}
-                  </option>
-                ))}
-              </select>
-              <Button type="button" size="sm" disabled={!pick || busy || saving} onClick={() => void assign(row)}>
-                {t("td.assign")}
+        {row.group === "decisions" || canAssign || canRemind ? (
+          <div className="today-row__actions">
+            {row.group === "decisions" ? (
+              <Button type="button" size="sm" variant="outline" disabled={reminded.has(row.issue.number)} onClick={() => void remindVoters(row)}>
+                {reminded.has(row.issue.number) ? t("td.reminded") : t("td.remindVoters")}
               </Button>
-              <Button type="button" size="sm" variant="ghost" onClick={() => setAssigning(null)}>
-                {t("td.cancel")}
+            ) : null}
+            {canRemind && !isAssigning ? (
+              <Button type="button" size="sm" variant="outline" disabled={reminded.has(row.issue.number)} onClick={() => void remind(row)}>
+                {reminded.has(row.issue.number) ? t("td.reminded") : t("td.remind")}
               </Button>
-            </div>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setAssigning(row.issue.number);
-                setPick("");
-              }}
-            >
-              {row.assignee ? t("td.reassign") : t("td.assign")}
-            </Button>
-          )
-        ) : null}
-        {row.group === "stuck" && row.assignee ? (
-          <Button type="button" size="sm" variant="outline" disabled={reminded.has(row.issue.number)} onClick={() => void remind(row)}>
-            {reminded.has(row.issue.number) ? t("td.reminded") : t("td.remind")}
-          </Button>
+            ) : null}
+            {canAssign ? (
+              isAssigning ? (
+                <div className="today-assign">
+                  <label className="sr-only" htmlFor={`assign-${row.issue.number}`}>
+                    {t("td.person")}
+                  </label>
+                  <select id={`assign-${row.issue.number}`} value={pick} onChange={(e) => setPick(e.target.value)}>
+                    <option value="">{t("td.choosePerson")}</option>
+                    {row.candidates.map((login) => (
+                      <option key={login} value={login}>
+                        {nameOf(login)}
+                      </option>
+                    ))}
+                  </select>
+                  <Button type="button" size="sm" disabled={!pick || busy || saving} onClick={() => void assign(row)}>
+                    {t("td.assign")}
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setAssigning(null)}>
+                    {t("td.cancel")}
+                  </Button>
+                </div>
+              ) : canRemind || row.group === "running" ? (
+                <button type="button" className="chat-link today-row__link" onClick={openAssign}>
+                  {row.assignee ? t("td.reassign") : t("td.assign")}
+                </button>
+              ) : (
+                <Button type="button" size="sm" variant="outline" onClick={openAssign}>
+                  {row.assignee ? t("td.reassign") : t("td.assign")}
+                </Button>
+              )
+            ) : null}
+          </div>
         ) : null}
       </li>
     );
@@ -199,21 +211,28 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
     .map((id) => `${t(GROUPS.find((group) => group.id === id)!.title)} ${rows[id].length}`)
     .join(" · ");
 
+  // What came from outside: when suggestions wait, they need a hand and sit right under that list; when none wait (or
+  // the texts cannot receive them yet), the line says nothing urgent and goes to the foot of the screen.
+  const outsideLine =
+    outside && onOpenSuggestions ? (
+      <p className="today-outside" data-waiting={outside.waiting > 0 || undefined}>
+        <span>{outside.waiting ? t(outside.waiting === 1 ? "sg.waitingOne" : "sg.waiting").replace("{n}", String(outside.waiting)) : outside.ready ? t("sg.noneShort") : t("sg.notReadyShort")}</span>
+        <button type="button" className="chat-link" onClick={onOpenSuggestions}>
+          {outside.waiting ? t("sg.review") : outside.ready ? t("sg.see") : t("sg.setUp")}
+        </button>
+      </p>
+    ) : null;
+  const outsideWaits = !!outside && outside.waiting > 0;
+
   return (
-    <div className="hub">
-      <div className="hub-header">
-        <div>
-          <h1 className="hub-title">{t("td.title")}</h1>
-          <p className="hub-lede">{teams ? t("td.ledeTeams").replace("{teams}", teamNames) : t("td.lede")}</p>
-          {onOpenPanorama ? (
-            <button type="button" className="chat-link today-to-panorama" onClick={onOpenPanorama}>
-              {t("td.toPanorama")}
-            </button>
-          ) : null}
-        </div>
-        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void reload()}>
+    <div className="hub today">
+      {/* The title and «Actualizar» share a line; the lede goes under them, the whole width, however long it is. */}
+      <div className="hub-header today-head">
+        <h1 className="hub-title">{t("td.title")}</h1>
+        <Button type="button" size="sm" variant="outline" className="today-refresh" disabled={busy} onClick={() => void reload()}>
           {busy ? t("td.refreshing") : t("td.refresh")}
         </Button>
+        <p className="hub-lede today-lede">{teams ? t("td.ledeTeams").replace("{teams}", teamNames) : t("td.lede")}</p>
       </div>
 
       {error ? (
@@ -259,19 +278,12 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
               </p>
             </div>
           )}
+          {outsideWaits ? outsideLine : null}
         </section>
       ) : null}
 
-      {outside && onOpenSuggestions ? (
-        <p className="today-outside" data-waiting={outside.waiting > 0 || undefined}>
-          <span>{outside.waiting ? t(outside.waiting === 1 ? "sg.waitingOne" : "sg.waiting").replace("{n}", String(outside.waiting)) : outside.ready ? t("sg.noneShort") : t("sg.notReadyShort")}</span>
-          <button type="button" className="chat-link" onClick={onOpenSuggestions}>
-            {outside.waiting ? t("sg.review") : outside.ready ? t("sg.see") : t("sg.setUp")}
-          </button>
-        </p>
-      ) : null}
-
-      {/* Everything else, folded: work that moves, waits or is free for the team, and what closed this week. */}
+      {/* Everything else, folded: work that moves, waits or is free for the team, and what closed this week. Each group
+          shows its first rows only, as the hand list does: a book has hundreds of waiting tasks. */}
       {loaded && projects.length ? (
         <section className="today-rest">
           <button type="button" className="today-group__head today-rest__head" aria-expanded={restOpen} onClick={() => setRestOpen((prev) => !prev)}>
@@ -285,11 +297,12 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
             ? REST_GROUPS.map((id) => GROUPS.find((group) => group.id === id)!).map((group) => {
                 const list = rows[group.id];
                 const isOpen = open.has(group.id);
+                const shown = restAll.has(group.id) ? list : list.slice(0, HAND_SHOWN);
                 return (
                   <section key={group.id} className="today-group" data-group={group.id}>
                     <button
                       type="button"
-                      className="today-group__head"
+                      className="today-group__head today-rest__group-head"
                       aria-expanded={isOpen}
                       onClick={() =>
                         setOpen((prev) => {
@@ -301,14 +314,42 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
                       }
                     >
                       <span className="today-group__title">{t(group.title)}</span>
-                      <span className="today-group__count">{list.length}</span>
+                      <span className="today-rest__group-end">
+                        <span className="today-group__count">{list.length}</span>
+                        <ChevronRight aria-hidden className="today-rest__chevron" />
+                      </span>
                     </button>
-                    {isOpen ? list.length ? <ul className="today-list">{list.map(renderRow)}</ul> : <p className="today-group__empty">{t(group.empty)}</p> : null}
+                    {isOpen ? (
+                      list.length ? (
+                        <>
+                          <ul className="today-list">{shown.map(renderRow)}</ul>
+                          {list.length > shown.length ? (
+                            <button type="button" className="today-more" onClick={() => setRestAll((prev) => new Set(prev).add(group.id))}>
+                              {t("td.showMore").replace("{n}", String(list.length - shown.length))}
+                            </button>
+                          ) : null}
+                        </>
+                      ) : (
+                        <p className="today-group__empty">{t(group.empty)}</p>
+                      )
+                    ) : null}
                   </section>
                 );
               })
             : null}
         </section>
+      ) : null}
+
+      {/* The foot: what does not need a hand today, and the way to «Panorama» once today's work has been seen. */}
+      {(!outsideWaits && outsideLine) || onOpenPanorama ? (
+        <div className="today-foot">
+          {outsideWaits ? null : outsideLine}
+          {onOpenPanorama ? (
+            <button type="button" className="chat-link today-to-panorama" onClick={onOpenPanorama}>
+              {t("td.toPanorama")}
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
