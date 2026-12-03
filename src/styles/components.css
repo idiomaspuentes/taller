@@ -5397,11 +5397,11 @@ button.chat-place:focus-visible {
 .panorama-chip { flex: 0 0 auto; min-height: 44px; padding: 0 1rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-weight: 700; }
 .panorama-chip[aria-pressed="true"] { border-color: var(--accent-700); background: var(--accent-700); color: #fff; }
 .book-row__head--still { cursor: default; }
-.book-row__head--still .book-row__name { margin: 0; font-family: var(--font-display); font-size: 1.25rem; font-weight: 800; line-height: 1.25; }
+.books--page .book-row__head--still .book-row__name { margin: 0; font-family: var(--font-display); font-size: 1.25rem; font-weight: 800; line-height: 1.25; }
 @media (min-width: 1024px) {
   .panorama-layout { grid-template-columns: 14rem minmax(0, 1fr); column-gap: 2.5rem; }
   .panorama-tabs, .panorama-chips { display: none; }
-  .panorama-nav { position: sticky; top: 5rem; display: grid; gap: 0.75rem; }
+  .panorama-nav { position: sticky; top: 1.5rem; display: grid; gap: 0.75rem; }
   .panorama-nav__group { display: grid; gap: 0.125rem; }
   .panorama-nav__item, .panorama-nav__book { display: flex; width: 100%; min-height: 40px; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0 0.75rem; border-radius: var(--radius-md, 0.5rem); text-align: left; }
   .panorama-nav__item { font-weight: 800; font-size: 1rem; }
@@ -5410,6 +5410,7 @@ button.chat-place:focus-visible {
   .panorama-nav__percent { color: var(--gray-700); font-variant-numeric: tabular-nums; }
   .panorama-nav__item:hover, .panorama-nav__book:hover { background: var(--surface-muted); }
   .panorama-nav__item[aria-current="page"], .panorama-nav__book[aria-current="page"] { background: var(--surface); box-shadow: inset 3px 0 0 var(--accent-700); }
+  .panorama-nav__item[data-open] { color: var(--accent-700); }
 }
 .panorama-refresh { min-height: 44px; }
 /* Same card as the books and the people: one kind of box on the screen; the number carries the weight. */

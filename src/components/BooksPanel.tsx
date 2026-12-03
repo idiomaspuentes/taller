@@ -91,7 +91,9 @@ export function BooksPanel({ books, recordMissing, folded, page, only, onPick }:
                   {only ? (
                     // The one book shown: its name as the heading, nothing to open or close.
                     <div className="book-row__head book-row__head--still">
-                      <h2 className="book-row__name">{name}</h2>
+                      <h2 id="books-title" className="book-row__name">
+                        {name}
+                      </h2>
                       <span className="book-row__percent">{t("pg.percent").replace("{n}", String(percent))}</span>
                       <ProgressBar value={row.standing.fraction} label={t("bk.barLabel").replace("{book}", name).replace("{n}", String(percent))} />
                       <span className="book-row__line">{line(row)}</span>

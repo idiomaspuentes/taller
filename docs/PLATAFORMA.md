@@ -458,9 +458,12 @@ número.
 **Qué muestra cada panel.**
 
 - **«Panorama»** (`#/panorama`) responde «¿cómo va cada libro?». Lo ven quien administra, quien coordina (solo sus
-  equipos) y quien acompaña. Empieza con «Libros», el primero abierto; luego cuántas cosas llevan días quietas (con
-  el paso a «Equipo hoy» para quien puede actuar) y, plegadas, las personas. «Equipo hoy» queda para lo que necesita
-  una mano hoy y lleva a «Panorama» bajo su título.
+  equipos) y quien acompaña. Muestra una parte a la vez: «Resumen» (cada libro en una línea y cuántas cosas llevan
+  días quietas, con el paso a «Equipo hoy» para quien puede actuar), «Libros» (un libro con sus fases) y «Personas».
+  En el teléfono son pestañas bajo el título; en la computadora, una columna a la izquierda con los libros debajo de
+  «Libros».
+- **«Equipo hoy»** queda para lo que espera algo de usted hoy («Para atender hoy») y lleva a «Panorama». En la
+  computadora, «Todo lo demás» va abierto en una segunda columna.
 - **Los libros** (en «Panorama»): salen todos los libros del espacio:
   primero los que se trabajan en Taller (en el orden de «Proyectos»), después los que faltan traer, los pausados y
   los terminados.

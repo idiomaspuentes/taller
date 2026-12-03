@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import type { GtSession } from "../dcs/auth";
 import { bookLabel } from "../domain/books";
 import { displayOrgTeamName } from "../domain/roles";
@@ -81,6 +81,20 @@ export function PanoramaView({ session, pmOrg, lang, contentOrg, teams, onOpenTo
       /* blocked storage: the part is not kept */
     }
   }
+  // The tabs as the keyboard expects them: arrows move between them, Home and End go to the ends.
+  function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
+    const at = TABS.findIndex((item) => item.id === tab);
+    const to =
+      event.key === "ArrowRight" ? (at + 1) % TABS.length
+      : event.key === "ArrowLeft" ? (at + TABS.length - 1) % TABS.length
+      : event.key === "Home" ? 0
+      : event.key === "End" ? TABS.length - 1
+      : -1;
+    if (to < 0) return;
+    event.preventDefault();
+    setTab(TABS[to].id);
+    document.getElementById(`pn-tab-${TABS[to].id}`)?.focus();
+  }
   function openBook(code: string) {
     setPicked(code);
     setTab("libros");
@@ -118,7 +132,7 @@ export function PanoramaView({ session, pmOrg, lang, contentOrg, teams, onOpenTo
       {hasWork ? (
         <div className="panorama-layout">
           {/* On a phone: the three parts as tabs under the title. */}
-          <div className="panorama-tabs" role="tablist" aria-label={t("pn.sections")}>
+          <div className="panorama-tabs" role="tablist" aria-label={t("pn.sections")} onKeyDown={onTabKey}>
             {TABS.map((item) => (
               <button
                 key={item.id}
@@ -126,7 +140,8 @@ export function PanoramaView({ session, pmOrg, lang, contentOrg, teams, onOpenTo
                 role="tab"
                 id={`pn-tab-${item.id}`}
                 aria-selected={tab === item.id}
-                aria-controls="pn-panel"
+                aria-controls={tab === item.id ? "pn-panel" : undefined}
+                tabIndex={tab === item.id ? 0 : -1}
                 className="panorama-tab"
                 onClick={() => setTab(item.id)}
               >
@@ -142,7 +157,9 @@ export function PanoramaView({ session, pmOrg, lang, contentOrg, teams, onOpenTo
                 <button
                   type="button"
                   className="panorama-nav__item"
+                  // «Libros» is marked through its book; the section itself reads strong while it is open.
                   aria-current={tab === item.id && item.id !== "libros" ? "page" : undefined}
+                  data-open={tab === item.id || undefined}
                   onClick={() => setTab(item.id)}
                 >
                   {t(item.label)}
@@ -168,7 +185,8 @@ export function PanoramaView({ session, pmOrg, lang, contentOrg, teams, onOpenTo
             ))}
           </nav>
 
-          <div className="panorama-panel" id="pn-panel" role="tabpanel" aria-labelledby={`pn-tab-${tab}`}>
+          {/* Named by itself: on a computer the tabs are hidden and the column names the part. */}
+          <div className="panorama-panel" id="pn-panel" role="tabpanel" aria-label={t(TABS.find((item) => item.id === tab)!.label)}>
             {tab === "resumen" ? (
               <>
                 {/* What is stuck, only as a number: whoever can act on it has «Equipo hoy». */}
