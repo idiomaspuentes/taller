@@ -24,7 +24,7 @@ import {
 import { portionKey, verseRangeLabel } from "./chapters";
 import { isScopedReview, reviewWorkOrders } from "./reviewTask";
 import { extraWorkOrders } from "./extraWork";
-import { introItemKey, introName, introOf, introOfItem, introsApart, introsOfPortion } from "./intros";
+import { introItemKey, introName, introOf, introOfItem, introsApart, introsKept, introsOfPortion } from "./intros";
 
 export const WORK_ORDER_SCHEMA = "gateway-work-order-1";
 
@@ -544,7 +544,7 @@ export function publishableWorkOrders(
     }
   }
 
-  const laid = introsApart(board.settings) ? withIntrosApart([...assigned, ...open], board.teams, inventory) : [...assigned, ...open];
+  const laid = introsApart(board.settings) ? withIntrosApart([...assigned, ...open], board.teams, inventory, introsKept(board.settings)) : [...assigned, ...open];
   return [...named(laid, board.settings?.resourceNames, board.teams), ...extraWorkOrders(board, inventory)];
 }
 
@@ -556,9 +556,10 @@ export function publishableWorkOrders(
  *
  * Only a passage brings the introductions the plan gave it: a subtarea of single notes (one introduction somebody
  * took for themselves, say) also names that passage, but only for its chapter. An introduction somebody took is
- * theirs, whoever has its passage.
+ * theirs, whoever has its passage. An introduction the project keeps with its passage (`settings.introsKept`) stays
+ * there.
  */
-function withIntrosApart(orders: WorkOrder[], teams: Team[], inventory: InventoryDoc): WorkOrder[] {
+function withIntrosApart(orders: WorkOrder[], teams: Team[], inventory: InventoryDoc, kept: ReadonlySet<string>): WorkOrder[] {
   const out: WorkOrder[] = [];
   const laid = new Set<string>();
   const notes = (order: WorkOrder) => order.resource === "notas" && teams.some((row) => row.id === order.teamId);
@@ -578,7 +579,7 @@ function withIntrosApart(orders: WorkOrder[], teams: Team[], inventory: Inventor
       const item = parseItemKey(id);
       if (item?.type !== "porcion") return [];
       const portion = inventory.portions.find((row) => row.ref === item.id || portionKey(row) === item.id || row.id === item.id);
-      return portion ? introsOfPortion(portion).filter((intro) => !taken.has(`${order.teamId}|${intro.id}`)) : [];
+      return portion ? introsOfPortion(portion).filter((intro) => !kept.has(intro.id) && !taken.has(`${order.teamId}|${intro.id}`)) : [];
     });
     const keep: number[] = [];
     order.itemIds.forEach((id, index) => {
@@ -623,6 +624,38 @@ function withIntrosApart(orders: WorkOrder[], teams: Team[], inventory: Inventor
       );
   }
   return out;
+}
+
+/**
+ * The introductions to keep with their passage when a project with work under way lays them apart: those whose
+ * passage's subtarea is done or has somebody (they may have translated it there already). Read from the subtareas as
+ * they are published; the rest go apart.
+ */
+export function introsStarted(
+  board: AssignmentsDoc,
+  inventory: InventoryDoc,
+  issues: { body?: string; state?: string; assignees?: unknown[] | null; assignee?: unknown }[],
+): string[] {
+  const together = publishableWorkOrders({ ...board, settings: { ...board.settings, introsApart: false, introsKept: undefined } }, inventory);
+  const known = indexWorkIssues(issues);
+  const kept = new Set<string>();
+  for (const order of together) {
+    if (order.resource !== "notas") continue;
+    const intros = order.itemIds.flatMap((id) => {
+      const item = parseItemKey(id);
+      if (item?.type === "porcion") {
+        const portion = inventory.portions.find((row) => row.ref === item.id || portionKey(row) === item.id || row.id === item.id);
+        return portion ? introsOfPortion(portion) : [];
+      }
+      const intro = introOfItem(id, inventory);
+      return intro ? [intro] : [];
+    });
+    if (!intros.length) continue;
+    const issue = known.find(order);
+    const started = Boolean(order.assignee) || Boolean(issue && (issue.state === "closed" || (issue.assignees?.length ?? 0) > 0 || issue.assignee));
+    if (started) for (const intro of intros) kept.add(intro.id);
+  }
+  return [...kept];
 }
 
 /** Subtareas titled with the name the project's process gives each resource («2:11–13 · Biblia»). */
