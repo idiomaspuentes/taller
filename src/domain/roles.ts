@@ -43,6 +43,11 @@ export type PmConfig = {
   projectOrder: string[];
   /** Projects set aside for another: their work stays as it is, folded at the end of «Mis tareas», and nobody is reminded of it. */
   paused: string[];
+  /**
+   * Org team whose members follow how the books go without handing out work («Acompañamiento»): they see «Panorama».
+   * Default: `acompanamiento`. The team needs to read the plan's repository and nothing else.
+   */
+  followTeam: string;
 };
 
 export const DEFAULT_PM_CONFIG: PmConfig = {
@@ -55,6 +60,7 @@ export const DEFAULT_PM_CONFIG: PmConfig = {
   coordinators: {},
   projectOrder: [],
   paused: [],
+  followTeam: "acompanamiento",
 };
 
 /** A list of project ids as it is kept: upper case, once each. */
@@ -96,6 +102,7 @@ export function normalizePmConfig(raw: unknown): PmConfig {
     coordinators: normalizeCoordinators(row.coordinators),
     projectOrder: projectIds(row.projectOrder),
     paused: projectIds(row.paused),
+    followTeam: typeof row.followTeam === "string" && row.followTeam.trim() ? row.followTeam.trim() : DEFAULT_PM_CONFIG.followTeam,
   };
 }
 
@@ -160,6 +167,36 @@ export function canManageOrg(
     if (team.permission === "owner") return true;
     return team.name === managerTeam;
   });
+}
+
+/** Whether the person follows the books of the organization («Acompañamiento»): a member of its follow team. */
+export function canFollowOrg(teams: DcsTeam[], org: string, followTeam: string = DEFAULT_PM_CONFIG.followTeam): boolean {
+  const key = followTeam.trim().toLowerCase();
+  return teams.some((team) => team.organization?.name === org && team.name.trim().toLowerCase() === key);
+}
+
+/**
+ * Whether the person works in one of the app's teams of the organization (`isAppTeam`), leaving out the teams that
+ * only give a role: whoever follows or manages. Somebody who follows and also translates keeps «Mis tareas».
+ */
+export function inWorkTeam(
+  teams: DcsTeam[],
+  org: string,
+  config: Pick<PmConfig, "teamPrefix" | "managerTeam" | "teamLevels" | "coordinators" | "followTeam">,
+): boolean {
+  const roleOnly = new Set([config.followTeam, config.managerTeam].map((name) => name.trim().toLowerCase()));
+  return teams.some((team) => team.organization?.name === org && !roleOnly.has(team.name.trim().toLowerCase()) && isAppTeam(team.name, config));
+}
+
+/** Who the navigation is for: whoever manages, coordinates a team, only follows, follows and works in a team, or works. */
+export type NavRole = "manage" | "coordinate" | "follow" | "follow-team" | "team";
+
+/** The stronger role wins: managing, then coordinating; following only changes the bar of whoever does neither. */
+export function navRoleOf(p: { manage: boolean; coordinate: boolean; follow: boolean; works: boolean }): NavRole {
+  if (p.manage) return "manage";
+  if (p.coordinate) return "coordinate";
+  if (p.follow) return p.works ? "follow-team" : "follow";
+  return "team";
 }
 
 export function isOrgOwner(teams: DcsTeam[], org: string): boolean {
