@@ -300,6 +300,9 @@ export function listStepClaimOffers(
     if (!bucket.browseProject) continue;
     for (const issue of bucket.issues) {
       if ((issue.state ?? "").toLowerCase() === "closed") continue;
+      // A decision carries its task's label but none of its steps: it is voted on, not joined. Offered here, whoever
+      // manages saw «EZR 1:7 · Decidir: …» as a second «Palabras clave TPS» card with «Revisar» (3 December).
+      if (parseWorkOrderMarker(issue.body ?? "")?.key.includes("|decision:")) continue;
       const taskId = issueTaskId(issue);
       const task = taskId
         ? bucket.board.teams.find((t) => t.id === taskId)

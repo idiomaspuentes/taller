@@ -688,4 +688,20 @@ await test("al volver para entregar: nunca desde la lista guardada, y se entrega
   assert.equal(handInAfterRead({ ...withoutOnce, number: ready.number } as DcsIssue, onceCard, "carla"), "deliver", "el estudio hecho en otro pasaje no se reabre: se entrega");
 });
 
+await test("una decisión no se ofrece como paso para unirse: quien coordina no la ve como otra tarea del equipo", () => {
+  // Abel, 3 December: «Palabras clave TPS · Esdras 1:7» with «Revisar», beside the chapter's own card. It was a
+  // proposal to decide (`EZR 1:7 · Decidir: …`), offered to whoever manages as a pool step to join.
+  const chapter = issue({ task: "afinar", title: "NEH 2:1–20 · TPL", progress: { seats: { notas: ["ana"] } } });
+  const proposal = {
+    ...issue({ task: "afinar", title: "NEH 2:7 · Decidir: propuesta de @bea" }),
+    body: encodeWorkOrderMarker({ key: "afinar|decision:bea-x", teamId: "afinar", teamName: "", book: "NEH", resource: "tpl", chapter: 2, portionIds: ["decision:bea-x"], itemIds: [], itemTypes: [], label: "2:7 · Decisión", parentIssue: chapter.number }),
+  } as DcsIssue;
+  const manager = { username: "abel", canManage: true, teams: [] } as never;
+  const board = boardFor([chapter, proposal], { session: manager });
+  assert.equal(where(board, proposal.number), undefined, "la decisión no sale como «Revisar» en un paso del equipo");
+  assert.equal(where(board, chapter.number)?.action.kind, "claimStep", "la tarjeta del capítulo sigue ofreciendo su paso");
+  const team = boardFor([chapter, proposal]);
+  assert.equal(where(team, proposal.number)?.action.kind, "vote", "quien es del equipo la sigue viendo para votar");
+});
+
 console.log(`\nverify-my-tasks-board: ${passed} checks passed.`);
