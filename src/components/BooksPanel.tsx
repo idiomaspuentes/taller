@@ -20,20 +20,32 @@ type Props = {
   recordMissing?: boolean;
   /** Folded until it is opened (where it is not the first thing on the screen). */
   folded?: boolean;
+  /**
+   * Where the books are what the screen is for («Panorama»): a heading instead of a fold, the first book open, and each
+   * phase one row with its bar whose tasks open on a touch, so every book stays within reach on a phone.
+   */
+  page?: boolean;
+  /** Only this book, open with its phases (one book at a time, picked elsewhere on the screen). */
+  only?: string;
+  /** Each book one line that leads to its detail instead of opening here (the summary of «Panorama»). */
+  onPick?: (book: string) => void;
 };
 
 /**
  * «Libros»: every book of the space and how far it is, counting what was done before Taller. One bar and one line
  * each; touching a book shows its phases and tasks.
  */
-export function BooksPanel({ books, recordMissing, folded }: Props) {
+export function BooksPanel({ books, recordMissing, folded, page, only, onPick }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const [open, setOpen] = useState(!folded);
-  const [book, setBook] = useState("");
+  const [book, setBook] = useState(() => (page ? (books[0]?.book ?? "") : ""));
+  // On the page, the book whose tasks are shown under its phases (the phases alone until asked).
+  const [tasksOf, setTasksOf] = useState("");
   const now = useMemo(() => new Date(), []);
 
   if (!books.length && !recordMissing) return null;
+  const listed = only ? books.filter((row) => row.book === only) : books;
 
   function line(row: SpaceBook): string {
     const { fraction, before, started } = row.standing;
@@ -52,69 +64,111 @@ export function BooksPanel({ books, recordMissing, folded }: Props) {
   }
 
   return (
-    <section className="today-group books" aria-labelledby="books-title">
-      <button type="button" className="today-group__head" aria-expanded={open} onClick={() => setOpen((prev) => !prev)}>
-        <h2 id="books-title" className="today-group__title">
-          {t("bk.title")}
+    <section className={page ? "books books--page" : "today-group books"} aria-labelledby="books-title">
+      {only ? null : page ? (
+        <h2 id="books-title" className="books__title">
+          {t("bk.title")}{" "}
+          <span className="books__count">{books.length}</span>
         </h2>
-        <span className="today-group__count">{books.length}</span>
-      </button>
-      {open ? (
+      ) : (
+        <button type="button" className="today-group__head" aria-expanded={open} onClick={() => setOpen((prev) => !prev)}>
+          <h2 id="books-title" className="today-group__title">
+            {t("bk.title")}
+          </h2>
+          <span className="today-group__count">{books.length}</span>
+        </button>
+      )}
+      {open || page ? (
         <>
-          {recordMissing ? <p className="today-group__empty">{t("bk.recordMissing")}</p> : null}
-          <ul className="today-list">
-            {books.map((row) => {
+          {recordMissing ? <p className={page ? "books__note" : "today-group__empty"}>{t("bk.recordMissing")}</p> : null}
+          <ul className={page ? "books__list" : "today-list"}>
+            {listed.map((row) => {
               const percent = percentOf(row.standing.fraction);
-              const shown = book === row.book;
+              const shown = only ? true : onPick ? false : book === row.book;
               const name = bookLabel(row.book, language);
               return (
                 <li key={row.book} className="book-row" data-done={row.standing.fraction >= 1 || undefined}>
-                  <button type="button" className="book-row__head" aria-expanded={shown} onClick={() => setBook(shown ? "" : row.book)}>
-                    <span className="book-row__name">
-                      {name}
-                      <ChevronRight aria-hidden />
-                    </span>
-                    <span className="book-row__percent">{t("pg.percent").replace("{n}", String(percent))}</span>
-                    <ProgressBar value={row.standing.fraction} label={t("bk.barLabel").replace("{book}", name).replace("{n}", String(percent))} />
-                    <span className="book-row__line">{line(row)}</span>
-                  </button>
+                  {only ? (
+                    // The one book shown: its name as the heading, nothing to open or close.
+                    <div className="book-row__head book-row__head--still">
+                      <h2 id="books-title" className="book-row__name">
+                        {name}
+                      </h2>
+                      <span className="book-row__percent">{t("pg.percent").replace("{n}", String(percent))}</span>
+                      <ProgressBar value={row.standing.fraction} label={t("bk.barLabel").replace("{book}", name).replace("{n}", String(percent))} />
+                      <span className="book-row__line">{line(row)}</span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="book-row__head"
+                      aria-expanded={onPick ? undefined : shown}
+                      onClick={() => (onPick ? onPick(row.book) : setBook(shown ? "" : row.book))}
+                    >
+                      <span className="book-row__name">
+                        {name}
+                        <ChevronRight aria-hidden />
+                      </span>
+                      <span className="book-row__percent">{t("pg.percent").replace("{n}", String(percent))}</span>
+                      <ProgressBar value={row.standing.fraction} label={t("bk.barLabel").replace("{book}", name).replace("{n}", String(percent))} />
+                      <span className="book-row__line">{line(row)}</span>
+                    </button>
+                  )}
+                  {shown && page ? (
+                    <button type="button" className="book-row__tasks-toggle" aria-expanded={tasksOf === row.book} onClick={() => setTasksOf(tasksOf === row.book ? "" : row.book)}>
+                      {t(tasksOf === row.book ? "bk.hideTasks" : "bk.showTasks")}
+                    </button>
+                  ) : null}
                   {shown ? (
                     <div className="book-row__phases">
                       {row.standing.phases.map((phase) => {
                         const named = row.plan.phases.find((p) => p.id === phase.phaseId);
+                        const phaseName = named ? localizeName(named.name, language) : phase.phaseId;
+                        const phasePercent = percentOf(phase.fraction);
+                        const tasksShown = !page || tasksOf === row.book;
                         return (
                           <div key={phase.phaseId} className="book-phase">
-                            <p className="book-phase__head">
-                              <strong>{named ? localizeName(named.name, language) : phase.phaseId}</strong>
-                              <span>{phase.nothing ? t("bk.nothing") : t("pg.percent").replace("{n}", String(percentOf(phase.fraction)))}</span>
-                            </p>
-                            <ul className="book-phase__tasks">
-                              {phase.tasks.map((task) => {
-                                const plan = row.plan.teams.find((p) => p.id === task.taskId);
-                                const taskName = plan ? localizeName(plan.name, language) : task.taskId;
-                                const p = percentOf(task.fraction);
-                                // Nothing to do in this book (all translated before): said, never as a bar at 0 %.
-                                if (task.nothing)
+                            {page ? (
+                              <p className="book-phase__row">
+                                <strong className="book-phase__name">{phaseName}</strong>
+                                <span className="book-phase__percent">{phase.nothing ? t("bk.nothing") : t("pg.percent").replace("{n}", String(phasePercent))}</span>
+                                {phase.nothing ? null : <ProgressBar value={phase.fraction} label={t("bk.barLabel").replace("{book}", phaseName).replace("{n}", String(phasePercent))} />}
+                              </p>
+                            ) : (
+                              <p className="book-phase__head">
+                                <strong>{phaseName}</strong>
+                                <span>{phase.nothing ? t("bk.nothing") : t("pg.percent").replace("{n}", String(phasePercent))}</span>
+                              </p>
+                            )}
+                            {tasksShown ? (
+                              <ul className="book-phase__tasks">
+                                {phase.tasks.map((task) => {
+                                  const plan = row.plan.teams.find((p) => p.id === task.taskId);
+                                  const taskName = plan ? localizeName(plan.name, language) : task.taskId;
+                                  const p = percentOf(task.fraction);
+                                  // Nothing to do in this book (all translated before): said, never as a bar at 0 %.
+                                  if (task.nothing)
+                                    return (
+                                      <li key={task.taskId} className="book-task">
+                                        <span className="book-task__name">{taskName}</span>
+                                        <span className="book-task__percent">{t("bk.nothing")}</span>
+                                      </li>
+                                    );
                                   return (
                                     <li key={task.taskId} className="book-task">
                                       <span className="book-task__name">{taskName}</span>
-                                      <span className="book-task__percent">{t("bk.nothing")}</span>
+                                      <span className="book-task__percent">{t("pg.percent").replace("{n}", String(p))}</span>
+                                      <ProgressBar value={task.fraction} label={t("bk.barLabel").replace("{book}", taskName).replace("{n}", String(p))} />
+                                      {task.before > 0 ? (
+                                        <span className="book-task__before">
+                                          {task.before >= task.fraction ? t("bk.allBefore") : t("bk.before").replace("{n}", String(percentOf(task.before)))}
+                                        </span>
+                                      ) : null}
                                     </li>
                                   );
-                                return (
-                                  <li key={task.taskId} className="book-task">
-                                    <span className="book-task__name">{taskName}</span>
-                                    <span className="book-task__percent">{t("pg.percent").replace("{n}", String(p))}</span>
-                                    <ProgressBar value={task.fraction} label={t("bk.barLabel").replace("{book}", taskName).replace("{n}", String(p))} />
-                                    {task.before > 0 ? (
-                                      <span className="book-task__before">
-                                        {task.before >= task.fraction ? t("bk.allBefore") : t("bk.before").replace("{n}", String(percentOf(task.before)))}
-                                      </span>
-                                    ) : null}
-                                  </li>
-                                );
-                              })}
-                            </ul>
+                                })}
+                              </ul>
+                            ) : null}
                           </div>
                         );
                       })}

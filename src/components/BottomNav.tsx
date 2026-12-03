@@ -1,10 +1,10 @@
-import { Bell, BookCheck, FolderKanban, ListChecks, UserRound, Users } from "lucide-react";
+import { Bell, BookCheck, FolderKanban, ListChecks, Telescope, UserRound, Users } from "lucide-react";
+import type { NavRole } from "../domain/roles";
 import { useT, type MessageKey } from "../i18n/messages";
 
-export type BottomNavId = "mis-tareas" | "mi-trabajo" | "avisos" | "hoy" | "proyectos" | "perfil";
+export type BottomNavId = "mis-tareas" | "mi-trabajo" | "avisos" | "hoy" | "panorama" | "proyectos" | "perfil";
 
-/** Who the navigation is for: whoever manages, whoever coordinates a team (without managing), or the team. */
-export type NavRole = "manage" | "coordinate" | "team";
+export type { NavRole };
 
 type Props = {
   active: BottomNavId | null;
@@ -41,7 +41,24 @@ const TEAM_COORDINATION: Item[] = [
   { id: "perfil", label: "nav.me", Icon: UserRound },
 ];
 
-const ITEMS: Record<NavRole, Item[]> = { manage: COORDINATION, coordinate: TEAM_COORDINATION, team: TEAM };
+/** Whoever only follows how the books go («Acompañamiento»): nothing to do, so nothing of the team's work. */
+const FOLLOW: Item[] = [
+  { id: "panorama", label: "nav.panorama", Icon: Telescope },
+  { id: "avisos", label: "nav.alerts", Icon: Bell },
+  { id: "perfil", label: "nav.me", Icon: UserRound },
+];
+
+/** Whoever follows and also works in a team: their tasks first, as anybody in the team, and «Panorama» beside them. */
+const FOLLOW_TEAM: Item[] = [
+  { id: "mis-tareas", label: "nav.myTasks", Icon: ListChecks },
+  { id: "mi-trabajo", label: "nav.myWork", Icon: BookCheck },
+  { id: "panorama", label: "nav.panorama", Icon: Telescope },
+  { id: "avisos", label: "nav.alerts", Icon: Bell },
+  { id: "perfil", label: "nav.me", Icon: UserRound },
+];
+
+// Whoever manages or coordinates reaches «Panorama» from «Equipo hoy»: a sixth tab would not fit a phone.
+const ITEMS: Record<NavRole, Item[]> = { manage: COORDINATION, coordinate: TEAM_COORDINATION, follow: FOLLOW, "follow-team": FOLLOW_TEAM, team: TEAM };
 
 /** Phone navigation: the places a person goes every day, by role. Hidden on wide screens. */
 export function itemsFor(role: NavRole): BottomNavId[] {

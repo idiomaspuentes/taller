@@ -87,6 +87,7 @@ import { WordPickerTryout } from "./components/WordPickerTryout";
 import { AlineacionView } from "./components/AlineacionView";
 import { TeamTodayView } from "./components/TeamTodayView";
 import { itemsFor, BottomNav, type BottomNavId, type NavRole } from "./components/BottomNav";
+import { PanoramaView } from "./components/PanoramaView";
 import { MyTasksView } from "./components/MyTasksView";
 import { ConflictSandboxView } from "./components/ConflictSandboxView";
 import { ConversationView } from "./components/ConversationView";
@@ -121,7 +122,7 @@ import { clearNotices, clearTaskNotices } from "./clearNotices";
 import { QaAdminDialog } from "./components/QaAdminDialog";
 import { canShowQaAdmin, isProductionHost } from "./domain/qaAdmin";
 import { UserMenu } from "./components/UserMenu";
-import { resolveResourceRepo, sameTeams } from "./domain/roles";
+import { canFollowOrg, inWorkTeam, navRoleOf, resolveResourceRepo, sameTeams } from "./domain/roles";
 import { StepNav, stepEnabled, type StepId } from "./components/StepNav";
 import { ProjectPlanView } from "./components/ProjectPlanView";
 import { ProjectWorkView } from "./components/ProjectWorkView";
@@ -141,7 +142,19 @@ import { explainError } from "./dcs/userError";
 import { LoadingState } from "./components/LoadingState";
 
 /** Pages that keep the phone's bottom bar: the daily places and the personal ones. */
-const BOTTOM_NAV_ROUTES: string[] = ["avisos", "mis-tareas", "mi-trabajo", "perfil", "hoy", "proyectos", "organizacion", "plantillas", "glosario"];
+const BOTTOM_NAV_ROUTES: string[] = ["avisos", "mis-tareas", "mi-trabajo", "perfil", "hoy", "panorama", "proyectos", "organizacion", "plantillas", "glosario"];
+
+/** Whether a person follows the books and works in a team, as last read: kept so the app opens with the right bar. */
+type FollowRole = { follow: boolean; works: boolean };
+const followRoleKey = (host: string, user: string, org: string) => `taller-follow:${host}:${user.toLowerCase()}:${org}`;
+function loadFollowRole(host: string, user: string, org: string): FollowRole {
+  try {
+    const raw = JSON.parse(localStorage.getItem(followRoleKey(host, user, org)) ?? "null") as Partial<FollowRole> | null;
+    return { follow: raw?.follow === true, works: raw?.works === true };
+  } catch {
+    return { follow: false, works: false };
+  }
+}
 
 const SETUP_DONE_KEY = "gt-context-confirmed";
 
@@ -406,6 +419,15 @@ export function App() {
   const canManage = Boolean(session?.canManage);
   /** The org teams this person coordinates (`config.json`), read with the roles. */
   const [coordinates, setCoordinates] = useState<string[]>([]);
+  /** Whether this person follows the books («Acompañamiento») and works in a team; kept from the last reading. */
+  const [followRole, setFollowRole] = useState<FollowRole>(() => (session ? loadFollowRole(session.host, session.username, pmOrg) : { follow: false, works: false }));
+  /** Whether the roles of this person in this organization were read at least once (or the reading failed). */
+  const [rolesRead, setRolesRead] = useState(false);
+  // Another person or another organization: what was kept for them, until their roles are read again.
+  useEffect(() => {
+    setFollowRole(session ? loadFollowRole(session.host, session.username, pmOrg) : { follow: false, works: false });
+    setRolesRead(false);
+  }, [session?.host, session?.username, pmOrg]); // eslint-disable-line react-hooks/exhaustive-deps
   /** UI gates / nav / landing — demoted when admin previews trabajador. */
   // Seeing the app «as a person of the team» is for testing (development or a test server), not a choice for people.
   const canPreview = canManage && (Boolean(import.meta.env.DEV) || Boolean(session && !isProductionHost(session.host)));
@@ -414,12 +436,17 @@ export function App() {
   // «Equipo hoy»: whoever manages sees all of it; whoever coordinates a team, the work of that team.
   const coordinating = !effectiveCanManage && coordinates.length > 0;
   const canSeeToday = effectiveCanManage || coordinating;
-  const navRole: NavRole = effectiveCanManage ? "manage" : coordinating ? "coordinate" : "team";
+  // Whoever previews the app as a person of the team sees it without the follow role too.
+  const following = followRole.follow && roleView !== "trabajador";
+  const navRole: NavRole = navRoleOf({ manage: effectiveCanManage, coordinate: coordinating, follow: following, works: followRole.works });
+  const followOnly = navRole === "follow";
+  const canSeePanorama = effectiveCanManage || coordinating || following;
   const showQaAdmin = canShowQaAdmin({ host: session?.host, canManage, viewMode: roleView });
   const myTasksActive =
     route.name === "mis-tareas" || route.name === "conversacion" || route.name === "propuestas" || route.name === "conflicto-prueba" || route.name === "equipo";
   /** «Mi trabajo», right after «Mis tareas» for everybody (Abel, 1 December 2026). */
   const myWorkLink = { id: "mi-trabajo", label: t("nav.myWork"), active: route.name === "mi-trabajo", onSelect: () => navigate({ name: "mi-trabajo" }) };
+  const panoramaLink = { id: "panorama", label: t("nav.panorama"), active: route.name === "panorama", onSelect: () => navigate({ name: "panorama" }) };
   const [qaAdminOpen, setQaAdminOpen] = useState(false);
   const [draft, setDraft] = useState<AssignmentsDoc | null>(() => loadProjectDraft(lang, contentOrg, pmOrg));
   // A draft that was created stays on screen (its summary) until the person leaves; elsewhere it is gone.
@@ -436,6 +463,7 @@ export function App() {
     if (mode === "trabajador") {
       if (
         route.name === "hoy" ||
+        route.name === "panorama" ||
         route.name === "sugerencias" ||
         route.name === "proyectos" ||
         route.name === "proyecto" ||
@@ -496,7 +524,13 @@ export function App() {
   const refreshRoles = useCallback(async () => {
     const current = sessionNow.current;
     const org = pmOrgNow.current;
-    if (!current?.token || !org) return;
+    // Nothing to read: what is kept stands, so the screens that wait for the roles do not wait for ever.
+    if (!current?.token || !org) {
+      setRolesRead(true);
+      return;
+    }
+    // A reading started for another person or organization says nothing about this one.
+    const stillThis = () => pmOrgNow.current === org && sessionNow.current?.token === current.token;
     try {
       const config = await loadPmConfig(current, org);
       // The teams this person coordinates (`config.json`): whoever coordinates sees how their team's work goes.
@@ -504,7 +538,15 @@ export function App() {
       const mine = Object.entries(config.coordinators ?? {}).filter(([, who]) => who.includes(me)).map(([team]) => team).sort();
       setCoordinates((prev) => (prev.join("|") === mine.join("|") ? prev : mine));
       const enriched = await enrichSessionRoles(current, org, config.managerTeam);
-      if (pmOrgNow.current !== org) return;
+      if (!stillThis()) return;
+      // Following is read with the other roles, so managing and following change together.
+      const follow: FollowRole = { follow: canFollowOrg(enriched.teams ?? [], org, config.followTeam), works: inWorkTeam(enriched.teams ?? [], org, config) };
+      try {
+        localStorage.setItem(followRoleKey(current.host, current.username, org), JSON.stringify(follow));
+      } catch {
+        /* blocked storage: read again next time */
+      }
+      setFollowRole((prev) => (prev.follow === follow.follow && prev.works === follow.works ? prev : follow));
       setSession((prev) => {
         if (!prev || prev.token !== enriched.token) return prev;
         // The same session object when nothing changed: every screen that reads with it would load again for nothing.
@@ -514,6 +556,7 @@ export function App() {
     } catch {
       /* keep prior session */
     }
+    if (stillThis()) setRolesRead(true);
   }, []);
 
   useEffect(() => {
@@ -535,9 +578,23 @@ export function App() {
   useEffect(() => {
     if (!setupDone) return;
     if (route.name === "home") {
-      navigate(landingRoute(effectiveCanManage));
+      navigate(landingRoute(effectiveCanManage, followOnly));
     }
-  }, [setupDone, route.name, effectiveCanManage, navigate]);
+  }, [setupDone, route.name, effectiveCanManage, followOnly, navigate]);
+
+  // Whoever only follows has nothing to do in the team's screens: «Panorama» is theirs.
+  useEffect(() => {
+    if (!followOnly) return;
+    // Conversations stay open: a follower may be mentioned in one, and Door43 decides whether they can answer.
+    const teamScreens = ["mis-tareas", "mi-trabajo", "equipo", "propuestas", "conflicto-prueba", "hoy", "sugerencias", "proyectos", "proyecto", "proyecto-nuevo", "plantillas"];
+    if (teamScreens.includes(route.name)) navigate({ name: "panorama" });
+  }, [followOnly, route.name, navigate]);
+
+  // «Panorama» opened by whoever cannot see it (a link, a team they just left, the preview as a person of the team).
+  useEffect(() => {
+    if (route.name !== "panorama" || canSeePanorama || !rolesRead) return;
+    navigate(landingRoute(effectiveCanManage, followOnly));
+  }, [route.name, canSeePanorama, rolesRead, effectiveCanManage, followOnly, navigate]);
 
   // Kick managers out of manager-only routes while previewing trabajador.
   useEffect(() => {
@@ -655,7 +712,7 @@ export function App() {
   function confirmSetup() {
     writeSetupDone();
     setSetupDone(true);
-    navigate(landingRoute(Boolean(session?.canManage) && loadViewMode() === "gestor"));
+    navigate(landingRoute(Boolean(session?.canManage) && loadViewMode() === "gestor", followOnly));
   }
 
   function applyInventory(doc: InventoryDoc, land: StepId = "asignar") {
@@ -1377,6 +1434,7 @@ export function App() {
                       active: route.name === "hoy" || route.name === "sugerencias",
                       onSelect: () => navigate({ name: "hoy" }),
                     },
+                    panoramaLink,
                     {
                       id: "mis-tareas",
                       label: t("nav.myTasks"),
@@ -1408,13 +1466,19 @@ export function App() {
                     ...(coordinating
                       ? [{ id: "hoy", label: t("nav.teamToday"), active: route.name === "hoy", onSelect: () => navigate({ name: "hoy" }) }]
                       : []),
-                    {
-                      id: "mis-tareas",
-                      label: t("nav.myTasks"),
-                      active: myTasksActive,
-                      onSelect: () => navigate({ name: "mis-tareas" }),
-                    },
-                    myWorkLink,
+                    ...(canSeePanorama ? [panoramaLink] : []),
+                    // Whoever only follows has no tasks of their own.
+                    ...(followOnly
+                      ? []
+                      : [
+                          {
+                            id: "mis-tareas",
+                            label: t("nav.myTasks"),
+                            active: myTasksActive,
+                            onSelect: () => navigate({ name: "mis-tareas" }),
+                          },
+                          myWorkLink,
+                        ]),
                     {
                       id: "avisos",
                       label: t("nav.alerts"),
@@ -1547,7 +1611,19 @@ export function App() {
             announce={announce}
             onOpenThread={(issue) => navigate({ name: "conversacion", issue })}
             onOpenSuggestions={effectiveCanManage ? () => navigate({ name: "sugerencias" }) : undefined}
+            onOpenPanorama={() => navigate({ name: "panorama" })}
             teams={effectiveCanManage ? undefined : coordinates}
+          />
+        ) : null}
+        {route.name === "panorama" && session && canSeePanorama ? (
+          <PanoramaView
+            session={session}
+            pmOrg={pmOrg}
+            lang={lang}
+            contentOrg={contentOrg}
+            // Whoever coordinates sees their teams; whoever manages or only follows, the whole space.
+            teams={effectiveCanManage || !coordinating ? undefined : coordinates}
+            onOpenToday={canSeeToday ? () => navigate({ name: "hoy" }) : undefined}
           />
         ) : null}
         {route.name === "sugerencias" && session && effectiveCanManage ? (

@@ -10,6 +10,8 @@ export type AppRoute =
   | { name: "avisos" }
   /** «Equipo hoy»: how the work stands, for whoever coordinates. */
   | { name: "hoy" }
+  /** «Panorama»: how each book goes, for whoever follows the work without handing it out (and who manages or coordinates). */
+  | { name: "panorama" }
   /** Changes to the text suggested from outside, on Door43, to look at (`outsideSuggestion.ts`). */
   | { name: "sugerencias" }
   | { name: "mis-tareas" }
@@ -117,6 +119,7 @@ export function parseHash(hash: string): AppRoute {
     return { name: "glosario", book, chapter, from: Number(params.get("de")) || 1, to: Number(params.get("a")) || 200, text: params.get("texto") === "tps" ? "tps" : undefined };
   }
   if (parts[0] === "hoy") return { name: "hoy" };
+  if (parts[0] === "panorama") return { name: "panorama" };
   if (parts[0] === "sugerencias") return { name: "sugerencias" };
   if (parts[0] === "perfil") return { name: "perfil" };
   if (parts[0] === "mi-trabajo") return { name: "mi-trabajo" };
@@ -196,6 +199,8 @@ export function routeToHash(route: AppRoute): string {
       return "#/avisos";
     case "hoy":
       return "#/hoy";
+    case "panorama":
+      return "#/panorama";
     case "sugerencias":
       return "#/sugerencias";
     case "mis-tareas":
@@ -320,6 +325,7 @@ export function useHashRoute(): {
   return useMemo(() => ({ route, navigate }), [route, navigate]);
 }
 
-export function landingRoute(canManage: boolean): AppRoute {
-  return canManage ? { name: "hoy" } : { name: "mis-tareas" };
+/** Where the app opens: «Equipo hoy» for whoever manages, «Panorama» for whoever only follows, «Mis tareas» for the rest. */
+export function landingRoute(canManage: boolean, followOnly = false): AppRoute {
+  return canManage ? { name: "hoy" } : followOnly ? { name: "panorama" } : { name: "mis-tareas" };
 }

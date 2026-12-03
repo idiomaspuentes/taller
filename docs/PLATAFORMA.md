@@ -77,6 +77,10 @@ excluir asignado de la subtarea, incluir a quien hizo el paso previo).
   (nav Proyectos, asistente, CRUD en Organización). El FAB de rol solo se
   monta si `canManage` es verdadero.
 - Landing: gestores en vista Gestor → `#/proyectos`; resto → `#/mis-tareas`.
+- **Acompañamiento** = miembro del equipo `acompanamiento` (`followTeam` en `config.json`). Sigue los libros sin
+  repartir trabajo: tiene «Panorama» (`#/panorama`). Si solo acompaña, entra en «Panorama», su barra es
+  Panorama · Avisos · Perfil y las pantallas del equipo lo devuelven a «Panorama». Si además trabaja en un equipo,
+  conserva sus tareas y suma «Panorama». Gestionar o coordinar pesa más que acompañar.
 - Scopes: `read:user`, `read:organization`, `write:repository`, `write:issue`,
   `write:organization`, `read:notification`.
 
@@ -453,14 +457,21 @@ número.
 
 **Qué muestra cada panel.**
 
-- **Quien administra** (Owner o `managers`): «Equipo hoy» empieza con «Libros». Salen todos los libros del espacio:
+- **«Panorama»** (`#/panorama`) responde «¿cómo va cada libro?». Lo ven quien administra, quien coordina (solo sus
+  equipos) y quien acompaña. Muestra una parte a la vez: «Resumen» (cada libro en una línea y cuántas cosas llevan
+  días quietas, con el paso a «Equipo hoy» para quien puede actuar), «Libros» (un libro con sus fases) y «Personas».
+  En el teléfono son pestañas bajo el título; en la computadora, una columna a la izquierda con los libros debajo de
+  «Libros».
+- **«Equipo hoy»** queda para lo que espera algo de usted hoy («Para atender hoy») y lleva a «Panorama». En la
+  computadora, «Todo lo demás» va abierto en una segunda columna.
+- **Los libros** (en «Panorama»): salen todos los libros del espacio:
   primero los que se trabajan en Taller (en el orden de «Proyectos»), después los que faltan traer, los pausados y
   los terminados.
   - Cada libro trae una barra y una línea: «Publicado antes de Taller», el ritmo, «En pausa», o «45 % se hizo antes
     de Taller».
   - Al tocar un libro se abren sus fases y tareas.
-- **Quien coordina un equipo sin administrar** (`coordinators` en `config.json`): también tiene «Equipo hoy», en la
-  barra y en el menú. Ve las tareas de su equipo: sus libros, sus subtareas y su gente. Puede recordar, pero no
+- **Quien coordina un equipo sin administrar** (`coordinators` en `config.json`): también tiene «Equipo hoy» y
+  «Panorama», en la barra y en el menú. Ve las tareas de su equipo: sus libros, sus subtareas y su gente. Puede recordar, pero no
   reasignar.
 - **«Mi equipo»** (`#/equipo/<equipo>`): «Libros» plegado, con el avance de ese equipo.
 
