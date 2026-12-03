@@ -118,6 +118,22 @@ test("un proyecto de antes sigue como estaba: las introducciones van con el prim
   assert.deepEqual(idsFor(first, false), ["k2y2", "y5jf", "bi9h", "abc1"]);
 });
 
+test("tomar una introducción no se lleva las otras, y es de quien la tomó aunque otro tenga el pasaje", () => {
+  const row = (personId: string, itemType: "porcion" | "tarea", itemId: string) => ({ id: `${personId}-${itemId}`, person: personId, personId, teamId: notesTask.id, itemType, itemId, note: "", state: "asignado" as const });
+  const people = ["ana", "bea"].map((id) => ({ id, name: id, login: id }));
+  const label = (order: WorkOrder) => `${order.label.split(" · ")[0]}=${order.assignee?.personId ?? "libre"}`;
+  // Bea takes the book's introduction; nobody has the passage yet.
+  const one = notesOf({ ...apart, people, assignments: [row("bea", "tarea", "notas:k2y2")] }).map(label);
+  assert.ok(one.includes("Introducción al libro=bea"), one.join(", "));
+  assert.ok(one.includes("Introducción al capítulo 1=libre"), "la del capítulo 1 sigue libre: " + one.join(", "));
+  assert.equal(one.filter((name) => name.startsWith("Introducción al libro")).length, 1, "una sola vez");
+  // Ana has 1:1–3 and Bea took the book's introduction: Ana keeps the passage and the chapter's, Bea the book's.
+  const both = notesOf({ ...apart, people, assignments: [row("ana", "porcion", "NEH 1:1-3"), row("bea", "tarea", "notas:k2y2")] }).map(label);
+  assert.ok(both.includes("Introducción al libro=bea"), both.join(", "));
+  assert.ok(both.includes("Introducción al capítulo 1=ana"), both.join(", "));
+  assert.equal(both.filter((name) => name.startsWith("Introducción al libro")).length, 1, "una sola vez: " + both.join(", "));
+});
+
 test("la introducción de un capítulo espera y detiene como las notas de su capítulo", () => {
   const orders = notesOf(apart);
   const issues = orders.map((order, index) => issueOf(order, index + 1));

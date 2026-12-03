@@ -419,7 +419,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       const { now: text, before } = reviewedTexts({ head, base, start: atStart });
       // The plan says whose each introduction is; a subtarea of one introduction has no rows of its passage to review.
       const inventory = ctx.resource === "notas" && /\.tsv$/i.test(filename) ? await loadInventoryFromDcs(sess, ctx.pmOrg, ctx.lang, ctx.book).catch(() => null) : null;
-      setItems(introOnlyIds(ctx, inventory) ? [] : reviewItems({ filename, now: text, before, range }));
+      setItems(introsApart(board?.settings) && introOnlyIds(ctx, inventory) ? [] : reviewItems({ filename, now: text, before, range }));
       setHeadFiles([{ filename, text }]);
       if ((ctx.resource === "notas" || ctx.resource === "preguntas") && /\.tsv$/i.test(filename)) {
         const questions = ctx.resource === "preguntas";

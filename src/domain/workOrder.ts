@@ -13,6 +13,7 @@ import {
   chapterRoundsPartition,
   contiguousPartition,
   itemKey,
+  parseItemKey,
   parseTaskItemId,
   resolveDistributePolicy,
   resolveDistributeUnit,
@@ -552,19 +553,32 @@ export function publishableWorkOrders(
  * carries it (as its passage, or as one of its notes) and given one of its own, for the same person if somebody has
  * that passage. It keeps its passage, which says its chapter and where it is in the book. An order left with no
  * work of its own is dropped.
+ *
+ * Only a passage brings the introductions the plan gave it: a subtarea of single notes (one introduction somebody
+ * took for themselves, say) also names that passage, but only for its chapter. An introduction somebody took is
+ * theirs, whoever has its passage.
  */
 function withIntrosApart(orders: WorkOrder[], teams: Team[], inventory: InventoryDoc): WorkOrder[] {
   const out: WorkOrder[] = [];
   const laid = new Set<string>();
+  const notes = (order: WorkOrder) => order.resource === "notas" && teams.some((row) => row.id === order.teamId);
+  const taken = new Set(
+    orders.filter(notes).flatMap((order) => order.itemIds.flatMap((id) => {
+      const intro = introOfItem(id, inventory);
+      return intro ? [`${order.teamId}|${intro.id}`] : [];
+    })),
+  );
   for (const order of orders) {
     const team = teams.find((row) => row.id === order.teamId);
-    if (order.resource !== "notas" || !team) {
+    if (!notes(order) || !team) {
       out.push(order);
       continue;
     }
-    const intros = order.portionIds.flatMap((id) => {
-      const portion = inventory.portions.find((row) => portionKey(row) === id || row.ref === id || row.id === id);
-      return portion ? introsOfPortion(portion) : [];
+    const intros = order.itemIds.flatMap((id) => {
+      const item = parseItemKey(id);
+      if (item?.type !== "porcion") return [];
+      const portion = inventory.portions.find((row) => row.ref === item.id || portionKey(row) === item.id || row.id === item.id);
+      return portion ? introsOfPortion(portion).filter((intro) => !taken.has(`${order.teamId}|${intro.id}`)) : [];
     });
     const keep: number[] = [];
     order.itemIds.forEach((id, index) => {

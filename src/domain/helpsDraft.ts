@@ -113,7 +113,7 @@ export function selectTsvRowsForPortion(
   opts: { introsApart?: boolean } = {},
 ): Record<string, string>[] {
   // A subtarea of an introduction is that introduction alone: its passage only says its chapter.
-  const intro = introOnlyIds(ctx, inventory);
+  const intro = opts.introsApart ? introOnlyIds(ctx, inventory) : null;
   if (intro) return rows.filter((row) => intro.has(tsvRowId(row)));
   const ids = tsvIdsForLaunch(ctx, inventory);
   // Each introduction has its own subtarea: the passage the plan gave it to does not show it.
