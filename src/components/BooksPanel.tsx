@@ -25,13 +25,17 @@ type Props = {
    * phase one row with its bar whose tasks open on a touch, so every book stays within reach on a phone.
    */
   page?: boolean;
+  /** Only this book, open with its phases (one book at a time, picked elsewhere on the screen). */
+  only?: string;
+  /** Each book one line that leads to its detail instead of opening here (the summary of «Panorama»). */
+  onPick?: (book: string) => void;
 };
 
 /**
  * «Libros»: every book of the space and how far it is, counting what was done before Taller. One bar and one line
  * each; touching a book shows its phases and tasks.
  */
-export function BooksPanel({ books, recordMissing, folded, page }: Props) {
+export function BooksPanel({ books, recordMissing, folded, page, only, onPick }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const [open, setOpen] = useState(!folded);
@@ -41,6 +45,7 @@ export function BooksPanel({ books, recordMissing, folded, page }: Props) {
   const now = useMemo(() => new Date(), []);
 
   if (!books.length && !recordMissing) return null;
+  const listed = only ? books.filter((row) => row.book === only) : books;
 
   function line(row: SpaceBook): string {
     const { fraction, before, started } = row.standing;
@@ -60,7 +65,7 @@ export function BooksPanel({ books, recordMissing, folded, page }: Props) {
 
   return (
     <section className={page ? "books books--page" : "today-group books"} aria-labelledby="books-title">
-      {page ? (
+      {only ? null : page ? (
         <h2 id="books-title" className="books__title">
           {t("bk.title")}{" "}
           <span className="books__count">{books.length}</span>
@@ -77,21 +82,36 @@ export function BooksPanel({ books, recordMissing, folded, page }: Props) {
         <>
           {recordMissing ? <p className={page ? "books__note" : "today-group__empty"}>{t("bk.recordMissing")}</p> : null}
           <ul className={page ? "books__list" : "today-list"}>
-            {books.map((row) => {
+            {listed.map((row) => {
               const percent = percentOf(row.standing.fraction);
-              const shown = book === row.book;
+              const shown = only ? true : onPick ? false : book === row.book;
               const name = bookLabel(row.book, language);
               return (
                 <li key={row.book} className="book-row" data-done={row.standing.fraction >= 1 || undefined}>
-                  <button type="button" className="book-row__head" aria-expanded={shown} onClick={() => setBook(shown ? "" : row.book)}>
-                    <span className="book-row__name">
-                      {name}
-                      <ChevronRight aria-hidden />
-                    </span>
-                    <span className="book-row__percent">{t("pg.percent").replace("{n}", String(percent))}</span>
-                    <ProgressBar value={row.standing.fraction} label={t("bk.barLabel").replace("{book}", name).replace("{n}", String(percent))} />
-                    <span className="book-row__line">{line(row)}</span>
-                  </button>
+                  {only ? (
+                    // The one book shown: its name as the heading, nothing to open or close.
+                    <div className="book-row__head book-row__head--still">
+                      <h2 className="book-row__name">{name}</h2>
+                      <span className="book-row__percent">{t("pg.percent").replace("{n}", String(percent))}</span>
+                      <ProgressBar value={row.standing.fraction} label={t("bk.barLabel").replace("{book}", name).replace("{n}", String(percent))} />
+                      <span className="book-row__line">{line(row)}</span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="book-row__head"
+                      aria-expanded={onPick ? undefined : shown}
+                      onClick={() => (onPick ? onPick(row.book) : setBook(shown ? "" : row.book))}
+                    >
+                      <span className="book-row__name">
+                        {name}
+                        <ChevronRight aria-hidden />
+                      </span>
+                      <span className="book-row__percent">{t("pg.percent").replace("{n}", String(percent))}</span>
+                      <ProgressBar value={row.standing.fraction} label={t("bk.barLabel").replace("{book}", name).replace("{n}", String(percent))} />
+                      <span className="book-row__line">{line(row)}</span>
+                    </button>
+                  )}
                   {shown && page ? (
                     <button type="button" className="book-row__tasks-toggle" aria-expanded={tasksOf === row.book} onClick={() => setTasksOf(tasksOf === row.book ? "" : row.book)}>
                       {t(tasksOf === row.book ? "bk.hideTasks" : "bk.showTasks")}

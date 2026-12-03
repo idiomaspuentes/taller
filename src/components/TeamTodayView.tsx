@@ -54,6 +54,9 @@ function shortTitle(row: TodayRow): string {
  * Equipo hoy: what needs the hand of whoever coordinates today. The team's decisions and the stuck work on top, each
  * row with what can be done about it from the same place; everything else folded under it.
  */
+/** A computer: «Equipo hoy» in two columns. */
+const WIDE = "(min-width: 1024px)";
+
 export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOpenThread, onOpenSuggestions, onOpenPanorama, teams }: Props) {
   const t = useT();
   const language = useUiLanguage();
@@ -66,7 +69,8 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
   const [saving, setSaving] = useState(false);
   // Inside «Todo lo demás»: the work that moves and the work that waits, open; the rest, folded.
   const [open, setOpen] = useState<Set<TodayGroup>>(new Set(["waiting", "running"]));
-  const [restOpen, setRestOpen] = useState(false);
+  // On a computer «Todo lo demás» sits beside the hand list, with room to be open; on a phone it waits folded.
+  const [restOpen, setRestOpen] = useState(() => typeof window !== "undefined" && window.matchMedia?.(WIDE).matches === true);
   const [handAll, setHandAll] = useState(false);
   // The groups of «Todo lo demás» whose every row was asked for with «Ver las demás».
   const [restAll, setRestAll] = useState<Set<TodayGroup>>(new Set());
@@ -257,8 +261,10 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
         </div>
       ) : null}
 
-      {/* What needs a hand today: the one thing this screen is for, never folded. */}
+      {/* What needs a hand today, and beside it on a computer (under it on a phone) everything else. */}
       {loaded && projects.length ? (
+        <div className="today-body">
+        {/* What needs a hand today: the one thing this screen is for, never folded. */}
         <section className="today-hand" aria-label={t("td.gHand")}>
           {/* With nothing in it, the empty line says it all: a title over it would say it twice. */}
           {hand.length ? (
@@ -286,11 +292,9 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
           )}
           {outsideWaits ? outsideLine : null}
         </section>
-      ) : null}
 
       {/* Everything else, folded: work that moves, waits or is free for the team, and what closed this week. Each group
           shows its first rows only, as the hand list does: a book has hundreds of waiting tasks. */}
-      {loaded && projects.length ? (
         <section className="today-rest">
           <button type="button" className="today-group__head today-rest__head" aria-expanded={restOpen} onClick={() => setRestOpen((prev) => !prev)}>
             <span>
@@ -344,6 +348,7 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
               })
             : null}
         </section>
+        </div>
       ) : null}
 
       {/* The foot: what does not need a hand today, and the way to «Panorama» once today's work has been seen. */}

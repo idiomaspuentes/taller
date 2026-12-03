@@ -29,10 +29,13 @@ function PersonRow({ login, name, slots, plan, open, onToggle }: { login: string
   );
 }
 
-/** «Personas»: what each person of the space (or of the teams shown) did in the last weeks. Folded until opened. */
-export function TeamPeople({ session, people }: { session: GtSession; people: PersonWork[] }) {
+/**
+ * «Personas»: what each person of the space (or of the teams shown) did in the last weeks. Folded until opened, or open
+ * from the start where it is the whole page (the «Personas» tab of «Panorama»).
+ */
+export function TeamPeople({ session, people, startOpen = false }: { session: GtSession; people: PersonWork[]; startOpen?: boolean }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const [person, setPerson] = useState("");
   const nameOf = useDoor43Names(people.map((row) => row.login));
   const language = useUiLanguage();

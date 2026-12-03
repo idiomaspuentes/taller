@@ -5358,6 +5358,12 @@ button.chat-place:focus-visible {
 .today-hand__empty-title { margin: 0; font-size: 1.0625rem; font-weight: 700; }
 .today-hand__empty-body { margin: 0; color: var(--text-muted); }
 .today-more { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 1rem; border-top: 1px solid var(--border); color: var(--primary); font-weight: 700; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+/* On a computer two columns: what needs a hand on the left, everything else beside it. */
+.today-body { display: grid; gap: 0.75rem; align-items: start; }
+@media (min-width: 1024px) {
+  .today-body { grid-template-columns: minmax(0, 1.4fr) minmax(20rem, 1fr); column-gap: 2rem; }
+  .today-body > .today-rest { margin-top: 0.5rem; }
+}
 .today-rest { margin-top: 0.75rem; }
 .today-rest ~ .today-group { margin-top: 0.25rem; }
 .today-rest { display: grid; gap: 0.75rem; }
@@ -5379,12 +5385,31 @@ button.chat-place:focus-visible {
 .panorama > :not(:first-child) { margin-top: 0.5rem; }
 /* Its body: the books, then what stands still and the people (28 px between groups). On a computer, two columns:
    the books on the left, the rest on the right, where the teams will go. */
-.panorama-body { display: grid; gap: 1.75rem; align-items: start; }
-.panorama-side { display: grid; gap: 1.75rem; }
+/* One part at a time. On a phone: tabs under the title, the part under them (24 px). On a computer: a column on the
+   left with the parts and the books, the part beside it, as in a project dashboard. */
+.panorama-layout { display: grid; gap: 1.5rem; align-items: start; }
+.panorama-panel { display: grid; gap: 1.5rem; min-width: 0; }
+.panorama-tabs { display: flex; gap: 0.25rem; overflow-x: auto; border-bottom: 1px solid var(--border); scrollbar-width: none; }
+.panorama-tab { flex: 0 0 auto; min-height: 44px; padding: 0 1rem; border-bottom: 3px solid transparent; margin-bottom: -1px; font-weight: 700; color: var(--text-muted); }
+.panorama-tab[aria-selected="true"] { border-bottom-color: var(--accent-700); color: var(--text); }
+.panorama-nav { display: none; }
+.panorama-chips { display: flex; gap: 0.5rem; overflow-x: auto; scrollbar-width: none; }
+.panorama-chip { flex: 0 0 auto; min-height: 44px; padding: 0 1rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-weight: 700; }
+.panorama-chip[aria-pressed="true"] { border-color: var(--accent-700); background: var(--accent-700); color: #fff; }
+.book-row__head--still { cursor: default; }
+.book-row__head--still .book-row__name { margin: 0; font-family: var(--font-display); font-size: 1.25rem; font-weight: 800; line-height: 1.25; }
 @media (min-width: 1024px) {
-  .panorama-body { grid-template-columns: minmax(0, 1.6fr) minmax(18rem, 1fr); column-gap: 2rem; }
-  /* Level with the books' card, under their heading (its line plus the 12 px under it). */
-  .panorama-main + .panorama-side { padding-top: calc(1.25rem * 1.25 + 0.75rem); }
+  .panorama-layout { grid-template-columns: 14rem minmax(0, 1fr); column-gap: 2.5rem; }
+  .panorama-tabs, .panorama-chips { display: none; }
+  .panorama-nav { position: sticky; top: 5rem; display: grid; gap: 0.75rem; }
+  .panorama-nav__group { display: grid; gap: 0.125rem; }
+  .panorama-nav__item, .panorama-nav__book { display: flex; width: 100%; min-height: 40px; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0 0.75rem; border-radius: var(--radius-md, 0.5rem); text-align: left; }
+  .panorama-nav__item { font-weight: 800; font-size: 1rem; }
+  .panorama-nav__books { list-style: none; margin: 0; padding: 0 0 0 0.5rem; }
+  .panorama-nav__book { font-size: 0.9375rem; }
+  .panorama-nav__percent { color: var(--gray-700); font-variant-numeric: tabular-nums; }
+  .panorama-nav__item:hover, .panorama-nav__book:hover { background: var(--surface-muted); }
+  .panorama-nav__item[aria-current="page"], .panorama-nav__book[aria-current="page"] { background: var(--surface); box-shadow: inset 3px 0 0 var(--accent-700); }
 }
 .panorama-refresh { min-height: 44px; }
 /* Same card as the books and the people: one kind of box on the screen; the number carries the weight. */
