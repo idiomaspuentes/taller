@@ -1006,8 +1006,9 @@ export function App() {
 
   function onCreateProject(input: CreateProjectInput) {
     const meta = resolveProjectMeta(input);
-    // People take the work themselves (nobody is handed a whole chapter); whoever coordinates can turn it off.
-    const base = { ...emptyAssignments(meta.projectId, lang, contentOrg, pmOrg), title: meta.title, kind: meta.kind, books: meta.books, settings: { allowSelfAssign: true } };
+    // People take the work themselves (nobody is handed a whole chapter); whoever coordinates can turn it off. Each
+    // introduction of the notes is a subtarea of its own (see `intros.ts`).
+    const base = { ...emptyAssignments(meta.projectId, lang, contentOrg, pmOrg), title: meta.title, kind: meta.kind, books: meta.books, settings: { allowSelfAssign: true, introsApart: true } };
     // The project starts as a copy of its template: its phases, tasks and steps, and the version it was copied at.
     const template = projectTemplates().find((workflow) => workflow.id === input.workflowId);
     const doc = template ? applyWorkflowToBoard(base, template) : base;

@@ -44,6 +44,7 @@ import { parsePortionPrMarker, stepNeedsOpenPortionPr, translatorLoginFromHead, 
 import { englishScriptureKindRef, loadEnglishHelpsForRange, loadEnglishScriptureChapterUsfm, loadNotesForRange, type ReferenceHelpRow } from "../domain/referenceResources";
 import { articleItems, changedSince, diffWords, filesThen, helpRowRef, introItems, pendingParts, refComment, lastPieceToSee, articlesToReview, reviewItems, reviewedFilename, reviewedTexts, secondRoundFor, wordsKnownFrom, type IntroItem, type ReviewItem } from "../domain/reviewItems";
 import { selectTsvRowsForPortion, tsvRowId } from "../domain/helpsDraft";
+import { introOnlyIds, introsApart } from "../domain/intros";
 import { helpsTsvFilename } from "../domain/helpsTarget";
 import { parseTsvTable } from "../prep/tsv";
 import { DEFAULT_PM_CONFIG } from "../domain/roles";
@@ -416,7 +417,9 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       const read = (branch: string) => readAt(filename, branch);
       const [head, base, atStart] = await Promise.all([read(linked.head), read(linked.base), readStart(filename)]);
       const { now: text, before } = reviewedTexts({ head, base, start: atStart });
-      setItems(reviewItems({ filename, now: text, before, range }));
+      // The plan says whose each introduction is; a subtarea of one introduction has no rows of its passage to review.
+      const inventory = ctx.resource === "notas" && /\.tsv$/i.test(filename) ? await loadInventoryFromDcs(sess, ctx.pmOrg, ctx.lang, ctx.book).catch(() => null) : null;
+      setItems(introOnlyIds(ctx, inventory) ? [] : reviewItems({ filename, now: text, before, range }));
       setHeadFiles([{ filename, text }]);
       if ((ctx.resource === "notas" || ctx.resource === "preguntas") && /\.tsv$/i.test(filename)) {
         const questions = ctx.resource === "preguntas";
@@ -436,8 +439,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           setSourceRowsRead(true);
           if (questions) return void setIntrosRead(true);
           // An introduction is a note of pages, and not on a verse: it is read as the long text it is, against its source.
-          const inventory = await loadInventoryFromDcs(sess, ctx.pmOrg, ctx.lang, ctx.book).catch(() => null);
-          const planned = new Set(selectTsvRowsForPortion(parseTsvTable(text).rows, ctx, inventory).map(tsvRowId));
+          const planned = new Set(selectTsvRowsForPortion(parseTsvTable(text).rows, ctx, inventory, { introsApart: introsApart(board?.settings) }).map(tsvRowId));
           const found = introItems(text, before, range.chapter, (id) => planned.has(id));
           setIntros(found.map((row) => ({ ...row, source: said[row.key]?.text ?? "" })));
           setIntrosRead(true);

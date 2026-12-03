@@ -2,7 +2,9 @@
   "templates": {
     "Sin tarea": "Sem tarefa",
     "Sin fase": "Sem fase",
-    "Sin asignar": "Sem atribuição"
+    "Sin asignar": "Sem atribuição",
+    "Introducción al libro": "Introdução ao livro",
+    "Introducción al capítulo": "Introdução ao capítulo"
   },
   "levels": {
     "observador": "observador",
