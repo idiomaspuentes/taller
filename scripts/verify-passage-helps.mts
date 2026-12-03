@@ -105,4 +105,24 @@ test("las preguntas son del versículo, y un texto sin alineación no rompe nada
   assert.equal(originalOfWord({ source: { short: "ULT", verses: ult.verses }, book: "NEH", chapter: 2, verse: 2, index: 0 }), "");
 });
 
+// Nehemiah 1:3 in the UST, shortened: words between braces, aligned without them (`{they}` is the target `they`).
+test("la revisión lee la fuente con sus llaves, y las notas caen igual sobre las palabras entre llaves", () => {
+  const simple: StudySource = {
+    short: "UST",
+    verses: { 3: "{The Babylonian soldiers} broke down the wall {to get into the city}, and {they} burned its gates." },
+    alignments: { "NEH 1:3": [group(["מְפֹרָצֶת"], ["broke", "down"]), group(["נִצְּתוּ"], ["they", "burned"]), group(["שְׁעָרֶיהָ"], ["its", "gates."])] },
+  };
+  const burned: StudyHelp = { id: "pk3f", title: "", body: "Active form.", quote: "נִצְּתוּ", occurrence: 1, verse: 3 };
+  const verse = studyVerse({ source: simple, book: "NEH", chapter: 1, verse: 3, notes: [burned], keywords: [], questions: [] });
+  assert.equal(verse.words.map((word) => word.written).join(" "), simple.verses[3], "las palabras como el texto las escribe: con sus llaves, sin perder ninguna");
+  assert.equal(verse.words.map((word) => word.text).join(" "), simple.verses[3]!.replace(/[{}]/g, ""), "«Estudiar» y la afinación las siguen mostrando sin llaves");
+  const they = verse.words.findIndex((word) => word.written === "{they}");
+  assert.deepEqual(verse.words[they]!.implied, true);
+  assert.deepEqual(verse.notes[0]!.at, [they, they + 1], "la nota cae sobre «{they} burned», aunque la alineación diga «they» sin llaves");
+  // A brace left alone by a space is still a word of the verse: what is written and what is shown stay one to one.
+  const loose = studyVerse({ source: { short: "UST", verses: { 3: "{ The soldiers } broke it" } }, book: "NEH", chapter: 1, verse: 3, notes: [], keywords: [], questions: [] });
+  assert.equal(loose.words.map((word) => word.written).join(" "), "{ The soldiers } broke it", "ninguna llave suelta se pierde");
+  assert.deepEqual(loose.words.map((word) => word.implied), [true, true, true, true, false, false]);
+});
+
 console.log(`\nverify-passage-helps: ${passed} checks passed.`);
