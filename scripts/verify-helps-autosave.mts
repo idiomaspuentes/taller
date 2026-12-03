@@ -96,10 +96,61 @@ test("notas con el pasaje distinto en la rama: es un conflicto y no se escribe",
   assert.deepEqual(composeOnBranch({ kind: "tsv", onBranch, base: tn("inglés", "inglés"), edits, passage }), { conflict: true });
 });
 
+// ── Help by help (#205): a note changed elsewhere does not stop the others, nor is written over ──
+
+/** A passage of two notes (1:1 and 1:2) and one of another passage. */
+const tn3 = (a: string, b: string, c = "inglés") => [HEAD, row("1:1", "abc1", a), row("1:2", "abc2", b), row("2:1", "xy9z", c), ""].join("\n");
+const both = (a: string, b: string) => [
+  { id: "abc1", fields: { Note: a } },
+  { id: "abc2", fields: { Note: b } },
+];
+
+test("otra pestaña cambió otra nota del pasaje: se escribe la propia y la suya se conserva", () => {
+  const onBranch = { text: tn3("inglés", "Lo que otra pestaña guardó"), sha: "sha-rama" };
+  const made = composeOnBranch({ kind: "tsv", onBranch, base: tn3("inglés", "inglés"), edits: both("Nota de ana", "inglés"), passage });
+  assert.ok(!("conflict" in made), "no es un conflicto");
+  assert.equal(made.sha, "sha-rama");
+  assert.equal(noteOf(made.content, "abc1"), "Nota de ana");
+  assert.equal(noteOf(made.content, "abc2"), "Lo que otra pestaña guardó", "la nota que ana no tocó no se pisa");
+});
+
+test("lo que ana no cambió nunca se escribe encima, aunque el editor lo tenga en pantalla", () => {
+  const onBranch = { text: tn3("Del otro aparato", "Del otro aparato"), sha: "s" };
+  const made = composeOnBranch({ kind: "tsv", onBranch, base: tn3("inglés", "inglés"), edits: both("inglés", "inglés"), passage });
+  assert.ok(!("conflict" in made));
+  assert.equal(made.content, onBranch.text, "nada que escribir");
+});
+
+test("la misma nota cambiada en los dos lados: igual, se escribe; distinta, es un conflicto", () => {
+  const same = composeOnBranch({ kind: "tsv", onBranch: { text: tn3("Nota de ana", "inglés"), sha: "s" }, base: tn3("inglés", "inglés"), edits: both("Nota de ana", "inglés"), passage });
+  assert.ok(!("conflict" in same));
+  assert.deepEqual(
+    composeOnBranch({ kind: "tsv", onBranch: { text: tn3("Otra cosa", "inglés"), sha: "s" }, base: tn3("inglés", "inglés"), edits: both("Nota de ana", "inglés"), passage }),
+    { conflict: true },
+  );
+});
+
+test("una nota que ana cambió y que la rama ya no tiene es un conflicto", () => {
+  const gone = { text: [HEAD, row("1:2", "abc2", "inglés"), ""].join("\n"), sha: "s" };
+  assert.deepEqual(composeOnBranch({ kind: "tsv", onBranch: gone, base: tn3("inglés", "inglés"), edits: both("Nota de ana", "inglés"), passage }), { conflict: true });
+});
+
 test("un artículo igual en la rama se escribe sobre ella; distinto, es un conflicto", () => {
   const same = composeOnBranch({ kind: "markdown", onBranch: { text: "# Antes\n", sha: "s1" }, base: "# Antes\n", text: "# Después" });
   assert.ok(!("conflict" in same) && same.sha === "s1" && same.content === "# Después\n");
   assert.deepEqual(composeOnBranch({ kind: "markdown", onBranch: { text: "# Otro\n", sha: "s1" }, base: "# Antes\n", text: "# Después" }), { conflict: true });
+});
+
+test("un artículo que ana no cambió no se escribe: la rama se queda con lo que otro guardó", () => {
+  const kept = composeOnBranch({ kind: "markdown", onBranch: { text: "# Del otro aparato\n", sha: "s2" }, base: "# Antes\n", text: "# Antes" });
+  assert.ok(!("conflict" in kept), "no es un conflicto");
+  assert.equal(kept.content, "# Del otro aparato\n", "lo de la rama, sin tocar");
+  assert.equal(kept.sha, "s2");
+});
+
+test("una nota que el archivo leído no tiene no se da por guardada: es un conflicto", () => {
+  const empty = composeOnBranch({ kind: "tsv", onBranch: { text: tn3("inglés", "inglés"), sha: "s" }, base: "", edits: both("Nota de ana", "inglés"), passage });
+  assert.deepEqual(empty, { conflict: true });
 });
 
 test("el rechazo de Door43 se reconoce por su estado, venga como venga envuelto", () => {

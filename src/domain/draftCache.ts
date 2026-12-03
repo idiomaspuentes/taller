@@ -212,13 +212,20 @@ export type ReadNow = {
   same: boolean;
   /** Whether nothing is written there yet. */
   blank: boolean;
+  /**
+   * Compared text by text, when the editor can (#205): whether no text was changed both here and in Door43 since
+   * it was typed. What only one side changed is that side's, so the draft can be put back with Door43's texts where
+   * the person did not write. Without it, the whole of what Door43 has must still be what the draft was typed over.
+   */
+  noneOnBothSides?: boolean;
 };
 
 export function keptStanding(entry: KeptEntry, read: ReadNow): KeptStanding {
   if (read.same) return "same";
   if (entry.unsaved === false) return "saved";
   if (read.blank) return "restore";
-  return entry.unsaved && entry.typedOver && sameTexts(entry.typedOver, read.now) ? "restore" : "aside";
+  if (!entry.unsaved || !entry.typedOver) return "aside";
+  return (read.noneOnBothSides ?? sameTexts(entry.typedOver, read.now)) ? "restore" : "aside";
 }
 
 function storage(): Storage | null {

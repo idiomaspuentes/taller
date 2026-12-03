@@ -507,6 +507,11 @@ test("lo que se dice de un borrador frente a Door43, caso por caso", () => {
   assert.equal(keptStanding({ savedAt: 1, unsaved: true }, read()), "aside");
   assert.equal(keptStanding({ savedAt: 1, typedOver: { "1": "a" } }, read()), "aside", "sin saber si se guardó no se pone encima");
   assert.equal(keptStanding({ savedAt: 1 }, read({ blank: true })), "restore");
+  // Compared text by text (#205): the editor says whether any text changed on both sides.
+  assert.equal(keptStanding({ savedAt: 1, unsaved: true, typedOver: { "1": "b" } }, read({ noneOnBothSides: true })), "restore", "Door43 cambió otro texto");
+  assert.equal(keptStanding({ savedAt: 1, unsaved: true, typedOver: { "1": "a" } }, read({ noneOnBothSides: false })), "aside", "un texto cambiado en los dos lados");
+  assert.equal(keptStanding({ savedAt: 1, unsaved: false, typedOver: { "1": "b" } }, read({ noneOnBothSides: true })), "saved", "lo ya guardado no se pone encima");
+  assert.equal(keptStanding({ savedAt: 1, unsaved: true }, read({ noneOnBothSides: true })), "aside", "sin saber sobre qué se escribió, aparte");
 });
 
 // ── What a branch name says ──────────────────────────────────────────────

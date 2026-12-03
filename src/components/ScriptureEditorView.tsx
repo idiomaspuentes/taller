@@ -139,6 +139,7 @@ import { versesLeft } from "../domain/draftFinish";
 import { commentsOnVerses } from "../domain/commentPlace";
 import { StepArrows } from "./StepArrows";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { useSaveOnLeave } from "./useSaveOnLeave";
 import { useUiLanguage } from "../i18n/language";
 import { localizeThread } from "../domain/threadNames";
 import { localizeName } from "../domain/templateNames";
@@ -597,6 +598,14 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [wordsLoading, setWordsLoading] = useState(() => Boolean(loadSession()));
   const [questionsLoading, setQuestionsLoading] = useState(() => Boolean(loadSession()));
   const [saving, setSaving] = useState(false);
+  /** Whether this screen is still open: a save that ends after it is gone leaves what is kept here alone. */
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const [openingPr, setOpeningPr] = useState(false);
   const [error, setError] = useState("");
   const [createdNew, setCreatedNew] = useState(false);
@@ -1369,7 +1378,10 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       setCreatedNew(false);
       // What the passage reads in the file that was written: what is typed from now on is typed over that.
       typedOver.current = slotTexts(draftSlots(nextUsfm, range));
-      if (editCount.current === editsAtStart) {
+      if (!alive.current) {
+        // The screen is gone (left while this save was on its way): what it keeps here is not touched, since the
+        // task may already be open again and keeping its own.
+      } else if (editCount.current === editsAtStart) {
         unsaved.current = false;
         setDirty(false);
         persistLocal(drafts, saved.branch || head);
@@ -1419,6 +1431,28 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [due, drafts]);
+
+  // Leaving before that moment saves at once (#204). Not the wait after a failure: leaving is worth one more try.
+  // Not while a save is on its way (a second one at once would be refused: «Cerrar» waits for it), nor while
+  // handing in, which saves.
+  const leaveDue = textAutosaveDue({
+    hasSession: Boolean(session && ctx),
+    dirty: true,
+    saving,
+    recreating,
+    openingPr,
+    finishing,
+    hasDrafts: drafts.length > 0,
+    blocked: Boolean(ctx && isLabLaunch(ctx) && labWriteDecision(ctx).mode === "blocked"),
+    failedSinceEdit: false,
+  });
+  const leave = useSaveOnLeave({ pending: () => leaveDue && unsaved.current === true, save: () => save(true), busy: () => saving });
+  /** «Cerrar» could not save: whether to leave what was typed on this device and go. */
+  const [leaveFailed, setLeaveFailed] = useState(false);
+  async function goBack() {
+    if (await leave()) onClose();
+    else setLeaveFailed(true);
+  }
 
   // The connection came back: what failed to save is tried again, once.
   useEffect(() => {
@@ -1656,7 +1690,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
             variant="ghost"
             className="scripture-editor__icon-btn scripture-editor__back"
             aria-label={t("se.close")}
-            onClick={onClose}
+            onClick={() => void goBack()}
           >
             <ChevronLeft className="scripture-editor__back-icon" aria-hidden />
             <span className="scripture-editor__action-label">{t("se.close")}</span>
@@ -2337,6 +2371,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
           if (first) window.setTimeout(() => editRow(first, null), 0);
         }}
       />
+      <ConfirmDialog open={leaveFailed} safe title={t("sl.title")} text={t("sl.text")} yes={t("sl.leave")} no={t("sl.stay")} onYes={onClose} onNo={() => setLeaveFailed(false)} />
     </div>
   );
 }
