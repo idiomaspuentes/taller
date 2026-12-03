@@ -142,6 +142,12 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
       setAssigning(row.issue.number);
       setPick("");
     };
+    // The picker replaces what opened it: focus goes to the select, and back to the opener on «Cancelar».
+    const openerId = `assign-open-${row.issue.number}`;
+    const cancelAssign = () => {
+      setAssigning(null);
+      requestAnimationFrame(() => document.getElementById(openerId)?.focus());
+    };
     return (
       <li key={row.issue.number} className="today-row" data-group={row.group}>
         <div className="today-row__main">
@@ -174,7 +180,7 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
                   <label className="sr-only" htmlFor={`assign-${row.issue.number}`}>
                     {t("td.person")}
                   </label>
-                  <select id={`assign-${row.issue.number}`} value={pick} onChange={(e) => setPick(e.target.value)}>
+                  <select id={`assign-${row.issue.number}`} autoFocus value={pick} onChange={(e) => setPick(e.target.value)}>
                     <option value="">{t("td.choosePerson")}</option>
                     {row.candidates.map((login) => (
                       <option key={login} value={login}>
@@ -185,16 +191,16 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
                   <Button type="button" size="sm" disabled={!pick || busy || saving} onClick={() => void assign(row)}>
                     {t("td.assign")}
                   </Button>
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setAssigning(null)}>
+                  <Button type="button" size="sm" variant="ghost" onClick={cancelAssign}>
                     {t("td.cancel")}
                   </Button>
                 </div>
               ) : canRemind || row.group === "running" ? (
-                <button type="button" className="chat-link today-row__link" onClick={openAssign}>
+                <button type="button" id={openerId} className="chat-link today-row__link" onClick={openAssign}>
                   {row.assignee ? t("td.reassign") : t("td.assign")}
                 </button>
               ) : (
-                <Button type="button" size="sm" variant="outline" onClick={openAssign}>
+                <Button type="button" id={openerId} size="sm" variant="outline" onClick={openAssign}>
                   {row.assignee ? t("td.reassign") : t("td.assign")}
                 </Button>
               )
