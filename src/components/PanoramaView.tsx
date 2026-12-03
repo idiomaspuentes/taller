@@ -1,6 +1,5 @@
 import type { GtSession } from "../dcs/auth";
 import { displayOrgTeamName } from "../domain/roles";
-import { handRows } from "../domain/teamToday";
 import { useT } from "../i18n/messages";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -27,7 +26,8 @@ type Props = {
 export function PanoramaView({ session, pmOrg, lang, contentOrg, teams, onOpenToday }: Props) {
   const t = useT();
   const work = useSpaceWork({ session, pmOrg, lang, contentOrg, teams });
-  const stuck = handRows(work.rows).length;
+  // Only what has stood still: open decisions are not «quietas».
+  const stuck = work.rows.stuck.length;
   const teamNames = (teams ?? []).map((name) => displayOrgTeamName(name)).join(", ");
 
   return (

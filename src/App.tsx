@@ -421,6 +421,13 @@ export function App() {
   const [coordinates, setCoordinates] = useState<string[]>([]);
   /** Whether this person follows the books («Acompañamiento») and works in a team; kept from the last reading. */
   const [followRole, setFollowRole] = useState<FollowRole>(() => (session ? loadFollowRole(session.host, session.username, pmOrg) : { follow: false, works: false }));
+  /** Whether the roles of this person in this organization were read at least once (or the reading failed). */
+  const [rolesRead, setRolesRead] = useState(false);
+  // Another person or another organization: what was kept for them, until their roles are read again.
+  useEffect(() => {
+    setFollowRole(session ? loadFollowRole(session.host, session.username, pmOrg) : { follow: false, works: false });
+    setRolesRead(false);
+  }, [session?.host, session?.username, pmOrg]); // eslint-disable-line react-hooks/exhaustive-deps
   /** UI gates / nav / landing — demoted when admin previews trabajador. */
   // Seeing the app «as a person of the team» is for testing (development or a test server), not a choice for people.
   const canPreview = canManage && (Boolean(import.meta.env.DEV) || Boolean(session && !isProductionHost(session.host)));
@@ -456,6 +463,7 @@ export function App() {
     if (mode === "trabajador") {
       if (
         route.name === "hoy" ||
+        route.name === "panorama" ||
         route.name === "sugerencias" ||
         route.name === "proyectos" ||
         route.name === "proyecto" ||
@@ -542,6 +550,7 @@ export function App() {
     } catch {
       /* keep prior session */
     }
+    if (pmOrgNow.current === org) setRolesRead(true);
   }, []);
 
   useEffect(() => {
@@ -570,8 +579,16 @@ export function App() {
   // Whoever only follows has nothing to do in the team's screens: «Panorama» is theirs.
   useEffect(() => {
     if (!followOnly) return;
-    if (["mis-tareas", "mi-trabajo", "hoy", "sugerencias", "proyectos", "proyecto"].includes(route.name)) navigate({ name: "panorama" });
+    // Conversations stay open: a follower may be mentioned in one, and Door43 decides whether they can answer.
+    const teamScreens = ["mis-tareas", "mi-trabajo", "equipo", "propuestas", "conflicto-prueba", "hoy", "sugerencias", "proyectos", "proyecto", "proyecto-nuevo", "plantillas"];
+    if (teamScreens.includes(route.name)) navigate({ name: "panorama" });
   }, [followOnly, route.name, navigate]);
+
+  // «Panorama» opened by whoever cannot see it (a link, a team they just left, the preview as a person of the team).
+  useEffect(() => {
+    if (route.name !== "panorama" || canSeePanorama || !rolesRead) return;
+    navigate(landingRoute(effectiveCanManage, followOnly));
+  }, [route.name, canSeePanorama, rolesRead, effectiveCanManage, followOnly, navigate]);
 
   // Kick managers out of manager-only routes while previewing trabajador.
   useEffect(() => {
