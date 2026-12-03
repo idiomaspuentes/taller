@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import type { AssignmentsDoc, ProjectTask } from "../src/domain/types";
-import { assignCandidates, classifyToday, daysText } from "../src/domain/teamToday";
+import { assignCandidates, classifyToday, daysText, HAND_GROUPS, handRows, REST_GROUPS } from "../src/domain/teamToday";
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -151,6 +151,34 @@ test("una decisión del equipo no es trabajo por tomar: va a su grupo, con su pl
   assert.match(g.decisions.find((r) => r.issue.number === fresh.number)!.reason, /antes de 2 días/);
   assert.match(g.decisions.find((r) => r.issue.number === today.number)!.reason, /vence hoy/);
   assert.match(g.decisions.find((r) => r.issue.number === late.number)!.reason, /venció hace 2 días: bastan dos aprobaciones/);
+});
+
+test("lo que necesita su mano: primero las decisiones, luego lo detenido, y nada más", () => {
+  const decision = issue("tpl", { created: 2, portion: "decision:ana-9" });
+  const forgotten = issue("tpl", { created: 6, portion: "q2" });
+  const quiet = issue("tpl", { assignee: "luis", created: 9, updated: 8, portion: "q3" });
+  const running = issue("tpl", { assignee: "ana", created: 9, updated: 1, portion: "q4" });
+  const fresh = issue("tpl", { created: 0, portion: "q5" });
+  const done = issue("tpl", { assignee: "ana", created: 9, closed: 1, portion: "q6" });
+  const g = classifyToday({ issues: [decision, forgotten, quiet, running, fresh, done], board, now });
+  assert.deepEqual(handRows(g).map((r) => r.issue.number), [decision.number, quiet.number, forgotten.number]);
+});
+
+test("con varios libros, lo detenido de todos se ordena junto: lo más quieto primero", () => {
+  const a = classifyToday({ issues: [issue("tpl", { assignee: "ana", created: 9, updated: 6, portion: "r1" })], board, now });
+  const b = classifyToday({ issues: [issue("tpl", { assignee: "bea", created: 20, updated: 15, portion: "r2" })], board, now });
+  const merged = { ...a, stuck: [...a.stuck, ...b.stuck] };
+  assert.deepEqual(handRows(merged).map((r) => r.days), [15, 6]);
+});
+
+test("lo libre de hoy no necesita su mano: el equipo aún puede tomarlo", () => {
+  const g = classifyToday({ issues: [issue("tpl", { created: 0 })], board, now });
+  assert.equal(handRows(g).length, 0);
+  assert.equal(g.free.length, 1);
+});
+
+test("cada grupo está en «necesita su mano» o en «todo lo demás», una sola vez", () => {
+  assert.deepEqual([...HAND_GROUPS, ...REST_GROUPS].sort(), ["decisions", "done", "free", "running", "stuck", "waiting"]);
 });
 
 console.log(`\nverify-team-today: ${passed} checks passed.`);

@@ -172,3 +172,21 @@ export function classifyToday(params: {
   out.done.sort((a, b) => a.days - b.days);
   return out;
 }
+
+/**
+ * What needs a hand today, on top of «Equipo hoy»: the team's decisions (the nearest deadline first) and the stuck
+ * work (the longest still first). Free work counts only once nobody took it in `freeDays`, when it is already stuck:
+ * a book just laid out would otherwise fill the list on its first day.
+ */
+export const HAND_GROUPS: TodayGroup[] = ["decisions", "stuck"];
+
+/** Everything else, folded under the hand list. */
+export const REST_GROUPS: TodayGroup[] = ["running", "free", "waiting", "done"];
+
+/** Rows of the hand list shown before «Ver las demás». */
+export const HAND_SHOWN = 5;
+
+export function handRows<R extends TodayRow>(rows: Record<TodayGroup, R[]>): R[] {
+  // Rows of several projects come one project after another: sorted again, the longest waiting first in each group.
+  return HAND_GROUPS.flatMap((group) => [...rows[group]].sort((a, b) => b.days - a.days));
+}
