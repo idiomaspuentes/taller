@@ -20,17 +20,19 @@ type Props = {
   recordMissing?: boolean;
   /** Folded until it is opened (where it is not the first thing on the screen). */
   folded?: boolean;
+  /** The first book shown with its phases and tasks (where the books are what the screen is for). */
+  openFirst?: boolean;
 };
 
 /**
  * «Libros»: every book of the space and how far it is, counting what was done before Taller. One bar and one line
  * each; touching a book shows its phases and tasks.
  */
-export function BooksPanel({ books, recordMissing, folded }: Props) {
+export function BooksPanel({ books, recordMissing, folded, openFirst }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const [open, setOpen] = useState(!folded);
-  const [book, setBook] = useState("");
+  const [book, setBook] = useState(() => (openFirst ? books[0]?.book ?? "" : ""));
   const now = useMemo(() => new Date(), []);
 
   if (!books.length && !recordMissing) return null;

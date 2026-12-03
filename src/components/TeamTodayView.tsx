@@ -1,31 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { GtSession } from "../dcs/auth";
-import { useHeatmaps } from "../dcs/activity";
-import { commentOnIssue, loadPmConfig, reassignIssue } from "../dcs/issues";
+import { commentOnIssue, reassignIssue } from "../dcs/issues";
 import { remindDecisionVoters } from "../dcs/alignmentDecisionStore";
-import { loadDoneElsewhere, loadTeamToday, type TodayProject } from "../dcs/teamToday";
-import { mergePeople, peopleWork, type HeatSlot } from "../domain/activity";
 import { whileOpen } from "../domain/commentPlace";
-import { spaceBooks } from "../domain/bookStanding";
-import type { DoneElsewhereDoc } from "../domain/doneElsewhere";
-import { issueTaskId } from "../domain/myTasks";
-import { processPlan } from "../domain/processes";
 import { displayOrgTeamName } from "../domain/roles";
-import { classifyToday, HAND_SHOWN, handRows, REST_GROUPS, type TodayGroup, type TodayRow } from "../domain/teamToday";
+import { HAND_SHOWN, handRows, REST_GROUPS, type TodayGroup, type TodayRow } from "../domain/teamToday";
 import { intakeRepos, listSuggestions } from "../dcs/outsideSuggestions";
 import { useDecisionReminders } from "../useDecisionReminders";
 import { useT, type MessageKey } from "../i18n/messages";
 import { useUiLanguage } from "../i18n/language";
 import { localizeName, localizeToday } from "../domain/templateNames";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import type { LevelBook } from "../domain/levels";
 import { Button } from "@/components/ui/button";
 import { explainError } from "../dcs/userError";
-import { ActivityCalendar, ActivityStrip, useWorkLine, WORK_WEEKS } from "./ActivityCalendar";
-import { BooksPanel } from "./BooksPanel";
+import { useSpaceWork } from "./useSpaceWork";
 import { LoadingState } from "./LoadingState";
-import { PersonPhoto } from "./PersonPhoto";
 import { useDoor43Names } from "../useDoor43Names";
 import { mentionedLogins, nameMentions } from "../domain/mentionNames";
 
@@ -38,6 +28,8 @@ type Props = {
   onOpenThread: (issue: number) => void;
   /** Opens the suggestions to the text that came from outside. */
   onOpenSuggestions?: () => void;
+  /** Opens «Panorama»: how the books go, which this screen leaves out. */
+  onOpenPanorama?: () => void;
   /**
    * The org teams this person coordinates, for whoever coordinates without managing: they see the work of these teams
    * only. Absent for whoever manages, who sees everything.
@@ -54,26 +46,6 @@ const GROUPS: { id: TodayGroup; title: MessageKey; empty: MessageKey }[] = [
   { id: "done", title: "td.gDone", empty: "td.eDone" },
 ];
 
-/** One person: what they did these weeks in a line, and their calendar when it is asked for. */
-function PersonRow({ login, name, slots, plan, open, onToggle }: { login: string; name: string; slots: HeatSlot[] | null | undefined; plan: string; open: boolean; onToggle: () => void }) {
-  const line = useWorkLine(slots);
-  return (
-    <li className="today-person">
-      <button type="button" className="today-person__head" aria-expanded={open} onClick={onToggle}>
-        <span className="today-person__name">
-          <PersonPhoto login={login} size="sm" />
-          {name}
-          <ChevronRight aria-hidden />
-        </span>
-        <span className="today-person__line">{line}</span>
-        <span className="today-person__line">{plan}</span>
-        <ActivityStrip slots={slots} />
-      </button>
-      {open && slots ? <ActivityCalendar slots={slots} summed={false} /> : null}
-    </li>
-  );
-}
-
 function shortTitle(row: TodayRow): string {
   return row.issue.title.replace(/^[A-Z0-9]{3}\s+/i, "").trim() || row.issue.title;
 }
@@ -82,27 +54,20 @@ function shortTitle(row: TodayRow): string {
  * Equipo hoy: what needs the hand of whoever coordinates today. The team's decisions and the stuck work on top, each
  * row with what can be done about it from the same place; everything else folded under it.
  */
-export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOpenThread, onOpenSuggestions, teams }: Props) {
+export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOpenThread, onOpenSuggestions, onOpenPanorama, teams }: Props) {
   const t = useT();
   const language = useUiLanguage();
-  const [projects, setProjects] = useState<TodayProject[]>([]);
+  const work = useSpaceWork({ session, pmOrg, lang, contentOrg, teams });
+  const { projects, rows, books, loaded, busy, error, setError, reload } = work;
   useDecisionReminders(session, pmOrg, projects);
-  const [busy, setBusy] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState("");
   const [reminded, setReminded] = useState<Set<number>>(new Set());
-  const [levels, setLevels] = useState<LevelBook>({ levels: {} });
-  // The order of the projects and those set aside, and the record of what was done before Taller (null: not read).
-  const [priority, setPriority] = useState<{ projectOrder: string[]; paused: string[] }>({ projectOrder: [], paused: [] });
-  const [elsewhere, setElsewhere] = useState<DoneElsewhereDoc | null>(null);
   const [assigning, setAssigning] = useState<number | null>(null);
   const [pick, setPick] = useState("");
+  const [saving, setSaving] = useState(false);
   // Inside «Todo lo demás»: the work that moves and the work that waits, open; the rest, folded.
   const [open, setOpen] = useState<Set<TodayGroup>>(new Set(["waiting", "running"]));
   const [restOpen, setRestOpen] = useState(false);
   const [handAll, setHandAll] = useState(false);
-  const [person, setPerson] = useState("");
-  const [peopleOpen, setPeopleOpen] = useState(false);
   // What came from outside: how many suggestions wait, and whether the texts can receive them at all.
   const [outside, setOutside] = useState<{ waiting: number; ready: boolean } | null>(null);
   useEffect(() => {
@@ -118,75 +83,9 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
     };
   }, [session, pmOrg, lang, contentOrg, onOpenSuggestions]);
 
-  const reload = useCallback(async () => {
-    if (!pmOrg) return;
-    setBusy(true);
-    setError("");
-    try {
-      const [loadedProjects, config, record] = await Promise.all([
-        loadTeamToday({ session, pmOrg, lang, contentOrg }),
-        loadPmConfig(session, pmOrg).catch(() => null),
-        loadDoneElsewhere(session, pmOrg, lang),
-      ]);
-      setProjects(loadedProjects);
-      setLevels(config ?? { levels: {} });
-      setPriority({ projectOrder: config?.projectOrder ?? [], paused: config?.paused ?? [] });
-      setElsewhere(record);
-    } catch (err) {
-      setError(explainError(err));
-    } finally {
-      setBusy(false);
-      setLoaded(true);
-    }
-  }, [session, pmOrg, lang, contentOrg]);
-
-  useEffect(() => {
-    void reload();
-  }, [reload]);
-
-  // Whoever coordinates sees the subtareas of the tasks of their teams; whoever manages, all of them.
-  const teamKey = (teams ?? []).map((name) => name.trim().toLowerCase()).sort().join("|");
-  const shown = useMemo(() => {
-    if (!teams) return projects;
-    const mine = teamKey.split("|");
-    return projects.map((project) => {
-      const tasks = new Set(project.board.teams.filter((task) => mine.includes((task.orgTeamName ?? "").trim().toLowerCase())).map((task) => task.id));
-      return { ...project, issues: project.issues.filter((issue) => tasks.has(issueTaskId(issue))) };
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, teamKey]);
-
-  const rows = useMemo(() => {
-    const merged: Record<TodayGroup, Array<TodayRow & { project: string }>> = {
-      decisions: [], stuck: [], running: [], free: [], waiting: [], done: [],
-    };
-    const now = new Date();
-    for (const project of shown) {
-      const grouped = classifyToday({ issues: project.issues, board: project.board, now, levels });
-      for (const group of GROUPS) {
-        for (const row of grouped[group.id]) merged[group.id].push({ ...row, project: project.title });
-      }
-    }
-    return merged;
-  }, [shown, levels]);
-
-  // Every book of the space and how far it is, with what was done before Taller. A book without a project is laid out
-  // by the process the record names.
-  const books = useMemo(() => {
-    const process = processPlan(elsewhere?.process, { lang, contentOrg, pmOrg });
-    return spaceBooks({ projects, doneElsewhere: elsewhere ?? { books: {} }, process, teams: teams ? teamKey.split("|") : undefined, priority });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, elsewhere, teamKey, priority, lang, contentOrg, pmOrg]);
-  const people = useMemo(() => {
-    const since = new Date(Date.now() - WORK_WEEKS * 7 * 86_400_000);
-    return mergePeople(shown.map((project) => peopleWork(project.issues, project.board, since)));
-  }, [shown]);
   const nameOf = useDoor43Names([
-    ...people.map((row) => row.login),
     ...Object.values(rows).flat().flatMap((row) => [row.assignee, ...(row.seated ?? []), ...row.candidates, ...mentionedLogins(row.reason)]),
   ]);
-  // Asked of Door43 only when the list is opened: one small answer per person.
-  const heat = useHeatmaps(session, peopleOpen ? people.map((row) => row.login) : []);
 
   async function remind(row: TodayRow) {
     if (!row.assignee) return;
@@ -211,7 +110,7 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
 
   async function assign(row: TodayRow) {
     if (!pick) return;
-    setBusy(true);
+    setSaving(true);
     setError("");
     try {
       await reassignIssue(session, pmOrg, row.issue, pick, row.taskName || shortTitle(row));
@@ -221,7 +120,8 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
       await reload();
     } catch (err) {
       setError(explainError(err));
-      setBusy(false);
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -263,7 +163,7 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
                   </option>
                 ))}
               </select>
-              <Button type="button" size="sm" disabled={!pick || busy} onClick={() => void assign(row)}>
+              <Button type="button" size="sm" disabled={!pick || busy || saving} onClick={() => void assign(row)}>
                 {t("td.assign")}
               </Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => setAssigning(null)}>
@@ -305,6 +205,11 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
         <div>
           <h1 className="hub-title">{t("td.title")}</h1>
           <p className="hub-lede">{teams ? t("td.ledeTeams").replace("{teams}", teamNames) : t("td.lede")}</p>
+          {onOpenPanorama ? (
+            <button type="button" className="chat-link today-to-panorama" onClick={onOpenPanorama}>
+              {t("td.toPanorama")}
+            </button>
+          ) : null}
         </div>
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void reload()}>
           {busy ? t("td.refreshing") : t("td.refresh")}
@@ -403,36 +308,6 @@ export function TeamTodayView({ session, pmOrg, lang, contentOrg, announce, onOp
                 );
               })
             : null}
-        </section>
-      ) : null}
-
-      {/* How the books go and who worked: here, folded, until «Panorama» takes them. */}
-      {loaded ? <BooksPanel books={books} recordMissing={elsewhere === null} folded /> : null}
-
-      {loaded && people.length ? (
-        <section className="today-group">
-          <button type="button" className="today-group__head" aria-expanded={peopleOpen} onClick={() => setPeopleOpen((prev) => !prev)}>
-            <span className="today-group__title">{t("td.people")}</span>
-            <span className="today-group__count">{people.length}</span>
-          </button>
-          {peopleOpen ? (
-            <>
-              <p className="today-group__empty">{t("td.peopleLede").replace("{weeks}", String(WORK_WEEKS))}</p>
-              <ul className="today-list">
-                {people.map((row) => (
-                  <PersonRow
-                    key={row.login}
-                    login={row.login}
-                    name={nameOf(row.login)}
-                    slots={heat[row.login.toLowerCase()]}
-                    plan={t("ac.plan").replace("{steps}", String(row.steps)).replace("{finished}", String(row.finished)).replace("{inHand}", String(row.inHand))}
-                    open={person === row.login}
-                    onToggle={() => setPerson((prev) => (prev === row.login ? "" : row.login))}
-                  />
-                ))}
-              </ul>
-            </>
-          ) : null}
         </section>
       ) : null}
     </div>

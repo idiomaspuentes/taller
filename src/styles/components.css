@@ -5369,6 +5369,12 @@ button.chat-place:focus-visible {
 /* The row's buttons and its title reach 44 px for the finger, the title without growing the row. */
 .today-row > button, .today-assign button { min-height: 44px; }
 .today-row__title { padding-block: 12px; margin-block: -12px; }
+/* «Equipo hoy» → «Panorama»: a quiet link under the lede, big enough for the finger. */
+.today-to-panorama { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+/* «Panorama»: 28 px between its groups (the hub's 20 px plus 8). */
+.panorama > :not(:first-child) { margin-top: 0.5rem; }
+.panorama-stuck { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin-bottom: 0; padding: 0.625rem 0.875rem; border-radius: var(--radius-lg); background: var(--surface-muted); }
+.panorama-stuck .chat-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 .today-group__head { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: 0.75rem 1rem; text-align: left; }
 .today-group__title { font-family: var(--font-display); font-size: 1.0625rem; font-weight: 700; }
 .today-group__count { font-size: 0.8125rem; font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums; }

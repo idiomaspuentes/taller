@@ -122,6 +122,20 @@ El botón «Entrar con Door43» solo aparece si Taller está registrada como apl
 
 Si se omite `oauth`, solo queda la entrada con contraseña o token. El identificador de cliente no es un secreto.
 
+## Quien acompaña los libros («Acompañamiento»)
+
+Hay personas que no reparten trabajo pero quieren ver cómo va cada libro: dirección, financiadores, quien acompaña al
+equipo. Para ellas está «Panorama».
+
+1. En Door43, en la organización del espacio (`pmOrg`), cree un equipo llamado `acompanamiento` con permiso de
+   **lectura** sobre el repositorio del plan (`pmRepo`, hoy `taller`). No necesita escribir.
+2. Agregue a esas personas. Al volver a entrar, la app las lleva a «Panorama» con una barra corta
+   (Panorama · Avisos · Perfil).
+3. Si la persona también trabaja en un equipo, sigue viendo sus tareas y suma «Panorama».
+
+Para usar otro nombre de equipo, escríbalo en el `config.json` del repositorio del plan: `"followTeam": "direccion"`.
+Quien gestiona o coordina ya tiene «Panorama»; no hace falta agregarlo a este equipo.
+
 ## Comprobar
 
 ```bash
