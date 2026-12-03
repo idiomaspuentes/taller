@@ -524,7 +524,13 @@ export function App() {
   const refreshRoles = useCallback(async () => {
     const current = sessionNow.current;
     const org = pmOrgNow.current;
-    if (!current?.token || !org) return;
+    // Nothing to read: what is kept stands, so the screens that wait for the roles do not wait for ever.
+    if (!current?.token || !org) {
+      setRolesRead(true);
+      return;
+    }
+    // A reading started for another person or organization says nothing about this one.
+    const stillThis = () => pmOrgNow.current === org && sessionNow.current?.token === current.token;
     try {
       const config = await loadPmConfig(current, org);
       // The teams this person coordinates (`config.json`): whoever coordinates sees how their team's work goes.
@@ -532,7 +538,7 @@ export function App() {
       const mine = Object.entries(config.coordinators ?? {}).filter(([, who]) => who.includes(me)).map(([team]) => team).sort();
       setCoordinates((prev) => (prev.join("|") === mine.join("|") ? prev : mine));
       const enriched = await enrichSessionRoles(current, org, config.managerTeam);
-      if (pmOrgNow.current !== org) return;
+      if (!stillThis()) return;
       // Following is read with the other roles, so managing and following change together.
       const follow: FollowRole = { follow: canFollowOrg(enriched.teams ?? [], org, config.followTeam), works: inWorkTeam(enriched.teams ?? [], org, config) };
       try {
@@ -550,7 +556,7 @@ export function App() {
     } catch {
       /* keep prior session */
     }
-    if (pmOrgNow.current === org) setRolesRead(true);
+    if (stillThis()) setRolesRead(true);
   }, []);
 
   useEffect(() => {
