@@ -675,7 +675,6 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
     const due = summary.items.filter((point) => {
       const key = `${point.itemId}|${hashOf(point.itemId)}`;
       return (
-        (point.state === "disputed" || open.seated.length > 0) &&
         withCoordination({ ...point, window: open }) &&
         !toldCoordination.current.has(key) &&
         !decisions.some((d) => d.itemId === `coord:${point.itemId}` && d.textHash === hashOf(point.itemId))

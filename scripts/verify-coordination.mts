@@ -53,8 +53,9 @@ test("acordado, decidido, sin respuestas o sin tiempo abierto: nunca pasa", () =
   assert.equal(toCoordinationAt({ state: "disputed", answers, window: undefined }), undefined);
 });
 
-test("sin saber quién está sentado, basta con que haya respuestas", () => {
+test("sin saber quién está sentado: con objeción pasa; sin objeción no, ni en pantalla ni en el aviso", () => {
   assert.equal(withCoordination({ state: "disputed", answers, window: window(100, []) }), true);
+  assert.equal(toCoordinationAt({ state: "pending", answers, window: window(100, []) }), undefined);
 });
 
 console.log(`verify-coordination: ${passed} checks passed.`);
