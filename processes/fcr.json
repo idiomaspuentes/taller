@@ -2895,6 +2895,7 @@
         },
         {
           "id": "validar",
+          "waitsForRedos": true,
           "name": "Validar",
           "names": {
             "pt": "Validar"
@@ -3015,6 +3016,7 @@
         },
         {
           "id": "publicar",
+          "waitsForRedos": true,
           "name": "Publicar",
           "names": {
             "pt": "Publicar"

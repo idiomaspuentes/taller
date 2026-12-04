@@ -661,6 +661,7 @@ export function normalizeTeams(raw: unknown, people: Person[]): ProjectTask[] {
         steps: steps.length ? steps : undefined,
         waitsFor,
         minLevel,
+        ...(item.waitsForRedos === true ? { waitsForRedos: true as const } : {}),
         reviewsPrincipal: item.reviewsPrincipal === true ? true : undefined,
         reviewRef:
           item.reviewsPrincipal === true ? String(item.reviewRef ?? "").trim() || undefined : undefined,
@@ -1510,6 +1511,7 @@ function normalizeTaskTemplate(raw: unknown): TaskTemplate | null {
     waitsFor,
     minLevel,
     ...(redoAfter.length ? { redoAfter } : {}),
+    ...(item.waitsForRedos === true ? { waitsForRedos: true as const } : {}),
   };
 }
 

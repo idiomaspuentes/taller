@@ -36,10 +36,18 @@ export function localizeHold(text: string, language: UiLanguage): string {
     const [, n, name, more] = chapter;
     return `Aguarda o capítulo ${n} de «${localizeName(name ?? "", language)}»${more ? ` e mais ${more}` : ""}`;
   }
-  const wait = /^Espera a «(.*?)»(?: de (@\S+))?(?: y (\d+) más)?$/.exec(text);
+  // Who holds it: «@ana», «@ana y @bea», «@ana, @bea y @carla».
+  const people = "(@[^\\s,]+(?:(?:, | y )@[^\\s,]+)*)";
+  const peoplePt = (list: string) => list.replace(/ y (@)/g, " e $1");
+  const wait = new RegExp(`^Espera a «(.*?)»(?: de ${people})?(?: y (\\d+) más)?$`).exec(text);
   if (wait) {
     const [, name, owner, more] = wait;
-    return `Aguarda «${localizeName(name ?? "", language)}»${owner ? ` de ${owner}` : ""}${more ? ` e mais ${more}` : ""}`;
+    return `Aguarda «${localizeName(name ?? "", language)}»${owner ? ` de ${peoplePt(owner)}` : ""}${more ? ` e mais ${more}` : ""}`;
+  }
+  const redo = new RegExp(`^Espera a que se revise de nuevo lo corregido(?: de ${people})?(?: y (\\d+) más)?$`).exec(text);
+  if (redo) {
+    const [, owner, more] = redo;
+    return `Aguarda a nova revisão do que foi corrigido${owner ? ` de ${peoplePt(owner)}` : ""}${more ? ` e mais ${more}` : ""}`;
   }
   const level = /^Pide nivel (.+)$/.exec(text);
   if (level) return `Exige nível ${LEVELS_PT[level[1]!] ?? level[1]}`;

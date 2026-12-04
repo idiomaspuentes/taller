@@ -10,6 +10,7 @@ import { parseWorkOrderMarker } from "./workOrder";
 import { getStepRuntime, isStepDone, parseTaskProgressMarker } from "./taskProgress";
 import { stepClaimMode, stepMaxAssignees } from "./stepClaim";
 import { extraWorkOf } from "./extraWork";
+import { waitsForRedos } from "./processes";
 
 /**
  * «Esperas»: a task that cannot start until other work is closed.
@@ -90,6 +91,8 @@ export type WaitBlock = {
   rule: WaitRule;
   /** Open subtareas that still hold this one back. Empty for a wait on the source project that has not started there. */
   issues: DcsIssue[];
+  /** The looks again at corrected verses of the chapter, which the task waits for besides its rules (`waitsForRedos`). */
+  redos?: true;
 };
 
 /**
@@ -174,14 +177,14 @@ function isRedoAfterCorrection(issue: DcsIssue, board: Board): boolean {
 function waitBlocksIn(issue: DcsIssue, board: Board, openIssues: DcsIssue[], sourceIssues: DcsIssue[] | undefined, seen: Set<number>): WaitBlock[] {
   const taskId = issueTaskId(issue);
   const task = taskId ? board.teams.find((t) => t.id === taskId) : undefined;
-  if (!task?.waitsFor?.length) return [];
+  if (!task || (!task.waitsFor?.length && !waitsForRedos(task))) return [];
   const blocks: WaitBlock[] = [];
   // Partial rules hold the task only while none of them has anything closed.
   const partial: WaitBlock[] = [];
   let someArrived = false;
   const mine = portionIdsOf(issue);
   const redo = isRedoAfterCorrection(issue, board);
-  for (const rule of task.waitsFor) {
+  for (const rule of task.waitsFor ?? []) {
     if (rule.open) continue;
     if (rule.source) {
       const held = sourceHolds(rule, issue, sourceIssues);
@@ -212,6 +215,15 @@ function waitBlocksIn(issue: DcsIssue, board: Board, openIssues: DcsIssue[], sou
     if (holding.length) blocks.push({ rule, issues: holding });
   }
   if (!someArrived) blocks.push(...partial);
+  // What endorses or publishes a chapter waits for every look again at its corrected verses: a corrected verse is
+  // never published without that review (Abel, 3 December), though those looks hold none of the work above.
+  if (waitsForRedos(task)) {
+    const listed = new Set(blocks.flatMap((block) => block.issues.map((other) => other.number)));
+    const redos = openIssues.filter(
+      (other) => other.number !== issue.number && other.state !== "closed" && !listed.has(other.number) && isRedoAfterCorrection(other, board) && sameScope("chapter", issue, other),
+    );
+    if (redos.length) blocks.push({ rule: { scope: "chapter" }, issues: redos, redos: true });
+  }
   return blocks;
 }
 
@@ -230,14 +242,46 @@ export function waitReason(
   const name = first.rule.taskId
     ? board.teams.find((t) => t.id === first.rule.taskId)?.name || "otra tarea"
     : board.phases.find((p) => p.id === first.rule.phaseId)?.name || "otra fase";
-  const owner = first.issues.length === 1 ? first.issues[0]!.assignee?.login || first.issues[0]!.assignees?.[0]?.login : undefined;
+  const people = first.issues.length === 1 ? whoHolds(first.issues[0]!, board) : [];
+  const of = people.length ? ` de ${listLogins(people)}` : "";
   const more = blocks.length > 1 ? ` y ${blocks.length - 1} más` : "";
+  if (first.redos) return `Espera a que se revise de nuevo lo corregido${of}${more}`;
   if (first.rule.scope === "before") {
     // The chapter to finish first, not who is in it: «Espera al capítulo 1 de «Afinación»».
     const chapter = Math.min(...first.issues.map((issue) => chapterFromIssue(issue)).filter((c) => c > 0));
     if (Number.isFinite(chapter)) return `Espera al capítulo ${chapter} de «${name}»${more}`;
   }
-  return owner ? `Espera a «${name}» de @${owner}${more}` : `Espera a «${name}»${more}`;
+  return `Espera a «${name}»${of}${more}`;
+}
+
+/** More people than this and a wait names nobody: its «Ver qué falta» says who. */
+const NAMED_AT_MOST = 3;
+
+/**
+ * Who the work that holds another is in the hands of: of the people seated on its step in course, those still to
+ * answer (all of them when everybody answered); or else whoever has it. The card said only who had the subtarea
+ * («de @AnerG»), who had already answered; the two others in its step were not named (3 December).
+ */
+export function whoHolds(issue: DcsIssue, board: Pick<AssignmentsDoc, "teams">): string[] {
+  const task = board.teams.find((t) => t.id === issueTaskId(issue));
+  const progress = parseTaskProgressMarker(issue.body ?? "");
+  const step = (task?.steps ?? []).find((s) => !isStepDone(progress, s.id));
+  const runtime = step ? getStepRuntime(progress, step.id) : undefined;
+  const seated = runtime?.assignees ?? [];
+  if (seated.length) {
+    const answered = new Set(runtime!.approvals.map((who) => who.toLowerCase()));
+    const toAnswer = seated.filter((who) => !answered.has(who.toLowerCase()));
+    const people = toAnswer.length ? toAnswer : seated;
+    return people.length > NAMED_AT_MOST ? [] : people;
+  }
+  const owner = issue.assignee?.login || issue.assignees?.[0]?.login;
+  return owner ? [owner] : [];
+}
+
+/** «@ana», «@ana y @bea», «@ana, @bea y @carla». */
+function listLogins(logins: string[]): string {
+  const at = logins.map((login) => `@${login}`);
+  return at.length > 1 ? `${at.slice(0, -1).join(", ")} y ${at.at(-1)}` : at[0]!;
 }
 
 /**

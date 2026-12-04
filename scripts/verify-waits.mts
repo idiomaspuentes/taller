@@ -14,6 +14,7 @@ import {
   waitBlocks,
   waitReason,
   waitWouldLoop,
+  whoHolds,
 } from "../src/domain/waits";
 import { normalizeWaitRules } from "../src/domain/waitRules";
 import { issueTaskId as issueTaskIdOf } from "../src/domain/myTasks";
@@ -342,6 +343,49 @@ test("volver a revisar un versículo corregido no frena a nadie: ni lo que sigue
   // Any other open subtarea of chapter 1 with a place free still holds chapter 2, as before.
   const notes1 = seated(issue("desafios-tps", "EZR 1:1–11 · TPS", ["EZR-01-01"]), ["ana", "bea"]);
   assert.equal(waitBlocks(words2, tuning, [notes1, words2]).length, 1, "una subtarea común del capítulo 1 con lugar libre sigue frenando");
+});
+
+test("lo que valida o publica un capítulo sí espera a que se revise de nuevo lo corregido: nada corregido se publica sin revisar (Abel, 3 de diciembre)", () => {
+  const pool = { id: "revisar", name: "Revisar", claimMode: "pool" as const, minAssignees: 2, maxAssignees: 6 };
+  const redoRow = { id: "x-1", taskId: "desafios-tps", title: "Revisar de nuevo 1:7: se corrigió el texto", portionId: "EZR-01-04", ref: "1:7", redoOf: 2771 };
+  const flow = {
+    phases: board.phases,
+    settings: { extraWork: [redoRow] },
+    teams: [
+      { ...task("desafios-tps", "Frases con nota TPS", "p2"), steps: [pool] },
+      task("armonizar", "Armonizar Notas", "p3", [{ phaseId: "p2", scope: "chapter" }]),
+      { ...task("validar", "Validar", "p4", [{ phaseId: "p3", scope: "chapter" }]), waitsForRedos: true },
+      { ...task("publicar", "Publicar", "p4", [{ taskId: "validar", scope: "chapter" }]), waitsForRedos: true },
+    ],
+  } as unknown as Pick<AssignmentsDoc, "teams" | "phases" | "settings">;
+  let progress = emptyTaskProgress();
+  for (const who of ["miguelcordero", "AnerG", "abelper8"]) progress = claimStep(progress, pool, who);
+  const made = issue("desafios-tps", "EZR 1:7 · Revisar de nuevo 1:7: se corrigió el texto", ["EZR-01-04"], "AnerG");
+  const redo = { ...made, body: upsertTaskProgressInBody(made.body.replace('"itemIds":[]', '"itemIds":["extra:x-1"]'), progress) } as DcsIssue;
+  const arm1 = issue("armonizar", "EZR 1:1–11 · Armonizar", ["EZR-01-01"]);
+  const val1 = issue("validar", "EZR 1 · Validar", ["EZR-01-01"]);
+  const pub1 = issue("publicar", "EZR 1 · Publicar", ["EZR-01-01"]);
+  const val2 = issue("validar", "EZR 2 · Validar", ["EZR-02-01"]);
+  assert.equal(waitBlocks(arm1, flow, [redo, arm1]).length, 0, "la armonización del capítulo no espera a la revisión de 1:7");
+  assert.equal(waitReason(waitBlocks(val1, flow, [redo, val1]), flow), "Espera a que se revise de nuevo lo corregido de @miguelcordero, @AnerG y @abelper8", "validar sí espera, y dice a quiénes");
+  assert.equal(waitBlocks(pub1, flow, [redo, pub1]).length, 1, "publicar también, aunque la validación ya se cerró");
+  assert.equal(waitBlocks(val2, flow, [redo, val2]).length, 0, "lo corregido en el capítulo 1 no frena la validación del 2");
+  assert.equal(waitBlocks(val1, flow, [val1]).length, 0, "cerrada la revisión de 1:7, se valida");
+});
+
+test("una espera nombra a quienes siguen en el paso que la frena, no solo a quien tiene la subtarea", () => {
+  const pool = { id: "revisar", name: "Revisar", claimMode: "pool" as const, minAssignees: 2, maxAssignees: 6 };
+  const flow = {
+    phases: board.phases,
+    teams: [{ ...task("desafios-tps", "Frases con nota TPS", "p2"), steps: [pool] }, task("palabras-tps", "Palabras clave TPS", "p2", [{ taskId: "desafios-tps", scope: "chapter" }])],
+  } as unknown as Pick<AssignmentsDoc, "teams" | "phases">;
+  let progress = emptyTaskProgress();
+  for (const who of ["miguelcordero", "AnerG"]) progress = claimStep(progress, pool, who);
+  const made = issue("desafios-tps", "EZR 1:1–11 · TPS", ["EZR-01-01"], "AnerG");
+  const notes = { ...made, body: upsertTaskProgressInBody(made.body, progress) } as DcsIssue;
+  const words = issue("palabras-tps", "EZR 1:1–11 · TPS", ["EZR-01-01"]);
+  assert.equal(waitReason(waitBlocks(words, flow, [notes, words]), flow), "Espera a «Frases con nota TPS» de @miguelcordero y @AnerG");
+  assert.deepEqual(whoHolds(made, flow), ["AnerG"], "sin nadie en el paso, quien tiene la subtarea");
 });
 
 console.log(`\nverify-waits: ${passed} checks passed.`);
