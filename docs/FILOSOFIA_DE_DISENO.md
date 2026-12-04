@@ -124,7 +124,7 @@ menú de la cuenta, «Ver la guía» lleva a la de «Mis tareas».
 ### En las pantallas de trabajo, la guía acompaña mientras se hace
 
 *9 de noviembre de 2026, con Abel.* Una guía que lo dice todo primero se olvida antes de empezar. En afinación
-(frases con nota, palabras clave), alinear y revisar la alineación, la guía es una **caminata** por el primer punto o
+(frases con nota, palabras clave) y al revisar la alineación, la guía es una **caminata** por el primer punto o
 versículo: cada paso muestra una sola cosa, la dice y **espera a que la persona la haga**. Desde el segundo punto la
 pantalla está completa y la guía calla. Está en `src/components/tuningGuides.tsx`; el diseño anotado, en la página
 «Guía de afinación paso a paso».
@@ -142,6 +142,21 @@ pantalla está completa y la guía calla. Está en `src/components/tuningGuides.
   su aviso corto la primera vez que aparecen.
 - **Si lo que un paso señala no llega** (el versículo siguiente aún no es de la persona), la guía sigue a los 30
   segundos: nunca se queda esperando para siempre.
+
+### Alinear: un índice con animaciones
+
+*4 de diciembre de 2026, con Abel.* Al alinear, la caminata se saltaba sus pasos cuando el versículo ya venía alineado
+y se daba por vista sin mostrarse (#236). En el modo «Alinear» la guía es un **índice** «¿Qué quiere aprender?» con
+siete guías cortas: uno a uno, arrastrar, muchas a una, unir dos cajas, muchas a muchas, quitar o separar, y el léxico.
+
+- **Cada guía es la herramienta en pequeño**, dibujada con sus propias cajas y fichas, con un dedo que toca y una línea
+  que dice cada paso. No es un video: funciona sin conexión y se traduce con el resto.
+- **El ejemplo es un versículo real en el idioma de la interfaz** (Tito 1:1 y Juan 1:1; con original hebreo, Génesis
+  1:1 y 28:19, de derecha a izquierda). En portugués, las palabras son portuguesas.
+- **Sale sola la primera vez**, en la primera guía, después de «En esta tarea». «Guía» abre el índice.
+- **Solo cuenta como vista cuando la persona la cierra.** Cada guía abierta lleva su ✓.
+- Con «reducir movimiento», cada guía muestra cómo termina y sus pasos escritos.
+- Está en `src/components/AlignGuideSheet.tsx`; los ejemplos y lo que se recuerda, en `src/domain/alignGuide.ts`.
 
 ### «De qué trata esta tarea»
 

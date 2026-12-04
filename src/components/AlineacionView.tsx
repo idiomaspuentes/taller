@@ -7,8 +7,9 @@ import { refComment } from "../domain/commentPlace";
 import { ChapterReader } from "./ChapterReader";
 import { Eraser, Redo2, Undo2 } from "lucide-react";
 import { ToolHeader } from "./ToolHeader";
-import { GuidePurpose, guideDid } from "../guide";
+import { GuidePurpose, guideDid, taskGuideKeys } from "../guide";
 import { AligningGuide } from "./tuningGuides";
+import { alignedAlready } from "../domain/alignGuide";
 import { PassageIntroText, StepAsk } from "./StepAsk";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -1672,7 +1673,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           </DialogContent>
         </Dialog>
       ) : null}
-      {/* The first verse is worked with the guide, step by step (see `tuningGuides.tsx`). */}
+      {/* «Alinear» has an index of animated guides; «Revisar», a walk through the first verse (see `tuningGuides.tsx`). */}
       {data && verse ? (
         <AligningGuide
           ready={!busy && pane === "align" && !fixing}
@@ -1680,11 +1681,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             mode,
             res: data.resource === "tps" ? "TPS" : "TPL",
             orig: data.originalLabel.replace(/\s*\(.*\)\s*$/, "").toLocaleLowerCase(language),
-            editable: editable && mode === "alinear",
-            canTake: mode === "alinear" && shared && !mineToAlign(verse) && !ownerOf(verse) && !readyToReview,
-            picked: selectedWords.length ? selectedWords.map((i) => verse.draft[i]?.surface ?? "").join(" ") : "",
-            nextWord: verse.draft[firstFree]?.surface ?? nextWord ?? "",
-            complete,
+            originalRtl: data.originalRtl,
+            onScreen: `${editable && mode === "alinear"}|${allAligned && !shared && !stepDone}`,
+            ...(ctx?.stepId ? { quietKey: taskGuideKeys(ctx.taskId, ctx.stepId).quiet } : {}),
+            ...(said.purpose ? { purposeKey: `purpose:${ctx?.taskId ?? ""}:${ctx?.stepId ?? ""}`, purposeLegacyKey: `taller-af-welcome:${ctx?.taskId ?? ""}:${ctx?.stepId ?? ""}` } : {}),
             ready: readyToReview,
             answered: Boolean(mine),
             proposing: Boolean(proposing),
@@ -1814,7 +1814,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 </div>
               ) : null}
               <p className="al-unstarted__hint" role="status">
-                {ownerOf(verse) ? t("al.takenHint").replace("{who}", nameOf(ownerOf(verse))) : t("al.takeHint")}
+                {ownerOf(verse) ? t("al.takenHint").replace("{who}", nameOf(ownerOf(verse))) : t(alignedAlready(current) ? "al.takeHintAligned" : "al.takeHint")}
               </p>
             </section>
           ) : (
@@ -1887,7 +1887,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                   </>
                 ) : (
                   <p className="af-stale" role="status" data-guide={mode !== "alinear" ? "al-not-marked" : undefined}>
-                    {mode !== "alinear" ? t("al.notMarked") : ownerOf(verse) ? t("al.takenHint").replace("{who}", nameOf(ownerOf(verse))) : t("al.takeHint")}
+                    {mode !== "alinear" ? t("al.notMarked") : ownerOf(verse) ? t("al.takenHint").replace("{who}", nameOf(ownerOf(verse))) : t(alignedAlready(current) ? "al.takeHintAligned" : "al.takeHint")}
                   </p>
                 )
               ) : !complete ? (
