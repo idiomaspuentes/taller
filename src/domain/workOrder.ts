@@ -847,9 +847,20 @@ export function indexWorkIssues<T extends { body?: string }>(issues: T[]): {
   };
 }
 
-/** Is a subtarea still part of the plan? By key, or by what it covers. */
-export function planKeeps(orders: Pick<WorkOrder, "key" | "teamId" | "itemIds">[]): (marker: Pick<WorkOrderMarker, "key" | "teamId" | "itemIds">) => boolean {
+/**
+ * A subtarea the plan never lays out: a decision of the team, opened from another subtarea (`openDecisionIssue`). The
+ * plan cannot say it is gone, so publishing it again never retires it; the people in it close it.
+ */
+export function madeOutsideThePlan(marker: Pick<WorkOrderMarker, "key" | "portionIds" | "parentIssue">): boolean {
+  return Boolean(marker.parentIssue) || marker.key.includes("|decision:") || (marker.portionIds ?? []).some((id) => id.startsWith("decision:"));
+}
+
+/** Is a subtarea still part of the plan? By key, or by what it covers; one made outside it always is. */
+export function planKeeps(
+  orders: Pick<WorkOrder, "key" | "teamId" | "itemIds">[],
+): (marker: Pick<WorkOrderMarker, "key" | "teamId" | "itemIds"> & Partial<Pick<WorkOrderMarker, "portionIds" | "parentIssue">>) => boolean {
   const keys = new Set(orders.map((order) => order.key));
   const identities = new Set(orders.map((order) => workIdentity(order.teamId, order.itemIds)).filter((id): id is string => Boolean(id)));
-  return (marker) => keys.has(marker.key) || identities.has(workIdentity(marker.teamId, marker.itemIds) ?? "");
+  return (marker) =>
+    keys.has(marker.key) || identities.has(workIdentity(marker.teamId, marker.itemIds) ?? "") || madeOutsideThePlan({ key: marker.key, portionIds: marker.portionIds ?? [], parentIssue: marker.parentIssue });
 }

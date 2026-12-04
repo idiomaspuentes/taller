@@ -363,4 +363,37 @@ console.log("ok  publicar mantiene cerradas las terminadas y cierra huérfanas")
   console.log("ok  una subtarea en curso conserva sus pasos y su revisión cuando el plan la vuelve a escribir");
 }
 
+{
+  // A decision of the team (Nehemiah #2769, «NEH 1:3 · Decidir») is opened from another subtarea, outside the plan:
+  // publishing the plan again must leave it open, while a subtarea the plan dropped is still closed.
+  const decision: WorkOrder = {
+    key: "revision-grupal-tps|decision:elisha-mwl5tzsa",
+    teamId: "revision-grupal-tps",
+    teamName: "Revisión grupal TPS",
+    book: "NEH",
+    resource: "tps",
+    chapter: 1,
+    portionIds: ["decision:elisha-mwl5tzsa"],
+    itemIds: [],
+    itemTypes: [],
+    label: "1:3 · Decisión",
+    parentIssue: 1778,
+  };
+  const kept = order("NEH|tpl-draft|tpl|1:1-3|porcion:1:1-3", "1:1-3", "ana");
+  const dropped = order("NEH|tpl-draft|tpl|9:9|porcion:9:9", "9:9");
+  const fake4 = installFakeDcs([
+    { number: 1791, title: workOrderIssueTitle(kept), body: workOrderIssueBody(kept), state: "open", assignees: ["ana"] },
+    { number: 2769, title: "NEH 1:3 · Decidir: propuesta de @Elisha", body: workOrderIssueBody(decision), state: "open", assignees: [] },
+    { number: 2770, title: workOrderIssueTitle(dropped), body: workOrderIssueBody(dropped), state: "open", assignees: [] },
+  ]);
+  const preview = await previewPublishWorkOrders({ session, org: ORG, board, inventory, orders: [kept] });
+  assert(preview.closed === 1, `vista previa: solo la que el plan quitó se cerraría, got ${preview.closed}`);
+  const res = await publishWorkOrders({ session, org: ORG, board, inventory, orders: [kept], keepAssignees: true });
+  assert(fake4.issues.get(2769)!.state === "open", "la decisión sigue abierta después de publicar el plan");
+  assert(!fake4.calls.some((c) => c.method === "PATCH" && c.path.endsWith("/issues/2769")), "y nadie la toca");
+  assert(fake4.issues.get(2770)!.state === "closed", "la subtarea que el plan quitó se cierra, como siempre");
+  assert(res.closed === 1, `closed=1, got ${res.closed}`);
+  console.log("ok  publicar el plan de nuevo no cierra una decisión del equipo, que nace fuera del plan");
+}
+
 console.log("verify-publish-sync: ok");
