@@ -1,4 +1,4 @@
-import { createOrUpdateContents } from "@ip-lms/dcs-client";
+import { createOrUpdateContents, listCommits } from "@ip-lms/dcs-client";
 import {
   createAlignmentDocument,
   extractAlignmentDocumentFromUsfm,
@@ -11,6 +11,7 @@ import type { GtSession } from "./auth";
 import { dcsConfig } from "./config";
 import { readRepoFile, isWriteRace, raceDelay, type RepoTarget } from "./afinacionStore";
 import { withoutPunctuation } from "../domain/alignmentKeep";
+import { alignmentHash } from "../domain/alignmentHash";
 import { spanOfVerse } from "../domain/joinedVerses";
 import { editedVersesInto } from "../domain/usfmEdit";
 
@@ -48,6 +49,60 @@ function withVerse(doc: AlignmentDocument, key: string, groups: AlignmentGroup[]
   return { ...doc, updated: new Date().toISOString(), verses };
 }
 
+/**
+ * The links of a verse alone, without its words: what tells whether somebody else aligned it since it was opened.
+ * A correction of its text is not a clash of alignments, and is caught where the text is compared.
+ */
+export function linksFingerprint(groups: AlignmentGroup[]): string {
+  // In any order: the same links read back from the draft may come in another order than they were made here.
+  const links = groups.map((group) => alignmentHash([], [group])).sort();
+  return links.join(",");
+}
+
+/** The links a verse has in the draft now, as a reload would show them. */
+export async function storedVerseLinks(params: {
+  session: GtSession;
+  target: RepoTarget;
+  filepath: string;
+  book: string;
+  chapter: number;
+  verse: number;
+  source: AlignmentSourceRef;
+}): Promise<{ groups: AlignmentGroup[]; key: string }> {
+  const current = await readRepoFile(params.session, params.target, params.filepath);
+  if (!current) return { groups: [], key: verseKey(params.book, params.chapter, params.verse) };
+  const key = draftVerseKey(current.text, params.book, params.chapter, params.verse);
+  return { groups: alignmentOfDraft(current.text, params.book, params.source).verses[key] ?? [], key };
+}
+
+
+/**
+ * Somebody else saved another alignment of the verse after it was opened here. Nothing was written: the screen asks
+ * whether to keep theirs or propose this one to the team.
+ */
+export class AlignmentClash extends Error {
+  constructor(
+    /** The alignment as it is saved now. */
+    readonly theirs: AlignmentGroup[],
+    /** Who saved it, when Door43 says so; "" when it does not. */
+    readonly who: string,
+  ) {
+    super("alignment-clash");
+    this.name = "AlignmentClash";
+  }
+}
+
+/** Who wrote the last alignment of this verse on the branch: the commits of a save are named after the verse. */
+export async function lastAlignerOf(session: GtSession, target: RepoTarget, key: string): Promise<string> {
+  try {
+    const commits = await listCommits(dcsConfig(session.host), target.owner, target.repo, { sha: target.branch, limit: 30, token: session.token });
+    const hit = commits.find((c) => c.commit.message.trim() === `TAS: alineación ${key}`) as { author?: { login?: string } | null } | undefined;
+    return hit?.author?.login ?? "";
+  } catch {
+    return "";
+  }
+}
+
 /** Alignment of the verses of the group draft, as saved in its marks. */
 export function alignmentOfDraft(usfm: string, book: string, source: AlignmentSourceRef): AlignmentDocument {
   return extractAlignmentDocumentFromUsfm(usfm, { id: book.toUpperCase() }, { id: source.id });
@@ -63,6 +118,12 @@ export async function saveVerseAlignment(params: {
   verse: number;
   groups: AlignmentGroup[];
   source: AlignmentSourceRef;
+  /**
+   * `linksFingerprint` of the verse as it was when it was opened (or last saved) here. When the file holds other
+   * links now, nothing is written and an `AlignmentClash` is thrown: the second save used to write over the first
+   * one without a word. Left out, the verse is saved over whatever is there, as before.
+   */
+  opened?: string;
 }): Promise<{ usfm: string; stored: AlignmentGroup[] }> {
   const { session, target, filepath, book, source } = params;
   let key = verseKey(book, params.chapter, params.verse);
@@ -75,7 +136,16 @@ export async function saveVerseAlignment(params: {
     // A verse written as one with others (`\v 4-5`) is aligned as the whole it is, under the name the draft gives it.
     const span = spanOfVerse(current.text, params.chapter, params.verse);
     key = draftVerseKey(current.text, book, params.chapter, params.verse);
-    const doc = withVerse(alignmentOfDraft(current.text, book, source), key, groups);
+    const now = alignmentOfDraft(current.text, book, source);
+    if (params.opened !== undefined) {
+      const theirs = now.verses[key] ?? [];
+      const nowPrint = linksFingerprint(theirs);
+      // Somebody else got to the same links: nothing to choose between.
+      if (nowPrint !== params.opened && nowPrint !== linksFingerprint(groups)) {
+        throw new AlignmentClash(theirs, await lastAlignerOf(session, target, key));
+      }
+    }
+    const doc = withVerse(now, key, groups);
     // marks off first, so only the verses of the document are woven back in
     const whole = mergeAlignmentIntoUsfm(current.text, doc);
     // Of the book written again, only the verse that was aligned is taken; the rest stays as the file has it,
