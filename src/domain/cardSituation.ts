@@ -50,6 +50,8 @@ export type CardState =
   | "groupOffered"
   | "group"
   | "answered"
+  /** Everybody seated answered, and some points have no agreement: they look at their answers again, or ask somebody else. */
+  | "noAgreement"
   | "approved"
   | "groupToDeliver"
   | "decide"
@@ -70,6 +72,22 @@ export type CardSituation = {
 };
 
 type Input = Omit<BoardCard, "situation">;
+
+/**
+ * Whether an agreement step is left with points of no agreement once everybody seated on it answered, and how many
+ * when its tool told them (`work.open`). Nothing while somebody still has to answer, or when all is agreed. Its
+ * `done` counts agreements, not points (6 of 9 is three points short of three agreements each, however they fall),
+ * so without `open` the card says there are some, not how many.
+ */
+export function pointsWithoutAgreement(progress: TaskProgressMarker, step: Pick<TaskStep, "id">): { count?: number } | undefined {
+  const runtime = getStepRuntime(progress, step.id);
+  const work = runtime.work;
+  if (!runtime.assignees.length || !work?.total) return undefined;
+  const answered = new Set(runtime.approvals.map((who) => who.toLowerCase()));
+  if (!runtime.assignees.every((who) => answered.has(who.toLowerCase()))) return undefined;
+  if (work.open !== undefined) return work.open > 0 ? { count: work.open } : undefined;
+  return work.done < work.total ? {} : undefined;
+}
 
 const same = (a: string | undefined, b: string | undefined) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
 
@@ -110,7 +128,12 @@ function decide(card: Input, login: string): CardSituation {
   if (group === "decide") return situation("decide", "mine");
   if (action.kind === "proposals") return situation("proposals", "mine");
   if (action.kind === "none" && action.why === "hold" && group === "waiting") return more(card.waitsFirstPassage ? "groupNotYet" : "held", "held");
-  if (action.kind === "none" && action.why === "othersAnswer") return situation(action.step.solverAppId ? "answered" : "approved", "waiting");
+  if (action.kind === "none" && action.why === "othersAnswer") {
+    // Everybody in the step answered and some points still have no agreement: nobody's answer is missing, so waiting
+    // for one is waiting for ever. It is the move of everyone in it (Esdras 1:7, 3 December).
+    if (pointsWithoutAgreement(progress, action.step)) return situation("noAgreement", "mine", { returned: true });
+    return situation(action.step.solverAppId ? "answered" : "approved", "waiting");
+  }
 
   // Sent back to its author. Before «assigneeDelivers»: that is what the reviewer's action says while they wait.
   const sentBack = steps.find((step) => changesPending(steps, progress, step));

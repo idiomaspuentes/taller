@@ -182,6 +182,8 @@ await test("los nombres de fábrica de las plantillas se traducen al mostrarlos 
 
 await test("las razones de espera y de nivel se muestran en el idioma de la interfaz", () => {
   assert.equal(localizeHold("Espera a «Traducir TPL» de @ana y 2 más", "pt"), "Aguarda «Traduzir TPL» de @ana e mais 2");
+  assert.equal(localizeHold("Espera a «Traducir TPL» de @ana, @bea y @carla y 1 más", "pt"), "Aguarda «Traduzir TPL» de @ana, @bea e @carla e mais 1", "varias personas");
+  assert.equal(localizeHold("Espera a que se revise de nuevo lo corregido de @ana y @bea", "pt"), "Aguarda a nova revisão do que foi corrigido de @ana e @bea");
   assert.equal(localizeHold("Espera a «Afinar TPL»", "pt"), "Aguarda «Afinar TPL»");
   assert.equal(localizeHold("Pide nivel persona habilitada", "pt"), "Exige nível pessoa habilitada");
   assert.equal(localizeHold("Pide nivel observador", "pt"), "Exige nível observador");

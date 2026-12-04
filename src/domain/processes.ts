@@ -160,6 +160,16 @@ export function tasksToRedoAfter(resource: string, packages: ProcessPackage[] = 
   return [...new Set(ids)];
 }
 
+/**
+ * Whether a task waits for the looks again at corrected verses of its chapter (`TaskTemplate.waitsForRedos`): as the
+ * project has it or, for a project made before the process said it, as the process is shipped now.
+ */
+export function waitsForRedos(task: { id: string; waitsForRedos?: true } | undefined, packages: ProcessPackage[] = tallerConfig.processes): boolean {
+  if (!task) return false;
+  if (task.waitsForRedos) return true;
+  return shippedWorkflows(packages).some((workflow) => workflow.tasks.some((row) => row.id === task.id && row.waitsForRedos));
+}
+
 /** `names[language]`, or the stored name. */
 /** The titles of the sections left out of an article read to understand a point, of every package (see `readingOmits`). */
 export function readingOmits(packages: ProcessPackage[] = tallerConfig.processes): string[] {

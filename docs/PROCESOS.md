@@ -158,6 +158,7 @@ Lo que sigue dentro del código, y en qué fase del plan sale
 | Plantilla | `resourceNames` | Cómo llama el proceso a cada recurso: `{ "tpl": { "name": "Biblia", "names": { "pt": "Bíblia" } } }`. Se copia al proyecto; lo que no se nombra conserva el nombre usual. |
 | Plantilla | `nextBookAt` | Qué parte de la primera fase debe estar entregada (entre 0 y 1) para avisar a quien coordina de empezar el libro siguiente. Si no se dice, 0.7. |
 | Tarea | `redoAfter: ["tpl"]` | Los recursos cuyo texto, **al corregirse**, piden a esta tarea volver a mirar los versículos que cambiaron. Una revisión de un texto nombra ese texto; armonizar las ayudas y avalar nombran todos los textos contra los que se leen. Ver «Cuando se corrige un texto ya revisado». |
+| Tarea | `waitsForRedos: true` | Además de sus esperas, la tarea espera a que se cierren las revisiones de lo corregido («Revisar de nuevo») abiertas en su capítulo, de cualquier tarea. Esas revisiones no frenan el trabajo normal; esta marca es para lo que valida o publica. Ver «Cuando se corrige un texto ya revisado». |
 | Tarea | `everyUnit: true` | La tarea recorre **cada unidad** de su alcance (cada capítulo o tramo), tenga o no artículos pendientes. Para revisiones de lo que ya existe. |
 | Tarea | `waitsFor[].source: true` | La tarea que se espera es del **proyecto fuente**: el mismo libro, en la organización del paquete de recursos de origen. Libre solo cuando ese proyecto la cerró para el mismo capítulo. |
 | Tarea | `waitsFor[].partial: true` | Basta **una parte** de lo esperado para empezar: la tarea queda libre cuando se cierra la primera porción de las que cubre, y sigue mientras llega el resto. Varias reglas parciales cuentan juntas (basta lo de cualquiera). Cuándo se puede terminar lo decide la herramienta. |
@@ -209,6 +210,14 @@ Las subtareas nuevas son subtareas añadidas al plan, como las correcciones que 
 herramientas de su tarea solo en ese versículo, salen primero en «Mis tareas» con la etiqueta «Revisar de nuevo», y
 **esperan su turno con las mismas reglas `waitsFor` de su tarea**. En el FCR eso da el orden: primero afinación,
 luego armonización, luego el aval. No se reabre nada de lo ya entregado.
+
+Esas revisiones esperan su turno, pero **no frenan el trabajo normal**: ni la tarea siguiente de su capítulo ni los
+capítulos siguientes (decidido el 3 de diciembre, cuando una revisión de Esdras 1:7 dejó sin trabajo a todo el
+equipo de afinación). Solo esperan por ellas las otras revisiones del mismo versículo, en cadena, y las tareas que el
+paquete marca con `waitsForRedos: true`: esas esperan a que se cierren todas las revisiones abiertas de su capítulo,
+de cualquier tarea. En el FCR son **Validar** y **Publicar**, para que un versículo corregido nunca se valide ni se
+publique sin volver a revisarse. La marca se lee del paquete publicado, así que vale también para los proyectos
+creados antes.
 
 En la conversación donde se decidió la corrección queda dicho qué se pidió revisar y qué tareas siguen en curso. Una
 propuesta rechazada, o una que solo cambia la alineación, no pide nada.

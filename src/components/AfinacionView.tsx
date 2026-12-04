@@ -725,6 +725,8 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
     stepId: taskStep?.id,
     on: !stepDone && !closing && !busy,
     mine: reviewing || !points ? undefined : answeredByMe >= points,
+    // The points still without agreement, which the card names once everybody has answered.
+    open: reviewing || !summary ? undefined : summary.items.filter((point) => point.state !== "agreed").length,
   });
   useEffect(() => {
     if (!reviewing || stepDone || !data?.items.length || answeredByMe < data.items.length || !session || !ctx?.pmOrg || !ctx.issueNumber || !taskStep) return;

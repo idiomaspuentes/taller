@@ -54,7 +54,11 @@ export type StepDone = { by: string; at: string };
  * book brought in a day read as nearly six hundred subtareas finished that week (Ezra and Esther, October 2026).
  */
 export type Brought = { from: string; at: string };
-export type StepWork = { done: number; total: number };
+/**
+ * How far an open step is. `open`, told by a round that closes by agreement, is how many of its points have none yet
+ * (its `done` counts agreements, not points, so the points left cannot be worked out from it).
+ */
+export type StepWork = { done: number; total: number; open?: number };
 
 export type TaskProgressMarker = {
   schema: typeof TASK_PROGRESS_SCHEMA | typeof TASK_PROGRESS_SCHEMA_V1;
@@ -128,7 +132,8 @@ function normalizeWork(raw: unknown): StepWork | undefined {
   const total = Math.floor(Number(row.total));
   const done = Math.floor(Number(row.done));
   if (!(total > 0) || !Number.isFinite(done)) return undefined;
-  return { done: Math.min(total, Math.max(0, done)), total };
+  const open = Math.floor(Number(row.open));
+  return { done: Math.min(total, Math.max(0, done)), total, ...(typeof row.open === "number" && open >= 0 ? { open: Math.min(open, total) } : {}) };
 }
 
 /** What is kept of a step besides its seats, as it is read or about to be written: only what is well formed. */
@@ -285,7 +290,7 @@ export function withStepWork(marker: TaskProgressMarker, stepId: string, work: S
   const next = normalizeWork(work);
   if (!stepId || !next || marker.doneStepIds.includes(stepId)) return marker;
   const runtime = marker.steps?.[stepId] ?? { assignees: [], approvals: [] };
-  if (runtime.work ? runtime.work.done === next.done && runtime.work.total === next.total : next.done === 0) return marker;
+  if (runtime.work ? runtime.work.done === next.done && runtime.work.total === next.total && runtime.work.open === next.open : next.done === 0 && !next.open) return marker;
   return { schema: TASK_PROGRESS_SCHEMA, doneStepIds: marker.doneStepIds, steps: { ...(marker.steps ?? {}), [stepId]: { ...runtime, work: next } } };
 }
 

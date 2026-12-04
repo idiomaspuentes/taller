@@ -39,6 +39,7 @@ const SAYS_MORE: Record<CardState, boolean> = {
   cannotTake: true,
   groupNotYet: true,
   answered: true,
+  noAgreement: false,
   approved: true,
   done: true,
   withdrawn: true,

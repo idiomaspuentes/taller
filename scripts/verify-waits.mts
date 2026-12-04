@@ -14,6 +14,7 @@ import {
   waitBlocks,
   waitReason,
   waitWouldLoop,
+  whoHolds,
 } from "../src/domain/waits";
 import { normalizeWaitRules } from "../src/domain/waitRules";
 import { issueTaskId as issueTaskIdOf } from "../src/domain/myTasks";
@@ -305,6 +306,116 @@ test("lo trabajado de un capítulo posterior también espera: primero todo el ca
   const notes4 = worked(issue("desafios-tps", "EZR 4:1–24 · TPS", ["EZR-04-01"]), ["miguelcordero", "AnerG", "Keneramk"], 43);
   assert.equal(waitReason(waitBlocks(notes4, tuning, [words1, notes4]), tuning), "Espera al capítulo 1 de «Afinación»");
   assert.equal(waitBlocks(words1, tuning, [words1, notes4]).length, 0, "el capítulo 1 es lo que toca");
+});
+
+test("volver a revisar un versículo corregido no frena a nadie: ni lo que sigue en su capítulo ni el capítulo siguiente (Esdras 1:7, 3 de diciembre)", () => {
+  // A decision accepted a change to EZR 1:7 and the app asked «Frases con nota TPS» to look at 1:7 again. Chapter 1's
+  // key terms waited on that one verse and could not be handed in, so its alignment did not open; and, with places
+  // free, it held chapter 2 too. The whole team had nothing to do.
+  const before = { phaseId: "p2", scope: "before" as const };
+  const pool = { id: "revisar", name: "Revisar", claimMode: "pool" as const, minAssignees: 2, maxAssignees: 6 };
+  const redoRow = { id: "x-1", taskId: "desafios-tps", title: "Revisar de nuevo 1:7: se corrigió el texto", portionId: "EZR-01-04", ref: "1:7", redoOf: 2771 };
+  const tuning = {
+    phases: board.phases,
+    settings: { extraWork: [redoRow] },
+    teams: [
+      { ...task("palabras-tps", "Palabras clave TPS", "p2", [{ taskId: "desafios-tps", scope: "chapter" }, before]), steps: [pool] },
+      { ...task("desafios-tps", "Frases con nota TPS", "p2", [before]), steps: [pool] },
+      { ...task("alinear-tps", "Alinear TPS", "p2", [{ taskId: "palabras-tps", scope: "chapter" }, before]), steps: [pool] },
+    ],
+  } as unknown as Pick<AssignmentsDoc, "teams" | "phases" | "settings">;
+  const seated = (made: DcsIssue, people: string[]) => {
+    let progress = emptyTaskProgress();
+    for (const who of people) progress = claimStep(progress, pool, who);
+    return { ...made, body: upsertTaskProgressInBody(made.body, progress) } as DcsIssue;
+  };
+  const extra = (made: DcsIssue, itemId: string) => ({ ...made, body: made.body.replace('"itemIds":[]', `"itemIds":["${itemId}"]`) }) as DcsIssue;
+  const redo = seated(extra(issue("desafios-tps", "EZR 1:7 · Revisar de nuevo 1:7: se corrigió el texto", ["EZR-01-04"]), "extra:x-1"), ["miguelcordero", "AnerG", "abelper8"]);
+  const words1 = seated(issue("palabras-tps", "EZR 1:1–11 · TPS", ["EZR-01-01"]), ["abelper8", "Keneramk", "abelperez", "miguelcordero", "AnerG", "bismarck"]);
+  const words2 = issue("palabras-tps", "EZR 2:1–70 · TPS", ["EZR-02-01"]);
+  const align1 = issue("alinear-tps", "EZR 1:1–11 · TPS", ["EZR-01-01"]);
+  const open = [redo, words1, words2, align1];
+  assert.equal(waitBlocks(words1, tuning, open).length, 0, "las palabras del capítulo 1 no esperan a la revisión de 1:7: se pueden entregar");
+  assert.equal(waitReason(waitBlocks(align1, tuning, open), tuning), "Espera a «Palabras clave TPS»", "la alineación del 1 espera solo a sus palabras");
+  assert.equal(waitBlocks(align1, tuning, [redo, words2, align1]).length, 0, "entregadas las palabras del 1, su alineación se abre");
+  assert.equal(waitBlocks(words2, tuning, open).length, 0, "las palabras del capítulo 2 se abren");
+  assert.equal(waitBlocks(redo, tuning, open).length, 0, "y la revisión de 1:7 sigue disponible");
+  // Any other open subtarea of chapter 1 with a place free still holds chapter 2, as before.
+  const notes1 = seated(issue("desafios-tps", "EZR 1:1–11 · TPS", ["EZR-01-01"]), ["ana", "bea"]);
+  assert.equal(waitBlocks(words2, tuning, [notes1, words2]).length, 1, "una subtarea común del capítulo 1 con lugar libre sigue frenando");
+});
+
+test("lo que valida o publica un capítulo sí espera a que se revise de nuevo lo corregido: nada corregido se publica sin revisar (Abel, 3 de diciembre)", () => {
+  const pool = { id: "revisar", name: "Revisar", claimMode: "pool" as const, minAssignees: 2, maxAssignees: 6 };
+  const redoRow = { id: "x-1", taskId: "desafios-tps", title: "Revisar de nuevo 1:7: se corrigió el texto", portionId: "EZR-01-04", ref: "1:7", redoOf: 2771 };
+  const flow = {
+    phases: board.phases,
+    settings: { extraWork: [redoRow] },
+    teams: [
+      { ...task("desafios-tps", "Frases con nota TPS", "p2"), steps: [pool] },
+      task("armonizar", "Armonizar Notas", "p3", [{ phaseId: "p2", scope: "chapter" }]),
+      { ...task("validar", "Validar", "p4", [{ phaseId: "p3", scope: "chapter" }]), waitsForRedos: true },
+      { ...task("publicar", "Publicar", "p4", [{ taskId: "validar", scope: "chapter" }]), waitsForRedos: true },
+    ],
+  } as unknown as Pick<AssignmentsDoc, "teams" | "phases" | "settings">;
+  let progress = emptyTaskProgress();
+  for (const who of ["miguelcordero", "AnerG", "abelper8"]) progress = claimStep(progress, pool, who);
+  const made = issue("desafios-tps", "EZR 1:7 · Revisar de nuevo 1:7: se corrigió el texto", ["EZR-01-04"], "AnerG");
+  const redo = { ...made, body: upsertTaskProgressInBody(made.body.replace('"itemIds":[]', '"itemIds":["extra:x-1"]'), progress) } as DcsIssue;
+  const arm1 = issue("armonizar", "EZR 1:1–11 · Armonizar", ["EZR-01-01"]);
+  const val1 = issue("validar", "EZR 1 · Validar", ["EZR-01-01"]);
+  const pub1 = issue("publicar", "EZR 1 · Publicar", ["EZR-01-01"]);
+  const val2 = issue("validar", "EZR 2 · Validar", ["EZR-02-01"]);
+  assert.equal(waitBlocks(arm1, flow, [redo, arm1]).length, 0, "la armonización del capítulo no espera a la revisión de 1:7");
+  assert.equal(waitReason(waitBlocks(val1, flow, [redo, val1]), flow), "Espera a que se revise de nuevo lo corregido de @miguelcordero, @AnerG y @abelper8", "validar sí espera, y dice a quiénes");
+  assert.equal(waitBlocks(pub1, flow, [redo, pub1]).length, 1, "publicar también, aunque la validación ya se cerró");
+  assert.equal(waitBlocks(val2, flow, [redo, val2]).length, 0, "lo corregido en el capítulo 1 no frena la validación del 2");
+  assert.equal(waitBlocks(val1, flow, [val1]).length, 0, "cerrada la revisión de 1:7, se valida");
+});
+
+test("las revisiones de lo corregido de validar y de publicar no se esperan la una a la otra: van en el orden del plan", () => {
+  const rows = [
+    { id: "v-1", taskId: "validar", title: "Revisar de nuevo 1:7: se corrigió el texto", portionId: "EZR-01-01", ref: "1:7", redoOf: 2780 },
+    { id: "p-1", taskId: "publicar", title: "Revisar de nuevo 1:7: se corrigió el texto", portionId: "EZR-01-01", ref: "1:7", redoOf: 2781 },
+  ];
+  const flow = {
+    phases: board.phases,
+    settings: { extraWork: rows },
+    teams: [
+      { ...task("validar", "Validar", "p4", [{ phaseId: "p4", scope: "before" }]), waitsForRedos: true },
+      { ...task("publicar", "Publicar", "p5", [{ taskId: "validar", scope: "chapter" }]), waitsForRedos: true },
+    ],
+  } as unknown as Pick<AssignmentsDoc, "teams" | "phases" | "settings">;
+  const redoOf = (taskId: string, title: string, row: string) => {
+    const made = issue(taskId, title, ["EZR-01-01"]);
+    return { ...made, body: made.body.replace('"itemIds":[]', `"itemIds":["extra:${row}"]`) } as DcsIssue;
+  };
+  const redoVal = redoOf("validar", "EZR 1:7 · Validar de nuevo", "v-1");
+  const redoPub = redoOf("publicar", "EZR 1:7 · Publicar de nuevo", "p-1");
+  const pub1 = issue("publicar", "EZR 1 · Publicar", ["EZR-01-01"]);
+  const open = [redoVal, redoPub, pub1];
+  assert.equal(waitBlocks(redoVal, flow, open).length, 0, "la de validar no espera a la de publicar");
+  assert.deepEqual(waitBlocks(redoPub, flow, open).flatMap((b) => b.issues.map((i) => i.number)), [redoVal.number], "la de publicar espera a la de validar");
+  assert.ok(waitBlocks(pub1, flow, open).some((b) => b.issues.includes(redoVal)), "y publicar el capítulo espera a que se valide de nuevo lo corregido");
+  const twoFlow = { ...flow, settings: { extraWork: [...rows, { ...rows[0]!, id: "v-2", ref: "1:9", redoOf: 2782 }] } } as typeof flow;
+  const redoVal2 = redoOf("validar", "EZR 1:9 · Validar de nuevo", "v-2");
+  assert.equal(waitBlocks(redoVal, twoFlow, [redoVal, redoVal2]).length, 0, "dos de validar en el mismo capítulo no se esperan entre sí");
+  assert.equal(waitBlocks(redoVal2, twoFlow, [redoVal, redoVal2]).length, 0);
+});
+
+test("una espera nombra a quienes siguen en el paso que la frena, no solo a quien tiene la subtarea", () => {
+  const pool = { id: "revisar", name: "Revisar", claimMode: "pool" as const, minAssignees: 2, maxAssignees: 6 };
+  const flow = {
+    phases: board.phases,
+    teams: [{ ...task("desafios-tps", "Frases con nota TPS", "p2"), steps: [pool] }, task("palabras-tps", "Palabras clave TPS", "p2", [{ taskId: "desafios-tps", scope: "chapter" }])],
+  } as unknown as Pick<AssignmentsDoc, "teams" | "phases">;
+  let progress = emptyTaskProgress();
+  for (const who of ["miguelcordero", "AnerG"]) progress = claimStep(progress, pool, who);
+  const made = issue("desafios-tps", "EZR 1:1–11 · TPS", ["EZR-01-01"], "AnerG");
+  const notes = { ...made, body: upsertTaskProgressInBody(made.body, progress) } as DcsIssue;
+  const words = issue("palabras-tps", "EZR 1:1–11 · TPS", ["EZR-01-01"]);
+  assert.equal(waitReason(waitBlocks(words, flow, [notes, words]), flow), "Espera a «Frases con nota TPS» de @miguelcordero y @AnerG");
+  assert.deepEqual(whoHolds(made, flow), ["AnerG"], "sin nadie en el paso, quien tiene la subtarea");
 });
 
 console.log(`\nverify-waits: ${passed} checks passed.`);

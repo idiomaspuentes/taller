@@ -101,6 +101,8 @@ export type BoardCard = {
   nextStep?: TaskStep;
   /** Why it cannot start (as the domain writes it, in Spanish; translated when shown). */
   holdText?: string;
+  /** The open subtarea that holds it, when one does: its card opens it («Ver qué falta»). */
+  heldBy?: number;
   activity: RowActivity;
   /** Mine to deliver (assigned to me), so «Entregar» can be offered in the card's menu. */
   canDeliver: boolean;
@@ -365,7 +367,7 @@ export function buildBoard(input: BoardInput): Board {
       }
       if (audience.hold) {
         const blocks = bucket.openIssues ? waitBlocks(issue, bucket.board, bucket.openIssues, bucket.sourceIssues) : [];
-        board.waiting.push(card(issue, bucket, "waiting", { kind: "none", why: "hold" }, { holdText: audience.hold.text, ...firstPassage(blocks) }));
+        board.waiting.push(card(issue, bucket, "waiting", { kind: "none", why: "hold" }, { holdText: audience.hold.text, ...firstPassage(blocks), ...heldByOf(blocks) }));
         continue;
       }
       // A list of proposals is the team's to decide, all of it: nobody takes it, and it opens on its list.
@@ -419,7 +421,7 @@ export function buildBoard(input: BoardInput): Board {
     // waits for. (A task with no team reaches here without having been looked at above.)
     const blocks = bucket?.openIssues ? waitBlocks(offer.issue, bucket.board, bucket.openIssues, bucket.sourceIssues) : [];
     if (bucket && blocks.length) {
-      board.waiting.push(card(offer.issue, bucket, "waiting", { kind: "none", why: "hold" }, { holdText: waitReason(blocks, bucket.board), ...firstPassage(blocks) }));
+      board.waiting.push(card(offer.issue, bucket, "waiting", { kind: "none", why: "hold" }, { holdText: waitReason(blocks, bucket.board), ...firstPassage(blocks), ...heldByOf(blocks) }));
       continue;
     }
     // A list of proposals reached this way (whoever manages, from outside the team) opens on its list as well.
@@ -514,6 +516,12 @@ function withSituation(row: BoardCard, login: string): BoardCard {
   const reads = (["groupNotYet", "groupOffered", "group", "answered"] as CardState[]).includes(situation.state);
   const arrivals = reads && row.task ? readingArrivals(row.issue, row.task, row.bucket?.openIssues) : undefined;
   return { ...row, situation, ...(arrivals ? { arrivals } : {}) };
+}
+
+/** The subtarea the reason names (the first that holds it), to be opened from the card. */
+function heldByOf(blocks: WaitBlock[]): { heldBy?: number } {
+  const first = blocks.find((block) => block.issues.length)?.issues[0]?.number;
+  return first ? { heldBy: first } : {};
 }
 
 /** A card that waits only for the first passage of the work it reads: partial waits, and nothing else holding it. */

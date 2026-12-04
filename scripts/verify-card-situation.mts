@@ -284,6 +284,12 @@ await test("22: ya respondí toda la lectura: espero las respuestas de los demá
   is(where(boardFor([reading]), reading), "answered", "waiting");
 });
 
+await test("22b: todos respondimos y quedan puntos sin acuerdo: me toca, no espero a nadie (Esdras 1:7)", () => {
+  const stuck = issue({ task: "grupo", title: "NEH 2 · Revisión grupal TPL", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla", "bea"] }, work: { lectura: { done: 6, total: 9 } } } });
+  const card = where(boardFor([stuck]), stuck);
+  is(card, "noAgreement", "mine", { returned: true });
+});
+
 await test("23: la lectura terminó y participé: me toca entregarla", () => {
   const reading = issue({ task: "grupo", title: "NEH 2 · Revisión grupal TPL", progress: { done: ["lectura"], seats: { lectura: ["carla", "bea"] } } });
   is(where(boardFor([reading]), reading), "groupToDeliver", "mine", { returned: true });
@@ -471,6 +477,24 @@ await test("varias personas: cada una por su nombre, y nunca «@» delante de un
   const line = words(where(boardFor([mine]), mine), { ana: "Ana Ruiz", bea: "Beatriz Gómez" }).line;
   assert.equal(line, "Ana Ruiz, Beatriz Gómez aprobaron su borrador. Falta usted.");
   assert.ok(!line.includes("@"), line);
+});
+
+await test("puntos sin acuerdo: la tarjeta dice cuántos y qué hacer, y abre los puntos (Esdras 1:7)", () => {
+  // The count is the tool's (`open`): its done/total counts agreements, 6 of 9 here, not points.
+  const stuck = issue({ task: "grupo", title: "NEH 2 · Revisión grupal TPL", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla", "bea"] }, work: { lectura: { done: 6, total: 9, open: 2 } } } });
+  const said = words(where(boardFor([stuck]), stuck));
+  assert.deepEqual([said.line, said.button], ["2 puntos sin acuerdo: revise sus respuestas o invite a alguien más.", "Ver los puntos sin acuerdo"]);
+  const one = issue({ task: "grupo", title: "NEH 3 · Revisión grupal TPL", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla", "bea"] }, work: { lectura: { done: 8, total: 9, open: 1 } } } });
+  assert.equal(words(where(boardFor([one]), one)).line, "1 punto sin acuerdo: revise su respuesta o invite a alguien más.");
+  // A step told before the tools gave the count (Esdras #2773, 6 of 9): there are points without agreement, not how many.
+  const old = issue({ task: "grupo", title: "NEH 5 · Revisión grupal TPL", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla", "bea"] }, work: { lectura: { done: 6, total: 9 } } } });
+  assert.equal(words(where(boardFor([old]), old)).line, "Hay puntos sin acuerdo: revise sus respuestas o invite a alguien más.");
+  // All agreed, or the tool says none is left: it waits to close, as before.
+  const agreed = issue({ task: "grupo", title: "NEH 6 · Revisión grupal TPL", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla", "bea"] }, work: { lectura: { done: 7, total: 9, open: 0 } } } });
+  assert.notEqual(where(boardFor([agreed]), agreed).situation.state, "noAgreement", "con open 0 no hay puntos sin acuerdo");
+  // While somebody still has to answer, it is waiting for them, as before.
+  const waiting = issue({ task: "grupo", title: "NEH 4 · Revisión grupal TPL", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla"] }, work: { lectura: { done: 6, total: 9 } } } });
+  assert.equal(words(where(boardFor([waiting]), waiting)).line, "Ya respondió. Faltan las respuestas de su equipo.");
 });
 
 console.log(`\nverify-card-situation: ${passed} checks passed.`);

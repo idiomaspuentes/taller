@@ -1216,6 +1216,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     // says so. It went on offering «Revisar», with nothing inside to answer. A verse still to be finished is not
     // answered yet, so the card of its review stays one to open.
     mine: initialMode === "alinear" || !data?.verses.length ? undefined : doneCount === data.verses.length && toAnswer === 0,
+    // Of its review, the verses still without agreement, which the card names once everybody has answered.
+    open: initialMode === "alinear" || !summary || !data ? undefined : Math.max(0, data.verses.length - summary.agreed),
   });
   const allAligned = Boolean(data?.verses.length) && doneCount === data!.verses.length && mode === "alinear";
   const readyToReview = verse ? isDone(verse) : false;

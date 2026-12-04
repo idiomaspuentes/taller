@@ -193,6 +193,8 @@ export type ScriptureScope =
  * Formerly misnamed `Team` in the UI ("equipo de PM").
  */
 export type ProjectTask = {
+  /** See `TaskTemplate.waitsForRedos`; the shipped process says it too, for projects made before it did. */
+  waitsForRedos?: true;
   id: string;
   name: string;
   /** The name in other interface languages; `name` is the fallback. */
@@ -562,6 +564,12 @@ export type TaskTemplate = {
    * endorsement name every text they are read against.
    */
   redoAfter?: string[];
+  /**
+   * Besides its rules, the task waits for every look again at corrected verses of its chapter that is still open, of
+   * any task (see `redoAfterCorrection.ts`). Those hold none of the regular work, so a corrected verse could
+   * otherwise be endorsed or published before it was reviewed again. Read from the process as it is shipped.
+   */
+  waitsForRedos?: true;
 };
 
 /**
