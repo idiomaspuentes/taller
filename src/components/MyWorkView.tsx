@@ -365,7 +365,10 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
     const note = said?.issue === entry.number ? said.text : "";
     // What was said on the card just now replaces its line, which may be a moment old.
     const where = note ? "" : back ? back.line : (waits || reviewed) && workCards ? (card?.line || t("mw.nothingNow")) : "";
-    const talk = split(t("mw.openThread"));
+    // Held by other work: what holds it is opened instead, since its own conversation says no more than «Espera a …»
+    // (the team saw whose step it was and could not find the work).
+    const heldBy = card?.card.situation.state === "held" ? card.card.heldBy : undefined;
+    const talk = split(t(heldBy ? "tb.seeWhatHolds" : "mw.openThread"));
     return (
       <article key={entry.number} className="task-card my-work__card" data-done={entry.closed || undefined}>
         <h4 className="task-card__title">{nameOf(entry)}</h4>
@@ -381,7 +384,7 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
           </p>
         ) : null}
         {waits ? (
-          <button type="button" className="task-card__go my-work__go" onClick={() => onOpenThread(entry.number)}>
+          <button type="button" className="task-card__go my-work__go" onClick={() => onOpenThread(heldBy ?? entry.number)}>
             {talk.head}
             <span className="my-work__go-end">
               {talk.last}

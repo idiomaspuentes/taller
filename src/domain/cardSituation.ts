@@ -50,6 +50,8 @@ export type CardState =
   | "groupOffered"
   | "group"
   | "answered"
+  /** Everybody seated answered, and some points have no agreement: they look at their answers again, or ask somebody else. */
+  | "noAgreement"
   | "approved"
   | "groupToDeliver"
   | "decide"
@@ -70,6 +72,18 @@ export type CardSituation = {
 };
 
 type Input = Omit<BoardCard, "situation">;
+
+/**
+ * How many points of an agreement step are left with no agreement once everybody seated on it answered: 0 while
+ * somebody still has to answer, or when its tool says nothing of its points.
+ */
+export function pointsWithoutAgreement(progress: TaskProgressMarker, step: Pick<TaskStep, "id">): number {
+  const runtime = getStepRuntime(progress, step.id);
+  if (!runtime.assignees.length || !runtime.work?.total) return 0;
+  const answered = new Set(runtime.approvals.map((who) => who.toLowerCase()));
+  if (!runtime.assignees.every((who) => answered.has(who.toLowerCase()))) return 0;
+  return Math.max(0, runtime.work.total - runtime.work.done);
+}
 
 const same = (a: string | undefined, b: string | undefined) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
 
@@ -110,7 +124,12 @@ function decide(card: Input, login: string): CardSituation {
   if (group === "decide") return situation("decide", "mine");
   if (action.kind === "proposals") return situation("proposals", "mine");
   if (action.kind === "none" && action.why === "hold" && group === "waiting") return more(card.waitsFirstPassage ? "groupNotYet" : "held", "held");
-  if (action.kind === "none" && action.why === "othersAnswer") return situation(action.step.solverAppId ? "answered" : "approved", "waiting");
+  if (action.kind === "none" && action.why === "othersAnswer") {
+    // Everybody in the step answered and some points still have no agreement: nobody's answer is missing, so waiting
+    // for one is waiting for ever. It is the move of everyone in it (Esdras 1:7, 3 December).
+    if (pointsWithoutAgreement(progress, action.step)) return situation("noAgreement", "mine", { returned: true });
+    return situation(action.step.solverAppId ? "answered" : "approved", "waiting");
+  }
 
   // Sent back to its author. Before «assigneeDelivers»: that is what the reviewer's action says while they wait.
   const sentBack = steps.find((step) => changesPending(steps, progress, step));

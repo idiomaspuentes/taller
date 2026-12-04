@@ -1,6 +1,7 @@
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import { formatRelativeEs } from "../domain/attention";
-import type { TaskGroup } from "../domain/cardSituation";
+import { pointsWithoutAgreement, type TaskGroup } from "../domain/cardSituation";
+import { parseTaskProgressMarker } from "../domain/taskProgress";
 import type { BoardCard } from "../domain/myTasksBoard";
 import { localized, stepCardWords } from "../domain/processes";
 import type { ReadingArrivals } from "../domain/readingArrivals";
@@ -146,6 +147,10 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
     }
     case "answered":
       return say(t("tc.line.answered"), opensStep ? t("tb.seeMine") : undefined);
+    case "noAgreement": {
+      const left = step ? pointsWithoutAgreement(parseTaskProgressMarker(card.issue.body ?? ""), step) : 0;
+      return say(fill(t(left === 1 ? "tc.line.noAgreementOne" : "tc.line.noAgreement"), { n: left }), opensStep ? t("tc.btn.seePoints") : undefined);
+    }
     case "approved":
       return say(t("tc.line.approved"));
     case "groupToDeliver": {

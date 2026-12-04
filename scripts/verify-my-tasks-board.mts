@@ -472,6 +472,7 @@ await test("una tarea sin equipo que todavía espera a otra no se ofrece: aparec
   const held = build([draft, waits]);
   assert.equal(held.reviews.some((c) => c.issue.number === waits.number), false, "no se puede sumar a un paso de algo que aún espera");
   assert.deepEqual(held.waiting.filter((c) => c.issue.number === waits.number).map((c) => c.holdText), ["Espera a «Traducir TPL» de @bea"]);
+  assert.deepEqual(held.waiting.filter((c) => c.issue.number === waits.number).map((c) => c.heldBy), [draft.number], "la tarjeta lleva a lo que la frena");
   // Once what it waited for is closed, the step is offered.
   const free = build([waits]);
   assert.equal(free.reviews.some((c) => c.issue.number === waits.number), true);

@@ -259,6 +259,7 @@ export function TaskCard(props: Props) {
               : t("tb.correctionsBack")}
           </p>
         ) : null}
+        {state === "noAgreement" ? <p className="task-card__asked">{words.line}</p> : null}
         {card.decisions?.length && props.onOpenDecision && state !== "proposals" ? (
           <button type="button" className="task-card__decisions" onClick={props.onOpenDecision}>
             {card.decisions.length === 1 ? t("tb.proposalsLeftOne") : t("tb.proposalsLeft").replace("{n}", String(card.decisions.length))}
