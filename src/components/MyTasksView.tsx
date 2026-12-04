@@ -9,7 +9,7 @@ import { waitBlocks, waitReason } from "../domain/waits";
 import { audienceOf, type AudienceHold } from "../domain/audience";
 import type { LevelBook } from "../domain/levels";
 import { listMyClosedIssues, loadPmConfig } from "../dcs/issues";
-import { boardSections, buildBoard, shownCount, taskGroups, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, type Board, type BoardCard } from "../domain/myTasksBoard";
+import { boardSections, buildBoard, shownCount, taskGroups, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, othersStepLeft, type Board, type BoardCard } from "../domain/myTasksBoard";
 import { browserPushDeps, openedAnywhere, openedHere, reportReminder, settleOpenedTask } from "../push";
 import { continueAsked, doneContinue, takeReturnTo } from "../domain/returnTo";
 import { continueTarget, latestOpened, type LastOpened } from "../domain/continueTask";
@@ -232,7 +232,11 @@ export function MyTasksView({
   /** The card the person just finished or handed on, now gone from the list: a quiet line says so where it was. */
   const [doneHere, setDoneHere] = useState<{ card: BoardCard; text: string } | null>(null);
   /** The card followed until the subtarea read again says how it stands (`settle`, the return from a tool). */
-  const watching = useRef<{ issue: number; at: number; card?: BoardCard; text?: string; finished?: boolean; closed?: boolean; read?: boolean } | null>(null);
+  const watching = useRef<{ issue: number; at: number; card?: BoardCard; text?: string; finished?: boolean; fresh?: DcsIssue; read?: boolean } | null>(null);
+  /** The subtarea read alone on coming back from a tool: its card waits («…») until then. Apart from `acting`, which another action may hold. */
+  const [arriving, setArriving] = useState<number | null>(null);
+  /** The subtarea the person came back from: its card stays in sight in «Mis tareas» (`MyTasksBoard`'s `keep`). */
+  const [cameBack, setCameBack] = useState<number | null>(null);
   // The organization's levels: my level depends on the team of each task.
   const [myLevel, setMyLevel] = useState<LevelBook | undefined>(undefined);
   // The order the projects are worked in and those set aside, as whoever manages left them.
@@ -731,10 +735,11 @@ export function MyTasksView({
     const at = Date.now();
     try {
       const fresh = await getPmIssue(session, pmOrg, issueNumber);
-      if (watching.current?.issue === issueNumber) watching.current = { ...watching.current, read: true, closed: (fresh.state ?? "open").toLowerCase() === "closed" };
+      if (watching.current?.issue === issueNumber) watching.current = { ...watching.current, read: true, fresh };
       setReadSince((was) => [...was.filter((row) => row.issue.number !== issueNumber), { issue: fresh, at }]);
     } catch {
-      /* the whole reading that follows brings it */
+      // The whole reading that follows brings it: any reading started from now on counts as its reading.
+      if (watching.current?.issue === issueNumber) watching.current = { ...watching.current, at: 0 };
     }
   }
 
@@ -766,8 +771,9 @@ export function MyTasksView({
         setError(t("mw.openedMeanwhile"));
         return void (await reload());
       }
+      // The card changes at once (to «Seguir»), whether or not the draft's tool opens.
+      void settle(card.issue.number, { quiet: true });
       if (draft && done.issue) await resolve(done.issue, board, { step: draft });
-      else await reload();
     } catch (err) {
       setError(explainError(err));
     } finally {
@@ -1020,7 +1026,9 @@ export function MyTasksView({
     // What is the person's move, and what they can take (free work, and reviews and readings they can join: those
     // were counted as theirs before, and in no count once they had a section of their own).
     const sections = boardSections(taskBoard);
-    void reportReminder(browserPushDeps(), session, { mine: sections.mine.length, free: sections.take.length }).catch(() => undefined);
+    // A draft nobody opened yet is the person's only to take back by mistake: nothing waits on them there.
+    const mine = sections.mine.filter((card) => card.situation.state !== "unopened");
+    void reportReminder(browserPushDeps(), session, { mine: mine.length, free: sections.take.length }).catch(() => undefined);
   }, [loaded, busy, stale, taskBoard, session]);
 
   // `#/seguir` (the daily notice): the task left unfinished, opened where it was left, once the list read now says it
@@ -1047,7 +1055,10 @@ export function MyTasksView({
     if (mode !== "lista" || !loaded || busy || stale || openedElsewhere === undefined) return;
     const known = openedElsewhere === "unknown" ? null : openedElsewhere;
     const last = latestOpened(openedHere(session), known);
-    const target = continueTarget(boardSections(taskBoard).mine, last);
+    const target = continueTarget(
+      boardSections(taskBoard).mine.filter((card) => card.situation.state !== "unopened"),
+      last,
+    );
     const number = target?.issue.number ?? 0;
     // Told only over what the Worker said it keeps: without its answer, this device's record could be the older one.
     if (openedElsewhere !== "unknown" && settled.current !== number) {
@@ -1105,8 +1116,9 @@ export function MyTasksView({
     arrived.current = true;
     watch(word.issue, { finished: word.then === "finished" });
     // Until it is read, its card is the one from before the tool: it says «…» and is not pressed.
-    setActing(word.issue);
-    void readOne(word.issue).finally(() => setActing((now) => (now === word.issue ? null : now)));
+    setArriving(word.issue);
+    setCameBack(word.issue);
+    void readOne(word.issue).finally(() => setArriving(null));
     requestAnimationFrame(() => shine(word.issue, true));
   }, [mode, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1115,9 +1127,11 @@ export function MyTasksView({
   useEffect(() => {
     const word = back.current;
     if (mode !== "lista" || !loaded || busy || handedOnArrival.current || word?.then !== "deliver") return;
-    handedOnArrival.current = true;
     const number = word.issue;
     const frame = requestAnimationFrame(() => {
+      // Marked inside the frame: a frame cancelled by a new run of the effect must not leave the hand-in undone.
+      if (handedOnArrival.current) return;
+      handedOnArrival.current = true;
       const card = GROUP_ORDER.flatMap((group) => boardNow.current[group]).find((c) => c.issue.number === number);
       // The author asked, where the review ends, to hand the text to the group: it is handed in here, the one place
       // that does, without asking again (that was the touch). See `handInOnArrival` / `handInAfterRead`.
@@ -1156,8 +1170,12 @@ export function MyTasksView({
     if (!followed?.read) return;
     watching.current = null;
     if (shownCards(taskBoard).some((card) => card.issue.number === followed.issue) || !followed.card) return;
-    const closed = followed.closed ?? closedIssues.some((issue) => issue.number === followed.issue);
-    const text = followed.text ?? t(closed ? "mt.doneHereDelivered" : followed.finished ? "mt.draftDoneText" : "mt.doneHereOthers");
+    // Said only what the subtarea read shows: handed in, or a step of somebody else's left. Read only in the whole
+    // list, it is known closed or not, and nothing more is said.
+    const closed = followed.fresh ? (followed.fresh.state ?? "open").toLowerCase() === "closed" : closedIssues.some((issue) => issue.number === followed.issue);
+    const left = followed.fresh && !closed && othersStepLeft({ ...followed.card, issue: followed.fresh });
+    const said = closed ? t("mt.doneHereDelivered") : left ? t(followed.finished ? "mt.draftDoneText" : "mt.doneHereOthers") : "";
+    const text = followed.text ?? said;
     setDoneHere({ card: followed.card, text });
     const next = followed.finished ? nextPassage(taskBoard, followed.card) : undefined;
     requestAnimationFrame(() => {
@@ -1311,12 +1329,13 @@ export function MyTasksView({
               board={taskBoard}
               login={session.username}
               now={now}
-              acting={acting ?? heldTap?.issue ?? null}
+              acting={acting ?? arriving ?? heldTap?.issue ?? null}
               handlers={shownHandlers}
               foldsKey={pmOrg ? boardFoldsKey({ host: session.host, username: session.username, pmOrg }) : undefined}
               taken={takenBy}
               reveal={reveal}
               doneHere={doneHere}
+              keep={cameBack}
             />
           </>
         ) : null}

@@ -214,6 +214,8 @@ type Props = {
   reveal?: { issue: number; at: number } | null;
   /** A card the person just finished or handed on, gone from the list: said where it was, with what follows. */
   doneHere?: { card: BoardCard; text: string } | null;
+  /** The card of what the person just came back from (a tool): kept in sight, like a card taken, even below the cut. */
+  keep?: number | null;
 };
 
 /**
@@ -221,7 +223,7 @@ type Props = {
  * intervención», «Grupales» and «Libres». What waits for others, is held, paused, of the next book or done is not
  * shown. «Libres» opens by itself only when the filled button is there, or when nothing else is.
  */
-export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey, taken, reveal, doneHere }: Props) {
+export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey, taken, reveal, doneHere, keep }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const [search, setSearch] = useState("");
@@ -298,8 +300,9 @@ export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey, ta
   const renderCards = (cards: BoardCard[], key: string, first: number) => {
     // Two cards more are not worth a button to see them.
     const cut = !needle && !whole.has(key) && cards.length > first + 1;
-    // A card that says «Ya la tomó…» stays in sight: touched, it was seen, and could sort below the cut.
-    const shown = cut ? cards.filter((card, at) => at < first || taken?.has(card.issue.number)) : cards;
+    // A card that says «Ya la tomó…» stays in sight: touched, it was seen, and could sort below the cut. So does the
+    // card of what the person just finished: it may sort last now («Su borrador espera…»), and is the one they look for.
+    const shown = cut ? cards.filter((card, at) => at < first || taken?.has(card.issue.number) || card.issue.number === keep) : cards;
     return (
       <div className="task-board__cards">
         {shown.map((card) => (
