@@ -274,6 +274,14 @@ test("al volver a abrir, un borrador que ya tiene lo que cambió en Door43 se po
   // Somebody else wrote where she wrote too, something else: changed on both sides.
   const other = fractionFile.replace("La mitad de la tribu.", "Media tribu.");
   assert.equal(articleChangeAlreadyIn(fractionFile, other, typedInPieces(fractionFile, "La mitad de la tribu.", "La mitad de toda la tribu.")), false, "los dos en el mismo párrafo");
+  // Door43 took a word away, or put a short one in, where she wrote something else.
+  const noWord = fractionFile.replace("es un número", "es número");
+  assert.equal(articleChangeAlreadyIn(fractionFile, noWord, typedInPieces(fractionFile, "es un número", "es cierto número")), false, "quitó una palabra que ella reescribió");
+  const inserted = fractionFile.replace("es un número", "no es un número");
+  assert.equal(articleChangeAlreadyIn(fractionFile, inserted, typedInPieces(fractionFile, "es un número", "nunca es un número")), false, "puso una palabra corta donde ella escribió otra");
+  // On its own output the way a file is written changes nothing: the next save compares the same text.
+  const once = articleAsWritten(fractionFile, typedInPieces(fractionFile, "un elemento", "algo"));
+  assert.equal(articleAsWritten(once, typedInPieces(once, "", "")), once, "escribir lo mismo otra vez no cambia el archivo");
 });
 
 console.log(`\nverify-helps-autosave: ${passed} checks passed.`);

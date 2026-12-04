@@ -191,24 +191,14 @@ function matchWords(a: string[], b: string[]): Int32Array | null {
   return out;
 }
 
-/** Whether every letter of `part` is in `whole`, in the same order. */
-function inOrderIn(part: string, whole: string): boolean {
-  let at = 0;
-  for (const ch of part) {
-    at = whole.indexOf(ch, at);
-    if (at < 0) return false;
-    at += ch.length;
-  }
-  return true;
-}
-
 /**
  * Whether what changed in an article in Door43 since a draft was typed over it (`typedOver` → `now`) is already in
  * the draft (`kept`), word by word: wherever Door43 says something else, the draft says that too, or went on writing
- * from it (its letters, in order, are in what the draft has there). Then the draft is what Door43 has plus what was
- * typed here, and putting it back loses no words. A device that saved and then took its own save for somebody else's
- * kept the text before it as the one typed over, and set the draft apart on the next opening though only its own
- * save stood in between (Fractions, 4-12). Where the draft still has what Door43 changed, it is changed on both sides.
+ * from it (what the draft has there begins with it: a save by itself in the middle of a word or a paragraph). Then
+ * the draft is what Door43 has plus what was typed here, and putting it back loses no words. A device that saved and
+ * then took its own save for somebody else's kept the text before it as the one typed over, and set the draft apart
+ * on the next opening though only its own save stood in between (Fractions, 4-12). Anything else is changed on both
+ * sides, as before: the draft stays apart.
  */
 export function articleChangeAlreadyIn(typedOver: string, now: string, kept: string): boolean {
   const base = wordsOfText(typedOver);
@@ -235,5 +225,6 @@ export function articleChangeAlreadyIn(typedOver: string, now: string, kept: str
     from = { base: i + 1, theirs: t + 1, mine: m + 1 };
   }
   cut({ base: base.length, theirs: theirs.length, mine: mine.length });
-  return stretches.every((s) => s.theirs === s.base || s.mine === s.theirs || (s.mine !== s.base && inOrderIn(s.theirs, s.mine)));
+  // Words Door43 only took away are not in the draft only if the draft took them away too.
+  return stretches.every((s) => s.theirs === s.base || s.mine === s.theirs || (s.theirs !== "" && s.mine.startsWith(s.theirs)));
 }
