@@ -173,6 +173,8 @@ const wordsOfText = (md: string) =>
     .replace(/\r\n/g, "\n")
     .trim()
     .replace(/\n[ \t>]*\n\s*/g, " ¶ ")
+    // A line of its own (an item of a list, a line of a quote) too: and how far in it starts.
+    .replace(/\n([ \t]*)/g, (_line, lead: string) => ` ↵${lead.length} `)
     .split(/\s+/)
     .filter(Boolean);
 

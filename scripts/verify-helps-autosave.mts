@@ -286,6 +286,7 @@ test("al volver a abrir, un borrador que ya tiene lo que cambió en Door43 se po
   assert.equal(articleChangeAlreadyIn("a b\n\nc\n", "a b c\n", "a b c d"), true, "el borrador también los unió");
   assert.equal(articleChangeAlreadyIn("a b\n\nc\n", "a b c\n", "a b\n\nc d"), false, "Door43 unió dos párrafos");
   assert.equal(articleChangeAlreadyIn("a b c\n", "a b\n\nc\n", "a b c d"), false, "Door43 partió un párrafo");
+  assert.equal(articleChangeAlreadyIn("- a\n- b\n\nfin\n", "- a - b\n\nfin\n", "- a\n- b\n\nfin ya"), false, "Door43 juntó dos líneas");
   // On its own output the way a file is written changes nothing: the next save compares the same text.
   const once = articleAsWritten(fractionFile, typedInPieces(fractionFile, "un elemento", "algo"));
   assert.equal(articleAsWritten(once, typedInPieces(once, "", "")), once, "escribir lo mismo otra vez no cambia el archivo");
