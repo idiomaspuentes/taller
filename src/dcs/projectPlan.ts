@@ -13,7 +13,7 @@ import { placeTaskTeams } from "./startBook";
 import { issueTaskId } from "../domain/myTasks";
 import type { TeamOption } from "../domain/startBook";
 import type { AssignmentsDoc, InventoryDoc } from "../domain/types";
-import { parseWorkOrderMarker, publishableWorkOrders, workIdentity, type WorkOrder } from "../domain/workOrder";
+import { madeOutsideThePlan, parseWorkOrderMarker, publishableWorkOrders, workIdentity, type WorkOrder } from "../domain/workOrder";
 
 export type SavedProject = { board: AssignmentsDoc; created: number; closed: number; warnings: string[]; published: boolean };
 
@@ -43,9 +43,6 @@ export async function saveProjectChanges(params: {
   const { session, pmOrg, before, inventory } = params;
   let board = params.after;
   const warnings: string[] = [];
-  // The plan in hand was read when the screen opened: what the app added to it since is not lost by saving it.
-  const now = await loadAssignmentsFromDcs(session, pmOrg, board.lang, board.projectId, board.contentOrg).catch(() => null);
-  if (now) board = { ...board, settings: keepExtraWorkAddedMeanwhile(before.settings, board.settings, now.settings) };
 
   const was = new Map(before.teams.map((task) => [task.id, task.orgTeamName ?? ""]));
   const moved = board.teams.filter((task) => task.orgTeamName && (was.get(task.id) !== task.orgTeamName || !task.memberIds.length));
@@ -61,8 +58,14 @@ export async function saveProjectChanges(params: {
     warnings.push(...placed.warnings);
   }
 
+  // Whether the subtareas follow is what this person changed, not what the app added meanwhile (already published).
+  const changed = Boolean(inventory) && (params.relay || workChanged(before, board, inventory!));
+  // The plan in hand was read when the screen opened: what the app added to it since (a correction, a review again)
+  // is not lost by saving it. Read right before writing, so the window where one could still slip is short.
+  const now = await loadAssignmentsFromDcs(session, pmOrg, board.lang, board.projectId, board.contentOrg).catch(() => null);
+  if (now) board = { ...board, settings: keepExtraWorkAddedMeanwhile(before.settings, board.settings, now.settings) };
   await saveProjectToDcs({ session, org: pmOrg, lang: board.lang, book: board.projectId, assignments: board, inventory: params.saveInventory ? inventory : null });
-  if (!inventory || !(params.relay || workChanged(before, board, inventory))) return { board, created: 0, closed: 0, warnings, published: false };
+  if (!inventory || !changed) return { board, created: 0, closed: 0, warnings, published: false };
 
   const result = await publishWorkOrders({ session, org: pmOrg, board, inventory, keepAssignees: true, onProgress: (p) => params.onProgress?.(p.done, p.total) });
   board = { ...board, settings: { ...board.settings, lastPublish: { at: new Date().toISOString(), created: result.created, updated: result.updated } } };
@@ -110,7 +113,11 @@ export function useProjectWork(session: GtSession | null, pmOrg: string, project
      */
     leftOut: (orders: Pick<WorkOrder, "key" | "teamId" | "itemIds">[]) => {
       const kept = new Set(orders.flatMap((order) => byKey.get(order.key)?.number ?? byIdentity.get(workIdentity(order.teamId, order.itemIds) ?? "")?.number ?? []));
-      const out = (issues ?? []).filter((issue) => issue.state !== "closed" && parseWorkOrderMarker(issue.body) && !kept.has(issue.number));
+      // A decision of the team is not the plan's: publishing never closes it (see `planKeeps`).
+      const out = (issues ?? []).filter((issue) => {
+        const marker = issue.state !== "closed" ? parseWorkOrderMarker(issue.body) : null;
+        return Boolean(marker) && !madeOutsideThePlan(marker!) && !kept.has(issue.number);
+      });
       return { open: out.length, taken: out.filter((issue) => issue.assignee || issue.assignees?.length).length };
     },
     reload,
