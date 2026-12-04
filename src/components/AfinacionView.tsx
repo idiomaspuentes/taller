@@ -1291,8 +1291,12 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
             .catch(() => false);
         }
       }
-      // Told where they align: not a second time here.
-      if (toldAligner) who.delete(aligner);
+      // Told where they align: not a second time here, unless they also answered one of the points here.
+      if (toldAligner) {
+        const pointIds = new Set(data.items.filter((i) => i.verse === item.verse).map((i) => i.id));
+        const answeredHere = given.some((d) => pointIds.has(d.itemId) && d.reviewer.trim().toLowerCase() === aligner.toLowerCase());
+        if (!answeredHere) for (const login of [...who]) if (login.trim().toLowerCase() === aligner.toLowerCase()) who.delete(login);
+      }
       if (who.size && ctx.issueNumber && ctx.pmOrg && before !== text) {
         // Said as the person who corrected would say it, with the place and what changed: it was a line of small
         // print («Corregí JUD 1:3») among the messages, the only one that asked the others to do something.
