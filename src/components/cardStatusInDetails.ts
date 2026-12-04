@@ -40,6 +40,8 @@ const SAYS_MORE: Record<CardState, boolean> = {
   groupNotYet: true,
   answered: true,
   noAgreement: false,
+  // On the face too: without it the card waits with nothing said, as #2773 stayed in «Esperan» (3 December).
+  needsCounted: false,
   // Said on the face of the card, as «noAgreement»: without it «Corregir mi borrador» reads as a mistake found.
   unopened: false,
   approved: true,

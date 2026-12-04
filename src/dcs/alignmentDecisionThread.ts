@@ -130,7 +130,8 @@ async function redoAfterAccepted(env: Record<string, unknown>, data: DecisionEve
     if (!resource) {
       datos = { pedidas: [], subtareas: [], abiertas: [], fallo: "sin-proyecto" };
     } else {
-      const corrected: TextCorrected = { resource, chapter: data.chapter, from: data.verse, to: data.verse, decision: threadIssue, by: session.username };
+      const fromTask = parent ? issueTaskId(parent) : "";
+      const corrected: TextCorrected = { resource, chapter: data.chapter, from: data.verse, to: data.verse, decision: threadIssue, by: session.username, ...(fromTask ? { changedIn: fromTask } : {}), ...(data.by ? { changedBy: data.by } : {}), decided: true };
       const asked = await askRedoAfterCorrection({ session, pmOrg, lang, projectId, contentOrg, corrected });
       // Taller names only the tasks a process has (a task made by hand in a project is left out of what it says).
       datos = { pedidas: (asked.askedIds ?? []).filter(isProcessTask), subtareas: asked.issues.map((issue) => issue.number), abiertas: (asked.openIds ?? []).filter(isProcessTask) };

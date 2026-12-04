@@ -57,6 +57,11 @@ export type CardState =
   | "answered"
   /** Everybody seated answered, and some points have no agreement: they look at their answers again, or ask somebody else. */
   | "noAgreement"
+  /**
+   * Everybody seated answered and nobody objected, but some points lack answers that count (somebody without the
+   * level the minimum asks answered): it waits for another person of the team, not for these to look again.
+   */
+  | "needsCounted"
   | "approved"
   | "groupToDeliver"
   | "decide"
@@ -84,13 +89,13 @@ type Input = Omit<BoardCard, "situation">;
  * `done` counts agreements, not points (6 of 9 is three points short of three agreements each, however they fall),
  * so without `open` the card says there are some, not how many.
  */
-export function pointsWithoutAgreement(progress: TaskProgressMarker, step: Pick<TaskStep, "id">): { count?: number } | undefined {
+export function pointsWithoutAgreement(progress: TaskProgressMarker, step: Pick<TaskStep, "id">): { count?: number; short?: number } | undefined {
   const runtime = getStepRuntime(progress, step.id);
   const work = runtime.work;
   if (!runtime.assignees.length || !work?.total) return undefined;
   const answered = new Set(runtime.approvals.map((who) => who.toLowerCase()));
   if (!runtime.assignees.every((who) => answered.has(who.toLowerCase()))) return undefined;
-  if (work.open !== undefined) return work.open > 0 ? { count: work.open } : undefined;
+  if (work.open !== undefined) return work.open > 0 ? { count: work.open, ...(work.short ? { short: work.short } : {}) } : undefined;
   return work.done < work.total ? {} : undefined;
 }
 
@@ -143,7 +148,11 @@ function decide(card: Input, login: string): CardSituation {
   if (action.kind === "none" && action.why === "othersAnswer") {
     // Everybody in the step answered and some points still have no agreement: nobody's answer is missing, so waiting
     // for one is waiting for ever. It is the move of everyone in it (Esdras 1:7, 3 December).
-    if (pointsWithoutAgreement(progress, action.step)) return situation("noAgreement", "mine", { returned: true });
+    const left = pointsWithoutAgreement(progress, action.step);
+    // Only short of answers that count, with no objection: theirs are in, another person of the team must answer
+    // (Esdras 1:7, 4 December: three said yes, one without the level). Not theirs to look at again.
+    if (left && left.count !== undefined && left.short !== undefined && left.short >= left.count) return situation("needsCounted", "waiting");
+    if (left) return situation("noAgreement", "mine", { returned: true });
     return situation(action.step.solverAppId ? "answered" : "approved", "waiting");
   }
 

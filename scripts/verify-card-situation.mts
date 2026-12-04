@@ -4,10 +4,12 @@
  */
 import assert from "node:assert/strict";
 import type { DcsIssue } from "@ip-lms/dcs-client";
-import { cardWords } from "../src/components/cardWords";
+import { statusInDetails } from "../src/components/cardStatusInDetails";
+import { cardWords, redoCardWords } from "../src/components/cardWords";
 import { boardSections, buildBoard, nextCard, taskGroupOf, taskGroups, type Board, type BoardCard } from "../src/domain/myTasksBoard";
 import { withIssuesRead, type MyTasksProjectBucket } from "../src/domain/myTasks";
 import { emptyCursor } from "../src/domain/readCursor";
+import { normalizeExtraWork } from "../src/domain/extraWork";
 import { encodeTaskProgressMarker } from "../src/domain/taskProgress";
 import type { AssignmentsDoc } from "../src/domain/types";
 
@@ -64,7 +66,7 @@ type Progress = {
   returned?: Record<string, string>;
   /** Who was seated in the step when the draft went back to its author. */
   seatedAtReturn?: Record<string, string[]>;
-  work?: Record<string, { done: number; total: number }>;
+  work?: Record<string, { done: number; total: number; open?: number; short?: number }>;
 };
 let n = 0;
 function issue(opts: { task: string; title: string; assignee?: string; started?: boolean; progress?: Progress; state?: "open" | "closed"; closedAt?: string }): DcsIssue {
@@ -547,6 +549,66 @@ await test("puntos sin acuerdo: la tarjeta dice cuántos y qué hacer, y abre lo
   // While somebody still has to answer, it is waiting for them, as before.
   const waiting = issue({ task: "grupo", title: "NEH 4 · Revisión grupal TPL", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla"] }, work: { lectura: { done: 6, total: 9 } } } });
   assert.equal(words(where(boardFor([waiting]), waiting)).line, "Ya respondió. Faltan las respuestas de su equipo.");
+});
+
+await test("faltan respuestas que cuenten, sin desacuerdo: espera a otra persona habilitada (Esdras #2773, 4-12)", () => {
+  // Three said yes to the three points; one of them has no level in the team, so each point has 2 of 3 that count.
+  // Nothing to look at again: it waits for another person of the team, and says so on its face.
+  const short = issue({ task: "grupo", title: "NEH 7 · Revisión grupal TPL", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla", "bea"] }, work: { lectura: { done: 6, total: 9, open: 3, short: 3 } } } });
+  const card = where(boardFor([short]), short);
+  is(card, "needsCounted", "waiting");
+  const said = words(card);
+  assert.deepEqual([said.line, said.button], ["3 puntos esperan la respuesta de otra persona habilitada del equipo. Si nadie más responde, decide la coordinación.", "Ver los puntos"]);
+  assert.equal(statusInDetails(card), false, "se dice en la cara de la tarjeta");
+  const one = issue({ task: "grupo", title: "NEH 8 · Revisión grupal TPL", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla", "bea"] }, work: { lectura: { done: 8, total: 9, open: 1, short: 1 } } } });
+  assert.equal(words(where(boardFor([one]), one)).line, "1 punto espera la respuesta de otra persona habilitada del equipo. Si nadie más responde, decide la coordinación.");
+  // Some points disputed and some only short: it is theirs to look at again, and the line counts the disputed ones.
+  const both = issue({ task: "grupo", title: "NEH 9 · Revisión grupal TPL", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla", "bea"] }, work: { lectura: { done: 5, total: 9, open: 3, short: 1 } } } });
+  const mixed = where(boardFor([both]), both);
+  is(mixed, "noAgreement", "mine", { returned: true });
+  assert.equal(words(mixed).line, "2 puntos sin acuerdo: revise sus respuestas. Si sigue sin haber acuerdo, decide la coordinación.");
+});
+
+await test("revisar lo corregido: la tarjeta dice de dónde viene el cambio, quién lo hizo y qué revisar (Esdras #2773, 4-12)", () => {
+  // A review asked again after a correction decided in another task of the chapter: Abel read «Revisar de nuevo 1:7»
+  // as a task that had been there before. It says where the text was changed, by whom, and what to look at.
+  const redo = (row: Record<string, unknown>) => {
+    const asked = issue({ task: "afinar", title: "NEH 1:7 · Revisar de nuevo 1:7: se corrigió el texto", progress: { seats: { revisar: ["carla"] } } });
+    asked.body = `${asked.body}\n<!-- gateway-work-order {"schema":"gateway-work-order-1","key":"NEH|afinar|extra:x-1","book":"NEH","teamId":"afinar","resource":"tpl","portionIds":["NEH-01-04"],"itemIds":["extra:x-1"]} -->`;
+    const project = bucket("NEH", [asked]);
+    project.board = { ...project.board, settings: { ...project.board.settings, extraWork: [{ id: "x-1", taskId: "afinar", title: "Revisar de nuevo 1:7: se corrigió el texto", ref: "1:7", redoOf: 99, ...row }] } } as AssignmentsDoc;
+    return where(boardFor([asked], { projects: [project] }), asked);
+  };
+  const t = (key: string) => es[key] ?? key;
+  const card = redo({ changedIn: "par", changedBy: "bea", decided: true, askedBy: "ana" });
+  assert.deepEqual(card.redo, { ref: "1:7", from: "Traducir TPL", by: "bea", decided: true });
+  assert.deepEqual(redoCardWords(card, t as never, "es"), {
+    title: "Revisar lo corregido en 1:7",
+    why: "En «Traducir TPL» del capítulo 1, el equipo aceptó un cambio de @bea en el texto de 1:7. Revise de nuevo, solo en 1:7, lo que «Frases con nota TPL» ya había revisado.",
+  });
+  is(card, "group", "mine");
+  assert.equal(words(card).button, "Revisar lo corregido");
+  // A row written before the plan kept the task and the person: it says less, and nothing wrong (#2773 itself).
+  const old = redo({ askedBy: "ana" });
+  assert.equal(redoCardWords(old, t as never, "es")?.why, "En otra tarea del capítulo 1, se corrigió el texto de 1:7. Revise de nuevo, solo en 1:7, lo que «Frases con nota TPL» ya había revisado.");
+  // A correction made in a tool was not decided by the team: it says who corrected, not that the team accepted.
+  const fixed = redo({ changedIn: "par", changedBy: "bea" });
+  assert.equal(redoCardWords(fixed, t as never, "es")?.why.split(". ")[0], "En «Traducir TPL» del capítulo 1, @bea corrigió el texto de 1:7");
+  // A task the plan no longer has: «otra tarea», never an id.
+  assert.match(redoCardWords(redo({ changedIn: "ya-no-esta", changedBy: "bea", decided: true }), t as never, "es")!.why, /^En otra tarea del capítulo 1, el equipo aceptó un cambio de @bea/);
+  // Waiting, it says where the change came from, but asks nothing.
+  const waiting = { ...card, situation: { state: "held", section: "more", returned: false } } as BoardCard;
+  assert.equal(redoCardWords(waiting, t as never, "es")?.why, "En «Traducir TPL» del capítulo 1, el equipo aceptó un cambio de @bea en el texto de 1:7.");
+  // A button that approves there and then keeps saying so.
+  const approving = { ...card, action: { kind: "approveStep", step: card.task!.steps![0]! } } as BoardCard;
+  assert.notEqual(words(approving).button, "Revisar lo corregido");
+  // Nor over the words of a tool that opens elsewhere.
+  const outside = cardWords(card, { t: (key) => es[key] ?? key, language: "es", externalTool: true, now: new Date("2026-11-29T10:00:00Z") });
+  assert.notEqual(outside.button, "Revisar lo corregido");
+  // What the plan keeps of the row comes back as written (read again from Door43).
+  assert.deepEqual(normalizeExtraWork([{ id: "x-1", taskId: "afinar", title: "t", ref: "1:7", redoOf: 99, changedIn: "par", changedBy: "bea", decided: true }]), [{ id: "x-1", taskId: "afinar", title: "t", ref: "1:7", redoOf: 99, changedIn: "par", changedBy: "bea", decided: true }]);
+  // Who confirmed it (`askedBy`) is not who proposed it: never named as the one who changed the text.
+  assert.ok(!redoCardWords(old, t as never, "es")!.why.includes("ana"));
 });
 
 console.log(`\nverify-card-situation: ${passed} checks passed.`);

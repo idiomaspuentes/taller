@@ -53,7 +53,9 @@ export function normalizeExtraWork(raw: unknown): ExtraWork[] | undefined {
     const askedBy = String(row.askedBy ?? "").trim();
     const askedIn = Number(row.askedIn);
     const redoOf = Number(row.redoOf);
-    rows.push({ id, taskId, title, ...(portionId ? { portionId } : {}), ...(ref ? { ref } : {}), ...(askedBy ? { askedBy } : {}), ...(Number.isInteger(askedIn) && askedIn > 0 ? { askedIn } : {}), ...(Number.isInteger(redoOf) && redoOf > 0 ? { redoOf } : {}), ...(row.proposals === true ? { proposals: true as const } : {}) });
+    const changedIn = String(row.changedIn ?? "").trim();
+    const changedBy = String(row.changedBy ?? "").trim();
+    rows.push({ id, taskId, title, ...(portionId ? { portionId } : {}), ...(ref ? { ref } : {}), ...(askedBy ? { askedBy } : {}), ...(Number.isInteger(askedIn) && askedIn > 0 ? { askedIn } : {}), ...(Number.isInteger(redoOf) && redoOf > 0 ? { redoOf } : {}), ...(changedIn ? { changedIn } : {}), ...(changedBy ? { changedBy } : {}), ...(row.decided === true ? { decided: true as const } : {}), ...(row.proposals === true ? { proposals: true as const } : {}) });
   }
   return rows.length ? rows : undefined;
 }
