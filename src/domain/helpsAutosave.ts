@@ -167,7 +167,14 @@ export function changedByOthers(before: Record<string, string>, sent: Record<str
   return Object.keys(after).filter((id) => before[id] !== undefined && after[id] !== before[id] && after[id] !== sent[id]);
 }
 
-const wordsOfText = (md: string) => md.split(/\s+/).filter(Boolean);
+/** An article's words, and where a paragraph ends: joining two paragraphs or cutting one is a change too. */
+const wordsOfText = (md: string) =>
+  md
+    .replace(/\r\n/g, "\n")
+    .trim()
+    .replace(/\n[ \t>]*\n\s*/g, " ¶ ")
+    .split(/\s+/)
+    .filter(Boolean);
 
 /** For each word of `a`, the word of `b` it is the same as in their longest common run of words, or -1. */
 function matchWords(a: string[], b: string[]): Int32Array | null {
@@ -225,6 +232,10 @@ export function articleChangeAlreadyIn(typedOver: string, now: string, kept: str
     from = { base: i + 1, theirs: t + 1, mine: m + 1 };
   }
   cut({ base: base.length, theirs: theirs.length, mine: mine.length });
-  // Words Door43 only took away are not in the draft only if the draft took them away too.
-  return stretches.every((s) => s.theirs === s.base || s.mine === s.theirs || (s.theirs !== "" && s.mine.startsWith(s.theirs)));
+  // Written on from Door43's words: they begin what the draft has there, and what it had before them is neither where
+  // they begin it (a word Door43 shortened, that the draft still has whole) nor after them. Words Door43 only took
+  // away are in no draft that went on from them.
+  const wentOn = (s: { base: string; theirs: string; mine: string }) =>
+    s.theirs !== "" && s.mine.startsWith(s.theirs) && !(s.base && (s.mine.startsWith(s.base) || s.mine.slice(s.theirs.length).includes(s.base)));
+  return stretches.every((s) => s.theirs === s.base || s.mine === s.theirs || wentOn(s));
 }

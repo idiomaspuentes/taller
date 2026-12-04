@@ -417,7 +417,8 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         // An article whose change in Door43 is already in the draft (her own save, taken for somebody else's by a
         // device before the fix of Fractions) is not changed on both sides: the draft has both.
         const alreadyIn = (item: HelpsDraftItem) => {
-          if (item.kind !== "markdown" || before?.[item.id] == null || cache?.texts[item.id] == null) return false;
+          // Only on her own draft, where nobody but she writes: on the team's, the change is somebody else's.
+          if (onTeamDraft || item.kind !== "markdown" || before?.[item.id] == null || cache?.texts[item.id] == null) return false;
           const [typed] = JSON.parse(before[item.id]!) as [string, string];
           return articleChangeAlreadyIn(typed, item.text, cache.texts[item.id]!);
         };

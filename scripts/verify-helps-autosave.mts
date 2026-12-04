@@ -279,6 +279,13 @@ test("al volver a abrir, un borrador que ya tiene lo que cambió en Door43 se po
   assert.equal(articleChangeAlreadyIn(fractionFile, noWord, typedInPieces(fractionFile, "es un número", "es cierto número")), false, "quitó una palabra que ella reescribió");
   const inserted = fractionFile.replace("es un número", "no es un número");
   assert.equal(articleChangeAlreadyIn(fractionFile, inserted, typedInPieces(fractionFile, "es un número", "nunca es un número")), false, "puso una palabra corta donde ella escribió otra");
+  // A word Door43 shortened that the draft still has whole; a word it replaced that comes back after its own.
+  assert.equal(articleChangeAlreadyIn("a los b\n", "a lo b\n", "a los hombres b"), false, "palabra acortada en Door43");
+  assert.equal(articleChangeAlreadyIn("a b c\n", "a X c\n", "a X b c"), false, "lo reemplazado vuelve detrás");
+  // Paragraphs Door43 joined or cut are a change the draft must have too.
+  assert.equal(articleChangeAlreadyIn("a b\n\nc\n", "a b c\n", "a b c d"), true, "el borrador también los unió");
+  assert.equal(articleChangeAlreadyIn("a b\n\nc\n", "a b c\n", "a b\n\nc d"), false, "Door43 unió dos párrafos");
+  assert.equal(articleChangeAlreadyIn("a b c\n", "a b\n\nc\n", "a b c d"), false, "Door43 partió un párrafo");
   // On its own output the way a file is written changes nothing: the next save compares the same text.
   const once = articleAsWritten(fractionFile, typedInPieces(fractionFile, "un elemento", "algo"));
   assert.equal(articleAsWritten(once, typedInPieces(once, "", "")), once, "escribir lo mismo otra vez no cambia el archivo");
