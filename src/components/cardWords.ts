@@ -61,6 +61,34 @@ export const rangeText = (chapter: number, row: { from: number; to: number }) =>
 
 export type CardWords = { line: string; strong: boolean; button?: string };
 
+/** The states whose button opens the work itself: a review asked again says «Revisar lo corregido» there. */
+const REDO_BUTTON = new Set(["free", "toStart", "ownStep", "group", "groupOffered", "reviewing", "reviewOffered"]);
+
+/**
+ * The title of a review asked again after a correction, and why it is there: where the text was changed, by whom,
+ * and what to look at. Without the task or the person (rows written before 4 December), it says less, never wrong.
+ */
+export function redoCardWords(card: Pick<BoardCard, "redo" | "taskName" | "situation">, t: T, language: UiLanguage, nameOf: NameOf = atLogin): { title: string; why: string } | undefined {
+  const redo = card.redo;
+  if (!redo?.ref) return undefined;
+  const ref = redo.ref;
+  const chapter = ref.split(":")[0] ?? "";
+  const task = card.taskName ? localizeName(card.taskName, language) : "";
+  const where = redo.from ? fill(t("tb.redoWhereTask"), { task: localizeName(redo.from, language), chapter }) : fill(t("tb.redoWhere"), { chapter });
+  // Accepted by the team only when it was a proposal the team decided; a correction made in a tool, or a row that
+  // does not say, is «se corrigió».
+  const changed = redo.decided && redo.by
+    ? fill(t("tb.redoAcceptedBy"), { where, who: nameOf(redo.by), ref })
+    : redo.decided
+      ? fill(t("tb.redoAccepted"), { where, ref })
+      : redo.by
+        ? fill(t("tb.redoCorrectedBy"), { where, who: nameOf(redo.by), ref })
+        : fill(t("tb.redoCorrected"), { where, ref });
+  // What to do only where the card opens the work: waiting, it would ask for what cannot be done yet.
+  const look = REDO_BUTTON.has(card.situation.state) ? ` ${fill(t(task ? "tb.redoLook" : "tb.redoLookAny"), { ref, task })}` : "";
+  return { title: fill(t("tb.redoTitle"), { ref }), why: `${changed}${look}` };
+}
+
 /** The line and the button of a card. `button` is absent when there is nothing to press. */
 export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; externalTool: boolean; now: Date; nameOf?: NameOf }): CardWords {
   const { t, language } = opts;
@@ -84,7 +112,10 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
   // «Mirar de nuevo el borrador» on it approved without opening anything.
   const approve = action.kind === "approveStep" ? fill(t("tb.approveStep"), { step: name }) : undefined;
   const strong = situation.section === "mine";
-  const say = (line: string, button?: string): CardWords => ({ line, strong, ...(button ? { button } : {}) });
+  // A review asked again after a correction goes in by its own name: «Revisar lo corregido».
+  // Not over a button that approves there and then, nor over the words of a tool that opens elsewhere.
+  const redoButton = card.redo && card.group !== "done" && action.kind !== "approveStep" && !opts.externalTool ? t("tb.redoButton") : undefined;
+  const say = (line: string, button?: string): CardWords => ({ line, strong, ...(button ? { button: redoButton && REDO_BUTTON.has(situation.state) ? redoButton : button } : {}) });
 
   switch (situation.state) {
     case "free":
@@ -151,9 +182,16 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
     case "answered":
       return say(t("tc.line.answered"), opensStep ? t("tb.seeMine") : undefined);
     case "noAgreement": {
-      const left = step ? pointsWithoutAgreement(parseTaskProgressMarker(card.issue.body ?? ""), step)?.count : undefined;
+      const points = step ? pointsWithoutAgreement(parseTaskProgressMarker(card.issue.body ?? ""), step) : undefined;
+      // Those only short of answers that count are not a disagreement: the line counts the others.
+      const left = points?.count === undefined ? undefined : Math.max(1, points.count - (points.short ?? 0));
       const line = left === undefined ? t("tc.line.noAgreementSome") : fill(t(left === 1 ? "tc.line.noAgreementOne" : "tc.line.noAgreement"), { n: left });
       return say(line, opensStep ? t("tc.btn.seePoints") : undefined);
+    }
+    case "needsCounted": {
+      const short = step ? pointsWithoutAgreement(parseTaskProgressMarker(card.issue.body ?? ""), step)?.short : undefined;
+      const line = !short ? t("tc.line.needsCountedSome") : fill(t(short === 1 ? "tc.line.needsCountedOne" : "tc.line.needsCounted"), { n: short });
+      return say(line, opensStep ? t("tc.btn.seePointsShort") : undefined);
     }
     case "approved":
       return say(t("tc.line.approved"));

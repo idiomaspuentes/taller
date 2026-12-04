@@ -84,6 +84,11 @@ export type BoardCard = {
    */
   redoOf?: number;
   /**
+   * Of a review asked again after a correction: the verse, the task the text was changed in (its name) and who
+   * proposed the change, when the plan says so (rows written before 4 December do not).
+   */
+  redo?: { ref?: string; from?: string; by?: string; decided?: true };
+  /**
    * The corrections asked from this subtarea (a committee's, of the teams before it), and how many are still being
    * worked on. Its card said nothing of them: neither that the endorsement waited for them, nor that they were back.
    */
@@ -322,6 +327,7 @@ export function buildBoard(input: BoardInput): Board {
       ...(asked.length ? { corrections: { total: asked.length, open: asked.filter((row) => row.open).length } } : {}),
       ...(back?.askedIn ? { askedBack: { in: back.askedIn, ...(back.askedBy ? { by: back.askedBy } : {}) } } : {}),
       ...(redo?.redoOf ? { redoOf: redo.redoOf } : {}),
+      ...(redo?.redoOf ? { redo: redoWords(redo, bucket) } : {}),
       stepsDone: steps.filter((s) => progress.doneStepIds.includes(s.id)).length,
       stepsTotal: steps.length,
       nextStep: steps.find((s) => !progress.doneStepIds.includes(s.id)),
@@ -543,6 +549,12 @@ function withAhead(row: BoardCard, login: string): BoardCard {
   return { ...row, ahead: { task: task?.name ?? "", ...(open ? { open } : {}) } };
 }
 
+/** What the card of a review asked again says of the correction it comes from (see `BoardCard.redo`). */
+function redoWords(row: { ref?: string; changedIn?: string; changedBy?: string; decided?: true }, bucket: MyTasksProjectBucket | undefined): NonNullable<BoardCard["redo"]> {
+  const from = row.changedIn ? bucket?.board.teams.find((task) => task.id === row.changedIn)?.name : undefined;
+  return { ...(row.ref ? { ref: row.ref } : {}), ...(from ? { from } : {}), ...(row.changedBy ? { by: row.changedBy } : {}), ...(row.decided ? { decided: true as const } : {}) };
+}
+
 function heldByOf(blocks: WaitBlock[]): { heldBy?: number } {
   const first = blocks.find((block) => block.issues.length)?.issues[0]?.number;
   return first ? { heldBy: first } : {};
@@ -726,7 +738,7 @@ export function boardSections(board: Board): BoardSections {
   }
   // A draft nobody opened yet is there only in case it was finished by mistake: after everything there is to do.
   sections.mine = first(first(first(sections.mine, (card) => card.situation.state !== "unopened"), (card) => card.situation.returned), stateIn("decide"));
-  sections.waiting = first(sections.waiting, stateIn("answered", "approved"));
+  sections.waiting = first(sections.waiting, stateIn("answered", "approved", "needsCounted"));
   sections.take = first(first(sections.take, stateIn("groupOffered")), stateIn("reviewOffered"));
   return sections;
 }

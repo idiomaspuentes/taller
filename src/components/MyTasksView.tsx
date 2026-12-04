@@ -1232,6 +1232,7 @@ export function MyTasksView({
         if (step) return setIntro({ card, step });
         openCard(card);
       },
+      onOpenChange: (card) => (card.redoOf ? () => onOpenThread(card.redoOf!) : undefined),
       onOpenThread: (card) =>
         card.bucket && canOpenConversation(card.issue, session.username, canManage, opensAsTeamDecision(session, pmOrg, card.bucket.board, card.issue))
           ? () => onOpenThread(card.issue.number)

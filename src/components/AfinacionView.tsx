@@ -776,6 +776,9 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
     mine: reviewing || !points ? undefined : answeredByMe >= points,
     // The points still without agreement, which the card names once everybody has answered.
     open: reviewing || !summary ? undefined : summary.items.filter((point) => point.state !== "agreed").length,
+    // Of those, the ones nobody objected to that only lack answers that count: someone else must answer, not a
+    // disagreement to look at again (Esdras 1:7: three agreed, one without the level, 4 December).
+    short: reviewing || !summary ? undefined : summary.items.filter((point) => point.state === "pending").length,
     // And where they are: whoever starts the next task before the team agrees leaves those verses for last.
     openVerses: reviewing || !summary || !data ? undefined : summary.items.filter((point) => point.state !== "agreed").map((point) => data.items.find((row) => row.id === point.itemId)?.verse ?? 0).filter((verse) => verse > 0),
   });
@@ -1288,7 +1291,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
       // The text changed: the tasks that had delivered their work on this verse are asked to look at it again.
       if (before !== text && ctx.pmOrg && ctx.projectId && ctx.contentOrg) {
         const ref = `${item.chapter}:${item.verse}`;
-        const said = await askRedoAfterCorrection({ session, pmOrg: ctx.pmOrg, lang: ctx.lang, projectId: ctx.projectId, contentOrg: ctx.contentOrg, corrected: { resource: data.resource, chapter: item.chapter, from: item.verse, to: item.verse, decision: ctx.issueNumber || undefined, by: session.username } })
+        const said = await askRedoAfterCorrection({ session, pmOrg: ctx.pmOrg, lang: ctx.lang, projectId: ctx.projectId, contentOrg: ctx.contentOrg, corrected: { resource: data.resource, chapter: item.chapter, from: item.verse, to: item.verse, decision: ctx.issueNumber || undefined, by: session.username, ...(ctx.taskId ? { changedIn: ctx.taskId } : {}), changedBy: session.username } })
           .then((asked) => redoSaid(ref, asked, tNow))
           .catch((err) => tNow("redo.failed").replace("{ref}", ref).replace("{why}", explainError(err)));
         if (said && ctx.issueNumber) await commentOnIssue(session, ctx.pmOrg, ctx.issueNumber, refComment(data.book, ref, said)).catch(() => undefined);

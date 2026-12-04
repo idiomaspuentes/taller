@@ -55,6 +55,8 @@ export type CardHandlers = {
   finishesInTool: (card: BoardCard, step: NonNullable<BoardCard["nextStep"]>) => boolean;
   /** «Asignármela»: takes free work without opening it; undefined on a card the person may not take that way. */
   onTake: (card: BoardCard) => (() => void) | undefined;
+  /** Of a review asked again after a correction: opens where the change was decided. */
+  onOpenChange?: (card: BoardCard) => (() => void) | undefined;
 };
 
 /** Where the card just finished was: what it was, and what follows. Quiet, with nothing to press. */
@@ -320,6 +322,7 @@ export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey, ta
             onPrimary={() => handlers.onPrimary(card)}
             onOpenThread={handlers.onOpenThread(card)}
             onOpenDecision={card.decisions?.length ? () => handlers.onPrimary({ ...card, action: { kind: "proposals" } }) : undefined}
+            onOpenChange={handlers.onOpenChange?.(card)}
             onDeliver={card.canDeliver ? () => handlers.onDeliver(card) : undefined}
             onCorrect={handlers.onCorrect(card)}
             onRelease={card.canRelease ? () => handlers.onRelease(card) : undefined}
