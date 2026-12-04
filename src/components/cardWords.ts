@@ -104,6 +104,9 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
       return say(t("tc.line.noReviewer"));
     case "beingReviewed":
       return say(named("tc.line.beingReviewed", "tc.line.beingReviewedMany", "tc.line.noReviewer"), opensTool ? t("tc.btn.seeReview") : undefined);
+    case "unopened":
+      // Nobody has opened what she handed in: she may still take it back (Abel, 4 December 2026).
+      return say(people.length ? fill(t("mw.notOpenedYet"), { who: peopleList(people, t, nameOf) }) : t("tc.line.noReviewer"), t("rv.correct"));
     case "changesAsked":
       // A tool outside Taller keeps its own words («Estudiar (se abre aparte)»): without them the card had no way in.
       return say(t("tc.line.changesAsked"), opensTool ? (opts.externalTool ? start : t("tc.btn.correct")) : undefined);

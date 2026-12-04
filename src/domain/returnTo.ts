@@ -3,8 +3,8 @@
  * Whoever comes back from a tool comes back to what they were doing, and after a step is completed, what follows
  * is said on that card. Kept in memory for the one return: a reload starts at the top, as any first visit.
  *
- * A tool may also say what it left to do on the way back (`then`): a draft was just finished, so the list offers
- * the next passage; or the author asked to hand the text to the group, so the list hands it in (one place does).
+ * A tool may also say what it left to do on the way back (`then`): a draft was just finished, so the list says so
+ * where its card was and shows the next passage; or the author asked to hand the text to the group, so the list hands it in (one place does).
  * Lost with a reload too: the card then reads «Falta entregar» first in «En curso», so nothing is hidden.
  *
  * A tool opened from «Mi trabajo» goes back there (Abel, 2 December 2026: «no creo que deba redirigirse a mis tareas

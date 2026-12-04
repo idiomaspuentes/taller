@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ChevronRight } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { TASK_GROUPS, type TaskGroup } from "../domain/cardSituation";
 import { keepFolds, keptFolds, type Folds } from "../domain/boardFolds";
-import { nextCard, taskGroups, type Board, type BoardCard, type TaskGroups } from "../domain/myTasksBoard";
+import { nextCard, taskGroupOf, taskGroups, type Board, type BoardCard, type TaskGroups } from "../domain/myTasksBoard";
 import { bookLabel } from "../domain/books";
 import { mixesPhases, phaseOfCard } from "../domain/phaseBadges";
 import { localized } from "../domain/processes";
@@ -11,7 +11,7 @@ import { localizeName } from "../domain/templateNames";
 import { useUiLanguage } from "../i18n/language";
 import { useT } from "../i18n/messages";
 import { GROUP_TITLE, fill } from "./cardWords";
-import { TaskCard } from "./TaskCard";
+import { TaskCard, cardPlace } from "./TaskCard";
 
 /** From this many cards the search box shows up; below it there is nothing to search. */
 const SEARCH_FROM = 12;
@@ -56,6 +56,21 @@ export type CardHandlers = {
   /** «Asignármela»: takes free work without opening it; undefined on a card the person may not take that way. */
   onTake: (card: BoardCard) => (() => void) | undefined;
 };
+
+/** Where the card just finished was: what it was, and what follows. Quiet, with nothing to press. */
+export function DoneHereLine({ card, text }: { card: BoardCard; text: string }) {
+  const t = useT();
+  const language = useUiLanguage();
+  return (
+    <p className="task-board__done" data-issue={card.issue.number} role="status">
+      <Check aria-hidden />
+      <span>
+        <span className="task-board__done-what">{fill(t("mt.doneHere"), { place: cardPlace(card, language) })}</span>
+        {text ? <span className="task-board__done-then">{text}</span> : null}
+      </span>
+    </p>
+  );
+}
 
 /**
  * The same handlers, each telling `touch` first which subtarea the person acted on (#84). Those that only say whether
@@ -197,6 +212,8 @@ type Props = {
   taken?: ReadonlyMap<number, string>;
   /** A subtarea the person just took: its group is opened and the screen goes to its card. `at` tells two apart. */
   reveal?: { issue: number; at: number } | null;
+  /** A card the person just finished or handed on, gone from the list: said where it was, with what follows. */
+  doneHere?: { card: BoardCard; text: string } | null;
 };
 
 /**
@@ -204,7 +221,7 @@ type Props = {
  * intervención», «Grupales» and «Libres». What waits for others, is held, paused, of the next book or done is not
  * shown. «Libres» opens by itself only when the filled button is there, or when nothing else is.
  */
-export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey, taken, reveal }: Props) {
+export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey, taken, reveal, doneHere }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const [search, setSearch] = useState("");
@@ -321,9 +338,13 @@ export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey, ta
     );
   };
 
+  // The card just finished, gone from the list: a quiet line in its group says so, first, where the screen was left.
+  const doneGroup = doneHere && !all.some((card) => card.issue.number === doneHere.card.issue.number) ? taskGroupOf(doneHere.card) : undefined;
+  const doneLine = (section: TaskGroup) => (doneHere && section === doneGroup ? <DoneHereLine card={doneHere.card} text={doneHere.text} /> : null);
+
   // Side by side every group is seen at once, «Libres» last on the right: nothing folds, and the folds kept in the
   // device are left as they are for the phone.
-  const shownGroups = TASK_GROUPS.filter((g) => filtered[g].length > 0);
+  const shownGroups = TASK_GROUPS.filter((g) => filtered[g].length > 0 || g === doneGroup);
   const columns = wide && shownGroups.length > 1;
   return (
     <div
@@ -338,8 +359,9 @@ export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey, ta
             <section key={section} className="task-board__group" data-section={section}>
               <h2 className="task-board__head task-board__head--fixed">
                 <span className="task-board__title">{t(GROUP_TITLE[section])}</span>
-                <span className="task-board__count">{count}</span>
+                {count ? <span className="task-board__count">{count}</span> : null}
               </h2>
+              {doneLine(section)}
               {renderCards(filtered[section], section, SECTION_SHOWN)}
             </section>
           );
@@ -350,10 +372,13 @@ export function MyTasksBoard({ board, login, now, acting, handlers, foldsKey, ta
             <button type="button" className="task-board__head" aria-expanded={isOpen} onClick={() => toggle(section)}>
               <ChevronRight className="task-board__chevron" data-open={isOpen || undefined} aria-hidden />
               <span className="task-board__title">{t(GROUP_TITLE[section])}</span>
-              <span className="task-board__count">{count}</span>
+              {count ? <span className="task-board__count">{count}</span> : null}
             </button>
             {!isOpen ? null : (
-              renderCards(filtered[section], section, SECTION_SHOWN)
+              <>
+                {doneLine(section)}
+                {renderCards(filtered[section], section, SECTION_SHOWN)}
+              </>
             )}
           </section>
         );

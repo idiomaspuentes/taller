@@ -346,3 +346,27 @@ export function listStepClaimOffers(
     return a.step.name.localeCompare(b.step.name, "es");
   });
 }
+
+/**
+ * The list as read, with some subtareas read again since (one request each, right after the person finished or
+ * handed something on): their cards change at once instead of after the whole list is read again, which on a big book
+ * takes seconds (Abel, 4 December 2026: the task just finished stayed on screen until then). A subtarea now closed
+ * leaves the list; one the list did not have is not added (whether it is the person's is for the whole reading).
+ */
+export function withIssuesRead(projects: MyTasksProjectBucket[], read: DcsIssue[]): MyTasksProjectBucket[] {
+  if (!read.length) return projects;
+  const byNumber = new Map(read.map((issue) => [issue.number, issue]));
+  const swap = (issues: DcsIssue[]) => {
+    if (!issues.some((issue) => byNumber.has(issue.number))) return issues;
+    return issues.flatMap((issue) => {
+      const now = byNumber.get(issue.number);
+      if (!now) return [issue];
+      return (now.state ?? "open").toLowerCase() === "closed" ? [] : [now];
+    });
+  };
+  return projects.map((bucket) => {
+    const issues = swap(bucket.issues);
+    const openIssues = bucket.openIssues ? swap(bucket.openIssues) : undefined;
+    return issues === bucket.issues && openIssues === bucket.openIssues ? bucket : { ...bucket, issues, ...(openIssues ? { openIssues } : {}) };
+  });
+}

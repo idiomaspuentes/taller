@@ -16,6 +16,7 @@ import type { TaskStep } from "../domain/types";
 import { workPath } from "../domain/workPath";
 import { percentOf, stepFraction } from "../domain/workProgress";
 import { useUiLanguage } from "../i18n/language";
+import type { UiLanguage } from "../config";
 import { useT, type MessageKey } from "../i18n/messages";
 import { useDoor43Names } from "../useDoor43Names";
 import { mentionedLogins } from "../domain/mentionNames";
@@ -72,6 +73,12 @@ const WAIT_SAID_AFTER_MS = 3 * 24 * 3600 * 1000;
 
 function assigneeOf(card: BoardCard): string {
   return card.issue.assignee?.login || card.issue.assignees?.[0]?.login || "";
+}
+
+/** Where a card's work is («Nehemías 3», «Judas 1:5–8»), or what it is when it is no passage: said of it once it is gone. */
+export function cardPlace(card: BoardCard, language: UiLanguage): string {
+  const where = [card.book ? bookLabel(card.book, language) : "", card.place].filter(Boolean).join(/^\d/.test(card.place ?? "") ? " " : " · ");
+  return where || (card.taskName ? localizeName(card.taskName, language) : localizeName(card.issue.title ?? "", language));
 }
 
 /**
@@ -259,7 +266,7 @@ export function TaskCard(props: Props) {
               : t("tb.correctionsBack")}
           </p>
         ) : null}
-        {state === "noAgreement" ? <p className="task-card__asked">{words.line}</p> : null}
+        {state === "noAgreement" || state === "unopened" ? <p className="task-card__asked">{words.line}</p> : null}
         {/* Begun before the team agreed on what it waits for: this person already answered everything there. */}
         {card.ahead ? (
           <p className="task-card__asked">

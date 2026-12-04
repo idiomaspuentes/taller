@@ -1,5 +1,5 @@
 import type { DcsIssue } from "@ip-lms/dcs-client";
-import { changesPending, handedInAgain, stepClaimMode, takenBackByAuthor } from "./stepClaim";
+import { canRetakeUnopened, changesPending, handedInAgain, stepClaimMode, takenBackByAuthor } from "./stepClaim";
 import { getStepRuntime, parseTaskProgressMarker, type TaskProgressMarker } from "./taskProgress";
 import type { BoardCard } from "./myTasksBoard";
 import type { TaskStep } from "./types";
@@ -34,6 +34,11 @@ export type CardState =
   | "finishStep"
   | "noReviewer"
   | "beingReviewed"
+  /**
+   * The author's draft waits for a review that nobody has opened yet: it stays with her, so she can take it back if
+   * she marked it finished by mistake (Abel, 4 December 2026). Gone once a reviewer opens it.
+   */
+  | "unopened"
   | "changesAsked"
   | "correcting"
   | "yourAgreement"
@@ -108,6 +113,13 @@ function seatsOf(progress: TaskProgressMarker, step: TaskStep): string[] {
   return getStepRuntime(progress, step.id).assignees;
 }
 
+/** The review of the author's draft that nobody has opened yet, which she may take back (`canRetakeUnopened`). */
+export function unopenedReview(steps: TaskStep[], progress: TaskProgressMarker, login: string, author: string | undefined): TaskStep | undefined {
+  return steps.find((step) => canRetakeUnopened(login, steps, progress, step, author));
+}
+
+const unopened = (steps: TaskStep[], progress: TaskProgressMarker, login: string, author: string | undefined) => Boolean(unopenedReview(steps, progress, login, author));
+
 function situation(state: CardState, section: BoardSection, extra: Partial<CardSituation> = {}): CardSituation {
   return { state, section, returned: false, ...extra };
 }
@@ -166,6 +178,7 @@ function decide(card: Input, login: string): CardSituation {
     const others = runtime.approvals.filter((who) => !same(who, login));
     if (others.length && others.length === runtime.approvals.length) return situation("yourAgreement", "mine", { returned: true, who: others });
     const reviewers = runtime.assignees.filter((who) => !same(who, login));
+    if (unopened(steps, progress, login, author)) return situation("unopened", "mine", { who: reviewers });
     return reviewers.length ? situation("beingReviewed", "waiting", { who: reviewers }) : situation("noReviewer", "waiting");
   }
 
@@ -174,6 +187,7 @@ function decide(card: Input, login: string): CardSituation {
     const reviewers = next ? seatsOf(progress, next).filter((who) => !same(who, login)) : [];
     // «Su borrador» only to its author: whoever sat in an earlier step of somebody else's work waits on others too.
     if (!isAuthor) return situation("othersTurn", "waiting", reviewers.length ? { who: reviewers } : {});
+    if (unopened(steps, progress, login, author)) return situation("unopened", "mine", { who: reviewers });
     return reviewers.length ? situation("beingReviewed", "waiting", { who: reviewers }) : situation("noReviewer", "waiting");
   }
   if (action.kind === "none" && action.why === "assigneeDelivers") return situation("authorDelivers", "waiting", { who: by(author) });
