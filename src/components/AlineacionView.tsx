@@ -47,7 +47,8 @@ import {
 import { loadSession, type GtSession } from "../dcs/auth";
 import { appendMyDecision, loadDecisionFiles } from "../dcs/afinacionStore";
 import { loadAlineacion, type AlineacionData, type AlignmentVerse } from "../dcs/alignmentLoad";
-import { saveVerseAlignment } from "../dcs/alignmentStore";
+import { AlignmentClash, linksFingerprint, saveVerseAlignment } from "../dcs/alignmentStore";
+import { RELEASED, takeNote, verseOwner } from "../domain/verseTake";
 import { loadProposalFiles, openAlignmentDecision } from "../dcs/alignmentDecisionStore";
 import { settledProposalIds, type ProposalFile, type ResultFile } from "../domain/alignmentDecision";
 import { alignmentHash } from "../domain/alignmentHash";
@@ -79,6 +80,7 @@ import { glossesInclude, strongParts, type LexiconFile } from "../domain/lexicon
 import { WordSheet } from "./WordSheet";
 import { referentKey } from "../domain/referents";
 import { CorrectionSheet } from "./CorrectionSheet";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { spanLabel } from "../domain/joinedVerses";
 import { LoadingState } from "./LoadingState";
 import { useDoor43Names } from "../useDoor43Names";
@@ -110,7 +112,6 @@ const itemId = (chapter: number, verse: number) => `al:${chapter}:${verse}`;
 const doneId = (chapter: number, verse: number) => `al-done:${chapter}:${verse}`;
 /** «Lo tomo»: who is aligning a verse, so two people do not work the same one. A note `released` gives it back. */
 const takeId = (chapter: number, verse: number) => `al-take:${chapter}:${verse}`;
-const RELEASED = "released";
 /** «Avisar»: a reviewer told whoever aligned a verse that it changed and has to be finished again. */
 const askId = (chapter: number, verse: number) => `al-ask:${chapter}:${verse}`;
 
@@ -433,6 +434,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const [position, setPosition] = useState(0);
   const [groups, setGroups] = useState<Record<number, AlignmentGroup[]>>({});
   const [dirty, setDirty] = useState<Record<number, boolean>>({});
+  /** The links of each verse as it was opened or last saved here: a save over other links is a clash, not a write. */
+  const [opened, setOpened] = useState<Record<number, string>>({});
+  /** Somebody else aligned a verse while it was worked here: theirs, and who. */
+  const [clash, setClash] = useState<{ verse: number; theirs: AlignmentGroup[]; who: string } | null>(null);
   const [history, setHistory] = useState<Record<number, { past: AlignmentGroup[][]; future: AlignmentGroup[][] }>>({});
   const [selectedWords, setSelectedWords] = useState<number[]>([]);
   /** The text the bank shows: the draft (the one whose words are placed), the original, or the English. */
@@ -447,7 +452,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const [note, setNote] = useState("");
   const [proposals, setProposals] = useState<{ proposals: ProposalFile[]; results: ResultFile[] }>({ proposals: [], results: [] });
   /** A proposal being written: the alignment as it was, to put back if it is cancelled or sent. */
-  const [proposing, setProposing] = useState<{ base: AlignmentGroup[]; text: string; tokens: WordToken[] | null } | null>(null);
+  /** `fromClash`: proposed after somebody else saved another alignment of the verse while this one was being done. */
+  const [proposing, setProposing] = useState<{ base: AlignmentGroup[]; text: string; tokens: WordToken[] | null; fromClash?: boolean } | null>(null);
   const [objecting, setObjecting] = useState(false);
   const [objectWords, setObjectWords] = useState<string[]>([]);
   const [sentIssue, setSentIssue] = useState<number | null>(null);
@@ -501,6 +507,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       setProposals(loadedProposals);
       setData(loaded);
       setGroups(Object.fromEntries(loaded.verses.map((v) => [v.verse, v.groups])));
+      setOpened(Object.fromEntries(loaded.verses.map((v) => [v.verse, linksFingerprint(v.groups)])));
       setDirty({});
     } catch (err) {
       setError(err instanceof Error ? localizeThread(err.message, language) : String(err));
@@ -590,12 +597,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   /** In review: finished by its author, not written by me, and not answered by me since it last changed. */
   const pendingForMe = (v: AlignmentVerse) => isDone(v) && !answeredByMe(v) && !authoredByMe(v);
   /** Shared step: who took the verse to align it (the latest «lo tomo» that was not given back). */
-  const ownerOf = (v: AlignmentVerse): string => {
-    if (!data) return "";
-    const id = takeId(data.chapter, v.verse);
-    const last = decisions.filter((d) => d.itemId === id).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0];
-    return last && last.note !== RELEASED ? last.reviewer.trim().toLowerCase() : "";
-  };
+  const ownerOf = (v: AlignmentVerse): string => (data ? verseOwner(decisions, takeId(data.chapter, v.verse)) : "");
   // Everybody a verse may be said to be with, by the name they go by.
   const nameOf = useDoor43Names([...decisions.map((d) => d.reviewer), ...proposals.proposals.map((p) => p.by)]);
   /** In a shared step a verse is aligned only by whoever took it; otherwise by whoever has the step. */
@@ -876,12 +878,21 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         verse: target.verse,
         groups: groups[target.verse] ?? [],
         source: data.source,
+        opened: opened[target.verse],
       });
       setGroups((prev) => ({ ...prev, [target.verse]: saved.stored }));
+      setOpened((prev) => ({ ...prev, [target.verse]: linksFingerprint(saved.stored) }));
       setDirty((prev) => ({ ...prev, [target.verse]: false }));
       announce(t("al.saved").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(target)}`));
       return saved.stored;
     } catch (err) {
+      // Somebody else aligned it meanwhile: nothing was written, and this person chooses what stays.
+      if (err instanceof AlignmentClash) {
+        const at = data.verses.findIndex((v) => v.verse === target.verse);
+        if (at >= 0) setPosition(at);
+        setClash({ verse: target.verse, theirs: err.theirs, who: err.who.toLowerCase() === me ? "" : err.who });
+        return null;
+      }
       setError(explainError(err));
       return null;
     } finally {
@@ -926,9 +937,43 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     if (data && position < data.verses.length - 1) setPosition((p) => p + 1);
   }
 
+  /** «Quedarme con la de X»: the verse shows what is saved, and this person's work on it is set aside. */
+  async function keepTheirs() {
+    if (!clash || !session || !data) return;
+    const { verse: at, theirs } = clash;
+    setGroups((prev) => ({ ...prev, [at]: theirs }));
+    setOpened((prev) => ({ ...prev, [at]: linksFingerprint(theirs) }));
+    setDirty((prev) => ({ ...prev, [at]: false }));
+    setHistory((prev) => ({ ...prev, [at]: { past: [], future: [] } }));
+    setClash(null);
+    announce(n("al.clashKept", at));
+    // Whoever aligned it may have marked it finished too.
+    const files = await loadDecisionFiles(session, { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, data.book).catch(() => null);
+    if (files) setDecisions(mergeDecisionFiles(files));
+  }
+
+  /**
+   * «Proponer la mía»: the team decides between the two, in the decision every proposal opens (before = the saved
+   * one, proposed = this person's). Nothing is written to the draft until the team agrees.
+   */
+  function proposeMine() {
+    if (!clash || !data) return;
+    const { verse: at, theirs } = clash;
+    const base = data.verses.find((v) => v.verse === at);
+    if (!base) return;
+    setOpened((prev) => ({ ...prev, [at]: linksFingerprint(theirs) }));
+    setProposing({ base: theirs, text: base.text, tokens: null, fromClash: true });
+    setObjecting(false);
+    setNote("");
+    setSentIssue(null);
+    setClash(null);
+  }
+
   async function leave() {
     if (mode === "alinear" && data) {
       for (const v of data.verses) {
+        // A proposal being written is not saved over the draft on the way out: it is sent, or left.
+        if (proposing && v.verse === verse?.verse) continue;
         if (dirty[v.verse] && !(await saveVerseOf(v))) return;
       }
     }
@@ -1023,19 +1068,45 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     if (!session || !data || !verse || !ctx) return;
     setSaving(true);
     setError("");
+    const target = { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch };
+    const id = takeId(data.chapter, verse.verse);
+    /** Who had it as this screen shows it: a take is from that person, or from nobody. */
+    const seen = ownerOf(verse);
     try {
+      if (!release) {
+        // Somebody may have taken it since this screen was read: then it is theirs, and nothing is written.
+        const fresh = mergeDecisionFiles(await loadDecisionFiles(session, target, data.book));
+        const now = verseOwner(fresh, id);
+        if (now !== seen && now !== me) {
+          setDecisions(fresh);
+          setError(t("al.takenFirst").replace("{who}", nameOf(now)));
+          return;
+        }
+      }
       const decision: ReviewDecision = {
-        itemId: takeId(data.chapter, verse.verse),
+        itemId: id,
         ref: { start: { chapter: data.chapter, verse: verse.verse } },
         sessionId: String(ctx.issueNumber || ctx.taskId),
         stageId: "afinacion",
         status: "approved",
         reviewer: session.username,
         timestamp: new Date().toISOString(),
-        ...(release ? { note: RELEASED } : {}),
+        note: release ? RELEASED : takeNote(seen),
       };
-      await appendMyDecision(session, { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, data.book, decision);
-      setDecisions((prev) => [...prev, decision]);
+      await appendMyDecision(session, target, data.book, decision);
+      if (!release) {
+        // Two takes at almost the same moment: each person's file is their own, so both are written; the first one
+        // keeps the verse (see `verseOwner`), and whoever came second is told now, not on their next reload.
+        const after = mergeDecisionFiles(await loadDecisionFiles(session, target, data.book));
+        setDecisions(after);
+        const owner = verseOwner(after, id);
+        if (owner && owner !== me) {
+          setError(t("al.takenFirst").replace("{who}", nameOf(owner)));
+          return;
+        }
+      } else {
+        setDecisions((prev) => [...prev, decision]);
+      }
       announce(n(release ? "al.released" : "al.taken", verse.verse));
     } catch (err) {
       setError(explainError(err));
@@ -1311,7 +1382,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               <Bank
                 editable={editable}
                 foot={
-                  mode === "alinear" ? (
+                  mode === "alinear" && !proposing ? (
                     <button
                       type="button"
                       className="af-link al-bank__fix"
@@ -1485,6 +1556,18 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           cite={{ session, ctx, chapter: data.chapter, verse: verse.verse }}
         />
       ) : null}
+      {/* Somebody else saved this verse while it was aligned here: nothing was written over theirs. Keeping theirs is
+          the plain way on; proposing this one opens the team's decision between the two. */}
+      <ConfirmDialog
+        open={Boolean(clash)}
+        title={clash?.who ? t("al.clashTitle").replace("{who}", nameOf(clash.who)) : t("al.clashTitleAnon")}
+        text={t("al.clashBody")}
+        yes={clash?.who ? t("al.clashKeep").replace("{who}", nameOf(clash.who)) : t("al.clashKeepAnon")}
+        no={t("al.clashPropose")}
+        onYes={() => void keepTheirs()}
+        onNo={proposeMine}
+        onDismiss={() => setClash(null)}
+      />
       <WordSheet
         word={sheetToken && sheet && verse ? { surface: sheetToken.surface, lemma: sheetToken.lemma, strong: sheetToken.strong, morph: sheetToken.morph, occurrence: verse.original.slice(0, sheet.refIndex).filter((token) => referentKey(token.surface) === referentKey(sheetToken.surface)).length } : null}
         at={{ book: data?.book ?? "", chapter: data?.chapter ?? 0, verse: verse?.verse ?? 0 }}
@@ -1792,7 +1875,35 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           )}
 
           <div className="al-actionbar" role="region" aria-label={t("al.actionsAria")} data-guide="al-actionbar">
-            {mode === "alinear" && !mineToAlign(verse) ? (
+            {proposing ? (
+              <div className="al-actionbar__note">
+                {proposing.fromClash ? <p className="af-hint">{t("al.clashProposeHint")}</p> : null}
+                <label className="af-field">
+                  <span>{t("al.whatChange")}</span>
+                  <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
+                </label>
+                <div className="al-actionbar__row">
+                  <Button type="button" variant="outline" disabled={!canUndo} onClick={undo}>
+                    {t("al.undo")}
+                  </Button>
+                  <Button type="button" variant="outline" disabled={!canRedo} onClick={redo}>
+                    {t("al.redo")}
+                  </Button>
+                  <Button type="button" variant="outline" disabled={!current.length} onClick={() => change([])}>
+                    {t("al.clearVerse")}
+                  </Button>
+                </div>
+                <div className="al-actionbar__row">
+                  <Button type="button" disabled={saving || !note.trim() || (!dirty[verse.verse] && !(baseVerse && proposing && !sameText(proposing.text, baseVerse.text)))} onClick={() => void sendDecision("proposal")}>
+                    {saving ? t("al.sending") : t("al.sendProposal")}
+                  </Button>
+                  <Button type="button" variant="ghost" onClick={cancelProposal}>
+                    {t("al.cancel")}
+                  </Button>
+                </div>
+                {!dirty[verse.verse] ? <p className="af-hint">{t("al.changeToSend")}</p> : null}
+              </div>
+            ) : mode === "alinear" && !mineToAlign(verse) ? (
               <div className="al-actionbar__row">
                 {ownerOf(verse) && !readyToReview ? (
                   <>
@@ -1864,33 +1975,6 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                   )}
                 </div>
               </>
-            ) : proposing ? (
-              <div className="al-actionbar__note">
-                <label className="af-field">
-                  <span>{t("al.whatChange")}</span>
-                  <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
-                </label>
-                <div className="al-actionbar__row">
-                  <Button type="button" variant="outline" disabled={!canUndo} onClick={undo}>
-                    {t("al.undo")}
-                  </Button>
-                  <Button type="button" variant="outline" disabled={!canRedo} onClick={redo}>
-                    {t("al.redo")}
-                  </Button>
-                  <Button type="button" variant="outline" disabled={!current.length} onClick={() => change([])}>
-                    {t("al.clearVerse")}
-                  </Button>
-                </div>
-                <div className="al-actionbar__row">
-                  <Button type="button" disabled={saving || !note.trim() || (!dirty[verse.verse] && !(baseVerse && proposing && !sameText(proposing.text, baseVerse.text)))} onClick={() => void sendDecision("proposal")}>
-                    {saving ? t("al.sending") : t("al.sendProposal")}
-                  </Button>
-                  <Button type="button" variant="ghost" onClick={cancelProposal}>
-                    {t("al.cancel")}
-                  </Button>
-                </div>
-                {!dirty[verse.verse] ? <p className="af-hint">{t("al.changeToSend")}</p> : null}
-              </div>
             ) : objecting ? (
               <div className="al-actionbar__note">
                 <p className="af-hint">{t("al.objectHint")}</p>
