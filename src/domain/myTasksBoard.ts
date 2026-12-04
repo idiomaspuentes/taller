@@ -530,6 +530,9 @@ function withAhead(row: BoardCard, login: string): BoardCard {
   const bucket = row.bucket;
   // A decision of the team is voted on where it is, not work begun ahead of the others.
   if (!bucket?.openIssues || isDecisionIssue(row.issue) || inProposalList(row.issue)) return row;
+  // Only tasks with a rule released person by person: the waits are not worked out again for every other card.
+  const rules = bucket.board.teams.find((t) => t.id === issueTaskId(row.issue))?.waitsFor ?? [];
+  if (!rules.some((rule) => rule.perPerson)) return row;
   const released = releasedFor(row.issue, bucket.board, bucket.openIssues, login, bucket.sourceIssues)[0];
   const other = released?.issues[0];
   if (!released || !other) return row;

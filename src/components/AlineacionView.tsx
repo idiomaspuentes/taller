@@ -606,6 +606,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     const last = decisions.filter((d) => d.itemId === id).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0];
     return last ? last.reviewer.trim() : "";
   };
+  /** Finished once and no longer: not by a request to align it again, and not whole now (see `verseState`). */
+  const textChanged = (v: AlignmentVerse) => Boolean(finishedBefore(v)) && !isDone(v) && !realignFor(v).length && !verseComplete(v, groups[v.verse] ?? []);
   /** Whether somebody already told them about the verse as it is now, so three reviewers do not send three notices. */
   const alreadyTold = (v: AlignmentVerse) => Boolean(data) && decisions.some((d) => d.itemId === askId(data!.chapter, v.verse) && d.textHash === hashOf(v));
   /** In review: finished by its author, not written by me, and not answered by me since it last changed. */
@@ -1391,8 +1393,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       if (isDone(v)) return { id: "done", mark: "✓", label: t("al.stDone") };
       if (shared && ownerOf(v) && ownerOf(v) !== me) return { id: "taken", mark: "·", label: t("al.takenBy").replace("{who}", nameOf(ownerOf(v))) };
       if (verseComplete(v, groups[v.verse] ?? [])) return { id: "complete", mark: "○", label: t("al.stComplete") };
-      // Marked once and its text changed since (a correction of a point still open when it was aligned): to align again.
-      if (finishedBefore(v)) return { id: "changed", mark: "↺", label: t("al.stChanged") };
+      // Marked once, and its alignment is no longer whole (a correction of its text cleared it), with nobody asking to
+      // align it again: its text changed since. To align again.
+      if (textChanged(v)) return { id: "changed", mark: "↺", label: t("al.stChanged") };
       return { id: "pending", mark: "", label: t("al.stPending") };
     }
     if (!isDone(v)) return { id: "pending", mark: "", label: t("al.stNotDone") };
@@ -1754,7 +1757,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             })}
           </nav>
 
-          {mode === "alinear" && !isDone(verse) && finishedBefore(verse) ? (
+          {mode === "alinear" && textChanged(verse) ? (
             <p className="af-stale" role="status">
               {t("al.textChanged")}
             </p>

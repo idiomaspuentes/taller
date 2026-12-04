@@ -30,7 +30,6 @@ import { CorrectionReasons, reasonLine, VerseCorrections } from "./CorrectionRea
 import { HelpChecksHint } from "./HelpChecksHint";
 import { strongMismatch } from "../domain/termStrong";
 import { commentOnIssue, listProjectOpenIssues } from "../dcs/issues";
-import { releasedAheadOf } from "../domain/waits";
 import { namedLast, refComment, whileOpen } from "../domain/commentPlace";
 import { loadAssignmentsFromDcs } from "../dcs/persist";
 import { articleName, articlePathOf, articleShortName, groupByCategory, sortByVerse, type ArticleInfo, type NoteItem } from "../domain/afinacionNotes";
@@ -1276,15 +1275,24 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
       // Released ahead (rules `perPerson`): somebody may have aligned this verse while its points were still open. The
       // verse goes back to «por alinear» by itself (its text no longer matches); whoever marked it is told where they
       // align, not only here.
-      const aligned = [...new Set(given.filter((d) => d.itemId === `al-done:${item.chapter}:${item.verse}` && d.reviewer.trim().toLowerCase() !== session.username.toLowerCase()).map((d) => d.reviewer.trim()))];
-      if (aligned.length && plan && ctx.pmOrg && ctx.issueNumber && before !== text) {
+      // Who marked it last, in the subtarea where they did (the mark records it), while that subtarea is still open.
+      const lastAligned = given
+        .filter((d) => d.itemId === `al-done:${item.chapter}:${item.verse}`)
+        .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0];
+      const aligner = lastAligned?.reviewer.trim() ?? "";
+      const alignedIn = Number(lastAligned?.sessionId);
+      let toldAligner = false;
+      if (aligner && aligner.toLowerCase() !== session.username.toLowerCase() && alignedIn && alignedIn !== ctx.issueNumber && plan && ctx.pmOrg && before !== text) {
         const open = await listProjectOpenIssues(session, ctx.pmOrg, plan.projectId).catch(() => []);
-        const here = open.find((issue) => issue.number === ctx.issueNumber);
-        const ref = `${item.chapter}:${item.verse}`;
-        for (const ahead of here ? releasedAheadOf(here, plan, open) : []) {
-          await commentOnIssue(session, ctx.pmOrg, ahead.number, refComment(data.book, ref, namedLast(tNow("al.textChangedNotice").replace("{ref}", ref), aligned))).catch(() => undefined);
+        if (open.some((issue) => issue.number === alignedIn)) {
+          const ref = `${item.chapter}:${item.verse}`;
+          toldAligner = await commentOnIssue(session, ctx.pmOrg, alignedIn, refComment(data.book, ref, namedLast(tNow("al.textChangedNotice").replace("{ref}", ref), [aligner])))
+            .then(() => true)
+            .catch(() => false);
         }
       }
+      // Told where they align: not a second time here.
+      if (toldAligner) who.delete(aligner);
       if (who.size && ctx.issueNumber && ctx.pmOrg && before !== text) {
         // Said as the person who corrected would say it, with the place and what changed: it was a line of small
         // print («Corregí JUD 1:3») among the messages, the only one that asked the others to do something.

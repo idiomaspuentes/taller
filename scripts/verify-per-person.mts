@@ -6,7 +6,9 @@
 import assert from "node:assert/strict";
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import type { AssignmentsDoc, ProjectTask, TaskStep, WaitRule } from "../src/domain/types";
-import { answeredEverything, openVersesAhead, releasedAheadOf, releasedFor, waitBlocks } from "../src/domain/waits";
+import { answeredEverything, openVersesAhead, releasedFor, waitBlocks } from "../src/domain/waits";
+import { upgradeBoardToWorkflow } from "../src/domain/workflows";
+import { markStepDone } from "../src/domain/taskProgress";
 import { normalizeWaitRules } from "../src/domain/waitRules";
 import { emptyTaskProgress, parseTaskProgressMarker, upsertTaskProgressInBody, withStepWork } from "../src/domain/taskProgress";
 import { approveStep, claimStep } from "../src/domain/stepClaim";
@@ -109,9 +111,20 @@ test("los versículos con puntos abiertos se guardan ordenados y una vez cada un
   assert.deepEqual(openVersesAhead(align1, oldBoard, open), [], "sin perPerson no hay nada que marcar");
 });
 
-test("un cambio de texto en Palabras clave avisa en la alineación que se adelantó, no en la Validación", () => {
-  assert.deepEqual(releasedAheadOf(words1, board, open).map((i) => i.number), [align1.number]);
-  assert.deepEqual(releasedAheadOf(words1, oldBoard, open), []);
+test("un paso ya cerrado no marca versículos: su última lista quedó vieja", () => {
+  const progress = markStepDone(parseTaskProgressMarker(words1.body ?? ""), "revisar");
+  const closed = { ...words1, body: upsertTaskProgressInBody(words1.body ?? "", progress) } as DcsIssue;
+  assert.deepEqual(openVersesAhead(align1, board, [closed, align1, validate1]), []);
+});
+
+test("traer una versión nueva del proceso nunca enciende perPerson en un plan existente", () => {
+  const fcr = shippedWorkflow("fcr-base")!;
+  const noWaits = { ...fcr.tasks.find((t) => t.id === "alinear-tpl")!, waitsFor: undefined } as unknown as ProjectTask;
+  const plan = { schema: "gateway-assignments-2", projectId: "EZR", book: "EZR", lang: "es-419", phases: fcr.phases, teams: [noWaits], workflowId: fcr.id, workflowVersion: 0 } as unknown as AssignmentsDoc;
+  const after = upgradeBoardToWorkflow(plan, fcr).board;
+  const rules = after.teams.flatMap((t) => t.waitsFor ?? []);
+  assert.ok(rules.length, "las esperas que faltaban se agregan");
+  assert.ok(rules.every((rule) => !rule.perPerson), "pero sin soltar por persona");
 });
 
 test("Equipo hoy: empezada por algunos cuando alguien ya está en ella; esperando mientras nadie", () => {

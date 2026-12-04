@@ -160,6 +160,8 @@ export function answeredEverything(viewer: string, other: DcsIssue, board: Pick<
   const task = board.teams.find((t) => t.id === issueTaskId(other));
   const progress = parseTaskProgressMarker(other.body ?? "");
   const steps = task?.steps ?? [];
+  // The step in course decides: a later step nobody answers as a team (none in the processes so far) holds everybody
+  // again, since its work is not answered person by person.
   const inCourse = steps.find((s) => !isStepDone(progress, s.id));
   if (inCourse) return Boolean(inCourse.minAgree) && answeredRound(who, progress, inCourse);
   const last = [...steps].reverse().find((s) => s.minAgree);
@@ -206,24 +208,16 @@ export function openVersesAhead(issue: DcsIssue, board: Board, openIssues: DcsIs
   for (const block of waitBlocks(issue, board, openIssues).filter((b) => b.rule.perPerson && b.rule.taskId)) {
     const verses = new Set<number>();
     for (const other of block.issues) {
-      const steps = parseTaskProgressMarker(other.body ?? "").steps ?? {};
-      for (const step of Object.values(steps)) for (const v of step?.work?.openVerses ?? []) verses.add(v);
+      // Only the step in course: a step already closed reports nothing more, and its last list would mark verses
+      // agreed since.
+      const progress = parseTaskProgressMarker(other.body ?? "");
+      const task = board.teams.find((t) => t.id === issueTaskId(other));
+      const inCourse = task?.steps?.find((s) => !isStepDone(progress, s.id));
+      for (const v of inCourse ? getStepRuntime(progress, inCourse.id).work?.openVerses ?? [] : []) verses.add(v);
     }
     if (verses.size) out.push({ taskId: block.rule.taskId!, verses: [...verses].sort((a, b) => a - b) });
   }
   return out;
-}
-
-/**
- * The open subtareas that a rule `perPerson` let some people begin ahead of `blocker` (the alignment of a chapter
- * whose key terms are still under way): whoever already works there is told when a verse changes under them.
- */
-export function releasedAheadOf(blocker: DcsIssue, board: Board, openIssues: DcsIssue[]): DcsIssue[] {
-  return openIssues.filter(
-    (other) =>
-      other.number !== blocker.number &&
-      waitBlocks(other, board, openIssues).some((block) => block.rule.perPerson && block.issues.some((held) => held.number === blocker.number)),
-  );
 }
 
 /**
