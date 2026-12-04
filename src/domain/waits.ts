@@ -9,6 +9,7 @@ import { issueTaskId } from "./myTasks";
 import { parseWorkOrderMarker } from "./workOrder";
 import { getStepRuntime, isStepDone, parseTaskProgressMarker } from "./taskProgress";
 import { stepClaimMode, stepMaxAssignees } from "./stepClaim";
+import { extraWorkOf } from "./extraWork";
 
 /**
  * «Esperas»: a task that cannot start until other work is closed.
@@ -159,6 +160,17 @@ export function waitBlocks(
   return waitBlocksIn(issue, board, openIssues, sourceIssues, new Set([issue.number]));
 }
 
+/**
+ * A look again at verses a correction changed (`redoAfterCorrection.ts`): a few verses of work already delivered,
+ * on a text already corrected. It waits for what comes before it, and the looks again of the later tasks wait for
+ * it, in turn; but it holds none of the regular work: neither the next task of its chapter nor the next chapters.
+ * One for EZR 1:7 left the whole team with nothing to do (3 December): chapter 1's key terms could not be handed
+ * in, so its alignment did not open, and chapter 2 waited too.
+ */
+function isRedoAfterCorrection(issue: DcsIssue, board: Board): boolean {
+  return Boolean(extraWorkOf(board.settings, parseWorkOrderMarker(issue.body ?? "")?.itemIds)?.redoOf);
+}
+
 function waitBlocksIn(issue: DcsIssue, board: Board, openIssues: DcsIssue[], sourceIssues: DcsIssue[] | undefined, seen: Set<number>): WaitBlock[] {
   const taskId = issueTaskId(issue);
   const task = taskId ? board.teams.find((t) => t.id === taskId) : undefined;
@@ -168,6 +180,7 @@ function waitBlocksIn(issue: DcsIssue, board: Board, openIssues: DcsIssue[], sou
   const partial: WaitBlock[] = [];
   let someArrived = false;
   const mine = portionIdsOf(issue);
+  const redo = isRedoAfterCorrection(issue, board);
   for (const rule of task.waitsFor) {
     if (rule.open) continue;
     if (rule.source) {
@@ -183,6 +196,7 @@ function waitBlocksIn(issue: DcsIssue, board: Board, openIssues: DcsIssue[], sou
         other.number !== issue.number &&
         other.state !== "closed" &&
         targetIds.has(issueTaskId(other)) &&
+        (redo || !isRedoAfterCorrection(other, board)) &&
         sameScope(rule.scope, issue, other, board.settings?.handoffUnits) &&
         // An earlier chapter holds only with work somebody could take now (see `holdsLaterChapters`).
         (rule.scope !== "before" || holdsLaterChapters(other, board, openIssues, sourceIssues, seen)),

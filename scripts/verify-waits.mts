@@ -307,4 +307,41 @@ test("lo trabajado de un capítulo posterior también espera: primero todo el ca
   assert.equal(waitBlocks(words1, tuning, [words1, notes4]).length, 0, "el capítulo 1 es lo que toca");
 });
 
+test("volver a revisar un versículo corregido no frena a nadie: ni lo que sigue en su capítulo ni el capítulo siguiente (Esdras 1:7, 3 de diciembre)", () => {
+  // A decision accepted a change to EZR 1:7 and the app asked «Frases con nota TPS» to look at 1:7 again. Chapter 1's
+  // key terms waited on that one verse and could not be handed in, so its alignment did not open; and, with places
+  // free, it held chapter 2 too. The whole team had nothing to do.
+  const before = { phaseId: "p2", scope: "before" as const };
+  const pool = { id: "revisar", name: "Revisar", claimMode: "pool" as const, minAssignees: 2, maxAssignees: 6 };
+  const redoRow = { id: "x-1", taskId: "desafios-tps", title: "Revisar de nuevo 1:7: se corrigió el texto", portionId: "EZR-01-04", ref: "1:7", redoOf: 2771 };
+  const tuning = {
+    phases: board.phases,
+    settings: { extraWork: [redoRow] },
+    teams: [
+      { ...task("palabras-tps", "Palabras clave TPS", "p2", [{ taskId: "desafios-tps", scope: "chapter" }, before]), steps: [pool] },
+      { ...task("desafios-tps", "Frases con nota TPS", "p2", [before]), steps: [pool] },
+      { ...task("alinear-tps", "Alinear TPS", "p2", [{ taskId: "palabras-tps", scope: "chapter" }, before]), steps: [pool] },
+    ],
+  } as unknown as Pick<AssignmentsDoc, "teams" | "phases" | "settings">;
+  const seated = (made: DcsIssue, people: string[]) => {
+    let progress = emptyTaskProgress();
+    for (const who of people) progress = claimStep(progress, pool, who);
+    return { ...made, body: upsertTaskProgressInBody(made.body, progress) } as DcsIssue;
+  };
+  const extra = (made: DcsIssue, itemId: string) => ({ ...made, body: made.body.replace('"itemIds":[]', `"itemIds":["${itemId}"]`) }) as DcsIssue;
+  const redo = seated(extra(issue("desafios-tps", "EZR 1:7 · Revisar de nuevo 1:7: se corrigió el texto", ["EZR-01-04"]), "extra:x-1"), ["miguelcordero", "AnerG", "abelper8"]);
+  const words1 = seated(issue("palabras-tps", "EZR 1:1–11 · TPS", ["EZR-01-01"]), ["abelper8", "Keneramk", "abelperez", "miguelcordero", "AnerG", "bismarck"]);
+  const words2 = issue("palabras-tps", "EZR 2:1–70 · TPS", ["EZR-02-01"]);
+  const align1 = issue("alinear-tps", "EZR 1:1–11 · TPS", ["EZR-01-01"]);
+  const open = [redo, words1, words2, align1];
+  assert.equal(waitBlocks(words1, tuning, open).length, 0, "las palabras del capítulo 1 no esperan a la revisión de 1:7: se pueden entregar");
+  assert.equal(waitReason(waitBlocks(align1, tuning, open), tuning), "Espera a «Palabras clave TPS»", "la alineación del 1 espera solo a sus palabras");
+  assert.equal(waitBlocks(align1, tuning, [redo, words2, align1]).length, 0, "entregadas las palabras del 1, su alineación se abre");
+  assert.equal(waitBlocks(words2, tuning, open).length, 0, "las palabras del capítulo 2 se abren");
+  assert.equal(waitBlocks(redo, tuning, open).length, 0, "y la revisión de 1:7 sigue disponible");
+  // Any other open subtarea of chapter 1 with a place free still holds chapter 2, as before.
+  const notes1 = seated(issue("desafios-tps", "EZR 1:1–11 · TPS", ["EZR-01-01"]), ["ana", "bea"]);
+  assert.equal(waitBlocks(words2, tuning, [notes1, words2]).length, 1, "una subtarea común del capítulo 1 con lugar libre sigue frenando");
+});
+
 console.log(`\nverify-waits: ${passed} checks passed.`);
