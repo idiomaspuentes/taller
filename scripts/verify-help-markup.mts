@@ -195,7 +195,16 @@ test("una negrita no empieza ni termina en un espacio", () => {
   assert.equal(typed('mezclada con** "medio hin"** de aceite.'), 'mezclada con **"medio hin"** de aceite.');
   // As the editor reads it from what is on the screen: an italic that took the space after the word.
   assert.equal(serializeMarkdown(tidyEmphasis([{ t: "p", c: [{ t: "text", v: "una " }, { t: "i", c: [{ t: "text", v: "palabra " }] }, { t: "text", v: "sola" }] }])), "una *palabra* sola", "la cursiva también");
-  assert.equal(typed("un **  ** hueco"), "un    hueco", "una negrita de solo espacios no queda");
+  assert.equal(typed("un **  ** hueco"), "un hueco", "una negrita de solo espacios no queda");
+  assert.equal(typed("a ** x ** b"), "a **x** b", "un solo espacio a cada lado");
+  assert.equal(typed("un **  **"), "un", "una negrita vacía al final no deja espacio");
+  assert.equal(typed("**  ** un"), "un", "ni al principio");
+  assert.equal(typed("un**  **hueco"), "un hueco", "entre dos palabras queda un espacio");
+  assert.equal(typed("a **x **"), "a **x**", "ni un espacio al final de la línea");
+  assert.equal(typed(typed("a **x **")), typed("a **x **"), "ordenar dos veces da lo mismo");
+  const nested = serializeMarkdown(tidyEmphasis([{ t: "p", c: [{ t: "text", v: "a " }, { t: "b", c: [{ t: "text", v: "foo " }, { t: "i", c: [{ t: "text", v: "x " }] }] }, { t: "text", v: "b" }] }]));
+  assert.equal(nested, "a **foo *x*** b", "el espacio al final de una marca dentro de otra sale después de las dos");
+  assert.equal(serializeMarkdown(tidyEmphasis([{ t: "p", c: [{ t: "b", c: [{ t: "text", v: "x" }] }, { t: "br" }, { t: "i", c: [{ t: "text", v: " y" }] }] }])), serializeMarkdown([{ t: "p", c: [{ t: "b", c: [{ t: "text", v: "x" }] }, { t: "br" }, { t: "i", c: [{ t: "text", v: "y" }] }] }]), "ni un espacio al empezar la línea después de un salto");
 });
 
 test("lo que ya está bien no cambia, ni lo que no es una cita", () => {

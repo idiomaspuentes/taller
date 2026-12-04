@@ -159,14 +159,24 @@ const count = (text: string, ch: string) => text.split(ch).length - 1;
 const lacksOpening = (inner: string, q: string) => inner.endsWith(CLOSES[q]!) && (q === CLOSES[q] ? count(inner, q) === 1 : !inner.includes(q));
 const lacksClosing = (inner: string, q: string) => inner.startsWith(q) && (q === CLOSES[q] ? count(inner, q) === 1 : !inner.includes(CLOSES[q]!));
 
-function tidyInline(nodes: Inline[]): Inline[] {
+/** `line`: the whole line, not what is inside a mark or a link, whose last space still goes out after it. */
+function tidyInline(nodes: Inline[], line = false): Inline[] {
   const out: Inline[] = [];
   /** Spaces taken out of the end of a run: put after it, unless what follows already starts with one. */
   let pending = "";
+  /** A run of only spaces dropped between two spaces: the space after it goes too (`un **  ** hueco`). */
+  let squeeze = false;
   const text = (v: string) => {
     if (pending) {
       if (!/^\s/.test(v)) v = pending + v;
       pending = "";
+    }
+    if (squeeze) {
+      // Before a line end, the space before the run goes instead: no space is left at the end of a line.
+      const end = out[out.length - 1];
+      if (/^[ \t]*\n/.test(v) && end?.t === "text") out[out.length - 1] = { t: "text", v: end.v.replace(/[ \t]+$/, "") };
+      v = v.replace(/^[ \t]+/, "");
+      squeeze = false;
     }
     if (!v) return;
     const last = out[out.length - 1];
@@ -174,6 +184,14 @@ function tidyInline(nodes: Inline[]): Inline[] {
     else out.push({ t: "text", v });
   };
   const node = (n: Inline) => {
+    // Not before a line end, where it would be a space left at the end of the line.
+    if (n.t === "br") {
+      pending = "";
+      // Nor the space before a run of only spaces dropped right before it.
+      const end = out[out.length - 1];
+      if (squeeze && end?.t === "text") out[out.length - 1] = { t: "text", v: end.v.replace(/[ \t]+$/, "") };
+    }
+    squeeze = false;
     if (pending) text("");
     out.push(n);
   };
@@ -193,11 +211,17 @@ function tidyInline(nodes: Inline[]): Inline[] {
       if (tail) c[c.length - 1] = { t: "text", v: (last as { v: string }).v.slice(0, -tail.length) };
       const kept = c.filter((child) => child.t !== "text" || child.v);
       // Not at the start of a line, where a space before the bold would be a space of its own.
-      if (out.length) text(lead);
+      // Nor after a space already there: `a ** x ** b` is `a **x** b`, with one space on each side.
+      const prior = out[out.length - 1];
+      const spaced = !out.length || prior?.t === "br" || (prior?.t === "text" && /\s$/.test(prior.v));
+      // A run of only spaces is one space: none at the start of a line or after a space, and none after it.
       if (!kept.length) {
-        pending += tail;
+        if (!spaced) text(" ");
+        squeeze = true;
         continue;
       }
+      // Nor right after a line end.
+      if (!spaced) text(lead);
       // The quote it opens with, left outside when the words were made bold and quoted after: inside, with its pair.
       // Only a quote that opens: after a space or a bracket, or at the start of the line; not one right after another
       // bold, a number (`5"`) or a word.
@@ -214,6 +238,16 @@ function tidyInline(nodes: Inline[]): Inline[] {
       out.push({ t: each.t, c: kept });
       pending = tail;
     }
+  }
+  // Nor at the end of the line. Its start is left as it is: a space taken off there could make a `*` a list item.
+  if (line) {
+    pending = "";
+    // A line end left first or last by a run of only spaces goes too: the line reads the same.
+    const blank = (n: Inline | undefined) => n?.t === "br" || (n?.t === "text" && !n.v.trim());
+    while (blank(out[0])) out.shift();
+    while (blank(out[out.length - 1])) out.pop();
+    const last = out[out.length - 1];
+    if (last?.t === "text") out[out.length - 1] = { t: "text", v: last.v.replace(/\s+$/, "") };
   }
   if (pending) text("");
   // And the quote it closes with, left outside after it.
@@ -241,7 +275,7 @@ function tidyInline(nodes: Inline[]): Inline[] {
  * as it was until somebody writes in it.
  */
 export function tidyEmphasis(blocks: Block[]): Block[] {
-  return blocks.map((block) => (block.t === "ul" || block.t === "ol" ? { ...block, items: block.items.map(tidyInline) } : { ...block, c: tidyInline(block.c) }));
+  return blocks.map((block) => (block.t === "ul" || block.t === "ol" ? { ...block, items: block.items.map((item) => tidyInline(item, true)) } : { ...block, c: tidyInline(block.c, true) }));
 }
 
 export function serializeMarkdown(blocks: Block[]): string {
