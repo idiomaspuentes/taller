@@ -1,6 +1,9 @@
+import { useEffect, useState } from "react";
 import type { GuideStep } from "../domain/guide";
-import { GuideScreen } from "../guide";
+import { GuideScreen, guideSeen, markGuideSeen, useGuideOpener, useGuideRun } from "../guide";
 import { useT, type MessageKey } from "../i18n/messages";
+import { ALIGN_GUIDE_CLOSED, alignGuideMemory, alignGuideOpensByItself } from "../domain/alignGuide";
+import { AlignGuideSheet, type AlignGuideView } from "./AlignGuideSheet";
 
 /**
  * The guides of the tuning tools, as walks through the first piece of work (see `domain/guide.ts`): each step shows
@@ -127,15 +130,18 @@ export type AligningState = {
   res: "TPL" | "TPS";
   /** What the original is called («Hebreo»). */
   orig: string;
-  /** The alignment can be changed here: the verse is this person's to align. */
-  editable: boolean;
-  /** In a step the team shares, the verse is free: it is taken before it is aligned. */
-  canTake: boolean;
-  /** A word of the draft is in hand, and which. */
-  picked: string;
-  /** The first word still to place. */
-  nextWord: string;
-  complete: boolean;
+  /** The original reads right to left (Hebrew): the guide's example is Hebrew too. */
+  originalRtl: boolean;
+  /**
+   * What is on screen now, for the two buttons still pointed at in «Alinear» («Corregir o comentar» comes with a verse
+   * taken, «Terminar el paso» with everything aligned): when it changes, the guide looks for them again.
+   */
+  onScreen?: string;
+  /** «Empezar sin guía» for this task, when the tool was opened for one: the guide waits for «Guía». */
+  quietKey?: string;
+  /** What this step is for is said first, the first time (`GuidePurpose`): its key, and the key of its older card. */
+  purposeKey?: string;
+  purposeLegacyKey?: string;
   /** The verse is marked finished: in a review, it can be answered. */
   ready: boolean;
   answered: boolean;
@@ -149,27 +155,7 @@ export function AligningGuide({ ready, state: s }: { ready: boolean; state: Alig
   const t = useT();
   const fill = (key: MessageKey, values: Record<string, string>) => Object.entries(values).reduce((text, [name, value]) => text.split(`{${name}}`).join(value), t(key));
   const step = (id: string, rest: Omit<GuideStep, "id" | "seenKey" | "flow">): GuideStep => ({ id, seenKey: `flow:alinear-${s.mode}`, flow: true, ...rest });
-  if (s.mode === "alinear") {
-    const steps: GuideStep[] = [
-      step("take", { kind: "tap", target: "al-take", text: fill("guide.alTake", { button: t("al.take") }), when: s.canTake, done: s.editable || s.complete }),
-      step("bank", { target: "al-bank", text: fill("guide.alBank", { res: s.res }), done: s.complete, hide: ["al-grid", "al-hint", "al-actionbar", "al-verses"] }),
-      step("boxes", { target: "al-grid", text: fill("guide.alBoxes", { orig: s.orig }), done: s.complete, hide: ["al-hint", "al-actionbar", "al-verses"] }),
-      // One step in two shapes: a word in hand goes to its box; with none, a word is touched first.
-      s.picked
-        ? step("place", { kind: "tap", target: "al-grid", text: fill("guide.alPlace", { word: s.picked, orig: s.orig }), sub: t("guide.alPlaceSub"), until: ["al:placed"], done: s.complete, hide: ["al-actionbar", "al-verses"] })
-        : step("place", { kind: "tap", target: "al-word", text: fill("guide.alPick", { word: s.nextWord }), until: ["al:placed"], done: s.complete, hide: ["al-actionbar", "al-verses"] }),
-      step("remove", { target: "al-chip", text: t("guide.alRemove"), done: s.complete, hide: ["al-actionbar", "al-verses"] }),
-      // While the bar is there: the next verse may not be this person's yet, and have no bar to point at.
-      step("tools", { target: "al-tools", text: t("guide.alTools"), done: s.complete, hide: ["al-verses"] }),
-      step("rest", { kind: "do", text: t("guide.alRest"), sub: t("guide.alRestSub"), done: s.complete, hide: ["al-verses"] }),
-      step("done", { kind: "tap", target: "al-done", text: fill("guide.alDone", { button: t("al.markDoneShort") }), until: ["al:verse-done"], done: s.ready }),
-      step("next", { target: "al-verses", text: t("guide.alNext"), after: ["al:verse-done"] }),
-      { id: "join", seenKey: "alinear:join", target: "al-join", text: fill("guide.alJoin", { button: t("al.mergeBoxes") }) },
-      { id: "finish", seenKey: "alinear:finish", target: "al-finish", text: fill("guide.alFinish", { button: t("al.finishStep") }) },
-      { id: "fix", seenKey: "alinear:fix", target: "al-fix", text: fill("guide.alFix", { button: t("al.fixOrAsk") }) },
-    ];
-    return <GuideScreen steps={steps} ready={ready && (s.editable || s.canTake)} />;
-  }
+  if (s.mode === "alinear") return <AligningIndex ready={ready} state={s} />;
   const answer = s.proposing
     ? { kind: "do" as const, target: "al-actionbar", text: fill("guide.alPropose", { button: t("al.sendProposal") }) }
     : s.objecting
@@ -187,4 +173,63 @@ export function AligningGuide({ ready, state: s }: { ready: boolean; state: Alig
     { id: "round-close", seenKey: "afinar:round-close", target: "round-close", text: fill("guide.afRoundClose", { button: t("round.close") }) },
   ];
   return <GuideScreen steps={steps} ready={ready && s.ready} />;
+}
+
+/**
+ * «Alinear» is taught by an index of animated guides (see `domain/alignGuide.ts`), not by a walk over the verse: it
+ * opens by itself the first time, at its first guide, and «Guía» opens the index. Two buttons the guides do not show
+ * («Terminar el paso», «Corregir o comentar») are still pointed at, once the index has been closed.
+ */
+function AligningIndex({ ready, state: s }: { ready: boolean; state: AligningState }) {
+  const t = useT();
+  const fill = (key: MessageKey, values: Record<string, string>) => Object.entries(values).reduce((text, [name, value]) => text.split(`{${name}}`).join(value), t(key));
+  const run = useGuideRun();
+  const [view, setView] = useState<AlignGuideView | null>(null);
+  const memory = alignGuideMemory({ seen: guideSeen, mark: markGuideSeen });
+  const show = (next: AlignGuideView) => {
+    if (next.at === "guide") memory.opened(next.index);
+    setView(next);
+  };
+  useGuideOpener(() => setView({ at: "index" }));
+  let legacySeen = false;
+  try {
+    legacySeen = Boolean(s.purposeLegacyKey) && localStorage.getItem(s.purposeLegacyKey!) === "1";
+  } catch {
+    legacySeen = false;
+  }
+  const purposePending = Boolean(s.purposeKey) && !guideSeen(s.purposeKey!) && !legacySeen;
+  // Closed in this visit: without a session (or a storage that refuses) the mark is not kept, and the index would
+  // open again by itself right after being closed.
+  const [closedNow, setClosedNow] = useState(false);
+  const opensByItself = !view && !closedNow && alignGuideOpensByItself({ aligning: true, loaded: ready, otherGuideOnView: Boolean(run), purposePending, seen: guideSeen, quietKey: s.quietKey });
+  useEffect(() => {
+    if (!opensByItself) return;
+    // A moment for the screen to settle, as the guide that points at the screen gives it.
+    const timer = window.setTimeout(() => show({ at: "guide", index: 0 }), 900);
+    return () => window.clearTimeout(timer);
+  }, [opensByItself]); // eslint-disable-line react-hooks/exhaustive-deps
+  const closed = closedNow || guideSeen(ALIGN_GUIDE_CLOSED);
+  const steps: GuideStep[] = [
+    { id: "finish", seenKey: "alinear:finish", target: "al-finish", text: fill("guide.alFinish", { button: t("al.finishStep") }), ...(closed ? {} : { manual: true }) },
+    { id: "fix", seenKey: "alinear:fix", target: "al-fix", text: fill("guide.alFix", { button: t("al.fixOrAsk") }), ...(closed ? {} : { manual: true }) },
+  ];
+  return (
+    <>
+      <GuideScreen steps={steps} ready={ready} watch={s.onScreen ?? ""} />
+      <AlignGuideSheet
+        view={view}
+        onView={show}
+        onClose={() => {
+          memory.closed();
+          setClosedNow(true);
+          setView(null);
+        }}
+        script={s.originalRtl ? "hbo" : "grc"}
+        res={s.res}
+        // Named in the language of the interface: the label of the original comes in Spanish from its package.
+        orig={t(s.originalRtl ? "alg.origHbo" : "alg.origGrc")}
+        seen={memory.hasSeen}
+      />
+    </>
+  );
 }

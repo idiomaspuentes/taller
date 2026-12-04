@@ -3,7 +3,11 @@
  * The pointing on screen is tried in the browser; this is the logic under it.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createGuide, guideKey, readSeen, writeSeen, stepsToShow, type GuideStep } from "../src/domain/guide";
+import { ALIGN_GUIDE_CLOSED, ALIGN_GUIDES, DEMOS, alignedAlready, alignGuideKey, alignGuideMemory, alignGuideOpensByItself, phraseWords } from "../src/domain/alignGuide";
 
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -370,6 +374,76 @@ await test("los pasos que esperan a que se pidan no salen solos, ni el del botó
   assert.equal(guide.run()?.steps[0]?.id, walk()[0]!.id, "al pedirla, la caminata desde su primer paso");
   guide.replay(["screen"]);
   assert.ok(!guide.run()?.steps.some((one) => one.id === "guide"), "«Muéstreme cómo»: solo la caminata, sin el paso de «Guía»");
+});
+
+// The guide of «Alinear»: an index of animated guides (#236).
+const locales = Object.fromEntries(
+  ["es", "pt"].map((lang) => [lang, JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "i18n", "locales", `${lang}.json`), "utf8")) as Record<string, string>]),
+);
+const alignMemory = () => {
+  const seen = new Set<string>();
+  return { seen, memory: alignGuideMemory({ seen: (key) => seen.has(key), mark: (keys) => keys.forEach((key) => seen.add(key)) }) };
+};
+const opens = (seen: Set<string>, extra: Partial<Parameters<typeof alignGuideOpensByItself>[0]> = {}) =>
+  alignGuideOpensByItself({ aligning: true, loaded: true, otherGuideOnView: false, purposePending: false, seen: (key) => seen.has(key), ...extra });
+
+await test("alinear: el índice tiene 7 guías, en el mismo orden para el griego y el hebreo", () => {
+  assert.equal(ALIGN_GUIDES.length, 7);
+  for (const script of ["grc", "hbo"] as const) assert.deepEqual(DEMOS[script].map((one) => one.id), [...ALIGN_GUIDES], script);
+});
+
+await test("alinear: cada guía tiene su título, su tipo y su frase en español y en portugués", () => {
+  for (const lang of ["es", "pt"]) for (const id of ALIGN_GUIDES) for (const part of ["title", "kind", "say"]) assert.ok(locales[lang]![`alg.${id}.${part}`], `${lang} alg.${id}.${part}`);
+});
+
+await test("alinear: cada ejemplo tiene sus palabras en los dos idiomas, y alcanzan para lo que enseña", () => {
+  for (const script of ["grc", "hbo"] as const)
+    for (const demo of DEMOS[script])
+      for (const lang of ["es", "pt"]) {
+        const words = (boxId: string) => phraseWords(locales[lang]![`alg.${script}.${demo.boxes.find((one) => one.id === boxId)!.say}`] ?? "");
+        for (const one of demo.boxes) assert.ok(words(one.id).length, `${lang} ${script} ${demo.id}: ${one.say}`);
+        const target = words(demo.target).length;
+        const where = `${lang} ${script} ${demo.id}`;
+        if (demo.id === "one" || demo.id === "drag" || demo.id === "join") assert.equal(target, 1, `${where}: una sola palabra del borrador`);
+        if (demo.id === "many" || demo.id === "manyMany" || demo.id === "remove") assert.ok(target >= 2, `${where}: varias palabras del borrador`);
+        if (demo.id === "join") assert.ok(demo.second && !demo.bank.includes(demo.second), `${where}: dos cajas que se unen, con una sola frase`);
+        if (demo.id === "manyMany" || demo.id === "remove") assert.ok(demo.boxes.find((one) => one.id === demo.target)!.src.length >= 2, `${where}: la caja ya está unida`);
+        assert.ok(demo.bank.includes(demo.target), `${where}: sus palabras están en el banco`);
+      }
+});
+
+await test("alinear: la primera vez se abre sola; no con «Empezar sin guía», ni mientras se dice para qué es el paso u otra guía", () => {
+  const { seen } = alignMemory();
+  assert.equal(opens(seen), true);
+  assert.equal(opens(seen, { loaded: false }), false, "antes de leer el versículo");
+  assert.equal(opens(seen, { purposePending: true }), false, "primero, para qué es el paso");
+  assert.equal(opens(seen, { otherGuideOnView: true }), false);
+  assert.equal(opens(seen, { aligning: false }), false, "en «Revisar», no");
+  seen.add("noguide:t1:s1");
+  assert.equal(opens(seen, { quietKey: "noguide:t1:s1" }), false, "eligió «Empezar sin guía»");
+  assert.equal(opens(seen, { quietKey: "noguide:t2:s1" }), true, "en otra tarea, sí");
+});
+
+await test("alinear: abrir una guía la marca con su ✓, pero el índice no queda visto hasta que la persona lo cierra", () => {
+  const { seen, memory } = alignMemory();
+  memory.opened(0);
+  assert.equal(memory.hasSeen(0), true);
+  assert.equal(memory.hasSeen(1), false);
+  assert.ok(seen.has(alignGuideKey(0)) && alignGuideKey(6) === "alinear-guia:7");
+  // Nothing about the verse (complete or not, whose it is) counts: only closing it does.
+  assert.equal(opens(seen), true, "vista una guía, el índice se abre otra vez la próxima vez");
+  for (let i = 0; i < 7; i += 1) memory.opened(i);
+  assert.equal(opens(seen), true, "vistas las siete sin cerrar, también");
+  memory.closed();
+  assert.ok(seen.has(ALIGN_GUIDE_CLOSED));
+  assert.equal(opens(seen), false, "cerrada, ya no se abre sola");
+});
+
+await test("alinear: un versículo viene ya alineado si alguna caja tiene palabras del borrador", () => {
+  const source = { strong: "G3972", lemma: "Παῦλος", content: "Παῦλος", occurrence: 1, occurrences: 1 };
+  assert.equal(alignedAlready([]), false);
+  assert.equal(alignedAlready([{ sources: [source], targets: [] }]), false, "cajas vacías");
+  assert.equal(alignedAlready([{ sources: [source], targets: [{ word: "Pablo", occurrence: 1, occurrences: 1 }] }]), true);
 });
 
 console.log(`\n${passed} pruebas de la guía pasaron.`);
