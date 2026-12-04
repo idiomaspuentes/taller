@@ -1600,6 +1600,8 @@
   "al.clashPropose": "Propor o meu",
   "al.clashKept": "Versículo {n}: ficou o alinhamento salvo.",
   "al.clashProposeHint": "Este é o seu alinhamento. Diga por que o propõe; a equipe decide entre os dois.",
+  "al.changedBefore": "{who} alinhou este versículo enquanto você o olhava. Agora você vê o que foi salvo; revise antes de marcá-lo como terminado.",
+  "al.changedBeforeAnon": "Outra pessoa alinhou este versículo enquanto você o olhava. Agora você vê o que foi salvo; revise antes de marcá-lo como terminado.",
   "al.release": "Soltar",
   "al.modesAria": "O que você quer fazer",
   "al.modeAlign": "Alinhar",

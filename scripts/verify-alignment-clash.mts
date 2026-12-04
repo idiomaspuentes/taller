@@ -53,6 +53,11 @@ await test("las tomas de antes (sin nota) siguen valiendo como valían: la últi
   assert.equal(verseOwner([take("ana", 1), take("bea", 2), take("bea", 3, "released")], "al-take:1:1"), "");
 });
 
+await test("una toma de antes y una nueva se entienden: la nueva que no vio a quien lo tenía no gana", () => {
+  assert.equal(verseOwner([take("ana", 1), take("bea", 2, takeNote(""))], "al-take:1:1"), "ana");
+  assert.equal(verseOwner([take("ana", 1), take("bea", 2, takeNote("Ana"))], "al-take:1:1"), "bea");
+});
+
 // ---------------------------------------------------------------- saving, through the mock Door43
 
 const PORT = 8811;
@@ -113,6 +118,11 @@ try {
   await test("si las dos llegaron a lo mismo, no hay choque", async () => {
     await saveVerseAlignment({ session: as("ana"), target, filepath, book: "TIT", chapter: 1, verse: 1, groups: beas, source, opened: linksFingerprint(anas) });
     assert.equal(linksFingerprint(await stored()), linksFingerprint(beas));
+  });
+
+  await test("las mismas uniones en otro orden son las mismas", () => {
+    assert.equal(linksFingerprint(anas), linksFingerprint([...anas].reverse()));
+    assert.notEqual(linksFingerprint(anas), linksFingerprint(beas));
   });
 
   await test("otro versículo no choca con nada", async () => {

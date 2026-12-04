@@ -54,8 +54,27 @@ function withVerse(doc: AlignmentDocument, key: string, groups: AlignmentGroup[]
  * A correction of its text is not a clash of alignments, and is caught where the text is compared.
  */
 export function linksFingerprint(groups: AlignmentGroup[]): string {
-  return alignmentHash([], groups);
+  // In any order: the same links read back from the draft may come in another order than they were made here.
+  const links = groups.map((group) => alignmentHash([], [group])).sort();
+  return links.join(",");
 }
+
+/** The links a verse has in the draft now, as a reload would show them. */
+export async function storedVerseLinks(params: {
+  session: GtSession;
+  target: RepoTarget;
+  filepath: string;
+  book: string;
+  chapter: number;
+  verse: number;
+  source: AlignmentSourceRef;
+}): Promise<{ groups: AlignmentGroup[]; key: string }> {
+  const current = await readRepoFile(params.session, params.target, params.filepath);
+  if (!current) return { groups: [], key: verseKey(params.book, params.chapter, params.verse) };
+  const key = draftVerseKey(current.text, params.book, params.chapter, params.verse);
+  return { groups: alignmentOfDraft(current.text, params.book, params.source).verses[key] ?? [], key };
+}
+
 
 /**
  * Somebody else saved another alignment of the verse after it was opened here. Nothing was written: the screen asks
@@ -74,7 +93,7 @@ export class AlignmentClash extends Error {
 }
 
 /** Who wrote the last alignment of this verse on the branch: the commits of a save are named after the verse. */
-async function lastAlignerOf(session: GtSession, target: RepoTarget, key: string): Promise<string> {
+export async function lastAlignerOf(session: GtSession, target: RepoTarget, key: string): Promise<string> {
   try {
     const commits = await listCommits(dcsConfig(session.host), target.owner, target.repo, { sha: target.branch, limit: 30, token: session.token });
     const hit = commits.find((c) => c.commit.message.trim() === `TAS: alineación ${key}`) as { author?: { login?: string } | null } | undefined;

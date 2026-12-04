@@ -47,7 +47,7 @@ import {
 import { loadSession, type GtSession } from "../dcs/auth";
 import { appendMyDecision, loadDecisionFiles } from "../dcs/afinacionStore";
 import { loadAlineacion, type AlineacionData, type AlignmentVerse } from "../dcs/alignmentLoad";
-import { AlignmentClash, linksFingerprint, saveVerseAlignment } from "../dcs/alignmentStore";
+import { AlignmentClash, lastAlignerOf, linksFingerprint, saveVerseAlignment, storedVerseLinks } from "../dcs/alignmentStore";
 import { RELEASED, takeNote, verseOwner } from "../domain/verseTake";
 import { loadProposalFiles, openAlignmentDecision } from "../dcs/alignmentDecisionStore";
 import { settledProposalIds, type ProposalFile, type ResultFile } from "../domain/alignmentDecision";
@@ -956,8 +956,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
    * «Proponer la mía»: the team decides between the two, in the decision every proposal opens (before = the saved
    * one, proposed = this person's). Nothing is written to the draft until the team agrees.
    */
-  function proposeMine() {
-    if (!clash || !data) return;
+  async function proposeMine() {
+    if (!clash || !data || !session) return;
     const { verse: at, theirs } = clash;
     const base = data.verses.find((v) => v.verse === at);
     if (!base) return;
@@ -967,6 +967,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     setNote("");
     setSentIssue(null);
     setClash(null);
+    // Whoever aligned it may have marked it finished: the decision names them as its aligners.
+    const files = await loadDecisionFiles(session, { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, data.book).catch(() => null);
+    if (files) setDecisions(mergeDecisionFiles(files));
   }
 
   async function leave() {
@@ -1123,6 +1126,20 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       const saved = await saveVerse();
       if (!saved) return;
       stored = saved;
+    } else {
+      // Nothing to save here, but somebody may have aligned it since it was read: «Terminé» would mark a version
+      // this person never saw, and the mark would quietly count for nothing.
+      const now = await storedVerseLinks({ session, target: { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, filepath: data.draft.filepath, book: data.book, chapter: data.chapter, verse: verse.verse, source: data.source }).catch(() => null);
+      if (now && linksFingerprint(now.groups) !== opened[verse.verse]) {
+        const who = await lastAlignerOf(session, { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, now.key);
+        setGroups((prev) => ({ ...prev, [verse.verse]: now.groups }));
+        setOpened((prev) => ({ ...prev, [verse.verse]: linksFingerprint(now.groups) }));
+        setError(t(who && who.toLowerCase() !== me ? "al.changedBefore" : "al.changedBeforeAnon").replace("{who}", nameOf(who)));
+        // And whoever aligned it may have taken it: the verse shows whose it is now.
+        const files = await loadDecisionFiles(session, { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, data.book).catch(() => null);
+        if (files) setDecisions(mergeDecisionFiles(files));
+        return;
+      }
     }
     setSaving(true);
     setError("");
@@ -1565,7 +1582,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         yes={clash?.who ? t("al.clashKeep").replace("{who}", nameOf(clash.who)) : t("al.clashKeepAnon")}
         no={t("al.clashPropose")}
         onYes={() => void keepTheirs()}
-        onNo={proposeMine}
+        onNo={() => void proposeMine()}
         onDismiss={() => setClash(null)}
       />
       <WordSheet
