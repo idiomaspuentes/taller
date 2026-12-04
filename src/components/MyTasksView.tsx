@@ -739,7 +739,7 @@ export function MyTasksView({
       setReadSince((was) => [...was.filter((row) => row.issue.number !== issueNumber), { issue: fresh, at }]);
     } catch {
       // The whole reading that follows brings it: any reading started from now on counts as its reading.
-      if (watching.current?.issue === issueNumber) watching.current = { ...watching.current, at: 0 };
+      if (watching.current?.issue === issueNumber) watching.current = { ...watching.current, at: Date.now() };
     }
   }
 
@@ -771,9 +771,12 @@ export function MyTasksView({
         setError(t("mw.openedMeanwhile"));
         return void (await reload());
       }
-      // The card changes at once (to «Seguir»), whether or not the draft's tool opens.
-      void settle(card.issue.number, { quiet: true });
-      if (draft && done.issue) await resolve(done.issue, board, { step: draft });
+      // The card changes at once (to «Seguir»), whether or not the draft's tool opens. Without a tool, the card stays
+      // busy until it is read: pressed again before, it would try to take the draft back twice.
+      if (draft && done.issue) {
+        void settle(card.issue.number, { quiet: true });
+        await resolve(done.issue, board, { step: draft });
+      } else await settle(card.issue.number, { quiet: true });
     } catch (err) {
       setError(explainError(err));
     } finally {
