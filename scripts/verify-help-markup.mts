@@ -4,7 +4,8 @@
  *   npm run verify:help-markup
  */
 import assert from "node:assert/strict";
-import { academyLink, articleAsWritten, describeRc, normalizeMarkdown, noteFromTsv, noteToTsv, parseMarkdown, referenceLink, roundTrips, serializeMarkdown, wordLink } from "../src/domain/helpMarkup";
+import { academyLink, articleAsWritten, describeRc, normalizeMarkdown, noteFromTsv, noteToTsv, parseMarkdown, referenceLink, roundTrips, serializeMarkdown, tidyEmphasis, wordLink } from "../src/domain/helpMarkup";
+import { diffStyled, styledWords } from "../src/domain/markedMarkdown";
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -174,6 +175,63 @@ test("una nota guarda en su celda el renglón cortado, y se lee igual", () => {
   const note = "Primera línea  \nSegunda línea\n\nOtro párrafo";
   assert.equal(noteToTsv(note), "Primera línea  \\nSegunda línea\\n\\nOtro párrafo");
   assert.equal(normalizeMarkdown(noteFromTsv(noteToTsv(note))), note);
+});
+
+// Fractions (4-12): made bold in the editor and quoted after, the words were written with one quote outside the bold;
+// a bold that began or ended with a space showed its asterisks in the review. What is typed is now written tidy.
+const typed = (md: string) => serializeMarkdown(tidyEmphasis(parseMarkdown(md)));
+
+test("una negrita entre comillas se escribe con las dos comillas dentro", () => {
+  assert.equal(typed('También debes preparar "**un cuarto"** de hin.'), 'También debes preparar **"un cuarto"** de hin.');
+  assert.equal(typed('> … "**ocho gramos"** de plata …'), '> … **"ocho gramos"** de plata …');
+  assert.equal(typed('el mar "**en tres partes"**, y "**una de ellas"** se'), 'el mar **"en tres partes"**, y **"una de ellas"** se');
+  assert.equal(typed("dijo **«basta**» y se fue"), "dijo **«basta»** y se fue", "la que cierra, fuera");
+  assert.equal(typed("dijo «**basta»** y se fue"), "dijo **«basta»** y se fue");
+  assert.equal(typed("dijo “**basta”** y se fue"), "dijo **“basta”** y se fue");
+});
+
+test("una negrita no empieza ni termina en un espacio", () => {
+  assert.equal(typed('> … "**dos tercios de un siclo" **… (1 Samuel 13:21b TPL)'), '> … **"dos tercios de un siclo"** … (1 Samuel 13:21b TPL)');
+  assert.equal(typed('mezclada con** "medio hin"** de aceite.'), 'mezclada con **"medio hin"** de aceite.');
+  // As the editor reads it from what is on the screen: an italic that took the space after the word.
+  assert.equal(serializeMarkdown(tidyEmphasis([{ t: "p", c: [{ t: "text", v: "una " }, { t: "i", c: [{ t: "text", v: "palabra " }] }, { t: "text", v: "sola" }] }])), "una *palabra* sola", "la cursiva también");
+  assert.equal(typed("un **  ** hueco"), "un    hueco", "una negrita de solo espacios no queda");
+});
+
+test("lo que ya está bien no cambia, ni lo que no es una cita", () => {
+  for (const md of [
+    'debes preparar **"un cuarto"** de hin.',
+    "Un **tercio** del mar.",
+    'Dijo "no" y **se fue"** sin más.',
+    'la medida de 5" y **dos**',
+    "* **Lista** con *énfasis*\n* otra",
+    "Vea [[rc://*/ta/man/translate/figs-metaphor]] y **[1:5](../01/05.md)**.",
+  ]) {
+    assert.equal(typed(md), md, md);
+  }
+  // Opened and not typed in, a file is written back as it was: roundTrips does not use it.
+  assert.equal(roundTrips('preparar "**un cuarto"** de hin.'), true);
+});
+
+// A proposal is shown to the author as it reads: Abel's proposal for Fractions ¶27 came to Elisha as asterisks struck
+// out and added beside the bold.
+test("una propuesta en un artículo se compara como se lee, sin asteriscos", () => {
+  const over = '> … "**dos tercios de un siclo" **… (1 Samuel 13:21b TPL)\n\n> … "**tres décimas de efa"** de harina fina mezclada con** "medio hin"** de aceite. (Números 15:9b TPL)';
+  const words = '> … **"dos tercios de un siclo"**… (1 Samuel 13:21b TPL)\n\n> … **"tres décimas de efa"** de harina fina mezclada con **"medio hin"** de aceite. (Números 15:9b TPL)';
+  const parts = diffStyled(over, words);
+  assert.ok(parts.every((part) => !part.text.includes("*")), "ningún asterisco a la vista");
+  assert.ok(parts.some((part) => part.b && part.text.startsWith('"dos')), "la negrita se lee como negrita");
+  const changed = parts.filter((part) => part.kind !== "same").map((part) => part.text.trim());
+  assert.ok(!changed.includes("harina"), "lo que no cambió no se marca");
+  assert.ok(changed.some((word) => word.startsWith('"dos')), "lo que pasó a negrita se marca");
+  // A word made bold is a change; the same words in the same style are not.
+  assert.ok(diffStyled("un **tercio** del mar", "un **tercio** del mar").every((part) => part.kind === "same"));
+  assert.deepEqual(
+    diffStyled("un tercio", "un **tercio**").map((part) => [part.text, part.kind, Boolean(part.b)]),
+    [["un ", "same", false], ["tercio", "removed", false], ["tercio", "added", true]],
+  );
+  // Lines stay lines: an item of a list, a quote under another.
+  assert.deepEqual(styledWords("* uno\n* dos").map((word) => word.text), ["uno", "\n", "dos"]);
 });
 
 console.log(`\nverify-help-markup: ${passed} checks passed.`);

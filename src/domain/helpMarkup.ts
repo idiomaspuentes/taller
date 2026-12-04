@@ -149,6 +149,84 @@ export function serializeInline(nodes: Inline[]): string {
     .join("");
 }
 
+/** The quotes a quotation opens with, and the one that closes each. */
+const CLOSES: Record<string, string> = { '"': '"', "“": "”", "«": "»" };
+
+const plainOf = (nodes: Inline[]): string => nodes.map((node) => (node.t === "text" ? node.v : node.t === "br" ? "\n" : node.t === "rc" ? "" : plainOf(node.c))).join("");
+const count = (text: string, ch: string) => text.split(ch).length - 1;
+
+/** Whether a bold or italic run says a quotation whose one quote is outside it: `"**un cuarto"**`, `**"un cuarto**"`. */
+const lacksOpening = (inner: string, q: string) => inner.endsWith(CLOSES[q]!) && (q === CLOSES[q] ? count(inner, q) === 1 : !inner.includes(q));
+const lacksClosing = (inner: string, q: string) => inner.startsWith(q) && (q === CLOSES[q] ? count(inner, q) === 1 : !inner.includes(CLOSES[q]!));
+
+function tidyInline(nodes: Inline[]): Inline[] {
+  const out: Inline[] = [];
+  const text = (v: string) => {
+    if (!v) return;
+    const last = out[out.length - 1];
+    if (last?.t === "text") out[out.length - 1] = { t: "text", v: last.v + v };
+    else out.push({ t: "text", v });
+  };
+  for (const node of nodes) {
+    if (node.t === "text") text(node.v);
+    else if (node.t === "link") out.push({ ...node, c: tidyInline(node.c) });
+    else if (node.t !== "b" && node.t !== "i") out.push(node);
+    else {
+      const c = tidyInline(node.c);
+      // Spaces at its ends go outside the marks: `con** "medio hin"**` is not bold to any other program.
+      const first = c[0];
+      const lead = first?.t === "text" ? /^\s+/.exec(first.v)?.[0] ?? "" : "";
+      if (lead) c[0] = { t: "text", v: (first as { v: string }).v.slice(lead.length) };
+      const last = c[c.length - 1];
+      const tail = last?.t === "text" ? /\s+$/.exec(last.v)?.[0] ?? "" : "";
+      if (tail) c[c.length - 1] = { t: "text", v: (last as { v: string }).v.slice(0, -tail.length) };
+      const kept = c.filter((child) => child.t !== "text" || child.v);
+      text(lead);
+      if (!kept.length) {
+        text(tail);
+        continue;
+      }
+      // The quote it opens with, left outside when the words were made bold and quoted after: inside, with its pair.
+      const before = out[out.length - 1];
+      const q = before?.t === "text" ? before.v.slice(-1) : "";
+      if (q in CLOSES && before?.t === "text" && /(^|[\s(\[—–-])$/.test(before.v.slice(0, -1)) && lacksOpening(plainOf(kept), q)) {
+        if (before.v.length === 1) out.pop();
+        else out[out.length - 1] = { t: "text", v: before.v.slice(0, -1) };
+        if (kept[0]!.t === "text") kept[0] = { t: "text", v: q + kept[0]!.v };
+        else kept.unshift({ t: "text", v: q });
+      }
+      out.push({ t: node.t, c: kept });
+      text(tail);
+    }
+  }
+  // And the quote it closes with, left outside after it.
+  for (let at = 0; at < out.length - 1; at++) {
+    const run = out[at]!;
+    const after = out[at + 1]!;
+    if ((run.t !== "b" && run.t !== "i") || after.t !== "text") continue;
+    const inner = plainOf(run.c);
+    const q = inner.charAt(0);
+    if (!(q in CLOSES) || !after.v.startsWith(CLOSES[q]!) || !lacksClosing(inner, q)) continue;
+    const closing = CLOSES[q]!;
+    const end = run.c[run.c.length - 1];
+    run.c = end?.t === "text" ? [...run.c.slice(0, -1), { t: "text", v: end.v + closing }] : [...run.c, { t: "text", v: closing }];
+    if (after.v.length === closing.length) out.splice(at + 1, 1);
+    else out[at + 1] = { t: "text", v: after.v.slice(closing.length) };
+  }
+  return out;
+}
+
+/**
+ * What a person made bold or italic, as other programs read it. Made bold in the editor and then quoted, the words
+ * were written `"**un cuarto"**`: the quote that opens outside the bold, the one that closes inside. And a bold that
+ * began or ended with a space (`con** "medio hin"**`) is not bold to any other program: the review showed its
+ * asterisks (Fractions, 4-12). Applied to what is typed, never to a text that is only opened: a file is written back
+ * as it was until somebody writes in it.
+ */
+export function tidyEmphasis(blocks: Block[]): Block[] {
+  return blocks.map((block) => (block.t === "ul" || block.t === "ol" ? { ...block, items: block.items.map(tidyInline) } : { ...block, c: tidyInline(block.c) }));
+}
+
 export function serializeMarkdown(blocks: Block[]): string {
   return blocks
     .map((block, index) => {
