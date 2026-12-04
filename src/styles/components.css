@@ -6781,6 +6781,25 @@ html[data-text] .task-board__rest { font-size: calc(1rem * var(--ts)); }
   flex-direction: column;
   gap: 16px;
 }
+/* Where the card just finished was: quiet, no button, in the group it left (Abel, 4 December 2026). */
+.task-board__done {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--success-200);
+  border-radius: var(--radius-lg);
+  background: var(--success-100);
+  color: var(--text);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+.task-board__done > svg { flex: none; width: 20px; height: 20px; margin-top: 1px; color: var(--success-700); }
+.task-board__done-what { display: block; font-weight: 600; }
+.task-board__done-then { display: block; }
+.task-board__done[data-back] { animation: task-card-back 2.4s ease-out; }
+html[data-text] .task-board__done { font-size: calc(0.9375rem * var(--ts)); }
 /* The rest of a long group, on request. */
 .task-board__rest {
   min-height: 48px;

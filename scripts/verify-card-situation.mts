@@ -5,8 +5,8 @@
 import assert from "node:assert/strict";
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import { cardWords } from "../src/components/cardWords";
-import { boardSections, buildBoard, nextCard, type Board, type BoardCard } from "../src/domain/myTasksBoard";
-import type { MyTasksProjectBucket } from "../src/domain/myTasks";
+import { boardSections, buildBoard, nextCard, taskGroupOf, taskGroups, type Board, type BoardCard } from "../src/domain/myTasksBoard";
+import { withIssuesRead, type MyTasksProjectBucket } from "../src/domain/myTasks";
 import { emptyCursor } from "../src/domain/readCursor";
 import { encodeTaskProgressMarker } from "../src/domain/taskProgress";
 import type { AssignmentsDoc } from "../src/domain/types";
@@ -164,11 +164,60 @@ await test("5 y 6: mi estudio o mi borrador empezados me tocan, para seguir", ()
   is(where(board, draft), "ownStep", "mine");
 });
 
-await test("7: mi borrador terminado sin nadie que lo revise espera a otras personas, y no dice que alguien lo revisa", () => {
+await test("7: mi borrador terminado que nadie abrió sigue conmigo, para retomarlo, y no es lo que toca ahora", () => {
   const mine = issue({ task: "par", title: "NEH 2:1–4 · TPL", assignee: "carla", started: true, progress: { done: drafted } });
-  const card = where(boardFor([mine]), mine);
-  is(card, "noReviewer", "waiting");
+  const board = boardFor([mine]);
+  const card = where(board, mine);
+  is(card, "unopened", "mine");
   assert.ok(!card.situation.who?.length);
+  const words = cardWords(card, { t: (k) => k, language: "es", externalTool: false, now: new Date() });
+  assert.equal(words.line, "tc.line.noReviewer");
+  assert.equal(words.button, "rv.correct");
+  // Offered in case it was finished by mistake: never the filled button.
+  assert.equal(nextCard(board), undefined);
+});
+
+await test("7, al volver del editor: con solo la subtarea leída otra vez, la tarjeta pasa a «Corregir mi borrador» sin leer toda la lista", () => {
+  const before = issue({ task: "par", title: "NEH 2:1–4 · TPL", assignee: "carla", started: true, progress: { done: studied } });
+  const other = issue({ task: "par", title: "NEH 3:1–4 · TPL", assignee: "carla", started: true, progress: { done: studied } });
+  const projects = [bucket("NEH", [before, other])];
+  const shown = (p: MyTasksProjectBucket[]) => boardFor([], { projects: p });
+  is(where(shown(projects), before), "ownStep", "mine");
+  const after = { ...issue({ task: "par", title: "NEH 2:1–4 · TPL", assignee: "carla", started: true, progress: { done: drafted } }), id: before.id, number: before.number } as DcsIssue;
+  const read = withIssuesRead(projects, [after]);
+  is(where(shown(read), before), "unopened", "mine");
+  is(where(shown(read), other), "ownStep", "mine");
+  // The list as read is left as it was: only the copy shown changes.
+  assert.equal(projects[0]!.issues[0], before);
+});
+
+await test("lo que se entregó, leído otra vez, sale de la lista al instante; y su línea va al grupo donde estaba", () => {
+  const mine = issue({ task: "par", title: "NEH 2:1–4 · TPL", assignee: "carla", started: true, progress: { done: studied } });
+  const projects = [bucket("NEH", [mine])];
+  const card = where(boardFor([], { projects }), mine);
+  assert.equal(taskGroupOf(card), "progress");
+  const closed = { ...mine, state: "closed" } as DcsIssue;
+  const board = boardFor([], { projects: withIssuesRead(projects, [closed]) });
+  assert.ok(!Object.values(taskGroups(board)).flat().some((c) => c.issue.number === mine.number));
+  // Something the list did not have is not added: whether it is the person's is for the whole reading.
+  const stranger = issue({ task: "par", title: "NEH 9:1–4 · TPL", assignee: "carla", started: true });
+  assert.equal(withIssuesRead(projects, [stranger])[0], projects[0]);
+});
+
+await test("7b: entregado otra vez tras cambios, sin que quien revisa abriera la versión nueva: sigue conmigo y la nombra", () => {
+  const mine = issue({ task: "par", title: "NEH 2:1–4 · TPL", assignee: "carla", started: true, progress: { done: drafted, seats: { pares: ["bea"] }, returned: { pares: "bea" } } });
+  const card = where(boardFor([mine]), mine);
+  is(card, "unopened", "mine", { who: ["bea"] });
+  const words = cardWords(card, { t: (k) => k, language: "es", externalTool: false, now: new Date() });
+  assert.equal(words.line, "mw.notOpenedYet");
+});
+
+await test("7c: en cuanto quien revisa abre la versión nueva, la tarjeta se va de lo mío", () => {
+  const mine = issue({ task: "par", title: "NEH 2:1–4 · TPL", assignee: "carla", started: true, progress: { done: drafted, seats: { pares: ["bea"] }, returned: { pares: "bea" } } });
+  const body = mine.body!.replace('"returnedBy":"bea"', '"returnedBy":"bea","opened":{"by":"bea","at":"2026-12-04T10:00:00Z"}');
+  assert.notEqual(body, mine.body, "the marker was written as the test expects");
+  const opened = { ...mine, body } as DcsIssue;
+  is(where(boardFor([opened]), opened), "beingReviewed", "waiting", { who: ["bea"] });
 });
 
 await test("8: con alguien revisando mi borrador, espero, y la tarjeta dice quién", () => {
@@ -411,24 +460,27 @@ await test("en «Para tomar», la revisión en pares va antes que la lectura en 
 });
 
 await test("sin nada mío con botón, el botón lleno está en lo primero de «Para tomar»", () => {
-  const waiting = issue({ task: "par", title: "NEH 1:1–4 · TPL", assignee: "carla", started: true, progress: { done: drafted } });
+  const waiting = issue({ task: "par", title: "NEH 1:1–4 · TPL", assignee: "carla", started: true, progress: { done: drafted, seats: { pares: ["bea"] } } });
   const free = issue({ task: "par", title: "NEH 3:1–4 · TPL" });
   const board = boardFor([waiting, free]);
   assert.equal(boardSections(board).mine.length, 0);
   assert.equal(nextCard(board)?.issue.number, free.number);
 });
 
-await test("lo mío que espera a otras personas no está en «Le toca a usted» aunque esté empezado", () => {
+await test("lo mío que espera a otras personas no está en «Le toca a usted» aunque esté empezado; lo que nadie abrió, sí", () => {
   const nobody = issue({ task: "par", title: "NEH 1:1–4 · TPL", assignee: "carla", started: true, progress: { done: drafted } });
   const someone = issue({ task: "par", title: "NEH 1:5–8 · TPL", assignee: "carla", started: true, progress: { done: drafted, seats: { pares: ["bea"] } } });
   const approved = issue({ task: "par", title: "NEH 2:1–4 · TPL", assignee: "bea", started: true, progress: { done: all, seats: { pares: ["carla"] }, answered: { pares: ["carla", "bea"] } } });
   const sections = boardSections(boardFor([nobody, someone, approved]));
-  assert.equal(sections.mine.length, 0);
-  assert.deepEqual(new Set(numbers(sections.waiting)), new Set([nobody.number, someone.number, approved.number]));
+  assert.deepEqual(numbers(sections.mine), [nobody.number]);
+  // After what there is to do: it is there only in case it was finished by mistake.
+  const todo = issue({ task: "par", title: "NEH 9:1–4 · TPL", assignee: "carla", started: true, progress: { done: studied } });
+  assert.deepEqual(numbers(boardSections(boardFor([nobody, todo])).mine), [todo.number, nobody.number]);
+  assert.deepEqual(new Set(numbers(sections.waiting)), new Set([someone.number, approved.number]));
 });
 
 await test("en «Esperan», lo que ya respondí va primero", () => {
-  const nobody = issue({ task: "par", title: "NEH 1:1–4 · TPL", assignee: "carla", started: true, progress: { done: drafted } });
+  const nobody = issue({ task: "par", title: "NEH 1:1–4 · TPL", assignee: "carla", started: true, progress: { done: drafted, seats: { pares: ["bea"] } } });
   const answered = issue({ task: "grupo", title: "NEH 2 · Revisión grupal TPL", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla"] }, work: { lectura: { done: 30, total: 90 } } } });
   assert.equal(boardSections(boardFor([nobody, answered])).waiting[0]?.issue.number, answered.number);
 });

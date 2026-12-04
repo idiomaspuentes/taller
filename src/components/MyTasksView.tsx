@@ -9,13 +9,13 @@ import { waitBlocks, waitReason } from "../domain/waits";
 import { audienceOf, type AudienceHold } from "../domain/audience";
 import type { LevelBook } from "../domain/levels";
 import { listMyClosedIssues, loadPmConfig } from "../dcs/issues";
-import { boardSections, buildBoard, shownCount, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, othersStepLeft, type BoardCard } from "../domain/myTasksBoard";
+import { boardSections, buildBoard, shownCount, taskGroups, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, othersStepLeft, type Board, type BoardCard } from "../domain/myTasksBoard";
 import { browserPushDeps, openedAnywhere, openedHere, reportReminder, settleOpenedTask } from "../push";
 import { continueAsked, doneContinue, takeReturnTo } from "../domain/returnTo";
 import { continueTarget, latestOpened, type LastOpened } from "../domain/continueTask";
 import { PM_REPO_NAME } from "../domain/types";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { holdingCards, replayHeldTap, touchingCards, MyTasksBoard, type CardHandlers, type HeldTap } from "./MyTasksBoard";
+import { holdingCards, replayHeldTap, touchingCards, DoneHereLine, MyTasksBoard, type CardHandlers, type HeldTap } from "./MyTasksBoard";
 import { StageWindow } from "./StageWindow";
 import { cardWords, deliveredNotice } from "./cardWords";
 import { cardOpensOutside } from "../domain/cardTool";
@@ -38,6 +38,8 @@ import {
   unclaimIssue,
 } from "../dcs/issues";
 import { readReturnedSha } from "../dcs/reviewComments";
+import { retakeUnopened } from "../dcs/retakeDraft";
+import { unopenedReview } from "../domain/cardSituation";
 import { isAlreadyTaken } from "../domain/takeFree";
 import { approveStepSeat, saveOnceSteps, setFreeStepDone, takeStepSeat } from "../dcs/listStepActions";
 import { updateTaskProgress } from "../dcs/taskProgressUpdate";
@@ -56,6 +58,7 @@ import {
   issueProjectId,
   issueTaskId,
   loadMyTasksProjects,
+  withIssuesRead,
   type MyTasksProjectBucket,
   type StepClaimOffer,
 } from "../domain/myTasks";
@@ -215,11 +218,25 @@ export function MyTasksView({
   /** The window «De qué trata esta tarea», open over a card whose button was touched: the card and its step. */
   const [intro, setIntro] = useState<{ card: BoardCard; step: TaskStep } | null>(null);
   /**
-   * Back from a tool with a draft just finished, or with the text just handed to the group: what follows is offered
-   * in a window. `card` is the subtarea as the list read it on arrival (freshly: nothing is done from a kept list).
+   * Back from a tool with the text just handed to the group: where it went, and the next passage, in a window. A
+   * draft just finished has none: its card changes, or leaves with a line where it was (`doneHere`). `card` is the subtarea as the list read it on arrival (freshly: nothing is done from a kept list).
    * `already`: somebody else handed it in first (another tab, whoever coordinates); the card may be gone then.
    */
-  const [after, setAfter] = useState<{ kind: "finished"; card: BoardCard } | { kind: "delivered"; card: BoardCard; title: string } | { kind: "already"; card?: BoardCard } | null>(null);
+  const [after, setAfter] = useState<{ kind: "delivered"; card: BoardCard; title: string } | { kind: "already"; card?: BoardCard } | null>(null);
+  /**
+   * Subtareas read again one at a time since the whole list was, each with when it was asked for: the card of what the
+   * person just finished or handed on changes at once, not when the whole list is read again (Abel, 4 December 2026:
+   * the finished task stayed on screen for seconds). Dropped as a whole reading asked for later lands.
+   */
+  const [readSince, setReadSince] = useState<{ issue: DcsIssue; at: number }[]>([]);
+  /** The card the person just finished or handed on, now gone from the list: a quiet line says so where it was. */
+  const [doneHere, setDoneHere] = useState<{ card: BoardCard; text: string } | null>(null);
+  /** The card followed until the subtarea read again says how it stands (`settle`, the return from a tool). */
+  const watching = useRef<{ issue: number; at: number; card?: BoardCard; text?: string; finished?: boolean; fresh?: DcsIssue; read?: boolean } | null>(null);
+  /** The subtarea read alone on coming back from a tool: its card waits («…») until then. Apart from `acting`, which another action may hold. */
+  const [arriving, setArriving] = useState<number | null>(null);
+  /** The subtarea the person came back from: its card stays in sight in «Mis tareas» (`MyTasksBoard`'s `keep`). */
+  const [cameBack, setCameBack] = useState<number | null>(null);
   // The organization's levels: my level depends on the team of each task.
   const [myLevel, setMyLevel] = useState<LevelBook | undefined>(undefined);
   // The order the projects are worked in and those set aside, as whoever manages left them.
@@ -308,6 +325,9 @@ export function MyTasksView({
       const at = startedAt.toISOString();
       setReadAt(startedAt);
       setStale(false);
+      // What was read one at a time before this reading was asked for is in it now.
+      setReadSince((was) => (was.length ? was.filter((row) => row.at > startedAt.getTime()) : was));
+      if (watching.current && watching.current.at <= startedAt.getTime()) watching.current = { ...watching.current, read: true };
       lastRead.current = { at, projects: nextProjects };
       void keepTasks(keptKey, { at, projects: nextProjects, catalog, conflicted, closed });
     } catch (err) {
@@ -605,7 +625,7 @@ export function MyTasksView({
       announce(
         (delivered ? t("mt.stepDelivered") : completed ? t("mt.stepCompleted") : t("mt.stepApproved")).replace("{step}", localizeName(step.name, language)).replace("{n}", subtaskName(issue, language)),
       );
-      await reload();
+      await settle(issue.number);
     } catch (err) {
       setError(explainError(err));
     } finally {
@@ -628,7 +648,7 @@ export function MyTasksView({
         if (!wasDone && stepCompletesDraftForReview(steps, step.id)) await tryEnsurePortionPr(saved.issue, board);
         announce(t(wasDone ? "mt.stepUnmarked" : "mt.stepMarked").replace("{n}", subtaskName(issue, language)));
       }
-      await reload();
+      await settle(issue.number);
     } catch (err) {
       setError(explainError(err));
     } finally {
@@ -681,6 +701,86 @@ export function MyTasksView({
       const updated = saved.issue;
       if (draft) await resolve(updated, board, { step: draft });
       else await reload();
+    } catch (err) {
+      setError(explainError(err));
+    } finally {
+      setActing(null);
+    }
+  }
+
+  /** The cards «Mis tareas» shows (not what waits, nor «Más»). */
+  function shownCards(board: Board): BoardCard[] {
+    return Object.values(taskGroups(board)).flat();
+  }
+
+  /** A card (or the line said where it was) stands out for a moment; `go`: the screen goes to it. */
+  function shine(issueNumber: number, go: boolean) {
+    const element = document.querySelector<HTMLElement>(`.task-card[data-issue="${issueNumber}"], .task-board__done[data-issue="${issueNumber}"]`);
+    if (!element) return;
+    if (go) element.scrollIntoView({ block: "center" });
+    element.dataset.back = "true";
+    window.setTimeout(() => delete element.dataset.back, 2400);
+  }
+
+  /** The card of a subtarea the person finished or handed on is followed until the subtarea is read again. */
+  function watch(issueNumber: number, opts: { text?: string; finished?: boolean; quiet?: boolean } = {}) {
+    const card = opts.quiet ? undefined : shownCards(boardNow.current).find((c) => c.issue.number === issueNumber);
+    watching.current = { issue: issueNumber, at: Date.now(), ...(card ? { card } : {}), ...(opts.text ? { text: opts.text } : {}), ...(opts.finished ? { finished: true } : {}) };
+    // A line said of another card is not said any more: what was done last is this.
+    setDoneHere(null);
+  }
+
+  /** One subtarea read again, alone: its card changes now. When it cannot be read, the whole reading brings it. */
+  async function readOne(issueNumber: number) {
+    const at = Date.now();
+    try {
+      const fresh = await getPmIssue(session, pmOrg, issueNumber);
+      if (watching.current?.issue === issueNumber) watching.current = { ...watching.current, read: true, fresh };
+      setReadSince((was) => [...was.filter((row) => row.issue.number !== issueNumber), { issue: fresh, at }]);
+    } catch {
+      // The whole reading that follows brings it: any reading started from now on counts as its reading.
+      if (watching.current?.issue === issueNumber) watching.current = { ...watching.current, at: Date.now() };
+    }
+  }
+
+  /**
+   * After the person finished something from a card: its subtarea is read alone first, so the card changes (or
+   * leaves, with a line where it was) at once; then the whole list, which may take seconds.
+   */
+  async function settle(issueNumber: number, opts: { text?: string; quiet?: boolean } = {}) {
+    watch(issueNumber, opts);
+    await readOne(issueNumber);
+    void reload();
+  }
+
+  /**
+   * «Corregir mi borrador» on a draft that waits for a review nobody has opened yet (Abel, 4 December 2026: finished
+   * by mistake). Decided on the subtarea read again: if a reviewer opened it a moment ago nothing is written, and the
+   * list says so. Otherwise it is hers again and her draft opens.
+   */
+  async function retakeFromCard(card: BoardCard, review: TaskStep) {
+    const board = card.bucket?.board;
+    if (!board) return;
+    const steps = card.task?.steps ?? [];
+    const draft = steps.find((step) => step.id === reviewedStepId(steps, review));
+    setActing(card.issue.number);
+    setError("");
+    try {
+      const done = await retakeUnopened({ session, pmOrg, issueNumber: card.issue.number, steps, step: review });
+      if (!done.taken) {
+        setError(t("mw.openedMeanwhile"));
+        return void (await reload());
+      }
+      // The card changes at once (to «Seguir»), whether or not the draft's tool opens. Without a tool, the card stays
+      // busy until it is read: pressed again before, it would try to take the draft back twice. The tool opens meanwhile.
+      const reading = settle(card.issue.number, { quiet: true });
+      try {
+        if (draft && done.issue) await resolve(done.issue, board, { step: draft });
+      } finally {
+        // `resolve` lets go of `acting` on its own: held again until the reading lands, even if it failed.
+        setActing(card.issue.number);
+        await reading;
+      }
     } catch (err) {
       setError(explainError(err));
     } finally {
@@ -742,8 +842,8 @@ export function MyTasksView({
     }, onceSteps);
   }
 
-  /** Hands a subtarea in; whether it was. */
-  async function close(issue: DcsIssue, board: MyTasksProjectBucket["board"]): Promise<boolean> {
+  /** Hands a subtarea in; whether it was. `line`: said where its card was (not when a window says it). */
+  async function close(issue: DcsIssue, board: MyTasksProjectBucket["board"], line = true): Promise<boolean> {
     setActing(issue.number);
     try {
       // Books overlap by phase: whoever coordinates is told when this delivery calls for the next book, unless a
@@ -755,7 +855,7 @@ export function MyTasksView({
       const handed = await handInCard({ session, pmOrg, lang, contentOrg }, issue, board, { nextBook, onStaging: () => setStaging(true) }, t, language);
       if (handed.warning) setError(handed.warning);
       announce(handed.said);
-      await reload();
+      await settle(issue.number, line ? { text: handed.said } : { quiet: true });
       return true;
     } catch (err) {
       setError(explainError(err));
@@ -779,7 +879,8 @@ export function MyTasksView({
       // Tidying up: the work branch of whoever had it. It never holds the release back.
       if (had && board) await retireReleasedWork({ session, pmOrg, lang, contentOrg, board, issue, username: had }).catch(() => false);
       announce(t("mt.released").replace("{n}", subtaskName(issue, language)));
-      await reload();
+      // Given back after saying yes to it: its card leaves at once, and nothing more is said where it was.
+      await settle(issue.number, { quiet: true });
     } catch (err) {
       setError(explainError(err));
     } finally {
@@ -880,8 +981,8 @@ export function MyTasksView({
   );
 
   const taskBoard = useMemo(
-    () => buildBoard({ session, pmOrg, projects, decisionIssues: conflictIssues, closedIssues, cursor, myLevel, priority }),
-    [session, pmOrg, projects, conflictIssues, closedIssues, cursor, myLevel, priority],
+    () => buildBoard({ session, pmOrg, projects: withIssuesRead(projects, readSince.map((row) => row.issue)), decisionIssues: conflictIssues, closedIssues, cursor, myLevel, priority }),
+    [session, pmOrg, projects, readSince, conflictIssues, closedIssues, cursor, myLevel, priority],
   );
   /** The board on screen, for what is done a frame after it is drawn. */
   const boardNow = useRef(taskBoard);
@@ -932,7 +1033,9 @@ export function MyTasksView({
     // What is the person's move, and what they can take (free work, and reviews and readings they can join: those
     // were counted as theirs before, and in no count once they had a section of their own).
     const sections = boardSections(taskBoard);
-    void reportReminder(browserPushDeps(), session, { mine: sections.mine.length, free: sections.take.length }).catch(() => undefined);
+    // A draft nobody opened yet is the person's only to take back by mistake: nothing waits on them there.
+    const mine = sections.mine.filter((card) => card.situation.state !== "unopened");
+    void reportReminder(browserPushDeps(), session, { mine: mine.length, free: sections.take.length }).catch(() => undefined);
   }, [loaded, busy, stale, taskBoard, session]);
 
   // `#/seguir` (the daily notice): the task left unfinished, opened where it was left, once the list read now says it
@@ -959,7 +1062,10 @@ export function MyTasksView({
     if (mode !== "lista" || !loaded || busy || stale || openedElsewhere === undefined) return;
     const known = openedElsewhere === "unknown" ? null : openedElsewhere;
     const last = latestOpened(openedHere(session), known);
-    const target = continueTarget(boardSections(taskBoard).mine, last);
+    const target = continueTarget(
+      boardSections(taskBoard).mine.filter((card) => card.situation.state !== "unopened"),
+      last,
+    );
     const number = target?.issue.number ?? 0;
     // Told only over what the Worker said it keeps: without its answer, this device's record could be the older one.
     if (openedElsewhere !== "unknown" && settled.current !== number) {
@@ -998,27 +1104,42 @@ export function MyTasksView({
     }
   }, [mode, pmOrg]);
 
-  // Coming back from a tool, the list is shown at the card of the subtarea that was worked on, and the card stands
-  // out for a moment: the list used to come back at its top, with that card more than a screen down.
+  // What the tool just closed left on its way back (`returnTo.ts`): taken as the screen opens, not once the list is
+  // read, so its card changes as soon as its subtarea is read again. Kept in a ref across React's second run of the
+  // effect in development.
+  const back = useRef<ReturnType<typeof takeReturnTo> | undefined>(undefined);
   useEffect(() => {
-    if (mode !== "lista" || !loaded || busy) return;
-    // Asked for once the cards are on the screen: asking forgets it, and an effect may be run twice.
+    if (mode === "lista" && back.current === undefined) back.current = takeReturnTo();
+  }, [mode]);
+
+  // Coming back from a tool, the list is shown at the card of the subtarea that was worked on, and the card stands
+  // out for a moment: the list used to come back at its top, with that card more than a screen down. Its subtarea is
+  // read again at once, alone: what the tool did (a draft finished, a review sent) shows on the card without waiting
+  // for the whole list, which may be the one kept in the device.
+  const arrived = useRef(false);
+  useEffect(() => {
+    const word = back.current;
+    if (mode !== "lista" || !loaded || arrived.current || !word) return;
+    arrived.current = true;
+    watch(word.issue, { finished: word.then === "finished" });
+    // Until it is read, its card is the one from before the tool: it says «…» and is not pressed.
+    setArriving(word.issue);
+    setCameBack(word.issue);
+    void readOne(word.issue).finally(() => setArriving(null));
+    requestAnimationFrame(() => shine(word.issue, true));
+  }, [mode, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The author asked, where the review ends, to hand the text to the group: done once the list is read now.
+  const handedOnArrival = useRef(false);
+  useEffect(() => {
+    const word = back.current;
+    if (mode !== "lista" || !loaded || busy || handedOnArrival.current || word?.then !== "deliver") return;
+    const number = word.issue;
     const frame = requestAnimationFrame(() => {
-      const back = takeReturnTo();
-      const number = back?.issue;
-      const element = number ? document.querySelector<HTMLElement>(`.task-card[data-issue="${number}"]`) : null;
-      if (element) {
-        element.scrollIntoView({ block: "center" });
-        element.dataset.back = "true";
-        window.setTimeout(() => delete element.dataset.back, 2400);
-      }
-      if (!number || !back?.then) return;
+      // Marked inside the frame: a frame cancelled by a new run of the effect must not leave the hand-in undone.
+      if (handedOnArrival.current) return;
+      handedOnArrival.current = true;
       const card = GROUP_ORDER.flatMap((group) => boardNow.current[group]).find((c) => c.issue.number === number);
-      // A draft was just finished: the next passage is offered, instead of being folded somewhere in the list.
-      if (back.then === "finished") {
-        if (card) setAfter({ kind: "finished", card });
-        return;
-      }
       // The author asked, where the review ends, to hand the text to the group: it is handed in here, the one place
       // that does, without asking again (that was the touch). See `handInOnArrival` / `handInAfterRead`.
       const already = (c?: BoardCard) => {
@@ -1038,7 +1159,7 @@ export function MyTasksView({
           const board = card.bucket.board;
           // Said as the list says it after any delivery: «Entregado. Pasa a «Lectura grupal» del capítulo 3.».
           const title = deliveredNotice(fresh, issueTaskId(fresh), board, t, language) ?? t("mt.closedPlain").replace("{n}", subtaskName(fresh, language));
-          if (await close(fresh, board)) setAfter({ kind: "delivered", card, title });
+          if (await close(fresh, board, false)) setAfter({ kind: "delivered", card, title });
         })
         // Without a card there was nothing asked of this list but to say it was handed in: a failed reading says nothing more.
         .catch((err) => {
@@ -1046,7 +1167,29 @@ export function MyTasksView({
         });
     });
     return () => cancelAnimationFrame(frame);
-  }, [mode, loaded, busy]);
+  }, [mode, loaded, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The card followed, once its subtarea is read again: still in the list, it shows how it stands now (another
+  // button, «Corregir mi borrador» while nobody opened the review); gone, a quiet line says so where it was, and the
+  // next passage of the same work, when there is one, stands out below it.
+  useEffect(() => {
+    const followed = watching.current;
+    if (!followed?.read) return;
+    watching.current = null;
+    if (shownCards(taskBoard).some((card) => card.issue.number === followed.issue) || !followed.card) return;
+    // Said only what the subtarea read shows: handed in, or a step of somebody else's left. Read only in the whole
+    // list, it is known closed or not, and nothing more is said.
+    const closed = followed.fresh ? (followed.fresh.state ?? "open").toLowerCase() === "closed" : closedIssues.some((issue) => issue.number === followed.issue);
+    const left = followed.fresh && !closed && othersStepLeft({ ...followed.card, issue: followed.fresh });
+    const said = closed ? t("mt.doneHereDelivered") : left ? t(followed.finished ? "mt.draftDoneText" : "mt.doneHereOthers") : "";
+    const text = followed.text ?? said;
+    setDoneHere({ card: followed.card, text });
+    const next = followed.finished ? nextPassage(taskBoard, followed.card) : undefined;
+    requestAnimationFrame(() => {
+      shine(followed.issue, true);
+      if (next) shine(next.issue.number, false);
+    });
+  }, [taskBoard]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (mode === "lista") {
     /** Opens what the card's button says: its tool, its conversation, or the step it asks to join or approve. */
@@ -1081,6 +1224,9 @@ export function MyTasksView({
       isExternal: (card) => cardOpensOutside(card, solversCatalog),
       finishesInTool: (card, step) => toolFinishesItsStep(findSolverApp(solversCatalog, step.solverAppId ?? card.task?.solverAppId)),
       onPrimary: (card) => {
+        // A draft nobody opened yet: its button takes it back (and opens it), before any step's introduction.
+        const review = card.situation.state === "unopened" ? unopenedReview(card.task?.steps ?? [], parseTaskProgressMarker(card.issue.body), session.username, card.issue.assignee?.login || card.issue.assignees?.[0]?.login || undefined) : undefined;
+        if (review) return void retakeFromCard(card, review);
         // The first time a step of a task is opened here, what it is about comes first.
         const step = introStep(card);
         if (step) return setIntro({ card, step });
@@ -1118,6 +1264,8 @@ export function MyTasksView({
         const board = card.bucket?.board;
         const steps = card.task?.steps ?? [];
         const author = card.issue.assignee?.login || card.issue.assignees?.[0]?.login || undefined;
+        // A draft nobody opened says it on its button: not a second time in the menu.
+        if (card.situation.state === "unopened") return undefined;
         const review = board && card.group !== "done" ? steps.find((step) => canTakeBack(session.username, steps, parseTaskProgressMarker(card.issue.body), step, author)) : undefined;
         return board && review ? () => void correctDraft(card.issue, board, review) : undefined;
       },
@@ -1174,21 +1322,27 @@ export function MyTasksView({
         ) : busy && !loaded ? (
           <LoadingState shape="list" label={t("mt.loading")} />
         ) : loaded && count === 0 ? (
-          <div className="hub-empty-panel">
-            <h2 className="hub-empty-panel__title">{hadWork ? t("empty.upTitle") : t("empty.firstTitle")}</h2>
-            <p className="hub-empty-panel__body">{hadWork ? t("empty.upBody") : t("empty.firstBody")}</p>
-          </div>
+          <>
+            {/* The last card just finished: said before the list says nothing is left. */}
+            {doneHere ? <DoneHereLine card={doneHere.card} text={doneHere.text} /> : null}
+            <div className="hub-empty-panel">
+              <h2 className="hub-empty-panel__title">{hadWork ? t("empty.upTitle") : t("empty.firstTitle")}</h2>
+              <p className="hub-empty-panel__body">{hadWork ? t("empty.upBody") : t("empty.firstBody")}</p>
+            </div>
+          </>
         ) : loaded ? (
           <>
             <MyTasksBoard
               board={taskBoard}
               login={session.username}
               now={now}
-              acting={acting ?? heldTap?.issue ?? null}
+              acting={acting ?? arriving ?? heldTap?.issue ?? null}
               handlers={shownHandlers}
               foldsKey={pmOrg ? boardFoldsKey({ host: session.host, username: session.username, pmOrg }) : undefined}
               taken={takenBy}
               reveal={reveal}
+              doneHere={doneHere}
+              keep={cameBack}
             />
           </>
         ) : null}
@@ -1217,8 +1371,7 @@ export function MyTasksView({
               return (
                 <StageWindow
                   open
-                  title={after.kind === "delivered" ? after.title : t(after.kind === "already" ? "mt.alreadyDelivered" : "mt.draftDoneTitle")}
-                  text={after.kind === "finished" && othersStepLeft(after.card) ? t("mt.draftDoneText") : undefined}
+                  title={after.kind === "delivered" ? after.title : t("mt.alreadyDelivered")}
                   go={next ? t("mt.goPassage").replace("{action}", label).replace("{place}", next.place).trim() : t("fa.back")}
                   onGo={
                     next

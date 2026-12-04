@@ -40,6 +40,8 @@ const SAYS_MORE: Record<CardState, boolean> = {
   groupNotYet: true,
   answered: true,
   noAgreement: false,
+  // Said on the face of the card, as «noAgreement»: without it «Corregir mi borrador» reads as a mistake found.
+  unopened: false,
   approved: true,
   done: true,
   withdrawn: true,

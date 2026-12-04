@@ -11,7 +11,7 @@ import { retakeUnopened } from "../dcs/retakeDraft";
 import { saveOnceSteps } from "../dcs/listStepActions";
 import { explainError } from "../dcs/userError";
 import type { WorkCard } from "./useWorkCards";
-import { GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, othersStepLeft, type BoardCard } from "../domain/myTasksBoard";
+import { GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, type BoardCard } from "../domain/myTasksBoard";
 import { takeReturnTo } from "../domain/returnTo";
 import { getPmIssue } from "../dcs/portionPr";
 import { StageWindow } from "./StageWindow";
@@ -241,11 +241,10 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
   };
 
   /**
-   * Back from a tool with what it left to do (`returnTo.ts`), as «Mis tareas» does it: a draft just finished offers
-   * the next passage; the author's word from the review hands the text to the group, without asking again (that was
+   * Back from a tool with what it left to do (`returnTo.ts`), as «Mis tareas» does it: the author's word from the review hands the text to the group, without asking again (that was
    * the touch), once the subtarea read again says it is still hers to hand in.
    */
-  const [after, setAfter] = useState<{ card?: BoardCard; title?: string; finished?: boolean } | null>(null);
+  const [after, setAfter] = useState<{ card?: BoardCard; title: string } | null>(null);
   // Taken as the screen opens, not once the cards are read: a reading that fails, or a person who leaves before it
   // ends, must not leave the word for «Mis tareas» to act on later by surprise. Kept in a ref across React's second
   // run of the effect in development.
@@ -265,10 +264,9 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
     word.current = null;
     if (!back?.then) return;
     const card = GROUP_ORDER.flatMap((group) => workCards.board[group]).find((c) => c.issue.number === back.issue);
-    if (back.then === "finished") {
-      if (card) setAfter({ card, finished: true });
-      return;
-    }
+    // A draft just finished: no window. Its entry here says how it stands, as read now (Abel, 4 December 2026: a
+    // window that only said it was ready, with a way back to where the person already was).
+    if (back.then === "finished") return;
     // Somebody else handed it in first (another tab, whoever coordinates): said, as «Mis tareas» says it.
     const already = () => {
       announce(t("mt.alreadyDelivered"));
@@ -638,8 +636,7 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
             return (
               <StageWindow
                 open
-                title={after.title ?? t("mt.draftDoneTitle")}
-                text={after.finished && after.card && othersStepLeft(after.card) ? t("mt.draftDoneText") : undefined}
+                title={after.title}
                 go={next ? t("mt.goPassage").replace("{action}", label).replace("{place}", next.place).trim() : t("mw.back")}
                 onGo={
                   next

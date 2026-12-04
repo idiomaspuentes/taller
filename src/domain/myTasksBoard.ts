@@ -724,7 +724,8 @@ export function boardSections(board: Board): BoardSections {
       else sections[section].push(card);
     }
   }
-  sections.mine = first(first(sections.mine, (card) => card.situation.returned), stateIn("decide"));
+  // A draft nobody opened yet is there only in case it was finished by mistake: after everything there is to do.
+  sections.mine = first(first(first(sections.mine, (card) => card.situation.state !== "unopened"), (card) => card.situation.returned), stateIn("decide"));
   sections.waiting = first(sections.waiting, stateIn("answered", "approved"));
   sections.take = first(first(sections.take, stateIn("groupOffered")), stateIn("reviewOffered"));
   return sections;
@@ -752,6 +753,13 @@ export function taskGroups(board: Board): TaskGroups {
   return groups;
 }
 
+/** The group of «Mis tareas» a card was shown in; none for a card it does not show (what waits, «Más»). */
+export function taskGroupOf(card: BoardCard): TaskGroup | undefined {
+  const alone = { decide: [], doing: [], todo: [], reviews: [], free: [], later: [], waiting: [], paused: [], done: [], [card.group]: [card] } as Board;
+  const groups = taskGroups(alone);
+  return (Object.keys(groups) as TaskGroup[]).find((group) => groups[group].length > 0);
+}
+
 /** How many cards «Mis tareas» shows. */
 export const shownCount = (board: Board): number => Object.values(taskGroups(board)).reduce((n, cards) => n + cards.length, 0);
 
@@ -761,6 +769,7 @@ export const shownCount = (board: Board): number => Object.values(taskGroups(boa
  */
 export function nextCard(board: Board): BoardCard | undefined {
   const { mine, take } = boardSections(board);
-  const acts = (card: BoardCard) => card.action.kind !== "none";
+  // A draft nobody opened yet is offered back in case it was finished by mistake: never the thing to do now.
+  const acts = (card: BoardCard) => card.action.kind !== "none" && card.situation.state !== "unopened";
   return mine.find(acts) ?? take.find(acts);
 }
