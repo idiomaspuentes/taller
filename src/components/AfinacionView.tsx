@@ -64,6 +64,7 @@ import { canConfirmForTeam, confirmersOf, coordinatorsOf, countsForMinimum, leve
 import { closesInItsTool } from "../domain/stepClaim";
 import { completeStepFromTool, stepIsDone } from "../dcs/roundClose";
 import { sayUntilNow, useOpenWindow, useSayUntil } from "../useOpenWindow";
+import { toCoordinationAt, withCoordination } from "../domain/openWindow";
 import { deliverSharedSubtask } from "../dcs/deliverShared";
 import { useStepWork } from "../dcs/stepWork";
 import { FinalDecision, MeetingChip, RoundPanel } from "./RoundPanel";
@@ -633,6 +634,10 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
   // Beside one's own answer the open time is for the others: «De acuerdo» twice, and an invitation to give the view
   // already given, was what it read.
   const mineCount = tally?.state === "agreed" && tally.openUntil ? sayUntil("af.openToOthers", tally.openUntil) : agreeCount;
+  // A point without agreement goes to whoever gives the final decision once the open time passed after its last
+  // answer, with everybody in the step having answered it (Abel, 3 December).
+  const coordinationAt = tally ? toCoordinationAt({ ...tally, window: open }) : undefined;
+  const atCoordination = Boolean(tally && withCoordination({ ...tally, window: open }));
 
   const summary = useMemo(
     () =>
@@ -652,9 +657,53 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [data, decisions, thresholds.minAgree, thresholds.minIndependent, teamLevels, confirmers, stepDone, open],
   );
-  useEffect(() => wakeAt((summary?.items ?? []).map((point) => point.openUntil)), [summary, wakeAt]);
+  useEffect(() => wakeAt((summary?.items ?? []).flatMap((point) => [point.openUntil, toCoordinationAt({ ...point, window: open })])), [summary, wakeAt, open]);
   /** The points closed already, by the team or in translationCore: nobody is taken to them to answer. */
   const settled = useMemo(() => new Set((summary?.items ?? []).filter((point) => point.decided).map((point) => point.itemId)), [summary]);
+
+  /**
+   * The points that went to the coordination are told to those who give the final decision, once per point and text:
+   * whoever opens the tool after the time writes the notice and a mark (`coord:<point>`) that the others read.
+   */
+  const toldCoordination = useRef(new Set<string>());
+  useEffect(() => {
+    // The task names the team whose people decide; and a point without objections goes only once everybody seated
+    // answered it, so nothing is told while the people seated are not known yet (or could not be read).
+    if (!session || !data || !summary || !open || !task || stepDone || !ctx?.pmOrg || !ctx.issueNumber) return;
+    const pointOf = (id: string) => data.items.find((row) => row.id === id);
+    const hashOf = (id: string) => textFingerprint(data.draftVerses[pointOf(id)?.verse ?? 0] ?? "");
+    const due = summary.items.filter((point) => {
+      const key = `${point.itemId}|${hashOf(point.itemId)}`;
+      return (
+        withCoordination({ ...point, window: open }) &&
+        !toldCoordination.current.has(key) &&
+        !decisions.some((d) => d.itemId === `coord:${point.itemId}` && d.textHash === hashOf(point.itemId))
+      );
+    });
+    const who = confirmers.filter((login) => login.trim().toLowerCase() !== me);
+    if (!due.length || !who.length) return;
+    for (const point of due) toldCoordination.current.add(`${point.itemId}|${hashOf(point.itemId)}`);
+    const refs = [...new Set(due.map((point) => pointOf(point.itemId)).filter((row) => row).map((row) => `${row!.chapter}:${row!.verse}`))];
+    const said = (due.length === 1 ? tNow("round.toCoordinationOne") : tNow("round.toCoordinationMany").replace("{n}", String(due.length))).replace("{refs}", refs.join(", "));
+    const at = new Date().toISOString();
+    const marks: ReviewDecision[] = due.map((point) => ({
+      itemId: `coord:${point.itemId}`,
+      ref: { start: { chapter: pointOf(point.itemId)?.chapter ?? data.chapter, verse: pointOf(point.itemId)?.verse ?? 0 } },
+      sessionId: String(ctx.issueNumber),
+      stageId: "afinacion",
+      status: "approved",
+      reviewer: session.username,
+      timestamp: at,
+      textHash: hashOf(point.itemId),
+    }));
+    // The mark first: when it cannot be written, nobody is told, and the next one to open the tool tries again. Told
+    // first, a failed mark had everybody told again by each person who opened it.
+    void appendMyDecisions(session, { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, data.book, marks)
+      .then(() => setDecisions((prev) => [...prev, ...marks]))
+      .then(() => commentOnIssue(session, ctx.pmOrg!, ctx.issueNumber!, namedLast(said, who)))
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [summary, open, task, stepDone, confirmers, me]);
 
   // Was this step already closed in the subtarea?
   useEffect(() => {
@@ -2022,7 +2071,14 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
               {t("af.talk")}
             </button>
           ) : null}
-          {closedView ? null : <FinalDecision key={item.id} tally={tally} canConfirm={canConfirm} busy={saving} onDecide={(text) => void decide(text)} />}
+          {closedView || tally.decided || tally.state === "agreed" ? null : atCoordination ? (
+            <p className="af-hint" role="status" data-guide="af-coordination">
+              {t(canConfirm ? "round.atCoordinationYou" : "round.atCoordination")}
+            </p>
+          ) : coordinationAt ? (
+            <p className="af-hint">{sayUntil("round.toCoordinationOn", coordinationAt)}</p>
+          ) : null}
+          {closedView ? null : <FinalDecision key={item.id} tally={tally} canConfirm={canConfirm} atCoordination={atCoordination} busy={saving} onDecide={(text) => void decide(text)} />}
           {tally.decided && canConfirm && !stepDone && !fixing ? (
             // What was decided is often a change of the verse, and the way to it was «Cambiar», which is about
             // the words chosen.

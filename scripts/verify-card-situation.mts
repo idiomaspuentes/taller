@@ -483,12 +483,12 @@ await test("puntos sin acuerdo: la tarjeta dice cuántos y qué hacer, y abre lo
   // The count is the tool's (`open`): its done/total counts agreements, 6 of 9 here, not points.
   const stuck = issue({ task: "grupo", title: "NEH 2 · Revisión grupal TPL", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla", "bea"] }, work: { lectura: { done: 6, total: 9, open: 2 } } } });
   const said = words(where(boardFor([stuck]), stuck));
-  assert.deepEqual([said.line, said.button], ["2 puntos sin acuerdo: revise sus respuestas o invite a alguien más.", "Ver los puntos sin acuerdo"]);
+  assert.deepEqual([said.line, said.button], ["2 puntos sin acuerdo: revise sus respuestas. Si sigue sin haber acuerdo, decide la coordinación.", "Ver los puntos sin acuerdo"]);
   const one = issue({ task: "grupo", title: "NEH 3 · Revisión grupal TPL", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla", "bea"] }, work: { lectura: { done: 8, total: 9, open: 1 } } } });
-  assert.equal(words(where(boardFor([one]), one)).line, "1 punto sin acuerdo: revise su respuesta o invite a alguien más.");
+  assert.equal(words(where(boardFor([one]), one)).line, "1 punto sin acuerdo: revise su respuesta. Si sigue sin haber acuerdo, decide la coordinación.");
   // A step told before the tools gave the count (Esdras #2773, 6 of 9): there are points without agreement, not how many.
   const old = issue({ task: "grupo", title: "NEH 5 · Revisión grupal TPL", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla", "bea"] }, work: { lectura: { done: 6, total: 9 } } } });
-  assert.equal(words(where(boardFor([old]), old)).line, "Hay puntos sin acuerdo: revise sus respuestas o invite a alguien más.");
+  assert.equal(words(where(boardFor([old]), old)).line, "Hay puntos sin acuerdo: revise sus respuestas. Si sigue sin haber acuerdo, decide la coordinación.");
   // All agreed, or the tool says none is left: it waits to close, as before.
   const agreed = issue({ task: "grupo", title: "NEH 6 · Revisión grupal TPL", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla", "bea"] }, work: { lectura: { done: 7, total: 9, open: 0 } } } });
   assert.notEqual(where(boardFor([agreed]), agreed).situation.state, "noAgreement", "con open 0 no hay puntos sin acuerdo");
