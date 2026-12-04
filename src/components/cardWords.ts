@@ -148,8 +148,9 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
     case "answered":
       return say(t("tc.line.answered"), opensStep ? t("tb.seeMine") : undefined);
     case "noAgreement": {
-      const left = step ? pointsWithoutAgreement(parseTaskProgressMarker(card.issue.body ?? ""), step) : 0;
-      return say(fill(t(left === 1 ? "tc.line.noAgreementOne" : "tc.line.noAgreement"), { n: left }), opensStep ? t("tc.btn.seePoints") : undefined);
+      const left = step ? pointsWithoutAgreement(parseTaskProgressMarker(card.issue.body ?? ""), step)?.count : undefined;
+      const line = left === undefined ? t("tc.line.noAgreementSome") : fill(t(left === 1 ? "tc.line.noAgreementOne" : "tc.line.noAgreement"), { n: left });
+      return say(line, opensStep ? t("tc.btn.seePoints") : undefined);
     }
     case "approved":
       return say(t("tc.line.approved"));

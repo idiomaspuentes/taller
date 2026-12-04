@@ -74,15 +74,19 @@ export type CardSituation = {
 type Input = Omit<BoardCard, "situation">;
 
 /**
- * How many points of an agreement step are left with no agreement once everybody seated on it answered: 0 while
- * somebody still has to answer, or when its tool says nothing of its points.
+ * Whether an agreement step is left with points of no agreement once everybody seated on it answered, and how many
+ * when its tool told them (`work.open`). Nothing while somebody still has to answer, or when all is agreed. Its
+ * `done` counts agreements, not points (6 of 9 is three points short of three agreements each, however they fall),
+ * so without `open` the card says there are some, not how many.
  */
-export function pointsWithoutAgreement(progress: TaskProgressMarker, step: Pick<TaskStep, "id">): number {
+export function pointsWithoutAgreement(progress: TaskProgressMarker, step: Pick<TaskStep, "id">): { count?: number } | undefined {
   const runtime = getStepRuntime(progress, step.id);
-  if (!runtime.assignees.length || !runtime.work?.total) return 0;
+  const work = runtime.work;
+  if (!runtime.assignees.length || !work?.total) return undefined;
   const answered = new Set(runtime.approvals.map((who) => who.toLowerCase()));
-  if (!runtime.assignees.every((who) => answered.has(who.toLowerCase()))) return 0;
-  return Math.max(0, runtime.work.total - runtime.work.done);
+  if (!runtime.assignees.every((who) => answered.has(who.toLowerCase()))) return undefined;
+  if (work.open !== undefined) return work.open > 0 ? { count: work.open } : undefined;
+  return work.done < work.total ? {} : undefined;
 }
 
 const same = (a: string | undefined, b: string | undefined) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());

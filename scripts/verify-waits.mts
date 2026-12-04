@@ -373,6 +373,32 @@ test("lo que valida o publica un capítulo sí espera a que se revise de nuevo l
   assert.equal(waitBlocks(val1, flow, [val1]).length, 0, "cerrada la revisión de 1:7, se valida");
 });
 
+test("las revisiones de lo corregido de validar y de publicar no se esperan la una a la otra: van en el orden del plan", () => {
+  const rows = [
+    { id: "v-1", taskId: "validar", title: "Revisar de nuevo 1:7: se corrigió el texto", portionId: "EZR-01-01", ref: "1:7", redoOf: 2780 },
+    { id: "p-1", taskId: "publicar", title: "Revisar de nuevo 1:7: se corrigió el texto", portionId: "EZR-01-01", ref: "1:7", redoOf: 2781 },
+  ];
+  const flow = {
+    phases: board.phases,
+    settings: { extraWork: rows },
+    teams: [
+      { ...task("validar", "Validar", "p4", [{ phaseId: "p4", scope: "before" }]), waitsForRedos: true },
+      { ...task("publicar", "Publicar", "p5", [{ taskId: "validar", scope: "chapter" }]), waitsForRedos: true },
+    ],
+  } as unknown as Pick<AssignmentsDoc, "teams" | "phases" | "settings">;
+  const redoOf = (taskId: string, title: string, row: string) => {
+    const made = issue(taskId, title, ["EZR-01-01"]);
+    return { ...made, body: made.body.replace('"itemIds":[]', `"itemIds":["extra:${row}"]`) } as DcsIssue;
+  };
+  const redoVal = redoOf("validar", "EZR 1:7 · Validar de nuevo", "v-1");
+  const redoPub = redoOf("publicar", "EZR 1:7 · Publicar de nuevo", "p-1");
+  const pub1 = issue("publicar", "EZR 1 · Publicar", ["EZR-01-01"]);
+  const open = [redoVal, redoPub, pub1];
+  assert.equal(waitBlocks(redoVal, flow, open).length, 0, "la de validar no espera a la de publicar");
+  assert.deepEqual(waitBlocks(redoPub, flow, open).flatMap((b) => b.issues.map((i) => i.number)), [redoVal.number], "la de publicar espera a la de validar");
+  assert.ok(waitBlocks(pub1, flow, open).some((b) => b.issues.includes(redoVal)), "y publicar el capítulo espera a que se valide de nuevo lo corregido");
+});
+
 test("una espera nombra a quienes siguen en el paso que la frena, no solo a quien tiene la subtarea", () => {
   const pool = { id: "revisar", name: "Revisar", claimMode: "pool" as const, minAssignees: 2, maxAssignees: 6 };
   const flow = {

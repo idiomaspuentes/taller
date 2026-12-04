@@ -520,7 +520,7 @@ function withSituation(row: BoardCard, login: string): BoardCard {
 
 /** The subtarea the reason names (the first that holds it), to be opened from the card. */
 function heldByOf(blocks: WaitBlock[]): { heldBy?: number } {
-  const first = blocks[0]?.issues[0]?.number;
+  const first = blocks.find((block) => block.issues.length)?.issues[0]?.number;
   return first ? { heldBy: first } : {};
 }
 

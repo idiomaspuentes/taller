@@ -50,6 +50,14 @@ test("no se escribe por nada: la misma cuenta, un paso cerrado o una cuenta que 
   assert.equal(parseTaskProgressMarker('<!-- gateway-task-progress {"doneStepIds":[],"steps":{"a":{"work":{"done":"x","total":4}}}} -->').steps?.a?.work, undefined);
 });
 
+test("una ronda dice cuántos puntos siguen sin acuerdo; ese número también se guarda, y cambiarlo se escribe", () => {
+  const told = withStepWork(emptyTaskProgress(), "revisar", { done: 6, total: 9, open: 2 });
+  assert.deepEqual(parseTaskProgressMarker(encodeTaskProgressMarker(told)).steps?.revisar?.work, { done: 6, total: 9, open: 2 }, "se lee como se escribió");
+  assert.notEqual(withStepWork(told, "revisar", { done: 6, total: 9, open: 1 }), told, "un punto acordado sin mover la cuenta se escribe");
+  assert.equal(withStepWork(told, "revisar", { done: 6, total: 9, open: 2 }), told);
+  assert.deepEqual(withStepWork(emptyTaskProgress(), "revisar", { done: 0, total: 9, open: 3 }).steps?.revisar?.work, { done: 0, total: 9, open: 3 }, "nada acordado todavía, pero con puntos abiertos, se escribe");
+});
+
 test("una subtarea va por sus pasos, y el que está abierto cuenta por lo que lleva", () => {
   let marker: TaskProgressMarker = emptyTaskProgress();
   assert.equal(subtaskFraction(STEPS, marker), 0);

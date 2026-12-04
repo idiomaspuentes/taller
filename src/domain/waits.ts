@@ -217,10 +217,22 @@ function waitBlocksIn(issue: DcsIssue, board: Board, openIssues: DcsIssue[], sou
   if (!someArrived) blocks.push(...partial);
   // What endorses or publishes a chapter waits for every look again at its corrected verses: a corrected verse is
   // never published without that review (Abel, 3 December), though those looks hold none of the work above.
+  // Not the looks again of a task that itself waits for this one (endorsing does not wait for publishing's): those
+  // follow it, and each waiting for the other's look again left both closed for ever.
   if (waitsForRedos(task)) {
     const listed = new Set(blocks.flatMap((block) => block.issues.map((other) => other.number)));
+    const alsoWaits = (other: DcsIssue) => {
+      const otherTask = board.teams.find((t) => t.id === issueTaskId(other));
+      return Boolean(otherTask && otherTask.id !== task.id && otherTask.waitsFor?.some((rule) => rule.taskId === task.id || (rule.phaseId && rule.phaseId === task.phaseId)));
+    };
     const redos = openIssues.filter(
-      (other) => other.number !== issue.number && other.state !== "closed" && !listed.has(other.number) && isRedoAfterCorrection(other, board) && sameScope("chapter", issue, other),
+      (other) =>
+        other.number !== issue.number &&
+        other.state !== "closed" &&
+        !listed.has(other.number) &&
+        isRedoAfterCorrection(other, board) &&
+        !alsoWaits(other) &&
+        sameScope("chapter", issue, other, board.settings?.handoffUnits),
     );
     if (redos.length) blocks.push({ rule: { scope: "chapter" }, issues: redos, redos: true });
   }
