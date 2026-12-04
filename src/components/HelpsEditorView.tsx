@@ -1240,6 +1240,8 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             now={item ? (exact ? boxTextAt(row.ref) : undefined) : at?.box ? { text: at.box.text } : undefined}
             own={ownDraft}
             what="piece"
+            // A paragraph of an article (or of an introduction) is read with its bold; a row of a table is not.
+            markdown={!item && Boolean(at?.box)}
             onUse={(next) => {
               if (item && exact) updateItem(item.id, { text: noteToTsv(next.text), ...(next.secondary !== undefined ? { secondary: noteToTsv(next.secondary) } : {}) });
               else at?.box?.write(next.text);

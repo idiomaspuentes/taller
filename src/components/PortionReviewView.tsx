@@ -1108,7 +1108,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     return { kept, used, editable, canRule };
   };
   /** The words of a proposal as they are read: what changed over the piece, marked. */
-  const proposalRead = (proposal: Proposal, ref: string) => <ProposalMarked proposal={proposal} against={mine && reviewOpen ? textAt?.(ref) : undefined} />;
+  const proposalRead = (proposal: Proposal, ref: string) => <ProposalMarked proposal={proposal} against={mine && reviewOpen ? textAt?.(ref) : undefined} markdown={article} />;
   /**
    * `source`: the source of what the comment is about, whose words a rule made from it may be said to be about.
    * `place`: what it is about, as its words lead to the glossary (see `underWords`); none for the whole draft.

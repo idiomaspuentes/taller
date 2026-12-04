@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import { Bold, BookOpen, Code2, Heading2, Italic, Link2, List, ListOrdered, Quote } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { KNOWN_ARTICLES } from "../domain/afinacionNotes";
-import { academyLink, describeRc, normalizeMarkdown, parseMarkdown, referenceLink, roundTrips, serializeMarkdown, wordLink, type Block, type Inline } from "../domain/helpMarkup";
+import { academyLink, describeRc, normalizeMarkdown, parseMarkdown, referenceLink, roundTrips, serializeMarkdown, tidyEmphasis, wordLink, type Block, type Inline } from "../domain/helpMarkup";
 import { useT } from "../i18n/messages";
 
 type Props = {
@@ -249,10 +249,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
 
   function emit() {
     if (!box.current) return;
-    const next = serializeMarkdown(blocksOf(box.current));
+    // What was typed, with bold and italics as other programs read them (`tidyEmphasis`).
+    const next = serializeMarkdown(tidyEmphasis(blocksOf(box.current)));
     said.current = next;
-    // Opening a text and leaving it is not a change: only what reads differently is said.
-    if (next !== normalizeMarkdown(value)) onChange(next);
+    // Opening a text and leaving it is not a change: only what reads differently is said. Nor is the tidying of a
+    // bold nobody touched: a text only opened is written back as it was.
+    if (next !== normalizeMarkdown(value) && next !== serializeMarkdown(tidyEmphasis(parseMarkdown(value)))) onChange(next);
   }
 
   function keepSelection() {

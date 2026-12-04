@@ -23,16 +23,18 @@ export function ProposalUse(props: {
   own: boolean;
   /** What the piece is called in the line about its shape: a verse, or any other piece. */
   what?: "verse" | "piece";
+  /** The piece is of an article: its bold and italics are read, not shown as asterisks. */
+  markdown?: boolean;
   onUse: (next: PieceText) => void;
 }) {
   const t = useT();
-  const { proposal, now, inside, own, what = "verse", onUse } = props;
+  const { proposal, now, inside, own, what = "verse", markdown, onUse } = props;
   const used = proposalUsed(proposal, now);
   const next = own && now && !used ? proposalInto(now, proposal) : null;
   const changed = own && !used && !next && (Boolean(now) || Boolean(inside));
   return (
     <div className="pu" data-proposal-use data-used={used ? "true" : undefined}>
-      <ProposalMarked proposal={proposal} against={now} />
+      <ProposalMarked proposal={proposal} against={now} markdown={markdown} />
       {used ? (
         <p className="pu__done" data-used="true">
           <Check size={12} aria-hidden /> {t("pu.used")}
