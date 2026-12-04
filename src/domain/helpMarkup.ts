@@ -161,18 +161,29 @@ const lacksClosing = (inner: string, q: string) => inner.startsWith(q) && (q ===
 
 function tidyInline(nodes: Inline[]): Inline[] {
   const out: Inline[] = [];
+  /** Spaces taken out of the end of a run: put after it, unless what follows already starts with one. */
+  let pending = "";
   const text = (v: string) => {
+    if (pending) {
+      if (!/^\s/.test(v)) v = pending + v;
+      pending = "";
+    }
     if (!v) return;
     const last = out[out.length - 1];
     if (last?.t === "text") out[out.length - 1] = { t: "text", v: last.v + v };
     else out.push({ t: "text", v });
   };
-  for (const node of nodes) {
-    if (node.t === "text") text(node.v);
-    else if (node.t === "link") out.push({ ...node, c: tidyInline(node.c) });
-    else if (node.t !== "b" && node.t !== "i") out.push(node);
+  const node = (n: Inline) => {
+    if (pending) text("");
+    out.push(n);
+  };
+  for (const each of nodes) {
+    if (each.t === "text") text(each.v);
+    else if (each.t === "link") node({ ...each, c: tidyInline(each.c) });
+    // A run with asterisks of its own is one the parser read wrong (`**a** y **b**`): left exactly as it is.
+    else if ((each.t !== "b" && each.t !== "i") || plainOf(each.c).includes("*")) node(each);
     else {
-      const c = tidyInline(node.c);
+      const c = tidyInline(each.c);
       // Spaces at its ends go outside the marks: `con** "medio hin"**` is not bold to any other program.
       const first = c[0];
       const lead = first?.t === "text" ? /^\s+/.exec(first.v)?.[0] ?? "" : "";
@@ -181,24 +192,30 @@ function tidyInline(nodes: Inline[]): Inline[] {
       const tail = last?.t === "text" ? /\s+$/.exec(last.v)?.[0] ?? "" : "";
       if (tail) c[c.length - 1] = { t: "text", v: (last as { v: string }).v.slice(0, -tail.length) };
       const kept = c.filter((child) => child.t !== "text" || child.v);
-      text(lead);
+      // Not at the start of a line, where a space before the bold would be a space of its own.
+      if (out.length) text(lead);
       if (!kept.length) {
-        text(tail);
+        pending += tail;
         continue;
       }
       // The quote it opens with, left outside when the words were made bold and quoted after: inside, with its pair.
+      // Only a quote that opens: after a space or a bracket, or at the start of the line; not one right after another
+      // bold, a number (`5"`) or a word.
       const before = out[out.length - 1];
       const q = before?.t === "text" ? before.v.slice(-1) : "";
-      if (q in CLOSES && before?.t === "text" && /(^|[\s(\[—–-])$/.test(before.v.slice(0, -1)) && lacksOpening(plainOf(kept), q)) {
-        if (before.v.length === 1) out.pop();
-        else out[out.length - 1] = { t: "text", v: before.v.slice(0, -1) };
+      const opens = before?.t === "text" && (before.v.length > 1 ? /[\s(\[—–-]$/.test(before.v.slice(0, -1)) : out.length === 1);
+      const inner = plainOf(kept);
+      if (q in CLOSES && opens && inner.length > 1 && lacksOpening(inner, q)) {
+        if ((before as { v: string }).v.length === 1) out.pop();
+        else out[out.length - 1] = { t: "text", v: (before as { v: string }).v.slice(0, -1) };
         if (kept[0]!.t === "text") kept[0] = { t: "text", v: q + kept[0]!.v };
         else kept.unshift({ t: "text", v: q });
       }
-      out.push({ t: node.t, c: kept });
-      text(tail);
+      out.push({ t: each.t, c: kept });
+      pending = tail;
     }
   }
+  if (pending) text("");
   // And the quote it closes with, left outside after it.
   for (let at = 0; at < out.length - 1; at++) {
     const run = out[at]!;
@@ -206,7 +223,7 @@ function tidyInline(nodes: Inline[]): Inline[] {
     if ((run.t !== "b" && run.t !== "i") || after.t !== "text") continue;
     const inner = plainOf(run.c);
     const q = inner.charAt(0);
-    if (!(q in CLOSES) || !after.v.startsWith(CLOSES[q]!) || !lacksClosing(inner, q)) continue;
+    if (!(q in CLOSES) || inner.length < 2 || inner.includes("*") || !after.v.startsWith(CLOSES[q]!) || !lacksClosing(inner, q)) continue;
     const closing = CLOSES[q]!;
     const end = run.c[run.c.length - 1];
     run.c = end?.t === "text" ? [...run.c.slice(0, -1), { t: "text", v: end.v + closing }] : [...run.c, { t: "text", v: closing }];

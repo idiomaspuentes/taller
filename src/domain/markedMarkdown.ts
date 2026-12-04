@@ -6,20 +6,24 @@
 import { parseMarkdown, type Inline } from "./helpMarkup";
 
 /** A word as it reads, with the space after it; a line end is a word of its own (`"\n"`). */
-export type StyledWord = { text: string; b?: true; i?: true };
+/**
+ * `href`: the link the word is in. `shape`: a word of no text at the start of each line, saying what the line is (a
+ * heading, an item of a list, a quote): a line made another thing is a change too, though no word of it changed.
+ */
+export type StyledWord = { text: string; b?: true; i?: true; href?: string; shape?: string };
 export type StyledPart = StyledWord & { kind: "same" | "added" | "removed" };
 
 const DIFF_BUDGET = 400_000;
 
-function wordsOf(nodes: Inline[], b: boolean, i: boolean, out: StyledWord[]): void {
+function wordsOf(nodes: Inline[], b: boolean, i: boolean, out: StyledWord[], href?: string): void {
   for (const node of nodes) {
     if (node.t === "text") {
-      for (const word of node.v.match(/\S+\s*|\s+/g) ?? []) out.push({ text: word, ...(b ? { b: true as const } : {}), ...(i ? { i: true as const } : {}) });
+      for (const word of node.v.match(/\S+\s*|\s+/g) ?? []) out.push({ text: word, ...(b ? { b: true as const } : {}), ...(i ? { i: true as const } : {}), ...(href ? { href } : {}) });
     } else if (node.t === "br") out.push({ text: "\n" });
     else if (node.t === "rc") out.push({ text: `[[${node.href}]]` });
-    else if (node.t === "b") wordsOf(node.c, true, i, out);
-    else if (node.t === "i") wordsOf(node.c, b, true, out);
-    else wordsOf(node.c, b, i, out);
+    else if (node.t === "b") wordsOf(node.c, true, i, out, href);
+    else if (node.t === "i") wordsOf(node.c, b, true, out, href);
+    else wordsOf(node.c, b, i, out, node.href);
   }
 }
 
@@ -30,13 +34,21 @@ export function styledWords(md: string): StyledWord[] {
     const lines = block.t === "ul" || block.t === "ol" ? block.items : [block.c];
     lines.forEach((line, at) => {
       if (index || at) out.push({ text: "\n" });
+      const shape = block.t === "h" ? `h${block.level}` : block.t === "ul" ? `ul${block.marker}` : block.t === "ol" ? "ol" : block.t === "quote" ? `q${block.depth ?? 1}` : "p";
+      out.push({ text: "", shape });
       wordsOf(line, false, false, out);
     });
   });
   return out;
 }
 
-const keyOf = (word: StyledWord) => `${word.b ? "b" : ""}${word.i ? "i" : ""}|${word.text === "\n" ? "\n" : word.text.trimEnd()}`;
+const keyOf = (word: StyledWord) => `${word.shape ?? ""}|${word.href ?? ""}|${word.b ? "b" : ""}${word.i ? "i" : ""}|${word.text === "\n" ? "\n" : word.text.trimEnd()}`;
+
+/**
+ * Whether the marks of a comparison show something: a change only of spaces, of the shape of a line or of where a
+ * link goes leaves nothing to see, though the texts are not the same.
+ */
+export const showsChange = (parts: StyledPart[]): boolean => parts.some((part) => part.kind !== "same" && part.text.trim() !== "");
 
 /** What changed from `before` to `now`, word by word; a word made bold or plain is a change too. */
 export function diffStyled(before: string, now: string): StyledPart[] {

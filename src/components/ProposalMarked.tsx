@@ -5,7 +5,7 @@
  */
 import { useT } from "../i18n/messages";
 import { diffWords } from "../domain/reviewItems";
-import { diffStyled, type StyledPart } from "../domain/markedMarkdown";
+import { diffStyled, showsChange, type StyledPart } from "../domain/markedMarkdown";
 import type { PieceText, Proposal } from "../domain/reviewProposals";
 
 export function markedWords(before: string, now: string): React.ReactNode[] {
@@ -40,11 +40,18 @@ export function ProposalMarked({ proposal, against, markdown = false }: { propos
   const t = useT();
   const was = against ?? proposal.over;
   const marked = markdown ? markedMarkdown : markedWords;
+  // Only the format changes (a bold put right, a line made an item of a list): nothing would be marked, and it is said.
+  const formatOnly =
+    markdown &&
+    (was.text !== proposal.words.text || (was.secondary ?? "") !== (proposal.words.secondary ?? was.secondary ?? "")) &&
+    !showsChange(diffStyled(was.text, proposal.words.text)) &&
+    (proposal.words.secondary === undefined || !showsChange(diffStyled(was.secondary ?? "", proposal.words.secondary)));
   return (
     <div className="rv-proposal-read" data-proposal-read>
       <p className="rv-comment__lead">{t("rv.proposes")}</p>
       <p className="rv-comment__text ab-marked">{marked(was.text, proposal.words.text)}</p>
       {proposal.words.secondary !== undefined ? <p className="rv-comment__text ab-marked">{marked(was.secondary ?? "", proposal.words.secondary)}</p> : null}
+      {formatOnly ? <p className="rv-comment__text pu__format">{t("rv.formatOnly")}</p> : null}
       {proposal.why ? <p className="rv-comment__text">{proposal.why}</p> : null}
     </div>
   );

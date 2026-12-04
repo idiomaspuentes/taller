@@ -3100,6 +3100,7 @@
   "rv.proposalVisible": "Propongo: «{words}»",
   "rv.proposalSent": "Propuesta enviada.",
   "rv.proposes": "Propone",
+  "rv.formatOnly": "Solo cambia el formato: las palabras son las mismas.",
   "rv.usedBy": "Usada por {who}",
   "rv.reply": "Responder",
   "pu.use": "Usar estas palabras",

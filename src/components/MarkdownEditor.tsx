@@ -252,8 +252,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     // What was typed, with bold and italics as other programs read them (`tidyEmphasis`).
     const next = serializeMarkdown(tidyEmphasis(blocksOf(box.current)));
     said.current = next;
-    // Opening a text and leaving it is not a change: only what reads differently is said.
-    if (next !== normalizeMarkdown(value)) onChange(next);
+    // Opening a text and leaving it is not a change: only what reads differently is said. Nor is the tidying of a
+    // bold nobody touched: a text only opened is written back as it was.
+    if (next !== normalizeMarkdown(value) && next !== serializeMarkdown(tidyEmphasis(parseMarkdown(value)))) onChange(next);
   }
 
   function keepSelection() {

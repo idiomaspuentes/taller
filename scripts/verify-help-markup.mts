@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { academyLink, articleAsWritten, describeRc, normalizeMarkdown, noteFromTsv, noteToTsv, parseMarkdown, referenceLink, roundTrips, serializeMarkdown, tidyEmphasis, wordLink } from "../src/domain/helpMarkup";
-import { diffStyled, styledWords } from "../src/domain/markedMarkdown";
+import { diffStyled, showsChange, styledWords } from "../src/domain/markedMarkdown";
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -209,6 +209,13 @@ test("lo que ya está bien no cambia, ni lo que no es una cita", () => {
   ]) {
     assert.equal(typed(md), md, md);
   }
+  // A bold of one letter before another bold is read wrong by the parser (one run with asterisks inside): left alone.
+  for (const md of ['**a** y **b** c', 'say "**a** and **b"**', '**a**"**b"**', '**"**"', 'mide 5"**cm"** y']) {
+    assert.equal(typed(md), md, md);
+  }
+  // Spaces taken out of a bold: none left at the start of a line, nor two where there was one.
+  assert.equal(typed("** bar** baz"), "**bar** baz");
+  assert.equal(typed("foo **bar ** baz"), "foo **bar** baz");
   // Opened and not typed in, a file is written back as it was: roundTrips does not use it.
   assert.equal(roundTrips('preparar "**un cuarto"** de hin.'), true);
 });
@@ -227,11 +234,20 @@ test("una propuesta en un artículo se compara como se lee, sin asteriscos", () 
   // A word made bold is a change; the same words in the same style are not.
   assert.ok(diffStyled("un **tercio** del mar", "un **tercio** del mar").every((part) => part.kind === "same"));
   assert.deepEqual(
-    diffStyled("un tercio", "un **tercio**").map((part) => [part.text, part.kind, Boolean(part.b)]),
+    diffStyled("un tercio", "un **tercio**").filter((part) => !part.shape).map((part) => [part.text, part.kind, Boolean(part.b)]),
     [["un ", "same", false], ["tercio", "removed", false], ["tercio", "added", true]],
   );
+  // A change of format only leaves nothing to mark: the card says so (`showsChange`). A line made another thing, or a
+  // link that goes elsewhere, is still a change of the comparison.
+  assert.equal(showsChange(diffStyled('con** "medio hin"** de', 'con **"medio hin"** de')), false, "solo el formato");
+  assert.equal(showsChange(diffStyled("un tercio", "un cuarto")), true);
+  for (const [a, b] of [["# Título", "Título"], ["* a\n* b", "1. a\n2. b"], ["> a", "a"]]) {
+    assert.ok(diffStyled(a!, b!).some((part) => part.kind !== "same"), `${a} → ${b}`);
+    assert.equal(showsChange(diffStyled(a!, b!)), false, `${a} → ${b} no se ve`);
+  }
+  assert.equal(showsChange(diffStyled("[x](http://a)", "[x](http://b)")), true, "un enlace que va a otra parte se marca");
   // Lines stay lines: an item of a list, a quote under another.
-  assert.deepEqual(styledWords("* uno\n* dos").map((word) => word.text), ["uno", "\n", "dos"]);
+  assert.deepEqual(styledWords("* uno\n* dos").map((word) => word.shape ?? word.text), ["ul*", "uno", "\n", "ul*", "dos"]);
 });
 
 console.log(`\nverify-help-markup: ${passed} checks passed.`);
