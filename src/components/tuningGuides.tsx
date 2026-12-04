@@ -198,14 +198,17 @@ function AligningIndex({ ready, state: s }: { ready: boolean; state: AligningSta
     legacySeen = false;
   }
   const purposePending = Boolean(s.purposeKey) && !guideSeen(s.purposeKey!) && !legacySeen;
-  const opensByItself = !view && alignGuideOpensByItself({ aligning: true, loaded: ready, otherGuideOnView: Boolean(run), purposePending, seen: guideSeen, quietKey: s.quietKey });
+  // Closed in this visit: without a session (or a storage that refuses) the mark is not kept, and the index would
+  // open again by itself right after being closed.
+  const [closedNow, setClosedNow] = useState(false);
+  const opensByItself = !view && !closedNow && alignGuideOpensByItself({ aligning: true, loaded: ready, otherGuideOnView: Boolean(run), purposePending, seen: guideSeen, quietKey: s.quietKey });
   useEffect(() => {
     if (!opensByItself) return;
     // A moment for the screen to settle, as the guide that points at the screen gives it.
     const timer = window.setTimeout(() => show({ at: "guide", index: 0 }), 900);
     return () => window.clearTimeout(timer);
   }, [opensByItself]); // eslint-disable-line react-hooks/exhaustive-deps
-  const closed = guideSeen(ALIGN_GUIDE_CLOSED);
+  const closed = closedNow || guideSeen(ALIGN_GUIDE_CLOSED);
   const steps: GuideStep[] = [
     { id: "finish", seenKey: "alinear:finish", target: "al-finish", text: fill("guide.alFinish", { button: t("al.finishStep") }), ...(closed ? {} : { manual: true }) },
     { id: "fix", seenKey: "alinear:fix", target: "al-fix", text: fill("guide.alFix", { button: t("al.fixOrAsk") }), ...(closed ? {} : { manual: true }) },
@@ -218,6 +221,7 @@ function AligningIndex({ ready, state: s }: { ready: boolean; state: AligningSta
         onView={show}
         onClose={() => {
           memory.closed();
+          setClosedNow(true);
           setView(null);
         }}
         script={s.originalRtl ? "hbo" : "grc"}

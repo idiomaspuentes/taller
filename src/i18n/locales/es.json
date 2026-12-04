@@ -2772,7 +2772,7 @@
   "fx.fixNowHint": "No cambia el borrador todavía: se aplica cuando el equipo esté de acuerdo. Pasados {days} días, basta con que la aprueben {n} personas más.",
   "fx.ask": "Pedir al grupo",
   "fx.askHint": "No cambia nada: deja su comentario como una decisión que los demás responden.",
-  "fx.askHintText": "No cambia nada: este texto queda como una decisión que los demás responden.",
+  "fx.askHintText": "No cambia nada: propone este texto como una decisión que los demás responden.",
   "fx.toPlaceOne": "Quedará 1 palabra por colocar. Lo alineado de las demás se conserva.",
   "fx.toPlaceMany": "Quedarán {n} palabras por colocar. Lo alineado de las demás se conserva.",
   "fx.keeps": "Lo alineado de las palabras que quedan se conserva.",

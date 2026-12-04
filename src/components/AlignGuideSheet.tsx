@@ -17,7 +17,8 @@ export type AlignGuideView = { at: "index" } | { at: "guide"; index: number };
 type T = (key: MessageKey) => string;
 const fill = (text: string, values: Record<string, string | number>) => Object.entries(values).reduce((out, [name, value]) => out.split(`{${name}}`).join(String(value)), text);
 const quote = (words: string[], and: string) => {
-  const quoted = words.map((word) => `«${word}»`);
+  // The chips keep the punctuation of the draft; in a sentence «Pablo,» would read as a mistake.
+  const quoted = words.map((word) => `«${word.replace(/[\s,.;:!?]+$/u, "")}»`);
   return quoted.length > 1 ? `${quoted.slice(0, -1).join(", ")} ${and} ${quoted.at(-1)}` : (quoted[0] ?? "");
 };
 
