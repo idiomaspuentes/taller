@@ -64,16 +64,17 @@ export function sayOpenDate(iso: string, language: string, pattern: string): str
 }
 
 /**
- * When a point without agreement goes to whoever gives the team's final decision: `hours` after its last answer, once
- * everybody seated on the step answered it (with nobody known seated, once it has an answer). Nobody can do more by
- * waiting then: changing one's answer is still possible, but what is left is the final decision. `undefined` while
- * it is agreed or decided, while somebody seated has not answered it, or when the step keeps nothing open.
+ * When a point without agreement goes to whoever gives the team's final decision: `hours` after its last answer (a
+ * changed answer gives the time again). A point somebody objected to goes then whoever is missing: one absent person
+ * must not hold a disagreement for ever. One with no objection that did not reach the minimum goes only once
+ * everybody seated answered it (with nobody known seated, once it has an answer): until then it is unfinished, not a
+ * disagreement. `undefined` while it is agreed or decided, or when the step keeps nothing open.
  */
 export function toCoordinationAt(p: { state: string; decided?: unknown; answers: { reviewer: string; timestamp: string }[]; window?: OpenWindow }): string | undefined {
   if (!p.window || p.decided || p.state === "agreed" || !p.answers.length) return undefined;
   const seated = p.window.seated.map(login).filter(Boolean);
   const answered = new Set(p.answers.map((a) => login(a.reviewer)));
-  if (seated.some((who) => !answered.has(who))) return undefined;
+  if (p.state !== "disputed" && seated.some((who) => !answered.has(who))) return undefined;
   const last = latestOf(p.answers.map((a) => a.timestamp));
   if (!last) return undefined;
   return new Date(Date.parse(last) + p.window.hours * HOUR).toISOString();

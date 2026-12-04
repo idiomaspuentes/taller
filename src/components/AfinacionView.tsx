@@ -667,12 +667,15 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
    */
   const toldCoordination = useRef(new Set<string>());
   useEffect(() => {
-    if (!session || !data || !summary || !open || stepDone || !ctx?.pmOrg || !ctx.issueNumber) return;
+    // The task names the team whose people decide; and a point without objections goes only once everybody seated
+    // answered it, so nothing is told while the people seated are not known yet (or could not be read).
+    if (!session || !data || !summary || !open || !task || stepDone || !ctx?.pmOrg || !ctx.issueNumber) return;
     const pointOf = (id: string) => data.items.find((row) => row.id === id);
     const hashOf = (id: string) => textFingerprint(data.draftVerses[pointOf(id)?.verse ?? 0] ?? "");
     const due = summary.items.filter((point) => {
       const key = `${point.itemId}|${hashOf(point.itemId)}`;
       return (
+        (point.state === "disputed" || open.seated.length > 0) &&
         withCoordination({ ...point, window: open }) &&
         !toldCoordination.current.has(key) &&
         !decisions.some((d) => d.itemId === `coord:${point.itemId}` && d.textHash === hashOf(point.itemId))
@@ -694,12 +697,14 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
       timestamp: at,
       textHash: hashOf(point.itemId),
     }));
-    void commentOnIssue(session, ctx.pmOrg, ctx.issueNumber, namedLast(said, who))
-      .then(() => appendMyDecisions(session, { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, data.book, marks))
+    // The mark first: when it cannot be written, nobody is told, and the next one to open the tool tries again. Told
+    // first, a failed mark had everybody told again by each person who opened it.
+    void appendMyDecisions(session, { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, data.book, marks)
       .then(() => setDecisions((prev) => [...prev, ...marks]))
+      .then(() => commentOnIssue(session, ctx.pmOrg!, ctx.issueNumber!, namedLast(said, who)))
       .catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [summary, open, stepDone, confirmers, me]);
+  }, [summary, open, task, stepDone, confirmers, me]);
 
   // Was this step already closed in the subtarea?
   useEffect(() => {

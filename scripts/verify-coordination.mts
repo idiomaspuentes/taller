@@ -38,8 +38,12 @@ test("cambiar una respuesta vuelve a dar el tiempo", () => {
   assert.equal(toCoordinationAt({ state: "disputed", answers: changed, window: window(80) }), at(142));
 });
 
-test("mientras falta la respuesta de alguien sentado en el paso, no pasa", () => {
-  assert.equal(toCoordinationAt({ state: "disputed", answers, window: window(200, ["ana", "bea", "carla"]) }), undefined);
+test("con una objeción, pasa aunque falte alguien sentado: una ausencia no retiene un desacuerdo", () => {
+  assert.equal(withCoordination({ state: "disputed", answers, window: window(80, ["ana", "bea", "carla"]) }), true);
+});
+
+test("sin objeción y sin el mínimo, mientras falte alguien sentado no pasa: está sin terminar", () => {
+  assert.equal(toCoordinationAt({ state: "pending", answers, window: window(200, ["ana", "bea", "carla"]) }), undefined);
 });
 
 test("acordado, decidido, sin respuestas o sin tiempo abierto: nunca pasa", () => {
