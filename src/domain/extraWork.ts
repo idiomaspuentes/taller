@@ -21,6 +21,23 @@ export function removeExtraWork(settings: ProjectSettings | undefined, id: strin
   return rest.length ? { ...kept, extraWork: rest } : kept;
 }
 
+/**
+ * The subtareas by hand of a plan about to be saved over one read before: those the app added meanwhile (a correction
+ * a committee asked, a review again after a text was corrected) are not in the plan in hand, and saving it would drop
+ * them and close their subtareas. Those in neither the plan as it was opened nor as it is saved are kept; one removed
+ * on purpose was in the first and not in the second.
+ */
+export function keepExtraWorkAddedMeanwhile(
+  before: ProjectSettings | undefined,
+  after: ProjectSettings | undefined,
+  now: ProjectSettings | undefined,
+): ProjectSettings | undefined {
+  const known = new Set([...(before?.extraWork ?? []), ...(after?.extraWork ?? [])].map((row) => row.id));
+  const added = (now?.extraWork ?? []).filter((row) => !known.has(row.id));
+  if (!added.length) return after;
+  return { ...after, extraWork: [...(after?.extraWork ?? []), ...added] };
+}
+
 export function normalizeExtraWork(raw: unknown): ExtraWork[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const rows: ExtraWork[] = [];

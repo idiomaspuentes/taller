@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { correctionAsked, correctionOutcome, correctionRows, refOfAsk } from "../src/domain/corrections";
-import { addExtraWork, askedFrom, cutAt, extraItemId, extraWorkOf, extraWorkOrders, joinWithNext, normalizeExtraWork, normalizePortionStarts, portionStartsOfBook, portionsMatchStarts, removeExtraWork, startsOf, withoutGonePortions, withPortionStarts, withoutPortionStarts } from "../src/domain/extraWork";
+import { addExtraWork, askedFrom, keepExtraWorkAddedMeanwhile,cutAt, extraItemId, extraWorkOf, extraWorkOrders, joinWithNext, normalizeExtraWork, normalizePortionStarts, portionStartsOfBook, portionsMatchStarts, removeExtraWork, startsOf, withoutGonePortions, withPortionStarts, withoutPortionStarts } from "../src/domain/extraWork";
 import { selectTsvRowsForPortion } from "../src/domain/helpsDraft";
 import { addTask, boardWithPlan, planOfBoard } from "../src/domain/plan";
 import { shippedWorkflows } from "../src/domain/processes";
@@ -198,6 +198,17 @@ test("terminada una corrección, se le dice a quien la pidió qué respondieron 
   ];
   assert.equal(correctionOutcome(row, comments, 0, say), "@hulda Se atendió: «Corrección 1:12: no se entiende». tomas respondió: «**JUD 1:12** — El TPL es literal; la nota y el TPS lo explican.» Ya volvieron todas.");
   assert.equal(correctionOutcome({ title: "Otra" }, [], 2, say), "Se atendió: «Otra». Faltan 2.", "sin nadie a quien nombrar ni nada dicho, se avisa igual");
+});
+
+test("guardar un plan abierto antes no borra las correcciones que la app agregó mientras tanto", () => {
+  const row = (id: string, extra: object = {}) => ({ id, taskId: "notas-ayuda", title: id, ...extra });
+  const opened = { extraWork: [row("x-mano"), row("x-quitada")] };
+  // Whoever has the plan open removes one by hand; meanwhile a committee asks a correction and a corrected text asks a review again.
+  const edited = { extraWork: [row("x-mano")] };
+  const now = { extraWork: [row("x-mano"), row("x-quitada"), row("x-comite", { askedIn: 12 }), row("x-otra-vez", { redoOf: 30 })] };
+  const saved = keepExtraWorkAddedMeanwhile(opened, edited, now);
+  assert.deepEqual(saved?.extraWork?.map((r) => r.id), ["x-mano", "x-comite", "x-otra-vez"], "lo nuevo se queda y lo quitado a propósito no vuelve");
+  assert.equal(keepExtraWorkAddedMeanwhile(opened, edited, opened), edited, "sin nada nuevo, el plan se guarda como se editó");
 });
 
 console.log(`\nverify-extra-work: ${passed} checks passed.`);

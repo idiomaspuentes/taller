@@ -7,7 +7,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import type { GtSession } from "./auth";
 import { issueAssigneeLogins, listProjectIssues, publishWorkOrders } from "./issues";
-import { listPmOrgTeams, saveProjectToDcs, teamCanEdit } from "./persist";
+import { listPmOrgTeams, loadAssignmentsFromDcs, saveProjectToDcs, teamCanEdit } from "./persist";
+import { keepExtraWorkAddedMeanwhile } from "../domain/extraWork";
 import { placeTaskTeams } from "./startBook";
 import { issueTaskId } from "../domain/myTasks";
 import type { TeamOption } from "../domain/startBook";
@@ -42,6 +43,9 @@ export async function saveProjectChanges(params: {
   const { session, pmOrg, before, inventory } = params;
   let board = params.after;
   const warnings: string[] = [];
+  // The plan in hand was read when the screen opened: what the app added to it since is not lost by saving it.
+  const now = await loadAssignmentsFromDcs(session, pmOrg, board.lang, board.projectId, board.contentOrg).catch(() => null);
+  if (now) board = { ...board, settings: keepExtraWorkAddedMeanwhile(before.settings, board.settings, now.settings) };
 
   const was = new Map(before.teams.map((task) => [task.id, task.orgTeamName ?? ""]));
   const moved = board.teams.filter((task) => task.orgTeamName && (was.get(task.id) !== task.orgTeamName || !task.memberIds.length));
