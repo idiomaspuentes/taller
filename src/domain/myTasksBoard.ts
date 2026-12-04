@@ -1,4 +1,4 @@
-import { waitBlocks, waitReason, type WaitBlock } from "./waits";
+import { releasedFor, waitBlocks, waitReason, type WaitBlock } from "./waits";
 import { cardSituation, type CardState, type CardSituation, type MorePart, type TaskGroup } from "./cardSituation";
 import { readingArrivals, type ReadingArrivals } from "./readingArrivals";
 import type { DcsIssue } from "@ip-lms/dcs-client";
@@ -112,6 +112,11 @@ export type BoardCard = {
   canRelease: boolean;
   /** What the card is about and whose move it is (see `cardSituation.ts`). */
   situation: CardSituation;
+  /**
+   * Open to this person ahead of the team: they answered everything in the task it waits for (a rule `perPerson`),
+   * which the team is still agreeing on. That task's name as the plan has it, and its points without agreement.
+   */
+  ahead?: { task: string; open?: number };
   /** It waits only for the first passage of the work it reads (its waits are all partial ones). */
   waitsFirstPassage?: boolean;
   /** A step done as a group on work that arrives passage by passage: what arrived of it (see `readingArrivals.ts`). */
@@ -353,7 +358,7 @@ export function buildBoard(input: BoardInput): Board {
       // them only as steps to join, and a task whose first step is not one (the lists of Armonización) was nowhere
       // on their board while its team had it (19 October). On the board only: nothing is announced to them for it.
       if (audience.relation === "other" && session.canManage && isIssueUnassigned(issue) && !inProposalList(issue) && !isDecisionIssue(issue) && task) {
-        const blocks = bucket.openIssues ? waitBlocks(issue, bucket.board, bucket.openIssues, bucket.sourceIssues) : [];
+        const blocks = bucket.openIssues ? waitBlocks(issue, bucket.board, bucket.openIssues, bucket.sourceIssues, login) : [];
         audience = { relation: "free", notify: false, ...(blocks.length ? { hold: { kind: "espera" as const, text: waitReason(blocks, bucket.board) } } : {}) };
       }
       const seated = steps.some((s) => (s.claimMode === "exclusive" || s.claimMode === "pool") && isStepActor(login, parseTaskProgressMarker(issue.body ?? ""), s, assigneeOf(issue)));
@@ -366,7 +371,7 @@ export function buildBoard(input: BoardInput): Board {
         continue;
       }
       if (audience.hold) {
-        const blocks = bucket.openIssues ? waitBlocks(issue, bucket.board, bucket.openIssues, bucket.sourceIssues) : [];
+        const blocks = bucket.openIssues ? waitBlocks(issue, bucket.board, bucket.openIssues, bucket.sourceIssues, login) : [];
         board.waiting.push(card(issue, bucket, "waiting", { kind: "none", why: "hold" }, { holdText: audience.hold.text, ...firstPassage(blocks), ...heldByOf(blocks) }));
         continue;
       }
@@ -419,7 +424,7 @@ export function buildBoard(input: BoardInput): Board {
     const bucket = projects.find((p) => p.projectId === offer.projectId);
     // A step cannot be joined on a subtarea that still waits for other work: it is listed as waiting, with what it
     // waits for. (A task with no team reaches here without having been looked at above.)
-    const blocks = bucket?.openIssues ? waitBlocks(offer.issue, bucket.board, bucket.openIssues, bucket.sourceIssues) : [];
+    const blocks = bucket?.openIssues ? waitBlocks(offer.issue, bucket.board, bucket.openIssues, bucket.sourceIssues, login) : [];
     if (bucket && blocks.length) {
       board.waiting.push(card(offer.issue, bucket, "waiting", { kind: "none", why: "hold" }, { holdText: waitReason(blocks, bucket.board), ...firstPassage(blocks), ...heldByOf(blocks) }));
       continue;
@@ -466,6 +471,8 @@ export function buildBoard(input: BoardInput): Board {
     // A correction that was asked for holds up whoever asked: it comes before the work that is only waiting its turn.
     if (group !== "done") board[group] = correctionsFirst(board[group]);
   }
+  // Work open to this person before the team agreed on what it waits for says so (rules `perPerson`).
+  for (const group of GROUP_ORDER) if (group !== "done" && group !== "waiting") board[group] = board[group].map((row) => withAhead(row, login));
   // Last, once every card is in its final group (after the next book and the pause): what each is about.
   for (const group of GROUP_ORDER) board[group] = board[group].map((row) => withSituation(row, login));
   return board;
@@ -519,6 +526,20 @@ function withSituation(row: BoardCard, login: string): BoardCard {
 }
 
 /** The subtarea the reason names (the first that holds it), to be opened from the card. */
+function withAhead(row: BoardCard, login: string): BoardCard {
+  const bucket = row.bucket;
+  // A decision of the team is voted on where it is, not work begun ahead of the others.
+  if (!bucket?.openIssues || isDecisionIssue(row.issue) || inProposalList(row.issue)) return row;
+  const released = releasedFor(row.issue, bucket.board, bucket.openIssues, login, bucket.sourceIssues)[0];
+  const other = released?.issues[0];
+  if (!released || !other) return row;
+  const task = bucket.board.teams.find((t) => t.id === released.rule.taskId);
+  const progress = parseTaskProgressMarker(other.body ?? "");
+  const step = task?.steps?.find((s) => !progress.doneStepIds.includes(s.id));
+  const open = step ? getStepRuntime(progress, step.id).work?.open : undefined;
+  return { ...row, ahead: { task: task?.name ?? "", ...(open ? { open } : {}) } };
+}
+
 function heldByOf(blocks: WaitBlock[]): { heldBy?: number } {
   const first = blocks.find((block) => block.issues.length)?.issues[0]?.number;
   return first ? { heldBy: first } : {};

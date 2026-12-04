@@ -8,7 +8,7 @@ import { chapterFromIssue } from "./solverLaunch";
 import { issueTaskId } from "./myTasks";
 import { parseWorkOrderMarker } from "./workOrder";
 import { getStepRuntime, isStepDone, parseTaskProgressMarker } from "./taskProgress";
-import { stepClaimMode, stepMaxAssignees } from "./stepClaim";
+import { answeredRound, stepClaimMode, stepMaxAssignees } from "./stepClaim";
 import { extraWorkOf } from "./extraWork";
 import { waitsForRedos } from "./processes";
 
@@ -150,6 +150,23 @@ function holdsLaterChapters(other: DcsIssue, board: Board, openIssues: DcsIssue[
 }
 
 /**
+ * Whether `viewer` already answered everything in an awaited subtarea, so a rule `perPerson` lets them go on: their
+ * answers are in on the step in course, and that step is one the team answers (it has `minAgree`). With every step
+ * closed and the subtarea still open (it waits to be delivered), the last step the team answered counts.
+ */
+export function answeredEverything(viewer: string, other: DcsIssue, board: Pick<AssignmentsDoc, "teams">): boolean {
+  const who = viewer.trim().toLowerCase();
+  if (!who) return false;
+  const task = board.teams.find((t) => t.id === issueTaskId(other));
+  const progress = parseTaskProgressMarker(other.body ?? "");
+  const steps = task?.steps ?? [];
+  const inCourse = steps.find((s) => !isStepDone(progress, s.id));
+  if (inCourse) return Boolean(inCourse.minAgree) && answeredRound(who, progress, inCourse);
+  const last = [...steps].reverse().find((s) => s.minAgree);
+  return Boolean(last) && getStepRuntime(progress, last!.id).approvals.some((a) => a.toLowerCase() === who);
+}
+
+/**
  * What holds `issue` back. `openIssues` are the OPEN subtareas of the project.
  * Empty when nothing is pending, or when the task has no rules.
  */
@@ -159,8 +176,54 @@ export function waitBlocks(
   openIssues: DcsIssue[],
   /** Every subtarea of the source project, for the rules that wait on it (see `WaitRule.source`). */
   sourceIssues?: DcsIssue[],
+  /**
+   * Who is looking: a rule `perPerson` does not hold them on a subtarea where they answered everything. Without it
+   * (the team's view, a notice to everybody) every rule holds as for anybody.
+   */
+  viewer?: string,
 ): WaitBlock[] {
-  return waitBlocksIn(issue, board, openIssues, sourceIssues, new Set([issue.number]));
+  return waitBlocksIn(issue, board, openIssues, sourceIssues, new Set([issue.number]), viewer);
+}
+
+/**
+ * The tasks that would hold `issue` for anybody but no longer hold `viewer`, who answered everything there (rules
+ * `perPerson`): what their card says, «Ya respondió todo en …». Empty when nothing was released for them.
+ */
+export function releasedFor(issue: DcsIssue, board: Board, openIssues: DcsIssue[], viewer: string, sourceIssues?: DcsIssue[]): WaitBlock[] {
+  if (!viewer.trim()) return [];
+  const forMe = waitBlocks(issue, board, openIssues, sourceIssues, viewer);
+  if (forMe.length) return [];
+  return waitBlocks(issue, board, openIssues, sourceIssues).filter((block) => block.rule.perPerson);
+}
+
+/**
+ * The verses that still have points without agreement in the work a rule `perPerson` released early (the key terms
+ * of the chapter, while somebody already aligns it): each awaited subtarea's steps report them (`StepWork.openVerses`).
+ * They stay alignable; the screen marks them, since their text may still change.
+ */
+export function openVersesAhead(issue: DcsIssue, board: Board, openIssues: DcsIssue[]): { taskId: string; verses: number[] }[] {
+  const out: { taskId: string; verses: number[] }[] = [];
+  for (const block of waitBlocks(issue, board, openIssues).filter((b) => b.rule.perPerson && b.rule.taskId)) {
+    const verses = new Set<number>();
+    for (const other of block.issues) {
+      const steps = parseTaskProgressMarker(other.body ?? "").steps ?? {};
+      for (const step of Object.values(steps)) for (const v of step?.work?.openVerses ?? []) verses.add(v);
+    }
+    if (verses.size) out.push({ taskId: block.rule.taskId!, verses: [...verses].sort((a, b) => a - b) });
+  }
+  return out;
+}
+
+/**
+ * The open subtareas that a rule `perPerson` let some people begin ahead of `blocker` (the alignment of a chapter
+ * whose key terms are still under way): whoever already works there is told when a verse changes under them.
+ */
+export function releasedAheadOf(blocker: DcsIssue, board: Board, openIssues: DcsIssue[]): DcsIssue[] {
+  return openIssues.filter(
+    (other) =>
+      other.number !== blocker.number &&
+      waitBlocks(other, board, openIssues).some((block) => block.rule.perPerson && block.issues.some((held) => held.number === blocker.number)),
+  );
 }
 
 /**
@@ -174,7 +237,7 @@ function isRedoAfterCorrection(issue: DcsIssue, board: Board): boolean {
   return Boolean(extraWorkOf(board.settings, parseWorkOrderMarker(issue.body ?? "")?.itemIds)?.redoOf);
 }
 
-function waitBlocksIn(issue: DcsIssue, board: Board, openIssues: DcsIssue[], sourceIssues: DcsIssue[] | undefined, seen: Set<number>): WaitBlock[] {
+function waitBlocksIn(issue: DcsIssue, board: Board, openIssues: DcsIssue[], sourceIssues: DcsIssue[] | undefined, seen: Set<number>, viewer?: string): WaitBlock[] {
   const taskId = issueTaskId(issue);
   const task = taskId ? board.teams.find((t) => t.id === taskId) : undefined;
   if (!task || (!task.waitsFor?.length && !waitsForRedos(task))) return [];
@@ -202,7 +265,9 @@ function waitBlocksIn(issue: DcsIssue, board: Board, openIssues: DcsIssue[], sou
         (redo || !isRedoAfterCorrection(other, board)) &&
         sameScope(rule.scope, issue, other, board.settings?.handoffUnits) &&
         // An earlier chapter holds only with work somebody could take now (see `holdsLaterChapters`).
-        (rule.scope !== "before" || holdsLaterChapters(other, board, openIssues, sourceIssues, seen)),
+        (rule.scope !== "before" || holdsLaterChapters(other, board, openIssues, sourceIssues, seen)) &&
+        // Person by person: whoever answered everything there goes on (see `answeredEverything`).
+        !(rule.perPerson && rule.taskId && rule.scope === "chapter" && viewer && answeredEverything(viewer, other, board)),
     );
     if (rule.partial) {
       // Only open subtareas are known here: a passage of this task that no open one covers is one that was closed.

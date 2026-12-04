@@ -80,6 +80,7 @@ export function localizeToday(text: string, language: UiLanguage): string {
   m = /^Nadie la ha tomado en (\d+) días$/.exec(text);
   if (m) return `Ninguém pegou há ${m[1]} dias`;
   if (text === "Libre para el equipo") return "Livre para a equipe";
+  if (text === "Empezada por algunos") return "Começada por alguns";
   m = new RegExp(`^Sin movimiento ${days}$`).exec(text);
   if (m) return `Sem movimento ${daysPt(m[1]!)}`;
   m = new RegExp(`^Último movimiento ${days}$`).exec(text);

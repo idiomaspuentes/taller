@@ -1,7 +1,8 @@
 import { toolHeading } from "./toolHeading";
 import { backWord } from "./backWord";
 import { draftTaskId } from "../dcs/afinacionLoad";
-import { commentOnIssue } from "../dcs/issues";
+import { commentOnIssue, listProjectOpenIssues } from "../dcs/issues";
+import { openVersesAhead } from "../domain/waits";
 import { refComment } from "../domain/commentPlace";
 import { ChapterReader } from "./ChapterReader";
 import { Eraser, Redo2, Undo2 } from "lucide-react";
@@ -436,6 +437,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const [dirty, setDirty] = useState<Record<number, boolean>>({});
   /** The links of each verse as it was opened or last saved here: a save over other links is a clash, not a write. */
   const [opened, setOpened] = useState<Record<number, string>>({});
+  /** Verses with points still open in the task this one was released ahead of (rules `perPerson`), and its name. */
+  const [openAhead, setOpenAhead] = useState<{ verses: Set<number>; task: string }>({ verses: new Set(), task: "" });
   /** Somebody else aligned a verse while it was worked here: theirs, and who. */
   const [clash, setClash] = useState<{ verse: number; theirs: AlignmentGroup[]; who: string } | null>(null);
   const [history, setHistory] = useState<Record<number, { past: AlignmentGroup[][]; future: AlignmentGroup[][] }>>({});
@@ -509,6 +512,17 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       setGroups(Object.fromEntries(loaded.verses.map((v) => [v.verse, v.groups])));
       setOpened(Object.fromEntries(loaded.verses.map((v) => [v.verse, linksFingerprint(v.groups)])));
       setDirty({});
+      // Not awaited: the marks come a moment later; the screen never waits on the whole list of the project.
+      if (board) {
+        void listProjectOpenIssues(session, decoded.pmOrg, board.projectId)
+          .then((open) => {
+            const here = open.find((issue) => issue.number === decoded.issueNumber);
+            const ahead = here ? openVersesAhead(here, board, open) : [];
+            const name = ahead[0] ? board.teams.find((tk) => tk.id === ahead[0]!.taskId)?.name ?? "" : "";
+            setOpenAhead({ verses: new Set(ahead.flatMap((a) => a.verses)), task: name });
+          })
+          .catch(() => undefined);
+      }
     } catch (err) {
       setError(err instanceof Error ? localizeThread(err.message, language) : String(err));
     } finally {
@@ -1377,6 +1391,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       if (isDone(v)) return { id: "done", mark: "✓", label: t("al.stDone") };
       if (shared && ownerOf(v) && ownerOf(v) !== me) return { id: "taken", mark: "·", label: t("al.takenBy").replace("{who}", nameOf(ownerOf(v))) };
       if (verseComplete(v, groups[v.verse] ?? [])) return { id: "complete", mark: "○", label: t("al.stComplete") };
+      // Marked once and its text changed since (a correction of a point still open when it was aligned): to align again.
+      if (finishedBefore(v)) return { id: "changed", mark: "↺", label: t("al.stChanged") };
       return { id: "pending", mark: "", label: t("al.stPending") };
     }
     if (!isDone(v)) return { id: "pending", mark: "", label: t("al.stNotDone") };
@@ -1724,8 +1740,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                   data-current={i === position ? "true" : undefined}
                   data-state={state.id}
                   data-dirty={dirty[v.verse] ? "true" : undefined}
+                  data-open-point={openAhead.verses.has(v.verse) ? "true" : undefined}
                   onClick={() => void goTo(i)}
-                  aria-label={`${t("al.verseTab").replace("{n}", spanLabel(v)).replace("{state}", state.label)}${dirty[v.verse] ? t("al.unsavedSuffix") : ""}`}
+                  aria-label={`${t("al.verseTab").replace("{n}", spanLabel(v)).replace("{state}", state.label)}${openAhead.verses.has(v.verse) ? t("al.openPointSuffix") : ""}${dirty[v.verse] ? t("al.unsavedSuffix") : ""}`}
                   aria-current={i === position ? "true" : undefined}
                 >
                   <span>{spanLabel(v)}</span>
@@ -1736,6 +1753,18 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               );
             })}
           </nav>
+
+          {mode === "alinear" && !isDone(verse) && finishedBefore(verse) ? (
+            <p className="af-stale" role="status">
+              {t("al.textChanged")}
+            </p>
+          ) : null}
+
+          {openAhead.verses.has(verse.verse) ? (
+            <p className="af-hint al-open-point" role="status">
+              {t("al.openPoint").replace("{task}", localizeName(openAhead.task, language))}
+            </p>
+          ) : null}
 
           {openHere.length ? (
             <section className="al-talk" role="status" aria-label={t("al.talkTitle")}>

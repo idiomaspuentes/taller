@@ -2038,7 +2038,8 @@
           "waitsFor": [
             {
               "taskId": "desafios-tpl",
-              "scope": "chapter"
+              "scope": "chapter",
+              "perPerson": true
             },
             {
               "phaseId": "fcr-afinacion",
@@ -2115,7 +2116,8 @@
           "waitsFor": [
             {
               "taskId": "palabras-tpl",
-              "scope": "chapter"
+              "scope": "chapter",
+              "perPerson": true
             },
             {
               "phaseId": "fcr-afinacion",
@@ -2263,7 +2265,8 @@
           "waitsFor": [
             {
               "taskId": "desafios-tps",
-              "scope": "chapter"
+              "scope": "chapter",
+              "perPerson": true
             },
             {
               "phaseId": "fcr-afinacion",
@@ -2340,7 +2343,8 @@
           "waitsFor": [
             {
               "taskId": "palabras-tps",
-              "scope": "chapter"
+              "scope": "chapter",
+              "perPerson": true
             },
             {
               "phaseId": "fcr-afinacion",

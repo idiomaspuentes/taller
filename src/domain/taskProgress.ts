@@ -58,7 +58,11 @@ export type Brought = { from: string; at: string };
  * How far an open step is. `open`, told by a round that closes by agreement, is how many of its points have none yet
  * (its `done` counts agreements, not points, so the points left cannot be worked out from it).
  */
-export type StepWork = { done: number; total: number; open?: number };
+/**
+ * `openVerses`: the verses of the points still without agreement, which a task that starts before this one is
+ * agreed (`WaitRule.perPerson`) marks, so they are left for last.
+ */
+export type StepWork = { done: number; total: number; open?: number; openVerses?: number[] };
 
 export type TaskProgressMarker = {
   schema: typeof TASK_PROGRESS_SCHEMA | typeof TASK_PROGRESS_SCHEMA_V1;
@@ -133,7 +137,8 @@ function normalizeWork(raw: unknown): StepWork | undefined {
   const done = Math.floor(Number(row.done));
   if (!(total > 0) || !Number.isFinite(done)) return undefined;
   const open = Math.floor(Number(row.open));
-  return { done: Math.min(total, Math.max(0, done)), total, ...(typeof row.open === "number" && open >= 0 ? { open: Math.min(open, total) } : {}) };
+  const verses = Array.isArray(row.openVerses) ? [...new Set(row.openVerses.map(Number).filter((v) => Number.isInteger(v) && v > 0))].sort((a, b) => a - b) : [];
+  return { done: Math.min(total, Math.max(0, done)), total, ...(typeof row.open === "number" && open >= 0 ? { open: Math.min(open, total) } : {}), ...(verses.length ? { openVerses: verses } : {}) };
 }
 
 /** What is kept of a step besides its seats, as it is read or about to be written: only what is well formed. */
@@ -290,7 +295,7 @@ export function withStepWork(marker: TaskProgressMarker, stepId: string, work: S
   const next = normalizeWork(work);
   if (!stepId || !next || marker.doneStepIds.includes(stepId)) return marker;
   const runtime = marker.steps?.[stepId] ?? { assignees: [], approvals: [] };
-  if (runtime.work ? runtime.work.done === next.done && runtime.work.total === next.total && runtime.work.open === next.open : next.done === 0 && !next.open) return marker;
+  if (runtime.work ? runtime.work.done === next.done && runtime.work.total === next.total && runtime.work.open === next.open && (runtime.work.openVerses ?? []).join() === (next.openVerses ?? []).join() : next.done === 0 && !next.open) return marker;
   return { schema: TASK_PROGRESS_SCHEMA, doneStepIds: marker.doneStepIds, steps: { ...(marker.steps ?? {}), [stepId]: { ...runtime, work: next } } };
 }
 

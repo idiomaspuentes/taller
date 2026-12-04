@@ -260,6 +260,12 @@ export function TaskCard(props: Props) {
           </p>
         ) : null}
         {state === "noAgreement" ? <p className="task-card__asked">{words.line}</p> : null}
+        {/* Begun before the team agreed on what it waits for: this person already answered everything there. */}
+        {card.ahead ? (
+          <p className="task-card__asked">
+            {(card.ahead.open ? (card.ahead.open === 1 ? t("tb.aheadOne") : t("tb.aheadMany").replace("{n}", String(card.ahead.open))) : t("tb.ahead")).replace("{task}", localizeName(card.ahead.task, language))}
+          </p>
+        ) : null}
         {card.decisions?.length && props.onOpenDecision && state !== "proposals" ? (
           <button type="button" className="task-card__decisions" onClick={props.onOpenDecision}>
             {card.decisions.length === 1 ? t("tb.proposalsLeftOne") : t("tb.proposalsLeft").replace("{n}", String(card.decisions.length))}
