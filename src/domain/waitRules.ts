@@ -27,10 +27,12 @@ export function normalizeWaitRules(raw: unknown): WaitRule[] | undefined {
     const source = item.source === true && Boolean(taskId);
     const partial = item.partial === true && !source;
     const open = item.open === true && !source;
+    // Person by person only means something for one task of the same chapter.
+    const perPerson = item.perPerson === true && !source && Boolean(taskId) && scope === "chapter";
     const key = `${source ? "s" : taskId ? "t" : "p"}:${taskId || phaseId}:${scope}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    rules.push(source ? { taskId, scope, source: true } : { ...(taskId ? { taskId } : { phaseId }), scope, ...(partial ? { partial: true } : {}), ...(open ? { open: true } : {}) });
+    rules.push(source ? { taskId, scope, source: true } : { ...(taskId ? { taskId } : { phaseId }), scope, ...(partial ? { partial: true } : {}), ...(open ? { open: true } : {}), ...(perPerson ? { perPerson: true } : {}) });
   }
   return rules.length ? rules : undefined;
 }

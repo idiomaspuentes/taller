@@ -68,7 +68,7 @@ export function audienceOf(params: {
 
   const level = resolveLevel(params.myLevel, task?.orgTeamName, session.username);
   let hold: AudienceHold | undefined;
-  const blocks = project.openIssues ? waitBlocks(issue, project.board, project.openIssues, project.sourceIssues) : [];
+  const blocks = project.openIssues ? waitBlocks(issue, project.board, project.openIssues, project.sourceIssues, session.username) : [];
   if (blocks.length) {
     hold = { kind: "espera", text: waitReason(blocks, project.board) };
   } else if (!decision && task?.minLevel && !meetsTeamLevel(params.myLevel, task.orgTeamName, session.username, task.minLevel)) {

@@ -526,6 +526,13 @@ export type WaitRule = {
    * cannot simply be left out.
    */
   open?: boolean;
+  /**
+   * Released person by person: whoever already answered everything in the awaited subtarea of the chapter may begin
+   * this task, while the team is still agreeing there; the others go on waiting until they have answered too. Only
+   * for a wait on a task of the same chapter whose step in course is answered by the team (it has `minAgree`); on
+   * any other wait it does nothing. The process says where; a project turns it on in its plan.
+   */
+  perPerson?: boolean;
 };
 
 /**

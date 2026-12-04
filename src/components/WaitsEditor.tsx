@@ -51,6 +51,16 @@ export function WaitsEditor({ board, taskId, phaseId, value, onChange }: Props) 
   const visible = value.filter((rule) => rule.source || targetName(rule, board));
   const nameOf = (rule: WaitRule) => (rule.source ? t("wa.sourceName").replace("{task}", rule.taskId ?? "") : targetName(rule, board) ?? "");
   const others = board.teams.filter((t) => t.id !== taskId);
+  /**
+   * Person by person (`WaitRule.perPerson`): only for a task of the same chapter whose steps the team answers. Plans
+   * made before keep their rules as they were; this is how a coordinator turns it on for one plan, saved with it.
+   */
+  const canPerPerson = (rule: WaitRule) =>
+    !rule.source && Boolean(rule.taskId) && rule.scope === "chapter" && Boolean(board.teams.find((t) => t.id === rule.taskId)?.steps?.some((step) => step.minAgree));
+  const perPersonRules = visible.filter(canPerPerson);
+  function setPerPerson(rule: WaitRule, on: boolean) {
+    onChange(value.map((r) => (r === rule ? (on ? { ...r, perPerson: true } : (({ perPerson: _off, ...rest }) => rest)(r)) : r)));
+  }
 
   function add() {
     if (!target) return;
@@ -101,6 +111,16 @@ export function WaitsEditor({ board, taskId, phaseId, value, onChange }: Props) 
           ))}
         </ul>
       ) : null}
+
+      {perPersonRules.map((rule) => (
+        <label key={`pp-${rule.taskId}`} className="pe-check wa-per-person">
+          <input type="checkbox" checked={Boolean(rule.perPerson)} onChange={(e) => setPerPerson(rule, e.target.checked)} />
+          <span>
+            {t("wa.perPerson").replace("{name}", nameOf(rule))}
+            <small className="pe-hint">{t("wa.perPersonHelp")}</small>
+          </span>
+        </label>
+      ))}
 
       {adding ? (
         <div className="grid gap-2 rounded-md border p-2">

@@ -230,7 +230,10 @@ export function upgradeBoardToWorkflow(board: AssignmentsDoc, template: Workflow
 
   const teams = [...board.teams];
   wf.tasks.forEach((source, index) => {
-    const fresh = taskFromTemplate(source, phaseIds, phases);
+    const made = taskFromTemplate(source, phaseIds, phases);
+    // Releasing person by person (`WaitRule.perPerson`) is turned on in each plan by whoever coordinates it, never by
+    // an update of the process: neither a task added nor waits filled in bring it.
+    const fresh = made.waitsFor ? { ...made, waitsFor: made.waitsFor.map(({ perPerson: _byPerson, ...rule }) => rule) } : made;
     /** The steps as the process tells them, with what each used to be. */
     const told = new Map(normalizeTaskSteps(source.steps).map((step) => [step.id, step]));
     const at = teams.findIndex((task) => task.id === fresh.id);

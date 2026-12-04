@@ -29,7 +29,7 @@ import type { CorrectionReason } from "../domain/correctionLog";
 import { CorrectionReasons, reasonLine, VerseCorrections } from "./CorrectionReasons";
 import { HelpChecksHint } from "./HelpChecksHint";
 import { strongMismatch } from "../domain/termStrong";
-import { commentOnIssue } from "../dcs/issues";
+import { commentOnIssue, listProjectOpenIssues } from "../dcs/issues";
 import { namedLast, refComment, whileOpen } from "../domain/commentPlace";
 import { loadAssignmentsFromDcs } from "../dcs/persist";
 import { articleName, articlePathOf, articleShortName, groupByCategory, sortByVerse, type ArticleInfo, type NoteItem } from "../domain/afinacionNotes";
@@ -727,6 +727,8 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
     mine: reviewing || !points ? undefined : answeredByMe >= points,
     // The points still without agreement, which the card names once everybody has answered.
     open: reviewing || !summary ? undefined : summary.items.filter((point) => point.state !== "agreed").length,
+    // And where they are: whoever starts the next task before the team agrees leaves those verses for last.
+    openVerses: reviewing || !summary || !data ? undefined : summary.items.filter((point) => point.state !== "agreed").map((point) => data.items.find((row) => row.id === point.itemId)?.verse ?? 0).filter((verse) => verse > 0),
   });
   useEffect(() => {
     if (!reviewing || stepDone || !data?.items.length || answeredByMe < data.items.length || !session || !ctx?.pmOrg || !ctx.issueNumber || !taskStep) return;
@@ -1269,6 +1271,31 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
       const who = new Set<string>();
       for (const id of ids) {
         for (const login of reviewersToNotifyAfterEdit({ itemId: id, decisions: after, newHash: textFingerprint(text), editor: session.username })) who.add(login);
+      }
+      // Released ahead (rules `perPerson`): somebody may have aligned this verse while its points were still open. The
+      // verse goes back to «por alinear» by itself (its text no longer matches); whoever marked it is told where they
+      // align, not only here.
+      // Who marked it last, in the subtarea where they did (the mark records it), while that subtarea is still open.
+      const lastAligned = given
+        .filter((d) => d.itemId === `al-done:${item.chapter}:${item.verse}`)
+        .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0];
+      const aligner = lastAligned?.reviewer.trim() ?? "";
+      const alignedIn = Number(lastAligned?.sessionId);
+      let toldAligner = false;
+      if (aligner && aligner.toLowerCase() !== session.username.toLowerCase() && alignedIn && alignedIn !== ctx.issueNumber && plan && ctx.pmOrg && before !== text) {
+        const open = await listProjectOpenIssues(session, ctx.pmOrg, plan.projectId).catch(() => []);
+        if (open.some((issue) => issue.number === alignedIn)) {
+          const ref = `${item.chapter}:${item.verse}`;
+          toldAligner = await commentOnIssue(session, ctx.pmOrg, alignedIn, refComment(data.book, ref, namedLast(tNow("al.textChangedNotice").replace("{ref}", ref), [aligner])))
+            .then(() => true)
+            .catch(() => false);
+        }
+      }
+      // Told where they align: not a second time here, unless they also answered one of the points here.
+      if (toldAligner) {
+        const pointIds = new Set(data.items.filter((i) => i.verse === item.verse).map((i) => i.id));
+        const answeredHere = given.some((d) => pointIds.has(d.itemId) && d.reviewer.trim().toLowerCase() === aligner.toLowerCase());
+        if (!answeredHere) for (const login of [...who]) if (login.trim().toLowerCase() === aligner.toLowerCase()) who.delete(login);
       }
       if (who.size && ctx.issueNumber && ctx.pmOrg && before !== text) {
         // Said as the person who corrected would say it, with the place and what changed: it was a line of small

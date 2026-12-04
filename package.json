@@ -101,6 +101,7 @@
     "verify:team-today": "tsx scripts/verify-team-today.mts",
     "verify:audience": "tsx scripts/verify-audience.mts",
     "verify:waits": "tsx scripts/verify-waits.mts",
+    "verify:per-person": "tsx scripts/verify-per-person.mts",
     "verify:regroup-by-chapter": "tsx scripts/verify-regroup-by-chapter.mts",
     "regroup-by-chapter": "tsx --tsconfig tsconfig.scripts.json scripts/regroup-by-chapter.mts",
     "verify:review-task": "tsx scripts/verify-review-task.mts",

@@ -138,6 +138,13 @@ export function classifyToday(params: {
       continue;
     }
     const blocks = waitBlocks(issue, board, open);
+    // Released person by person (rules `perPerson`): somebody who answered everything there already began it, while
+    // the rest of the team still waits. It is running, not waiting.
+    if (blocks.length && blocks.every((block) => block.rule.perPerson) && seatedIn(issue).length) {
+      const days = daysSince(issue.updated_at, now);
+      out.running.push({ ...base, group: "running", days, reason: "Empezada por algunos" });
+      continue;
+    }
     if (blocks.length) {
       out.waiting.push({
         ...base,
