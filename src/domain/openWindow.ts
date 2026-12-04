@@ -62,3 +62,25 @@ export function sayOpenDate(iso: string, language: string, pattern: string): str
   const time = date.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
   return pattern.replace(/\{day\}/g, day).replace(/\{time\}/g, time);
 }
+
+/**
+ * When a point without agreement goes to whoever gives the team's final decision: `hours` after its last answer, once
+ * everybody seated on the step answered it (with nobody known seated, once it has an answer). Nobody can do more by
+ * waiting then: changing one's answer is still possible, but what is left is the final decision. `undefined` while
+ * it is agreed or decided, while somebody seated has not answered it, or when the step keeps nothing open.
+ */
+export function toCoordinationAt(p: { state: string; decided?: unknown; answers: { reviewer: string; timestamp: string }[]; window?: OpenWindow }): string | undefined {
+  if (!p.window || p.decided || p.state === "agreed" || !p.answers.length) return undefined;
+  const seated = p.window.seated.map(login).filter(Boolean);
+  const answered = new Set(p.answers.map((a) => login(a.reviewer)));
+  if (seated.some((who) => !answered.has(who))) return undefined;
+  const last = latestOf(p.answers.map((a) => a.timestamp));
+  if (!last) return undefined;
+  return new Date(Date.parse(last) + p.window.hours * HOUR).toISOString();
+}
+
+/** Whether the point is already with whoever gives the final decision (see `toCoordinationAt`). */
+export function withCoordination(p: Parameters<typeof toCoordinationAt>[0]): boolean {
+  const at = toCoordinationAt(p);
+  return at !== undefined && Date.parse(at) <= (p.window?.now ?? 0);
+}

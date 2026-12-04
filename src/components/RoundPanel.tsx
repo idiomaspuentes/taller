@@ -150,7 +150,14 @@ export function MeetingChip(props: { summary: RoundSummary; labelOf: (itemId: st
  * The team's final decision on one item: shown when it was taken; offered to whoever may confirm (the team's
  * coordinator or a persona habilitada) while the item is in dispute.
  */
-export function FinalDecision(props: { tally: ItemTally; canConfirm: boolean; busy: boolean; onDecide: (note: string) => void }) {
+export function FinalDecision(props: {
+  tally: ItemTally;
+  canConfirm: boolean;
+  /** The point went to the coordination (see `withCoordination`): it is decided even without objections. */
+  atCoordination?: boolean;
+  busy: boolean;
+  onDecide: (note: string) => void;
+}) {
   const t = useT();
   const [note, setNote] = useState("");
   const [writing, setWriting] = useState(false);
@@ -165,7 +172,7 @@ export function FinalDecision(props: { tally: ItemTally; canConfirm: boolean; bu
       </p>
     );
   }
-  if (tally.state !== "disputed" || !props.canConfirm) return null;
+  if ((tally.state !== "disputed" && !(props.atCoordination && tally.state === "pending")) || !props.canConfirm) return null;
   if (!writing) {
     return (
       <Button type="button" variant="outline" onClick={() => setWriting(true)}>
