@@ -772,11 +772,10 @@ export function MyTasksView({
         return void (await reload());
       }
       // The card changes at once (to «Seguir»), whether or not the draft's tool opens. Without a tool, the card stays
-      // busy until it is read: pressed again before, it would try to take the draft back twice.
-      if (draft && done.issue) {
-        void settle(card.issue.number, { quiet: true });
-        await resolve(done.issue, board, { step: draft });
-      } else await settle(card.issue.number, { quiet: true });
+      // busy until it is read: pressed again before, it would try to take the draft back twice. The tool opens meanwhile.
+      const reading = settle(card.issue.number, { quiet: true });
+      if (draft && done.issue) await resolve(done.issue, board, { step: draft });
+      await reading;
     } catch (err) {
       setError(explainError(err));
     } finally {
