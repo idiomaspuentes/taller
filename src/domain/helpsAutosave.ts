@@ -144,3 +144,100 @@ export async function readOpening<T>(
 export function blankOnlyWhenMissing(err: unknown): boolean {
   return (err as { status?: unknown } | null)?.status === 404;
 }
+
+/**
+ * The helps a save sent, as the files it wrote have them. An article is written on the file's own lines
+ * (`articleAsWritten`), and the editor joins it without the line end the file ends with: read back, the person's
+ * own words looked like somebody else's, were kept apart from what she had typed over, and every later save of the
+ * article was refused as a conflict (Fractions, 4-12: one save reached Door43 and none after it).
+ */
+export function sentAsWritten(items: HelpsDraftItem[], written: Record<string, { text: string } | undefined>): HelpsDraftItem[] {
+  return items.map((item) => {
+    if (item.kind !== "markdown") return item;
+    const file = written[item.filepath]?.text;
+    return file != null && file !== item.text && articleAsWritten(file, item.text) === file ? { ...item, text: file } : item;
+  });
+}
+
+/**
+ * The helps that read back from a save say something else than both what was found and what was sent: somebody else
+ * wrote them meanwhile. `before`, `sent` and `after` are what each help said, under its name.
+ */
+export function changedByOthers(before: Record<string, string>, sent: Record<string, string>, after: Record<string, string>): string[] {
+  return Object.keys(after).filter((id) => before[id] !== undefined && after[id] !== before[id] && after[id] !== sent[id]);
+}
+
+/** An article's words, and where a paragraph ends: joining two paragraphs or cutting one is a change too. */
+const wordsOfText = (md: string) =>
+  md
+    .replace(/\r\n/g, "\n")
+    .trim()
+    .replace(/\n[ \t>]*\n\s*/g, " ¶ ")
+    // A line of its own (an item of a list, a line of a quote) too: and how far in it starts.
+    .replace(/\n([ \t]*)/g, (_line, lead: string) => ` ↵${lead.length} `)
+    .split(/\s+/)
+    .filter(Boolean);
+
+/** For each word of `a`, the word of `b` it is the same as in their longest common run of words, or -1. */
+function matchWords(a: string[], b: string[]): Int32Array | null {
+  // An article is some hundreds of words; past this size the question is not asked (the draft stays apart).
+  if ((a.length + 1) * (b.length + 1) > 6_000_000) return null;
+  const width = b.length + 1;
+  const run = new Uint16Array((a.length + 1) * width);
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      run[i * width + j] = a[i] === b[j] ? run[(i + 1) * width + j + 1]! + 1 : Math.max(run[(i + 1) * width + j]!, run[i * width + j + 1]!);
+    }
+  }
+  const out = new Int32Array(a.length).fill(-1);
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) out[i++] = j++;
+    else if (run[(i + 1) * width + j]! >= run[i * width + j + 1]!) i++;
+    else j++;
+  }
+  return out;
+}
+
+/**
+ * Whether what changed in an article in Door43 since a draft was typed over it (`typedOver` → `now`) is already in
+ * the draft (`kept`), word by word: wherever Door43 says something else, the draft says that too, or went on writing
+ * from it (what the draft has there begins with it: a save by itself in the middle of a word or a paragraph). Then
+ * the draft is what Door43 has plus what was typed here, and putting it back loses no words. A device that saved and
+ * then took its own save for somebody else's kept the text before it as the one typed over, and set the draft apart
+ * on the next opening though only its own save stood in between (Fractions, 4-12). Anything else is changed on both
+ * sides, as before: the draft stays apart.
+ */
+export function articleChangeAlreadyIn(typedOver: string, now: string, kept: string): boolean {
+  const base = wordsOfText(typedOver);
+  const theirs = wordsOfText(now);
+  const mine = wordsOfText(kept);
+  const toTheirs = matchWords(base, theirs);
+  const toMine = matchWords(base, mine);
+  if (!toTheirs || !toMine) return false;
+  // Words all three have in the same place hold the texts together; between two of them, each says what it says.
+  let from = { base: 0, theirs: 0, mine: 0 };
+  const stretches: { base: string; theirs: string; mine: string }[] = [];
+  const cut = (to: { base: number; theirs: number; mine: number }) => {
+    stretches.push({
+      base: base.slice(from.base, to.base).join(" "),
+      theirs: theirs.slice(from.theirs, to.theirs).join(" "),
+      mine: mine.slice(from.mine, to.mine).join(" "),
+    });
+  };
+  for (let i = 0; i < base.length; i++) {
+    const t = toTheirs[i]!;
+    const m = toMine[i]!;
+    if (t < 0 || m < 0 || t < from.theirs || m < from.mine) continue;
+    cut({ base: i, theirs: t, mine: m });
+    from = { base: i + 1, theirs: t + 1, mine: m + 1 };
+  }
+  cut({ base: base.length, theirs: theirs.length, mine: mine.length });
+  // Written on from Door43's words: they begin what the draft has there, and what it had before them is neither where
+  // they begin it (a word Door43 shortened, that the draft still has whole) nor after them. Words Door43 only took
+  // away are in no draft that went on from them.
+  const wentOn = (s: { base: string; theirs: string; mine: string }) =>
+    s.theirs !== "" && s.mine.startsWith(s.theirs) && !(s.base && (s.mine.startsWith(s.base) || s.mine.slice(s.theirs.length).includes(s.base)));
+  return stretches.every((s) => s.theirs === s.base || s.mine === s.theirs || wentOn(s));
+}

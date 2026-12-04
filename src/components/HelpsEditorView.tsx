@@ -39,7 +39,7 @@ import { getContents, getRawContent } from "@ip-lms/dcs-client";
 import { loadSession, type GtSession } from "../dcs/auth";
 import { dcsConfig } from "../dcs/config";
 import { getBranchSha } from "../dcs/pulls";
-import { AUTOSAVE_DELAY_MS, autosaveDue, blankOnlyWhenMissing, readOpening } from "../domain/helpsAutosave";
+import { AUTOSAVE_DELAY_MS, articleChangeAlreadyIn, autosaveDue, blankOnlyWhenMissing, changedByOthers, readOpening, sentAsWritten } from "../domain/helpsAutosave";
 import { loadPmConfig } from "../dcs/issues";
 import { completeStepFromTool, stepIsDone } from "../dcs/roundClose";
 import { useStepWork } from "../dcs/stepWork";
@@ -414,8 +414,16 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         // gone on the other: the draft is kept apart, not put back without it.
         const goneOfHers = (id: string) =>
           !(id in now) && cache?.texts[id] != null && JSON.stringify([cache.texts[id], cache.secondary?.[id] ?? ""]) !== before?.[id];
+        // An article whose change in Door43 is already in the draft (her own save, taken for somebody else's by a
+        // device before the fix of Fractions) is not changed on both sides: the draft has both.
+        const alreadyIn = (item: HelpsDraftItem) => {
+          // Only on her own draft, where nobody but she writes: on the team's, the change is somebody else's.
+          if (onTeamDraft || item.kind !== "markdown" || before?.[item.id] == null || cache?.texts[item.id] == null) return false;
+          const [typed] = JSON.parse(before[item.id]!) as [string, string];
+          return articleChangeAlreadyIn(typed, item.text, cache.texts[item.id]!);
+        };
         const noneOnBothSides = before
-          ? remote.every((item) => keptStamp(item) === now[item.id] || !hers(item) || before[item.id] === now[item.id]) && !Object.keys(before).some(goneOfHers)
+          ? remote.every((item) => keptStamp(item) === now[item.id] || !hers(item) || before[item.id] === now[item.id] || alreadyIn(item)) && !Object.keys(before).some(goneOfHers)
           : undefined;
         const answer = opening.answered({ now, same, blank: remote.every(isBlank), noneOnBothSides });
         const mine = answer.aside;
@@ -653,22 +661,24 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       if (!alive.current) return;
       const before = typedOver.current ?? {};
       const now = readItems.current ? readItems.current(written) : items;
-      const sent = stampsOf(items);
+      // As the files have it: an article she sent reads back on the file's own lines, and is still hers.
+      const sent = stampsOf(sentAsWritten(items, written));
       const after = stampsOf(now);
       typedOver.current = { ...after };
       // Helps somebody else changed on the branch, which this save kept as they left them (`composeOnBranch`):
       // neither what this person found nor what she sent.
-      const theirs = now.filter((item) => before[item.id] !== undefined && after[item.id] !== before[item.id] && after[item.id] !== sent[item.id]);
+      const others = new Set(changedByOthers(before, sent, after));
+      const theirs = now.filter((item) => others.has(item.id));
       const onScreen = new Map(itemsRef.current.map((item) => [item.id, item]));
       const untouched = new Map<string, HelpsDraftItem>();
       for (const item of theirs) {
         const shown = onScreen.get(item.id);
-        if (sent[item.id] === before[item.id] && shown && stampOf(shown) === sent[item.id]) untouched.set(item.id, item);
+        if (sent[item.id] === before[item.id] && shown && stampOf(sentAsWritten([shown], written)[0]!) === sent[item.id]) untouched.set(item.id, item);
       }
       // One she had not touched is shown as they wrote it. Left with the older words on screen, the next save took
       // them for her change and wrote them over theirs.
       if (untouched.size) {
-        const keep = (prev: HelpsDraftItem[]) => prev.map((item) => (untouched.has(item.id) && stampOf(item) === sent[item.id] ? { ...item, text: untouched.get(item.id)!.text, secondary: untouched.get(item.id)!.secondary } : item));
+        const keep = (prev: HelpsDraftItem[]) => prev.map((item) => (untouched.has(item.id) && stampOf(sentAsWritten([item], written)[0]!) === sent[item.id] ? { ...item, text: untouched.get(item.id)!.text, secondary: untouched.get(item.id)!.secondary } : item));
         itemsRef.current = keep(itemsRef.current);
         setItems(keep);
         // On the team's draft only what changed here is written: theirs, now on screen, is not.

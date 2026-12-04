@@ -7,7 +7,10 @@
  */
 import assert from "node:assert/strict";
 import { DcsApiError } from "@ip-lms/dcs-client";
-import { AUTOSAVE_DELAY_MS, autosaveDue, blankOnlyWhenMissing, composeOnBranch, readOpening, type AutosaveState } from "../src/domain/helpsAutosave";
+import { AUTOSAVE_DELAY_MS, articleChangeAlreadyIn, autosaveDue, blankOnlyWhenMissing, changedByOthers, composeOnBranch, readOpening, sentAsWritten, type AutosaveState } from "../src/domain/helpsAutosave";
+import { articleRows, rowsMarkdown } from "../src/domain/articleBlocks";
+import { articleAsWritten } from "../src/domain/helpMarkup";
+import type { HelpsDraftItem } from "../src/domain/helpsDraft";
 import { tsvRowsToDraftItems } from "../src/domain/helpsDraft";
 import { BootstrapError, writeRefusedStatus } from "../src/dcs/repoFile";
 import { parseTsvTable } from "../src/prep/tsv";
@@ -211,6 +214,82 @@ await asyncTest("con rama propia se abre la propia; sin borrador del grupo, la p
     repo.main,
     "no se pudo saber cuál es",
   );
+});
+
+// Fractions (4-12): Elisha corrected a paragraph asked in the review; that save reached Door43, and every save after
+// it was refused as a conflict. The article is joined from its pieces without the line end the file ends with.
+const fractionSource = "# Description\n\nA fraction is a number.\n\nWhen something is divided into parts.\n\n### Examples\n\nHalf of the tribe.\n";
+const fractionFile = "# Descripción\n\nUna fracción es un número.\n\nCuando un elemento se divide en partes.\n\n### Ejemplos\n\nLa mitad de la tribu.\n\n";
+const articleItem = (text: string): HelpsDraftItem => ({ id: "translate-fraction", label: "Fractions", meta: "", text, filepath: "translate/translate-fraction/01.md", kind: "markdown" });
+const stamp = (item: HelpsDraftItem) => JSON.stringify([item.text, item.secondary ?? ""]);
+/** What the editor holds after the person changed one piece of the article, joined back as `ArticleBlocks` joins it. */
+const typedInPieces = (file: string, from: string, to: string) => {
+  const rows = articleRows(fractionSource, file)!;
+  assert.ok(rows, "el artículo se trabaja por piezas");
+  return rowsMarkdown(rows.map((row) => ({ ...row, draft: row.draft.replace(from, to) })));
+};
+
+test("un artículo guardado se lee de vuelta como lo que ella mandó, no como de otra persona (Fractions)", () => {
+  const sent = articleItem(typedInPieces(fractionFile, "un elemento", "algo"));
+  assert.notEqual(sent.text, fractionFile, "el editor no lo tiene con el fin de línea del archivo");
+  const written = articleAsWritten(fractionFile, sent.text);
+  assert.ok(written.endsWith("\n\n"), "se escribe con las líneas del archivo");
+  const before = { [sent.id]: stamp(articleItem(fractionFile)) };
+  const after = { [sent.id]: stamp(articleItem(written)) };
+  // Before the fix the stamp of what was sent was the editor's text: her own save looked like somebody else's.
+  assert.deepEqual(changedByOthers(before, { [sent.id]: stamp(sent) }, after), [sent.id], "así se veía antes");
+  const files = { [sent.filepath]: { text: written } };
+  assert.deepEqual(changedByOthers(before, { [sent.id]: stamp(sentAsWritten([sent], files)[0]!) }, after), [], "es suyo");
+  // The next save reads the branch over what this one wrote: no conflict.
+  const next = typedInPieces(written, "un número", "un número entero");
+  assert.ok(!("conflict" in composeOnBranch({ kind: "markdown", onBranch: { text: written, sha: "b" }, base: written, text: next })));
+  // Taken for somebody else's, the file was kept as it was before the save: the next one was refused.
+  assert.ok("conflict" in composeOnBranch({ kind: "markdown", onBranch: { text: written, sha: "b" }, base: fractionFile, text: next }), "así fallaba");
+});
+
+test("lo que otra persona escribió entre medio sigue contándose como suyo", () => {
+  const sent = articleItem(typedInPieces(fractionFile, "un elemento", "algo"));
+  const theirs = fractionFile.replace("La mitad", "Media");
+  const files = { [sent.filepath]: { text: theirs } };
+  const before = { [sent.id]: stamp(articleItem(fractionFile)) };
+  assert.deepEqual(changedByOthers(before, { [sent.id]: stamp(sentAsWritten([sent], files)[0]!) }, { [sent.id]: stamp(articleItem(theirs)) }), [sent.id]);
+  const note: HelpsDraftItem = { id: "a1b2", label: "", meta: "", text: "Nota", filepath: "tn_NEH.tsv", kind: "tsv" };
+  assert.deepEqual(sentAsWritten([note], { "tn_NEH.tsv": { text: "otra cosa" } }), [note], "una nota no se toca");
+});
+
+test("al volver a abrir, un borrador que ya tiene lo que cambió en Door43 se pone de vuelta", () => {
+  // What Elisha's device kept: typed over the text before her own save, with that save and more in it.
+  const saved = articleAsWritten(fractionFile, typedInPieces(fractionFile, "un elemento", "algo"));
+  const kept = typedInPieces(saved, "La mitad", "Media");
+  assert.equal(articleChangeAlreadyIn(fractionFile, saved, kept), true);
+  // Somebody else changed a paragraph she did not have that way: set apart, as before.
+  const theirs = fractionFile.replace("Una fracción es un número.", "Una fracción es una parte.");
+  assert.equal(articleChangeAlreadyIn(fractionFile, theirs, kept), false, "cambio de otra persona que el borrador no tiene");
+  // A paragraph Door43 took away that the draft still has is a change on both sides too.
+  assert.equal(articleChangeAlreadyIn(fractionFile, fractionFile.replace("La mitad de la tribu.\n\n", ""), fractionFile), false, "quitado en Door43");
+  assert.equal(articleChangeAlreadyIn(fractionFile, fractionFile, kept), true, "nada cambió en Door43");
+  // Saved by itself in the middle of a paragraph (even of a word), and written on after it.
+  const half = articleAsWritten(fractionFile, typedInPieces(fractionFile, "un elemento", "alg"));
+  assert.equal(articleChangeAlreadyIn(fractionFile, half, typedInPieces(half, "alg se", "algo grande se")), true, "siguió escribiendo en el mismo párrafo");
+  // Somebody else wrote where she wrote too, something else: changed on both sides.
+  const other = fractionFile.replace("La mitad de la tribu.", "Media tribu.");
+  assert.equal(articleChangeAlreadyIn(fractionFile, other, typedInPieces(fractionFile, "La mitad de la tribu.", "La mitad de toda la tribu.")), false, "los dos en el mismo párrafo");
+  // Door43 took a word away, or put a short one in, where she wrote something else.
+  const noWord = fractionFile.replace("es un número", "es número");
+  assert.equal(articleChangeAlreadyIn(fractionFile, noWord, typedInPieces(fractionFile, "es un número", "es cierto número")), false, "quitó una palabra que ella reescribió");
+  const inserted = fractionFile.replace("es un número", "no es un número");
+  assert.equal(articleChangeAlreadyIn(fractionFile, inserted, typedInPieces(fractionFile, "es un número", "nunca es un número")), false, "puso una palabra corta donde ella escribió otra");
+  // A word Door43 shortened that the draft still has whole; a word it replaced that comes back after its own.
+  assert.equal(articleChangeAlreadyIn("a los b\n", "a lo b\n", "a los hombres b"), false, "palabra acortada en Door43");
+  assert.equal(articleChangeAlreadyIn("a b c\n", "a X c\n", "a X b c"), false, "lo reemplazado vuelve detrás");
+  // Paragraphs Door43 joined or cut are a change the draft must have too.
+  assert.equal(articleChangeAlreadyIn("a b\n\nc\n", "a b c\n", "a b c d"), true, "el borrador también los unió");
+  assert.equal(articleChangeAlreadyIn("a b\n\nc\n", "a b c\n", "a b\n\nc d"), false, "Door43 unió dos párrafos");
+  assert.equal(articleChangeAlreadyIn("a b c\n", "a b\n\nc\n", "a b c d"), false, "Door43 partió un párrafo");
+  assert.equal(articleChangeAlreadyIn("- a\n- b\n\nfin\n", "- a - b\n\nfin\n", "- a\n- b\n\nfin ya"), false, "Door43 juntó dos líneas");
+  // On its own output the way a file is written changes nothing: the next save compares the same text.
+  const once = articleAsWritten(fractionFile, typedInPieces(fractionFile, "un elemento", "algo"));
+  assert.equal(articleAsWritten(once, typedInPieces(once, "", "")), once, "escribir lo mismo otra vez no cambia el archivo");
 });
 
 console.log(`\nverify-helps-autosave: ${passed} checks passed.`);
