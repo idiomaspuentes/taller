@@ -223,7 +223,10 @@ function waitBlocksIn(issue: DcsIssue, board: Board, openIssues: DcsIssue[], sou
     const listed = new Set(blocks.flatMap((block) => block.issues.map((other) => other.number)));
     const alsoWaits = (other: DcsIssue) => {
       const otherTask = board.teams.find((t) => t.id === issueTaskId(other));
-      return Boolean(otherTask && otherTask.id !== task.id && otherTask.waitsFor?.some((rule) => rule.taskId === task.id || (rule.phaseId && rule.phaseId === task.phaseId)));
+      if (!otherTask) return false;
+      // Two looks again of one task (two corrections in the chapter) go side by side, neither waiting for the other.
+      if (otherTask.id === task.id) return redo;
+      return Boolean(otherTask.waitsFor?.some((rule) => rule.taskId === task.id || (rule.phaseId && rule.phaseId === task.phaseId)));
     };
     const redos = openIssues.filter(
       (other) =>

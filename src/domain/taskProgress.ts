@@ -133,7 +133,7 @@ function normalizeWork(raw: unknown): StepWork | undefined {
   const done = Math.floor(Number(row.done));
   if (!(total > 0) || !Number.isFinite(done)) return undefined;
   const open = Math.floor(Number(row.open));
-  return { done: Math.min(total, Math.max(0, done)), total, ...(row.open !== undefined && open >= 0 ? { open: Math.min(open, total) } : {}) };
+  return { done: Math.min(total, Math.max(0, done)), total, ...(typeof row.open === "number" && open >= 0 ? { open: Math.min(open, total) } : {}) };
 }
 
 /** What is kept of a step besides its seats, as it is read or about to be written: only what is well formed. */

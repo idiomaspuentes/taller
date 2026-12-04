@@ -397,6 +397,10 @@ test("las revisiones de lo corregido de validar y de publicar no se esperan la u
   assert.equal(waitBlocks(redoVal, flow, open).length, 0, "la de validar no espera a la de publicar");
   assert.deepEqual(waitBlocks(redoPub, flow, open).flatMap((b) => b.issues.map((i) => i.number)), [redoVal.number], "la de publicar espera a la de validar");
   assert.ok(waitBlocks(pub1, flow, open).some((b) => b.issues.includes(redoVal)), "y publicar el capítulo espera a que se valide de nuevo lo corregido");
+  const twoFlow = { ...flow, settings: { extraWork: [...rows, { ...rows[0]!, id: "v-2", ref: "1:9", redoOf: 2782 }] } } as typeof flow;
+  const redoVal2 = redoOf("validar", "EZR 1:9 · Validar de nuevo", "v-2");
+  assert.equal(waitBlocks(redoVal, twoFlow, [redoVal, redoVal2]).length, 0, "dos de validar en el mismo capítulo no se esperan entre sí");
+  assert.equal(waitBlocks(redoVal2, twoFlow, [redoVal, redoVal2]).length, 0);
 });
 
 test("una espera nombra a quienes siguen en el paso que la frena, no solo a quien tiene la subtarea", () => {
