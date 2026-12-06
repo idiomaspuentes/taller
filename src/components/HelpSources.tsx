@@ -63,7 +63,7 @@ export function noteHeading(sources: HelpSource[], book: string, chapter: number
   if (!note.quote) return note.title || null;
   const source = sources[0];
   const text = source && note.verse ? (source.verses[note.verse] ?? "") : "";
-  const phrase = source && text ? alignedGatewayQuoteForHelpQuote({ verseText: text, quote: note.quote, occurrence: note.occurrence ?? 1, alignments: source.alignments, book, chapter, verse: note.verse! }).gatewayText : null;
+  const phrase = source && text ? alignedGatewayQuoteForHelpQuote({ verseText: text, quote: note.quote, occurrence: note.occurrence ?? 1, alignments: source.alignments, book, chapter, verse: note.verse! }).writtenText : null;
   return phrase ? `«${phrase}»` : note.title && note.title !== note.quote ? note.title : null;
 }
 
@@ -93,7 +93,7 @@ export function NoteQuote({ sources, book, chapter, verse, quote, occurrence, ve
   if (verseOnly && noVerse) return null;
   const hits = sources.map((source) => {
     const text = source.verses[verse] ?? "";
-    const hit = text && quote ? alignedGatewayQuoteForHelpQuote({ verseText: text, quote, occurrence, alignments: source.alignments, book, chapter, verse }) : { gatewayText: null, tokenIndices: [] as number[] };
+    const hit = text && quote ? alignedGatewayQuoteForHelpQuote({ verseText: text, quote, occurrence, alignments: source.alignments, book, chapter, verse }) : { gatewayText: null, writtenText: null, tokenIndices: [] as number[] };
     return { source, text, hit };
   });
   if (!hits.length) return <p className="hs-wait">{t("hs.loading")}</p>;
@@ -104,7 +104,7 @@ export function NoteQuote({ sources, book, chapter, verse, quote, occurrence, ve
           {hits.map(({ source, hit }) => (
             <div key={source.short}>
               <dt>{source.short}</dt>
-              <dd>{hit.gatewayText ? `«${hit.gatewayText}»` : <span className="hs-none">{t(quote ? "hs.notFound" : "hs.wholeVerse")}</span>}</dd>
+              <dd>{hit.writtenText ? `«${hit.writtenText}»` : <span className="hs-none">{t(quote ? "hs.notFound" : "hs.wholeVerse")}</span>}</dd>
             </div>
           ))}
         </dl>
