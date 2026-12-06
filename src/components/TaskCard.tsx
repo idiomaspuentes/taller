@@ -23,7 +23,7 @@ import { mentionedLogins } from "../domain/mentionNames";
 import { useSourcesNow } from "../useSourcesNow";
 import { ProgressBar } from "./ProgressBar";
 import { PathBar } from "./PathBar";
-import { arrivalDetails, cardWords, fill, goesToLine, phaseLabel, stepLabel } from "./cardWords";
+import { arrivalDetails, cardWords, fill, goesToLine, phaseLabel, redoCardWords, stepLabel } from "./cardWords";
 import { statusInDetails } from "./cardStatusInDetails";
 import { correctionCardTitle } from "../domain/corrections";
 import type { PhaseBadge } from "../domain/phaseBadges";
@@ -48,6 +48,8 @@ type Props = {
   onOpenThread?: () => void;
   /** Opens the changes proposed from this card that wait for a decision (`BoardCard.decisions`), as a list. */
   onOpenDecision?: () => void;
+  /** Of a review asked again after a correction: opens the conversation where the change was decided. */
+  onOpenChange?: () => void;
   onDeliver?: () => void;
   /** «Corregir mi borrador»: the author takes the draft back while its review is open. */
   onCorrect?: () => void;
@@ -136,6 +138,7 @@ export function TaskCard(props: Props) {
     ...Object.values(progress.steps ?? {}).map((row) => row?.done?.by),
     ...mentionedLogins(card.holdText ?? ""),
     ...(props.takenBy ? [props.takenBy] : []),
+    ...(card.redo?.by ? [card.redo.by] : []),
   ]);
   const words = cardWords(card, { t, language, externalTool: props.externalTool, now, nameOf });
 
@@ -190,7 +193,9 @@ export function TaskCard(props: Props) {
   // ever: nobody opens those.
   const isNew = card.activity.isNew && section === "mine" ? <span className="task-card__new">{t("mt.tagNew")}</span> : null;
   const back = card.askedBack && card.group !== "done" ? <span className="task-card__new task-card__back">{t("tb.correctionAsked")}</span> : null;
-  const redo = card.redoOf && card.group !== "done" ? <span className="task-card__new task-card__back">{t("tb.redoAsked")}</span> : null;
+  // Said by its title and its line now (`redoCardWords`); the mark is left for a row that cannot say them.
+  const redoSaid = card.group !== "done" ? redoCardWords(card, t, language, nameOf) : undefined;
+  const redo = card.redoOf && card.group !== "done" && !redoSaid ? <span className="task-card__new task-card__back">{t("tb.redoAsked")}</span> : null;
   const hasMarks = Boolean(props.phase || isNew || back || redo);
 
   return (
@@ -212,7 +217,9 @@ export function TaskCard(props: Props) {
         <div className="task-card__top">
           <h3 className="task-card__title">
             {card.activity.unread ? <span className="task-card__dot" role="img" aria-label={t("mt.unread")} /> : null}
-            {card.ownTitle ? (
+            {redoSaid ? (
+              redoSaid.title
+            ) : card.ownTitle ? (
               correctionCardTitle(card.ownTitle)
             ) : where ? (
               // «Esdras 4:1–5» is one reference: with the letter larger it broke after the dash.
@@ -266,7 +273,14 @@ export function TaskCard(props: Props) {
               : t("tb.correctionsBack")}
           </p>
         ) : null}
-        {state === "noAgreement" || state === "unopened" ? <p className="task-card__asked">{words.line}</p> : null}
+        {redoSaid ? <p className="task-card__asked">{redoSaid.why}</p> : null}
+        {redoSaid && props.onOpenChange ? (
+          <button type="button" className="task-card__decisions" onClick={props.onOpenChange}>
+            {t("tb.redoSeeChange")}
+            <ChevronRight size={16} aria-hidden />
+          </button>
+        ) : null}
+        {state === "noAgreement" || state === "needsCounted" || state === "unopened" ? <p className="task-card__asked">{words.line}</p> : null}
         {/* Begun before the team agreed on what it waits for: this person already answered everything there. */}
         {card.ahead ? (
           <p className="task-card__asked">

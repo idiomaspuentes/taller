@@ -58,6 +58,16 @@ test("una ronda dice cuántos puntos siguen sin acuerdo; ese número también se
   assert.deepEqual(withStepWork(emptyTaskProgress(), "revisar", { done: 0, total: 9, open: 3 }).steps?.revisar?.work, { done: 0, total: 9, open: 3 }, "nada acordado todavía, pero con puntos abiertos, se escribe");
 });
 
+test("de los puntos abiertos, los que solo esperan una respuesta que cuente se guardan aparte (Esdras #2773)", () => {
+  const told = withStepWork(emptyTaskProgress(), "revisar", { done: 6, total: 9, open: 3, short: 3 });
+  assert.deepEqual(parseTaskProgressMarker(encodeTaskProgressMarker(told)).steps?.revisar?.work, { done: 6, total: 9, open: 3, short: 3 }, "se lee como se escribió");
+  assert.notEqual(withStepWork(told, "revisar", { done: 6, total: 9, open: 3 }), told, "que dejen de faltar se escribe");
+  assert.equal(withStepWork(told, "revisar", { done: 6, total: 9, open: 3, short: 3 }), told);
+  // Never more than the open points, and nothing without them.
+  assert.deepEqual(parseTaskProgressMarker('<!-- gateway-task-progress {"doneStepIds":[],"steps":{"a":{"assignees":[],"approvals":[],"work":{"done":1,"total":4,"open":1,"short":3}}}} -->').steps?.a?.work, { done: 1, total: 4, open: 1, short: 1 });
+  assert.deepEqual(parseTaskProgressMarker('<!-- gateway-task-progress {"doneStepIds":[],"steps":{"a":{"assignees":[],"approvals":[],"work":{"done":1,"total":4,"short":2}}}} -->').steps?.a?.work, { done: 1, total: 4 });
+});
+
 test("una subtarea va por sus pasos, y el que está abierto cuenta por lo que lleva", () => {
   let marker: TaskProgressMarker = emptyTaskProgress();
   assert.equal(subtaskFraction(STEPS, marker), 0);

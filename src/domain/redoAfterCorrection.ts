@@ -28,6 +28,11 @@ export type TextCorrected = {
   /** The subtarea where the team decided the correction: what is asked again says so, and is told there. */
   decision?: number;
   by?: string;
+  /** The task the text was changed in, and who proposed the change: the card of what is asked again names them. */
+  changedIn?: string;
+  changedBy?: string;
+  /** The team decided it: a proposal accepted, not a correction made in a tool. */
+  decided?: true;
 };
 
 /** «2:3», or «2:4-5» for verses written as one. */
@@ -104,6 +109,9 @@ export function redoRows(
       ref,
       ...(corrected.by ? { askedBy: corrected.by } : {}),
       ...(corrected.decision ? { redoOf: corrected.decision } : {}),
+      ...(corrected.changedIn ? { changedIn: corrected.changedIn } : {}),
+      ...(corrected.changedBy ? { changedBy: corrected.changedBy } : {}),
+      ...(corrected.decided ? { decided: true as const } : {}),
     });
   }
   return { settings, added: (settings.extraWork ?? []).filter((row) => !had.has(row.id)), open };

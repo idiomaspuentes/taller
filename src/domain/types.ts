@@ -721,6 +721,14 @@ export type ExtraWork = {
    */
   redoOf?: number;
   /**
+   * Of such a review: the task the text was changed in, and who proposed the change. Its card says where it comes
+   * from: «Revisar de nuevo 1:7» read as a task that had been there before (Abel, 4 December).
+   */
+  changedIn?: string;
+  changedBy?: string;
+  /** The team decided the change (a proposal accepted), rather than someone correcting the text in a tool. */
+  decided?: true;
+  /**
    * The correction is a list of changes to the text, each a decision of the team opened from this subtarea (see
    * `proposalList.ts`): the subtarea opens on that list, not on the tool of its task.
    */
