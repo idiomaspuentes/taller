@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import type { AlignmentGroup } from "@usfm-tools/types";
 import { notesAtWord, studyVerse, type StudyHelp, type StudySource } from "../src/domain/passageHelps";
-import { alignedGatewayQuoteForHelpQuote, helpQuoteInTexts, matchHelpEntryToTokenIndicesByAlignment, matchHelpQuoteThroughOriginal, matchHelpQuoteToTokenIndices, tokenizeVersePlainText, tokensSayingTheSame } from "../src/domain/helpQuoteMatch";
+import { alignedGatewayQuoteForHelpQuote, gatewayQuoteFromTokenIndices, helpQuoteInTexts, matchHelpEntryToTokenIndicesByAlignment, matchHelpQuoteThroughOriginal, matchHelpQuoteToTokenIndices, tokenizeVersePlainText, tokensSayingTheSame } from "../src/domain/helpQuoteMatch";
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -80,6 +80,12 @@ test("la frase de una nota se muestra al traducirla o revisarla con las llaves d
   const burned = "Its gates {they} burned.";
   const own = alignedGatewayQuoteForHelpQuote({ verseText: burned, quote: "{they} burned", occurrence: 1 });
   assert.deepEqual([own.gatewayText, own.writtenText], ["they burned", "{they} burned"], "una sola palabra entre llaves");
+  const apart = ["{", "did", "}"];
+  assert.equal(gatewayQuoteFromTokenIndices(apart, [0, 1, 2], true), "{ did }", "una llave escrita aparte también se ve");
+  assert.equal(gatewayQuoteFromTokenIndices(apart, [0, 1, 2]), "did", "y no entra en lo que se compara");
+  const joined = ["was}{They", "did"];
+  assert.equal(gatewayQuoteFromTokenIndices(joined, [0, 1]), "wasThey did", "lo que se compara no lleva llaves ni dentro de una palabra");
+  assert.equal(gatewayQuoteFromTokenIndices(joined, [0, 1], true), "was}{They did", "lo que se muestra las lleva como están");
 });
 
 test("una cita con una coma dentro se encuentra en el versículo, que también la tiene", () => {

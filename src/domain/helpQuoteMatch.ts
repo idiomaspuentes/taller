@@ -476,7 +476,10 @@ export function gatewayQuoteFromTokenIndices(tokens: string[], idxs: number[], a
   const clean = (i: number) => {
     const raw = tokens[i] ?? "";
     const core = raw.replace(/^[^\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+$/gu, "");
-    if (!asWritten || !core) return core;
+    // «was}{They» is one word: what is compared never carries a brace, even inside it.
+    if (!asWritten) return core.replace(/[{}]/g, "");
+    // A brace written apart («{ they }») is still shown.
+    if (!core) return raw.replace(/[^{}]/g, "");
     const lead = (raw.match(/^[^\p{L}\p{N}\p{M}]+/u)?.[0] ?? "").replace(/[^{]/g, "");
     const trail = (raw.match(/[^\p{L}\p{N}\p{M}]+$/u)?.[0] ?? "").replace(/[^}]/g, "");
     return `${lead}${core}${trail}`;
