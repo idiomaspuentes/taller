@@ -74,21 +74,21 @@ export function PhaseCounts({ session, pmOrg, lang, contentOrg, again = 0 }: Pro
             <h3 className="phase-counts__book-name">{BOOKS.some((known) => known.code === row.book) ? bookLabel(row.book, ui) : row.title}</h3>
             {row.failed ? <p className="phase-counts__failed">{t("pf.bookFailed")}</p> : null}
             {row.phases.length ? (
-            <div className="phase-counts__phases">
-            {row.phases.map((phase) => (
-              <div key={phase.phaseId} className="phase-counts__phase">
-                <p className="phase-counts__phase-name">{localizeName(phase.name, language)}</p>
-                <dl className="phase-counts__numbers">
-                  {STATES.map((state) => (
-                    <div key={state.key} className="phase-counts__number" data-state={state.key}>
-                      <dt>{t(state.label)}</dt>
-                      <dd>{phase[state.key]}</dd>
-                    </div>
-                  ))}
-                </dl>
+              <div className="phase-counts__phases">
+                {row.phases.map((phase) => (
+                  <div key={phase.phaseId} className="phase-counts__phase">
+                    <p className="phase-counts__phase-name">{localizeName(phase.name, language)}</p>
+                    <dl className="phase-counts__numbers">
+                      {STATES.map((state) => (
+                        <div key={state.key} className="phase-counts__number" data-state={state.key}>
+                          <dt>{t(state.label)}</dt>
+                          <dd>{phase[state.key]}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                ))}
               </div>
-            ))}
-            </div>
             ) : null}
           </div>
         ))}
