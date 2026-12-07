@@ -207,7 +207,8 @@ Tras la revisión de los peces dorados:
     siguiente visita. Una corrección cerrada no se ajusta ni se realinea desde una pantalla abierta antes del cierre.
 14. Si el borrador del versículo cambió por otro lado, la corrección deja de mostrarse en la herramienta y cualquiera
     puede corregir de nuevo desde el texto como está; quien la escribió ve «Ver o cambiar» para rehacerla.
-15. Una corrección del borrador aceptada cambia el texto, no quién lo alineó: no da por terminado el versículo.
+15. Una corrección del borrador aceptada cambia el texto, no quién lo alineó: por sí sola no da por terminado el
+    versículo. Sí lo termina el «Terminé» que alguien dio sobre la corrección, con su texto y sus enlaces.
 
 ## Pruebas
 

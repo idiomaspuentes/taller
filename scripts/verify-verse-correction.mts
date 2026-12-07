@@ -381,7 +381,7 @@ await test("lo que el equipo aceptó es lo que se aplica: ajustada mientras tant
 await test("una corrección cerrada no se ajusta ni se realinea desde una pantalla vieja", async () => {
   const { proposals } = await loadProposalFiles(session("ana"), target, "JON");
   const closed = proposals.find((x) => x.chapter === 2 && x.verse === 2)!;
-  await assert.rejects(() => saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 2, resource: "tpl", newText: "Y dijo otra cosa.", reasons, note: "", adjusting: closed }), /ya se cerró|ya está en el borrador/);
+  await assert.rejects(() => saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 2, resource: "tpl", newText: "Y dijo otra cosa.", reasons, note: "", adjusting: closed }), /ya se cerró|ya dice lo que propone/);
   await assert.rejects(() => saveCorrectionLinks({ session: session("ana"), target, correction: closed, groups: [] }), /ya se cerró/);
 });
 
@@ -401,10 +401,10 @@ await test("una corrección que solo mueve un renglón también se aplica, y un 
 await test("retirar lo que ya está en el borrador no se puede: un cierre cortado se termina, no se deshace", async () => {
   const p = await saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 1, resource: "tpl", newText: "Así Jonás rogó a Jehová su Dios.", reasons, note: "" });
   await saveCorrection({ session: session("carla"), target, filepath: draftPath, book: "JON", chapter: 2, verse: 1, text: currentVersion(p).newText, reason: "", lines: true });
-  await assert.rejects(() => withdrawVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, correction: p }), /ya está en el borrador/);
+  await assert.rejects(() => withdrawVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, correction: p }), /ya dice lo que propone/);
   await assert.rejects(
     () => saveVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 1, resource: "tpl", newText: "Así Jonás oró a Jehová su Dios.", reasons, note: "" }),
-    /ya está en el borrador/,
+    /ya dice lo que propone/,
     "ni se ajusta: lo acordado se termina",
   );
   assert.equal((await closeVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [] })).outcome, "aceptada");

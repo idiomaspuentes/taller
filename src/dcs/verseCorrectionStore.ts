@@ -114,7 +114,7 @@ export async function saveVerseCorrection(params: SaveVerseCorrectionParams): Pr
   // A line moved is a correction too: the texts are compared with their lines.
   if (open) {
     // Its text is already in the draft (a close cut off halfway): what was agreed is finished, not reopened.
-    if (correctionStanding(open, oldText) === "aplicada") throw new Error("Esta corrección ya está en el borrador: el equipo la aceptó.");
+    if (correctionStanding(open, oldText) === "aplicada") throw new Error("El borrador ya dice lo que propone esta corrección: se cierra cuando el equipo la acepte.");
     const was = currentVersion(open);
     const rebased = oldText !== normLines(was.oldText);
     if (newText === normLines(rebased ? oldText : was.oldText)) throw new Error("Así dice el versículo ahora: no hay nada que corregir.");
@@ -300,7 +300,7 @@ export async function withdrawVerseCorrection(params: { session: GtSession; targ
   const lines = draftVerseLines(draft.text, p.chapter, p.verse);
   const standing = correctionStanding(file, lines);
   // Its text is already in the draft (a close cut off halfway): it was accepted, and the next visit finishes it.
-  if (standing === "aplicada") throw new Error("Esta corrección ya está en el borrador: el equipo la aceptó.");
+  if (standing === "aplicada") throw new Error("El borrador ya dice lo que propone esta corrección: se cierra cuando el equipo la acepte.");
   if (standing === "vigente" && file.proposed?.length) {
     const key = draftVerseKey(draft.text, book, p.chapter, p.verse);
     const now = alignmentOfDraft(draft.text, book, params.source).verses[key] ?? [];

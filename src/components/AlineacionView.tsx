@@ -611,7 +611,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const settled = useMemo(() => settledProposalIds(proposals.results), [proposals]);
   const effective = useMemo(() => decisions.filter((d) => !(d.proposalId && settled.has(d.proposalId))), [decisions, settled]);
   /** An accepted proposal is what the verse looks like now: its result carries the hash of that version. */
-  // A correction of the draft accepted changes the text, not who aligned it: it does not finish the verse.
+  // A correction of the draft accepted changes the text, not who aligned it: its result alone does not finish the
+  // verse; a «Terminé» given over it does (`fixFinishers`).
   const verseFixIds = useMemo(() => new Set(proposals.proposals.filter(isVerseCorrection).map((p) => p.id)), [proposals]);
   const acceptedFor = (v: AlignmentVerse): ResultFile[] =>
     data ? proposals.results.filter((r) => r.outcome === "aceptada" && !verseFixIds.has(r.id) && r.chapter === data.chapter && r.verse === v.verse && r.newHash === hashOf(v)) : [];
