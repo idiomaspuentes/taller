@@ -52,9 +52,9 @@ Un versículo del paso compartido que cumple todo esto:
 **La marca `al-work:c:v`** (hallazgo de la revisión del plan): guardar no dejaba rastro en las decisiones. Si Ana movía
 palabras de un versículo que llegó alineado, guardaba sin «Terminé» y su reserva caducaba (o la soltaba), el versículo
 parecía «ya alineado» y su «Sí» contaba como independiente. Ahora, en el paso compartido, el primer guardado de una
-persona en un versículo escribe, antes de las cajas, en su archivo de decisiones `al-work:c:v` (`status: approved`, la huella guardada). Una
+persona en un versículo escribe, antes de las cajas, en su archivo de decisiones `al-work:c:v` (`status: approved`, con la huella de las cajas que va a guardar). Una
 vez por persona y versículo, no en cada guardado. Si la marca no se puede escribir, no se guarda nada (revisión del
-código: escrita después, un fallo la perdía sin aviso). Desde entonces ese versículo es trabajo de alguien en Taller: se
+código: escrita después, un fallo la perdía sin aviso). Al revés no es atómico: si la marca se escribe y luego falla el guardado de las cajas (red, o choque con otra persona), la marca se queda; el versículo pasa al camino de siempre (alinear y «Terminé» con autora). Se pierde el atajo de los tres «Sí», no trabajo; se acepta (revisión del código, segunda vuelta). Desde entonces ese versículo es trabajo de alguien en Taller: se
 alinea y se termina con autora, como cualquier otro. Lo guardado antes de este cambio no tiene marca; el TPL de Esdras
 llegó hoy y nadie lo ha alineado en Taller, así que no hay casos viejos que se clasifiquen mal.
 
