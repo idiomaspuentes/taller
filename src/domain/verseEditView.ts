@@ -79,13 +79,16 @@ export function sameText(a: string, b: string): boolean {
 /** The words of a text as the alignment reads them, with their occurrence among equal words. */
 export function tokensFromText(text: string, verseSid: string): WordToken[] {
   const words: string[] = tokenizeWords(text);
+  // Counted by the word, as the draft counts it: «"Yo» after «Yo» is its second «Yo», or its links are lost.
+  const wordOf = (surface: string) => normalizeWordForAlignmentMatch(surface) || surface;
   const seen = new Map<string, number>();
   const total = new Map<string, number>();
-  for (const w of words) total.set(w, (total.get(w) ?? 0) + 1);
+  for (const w of words) total.set(wordOf(w), (total.get(wordOf(w)) ?? 0) + 1);
   return words.map((surface: string, index: number) => {
-    const occurrence = (seen.get(surface) ?? 0) + 1;
-    seen.set(surface, occurrence);
-    return { verseSid, surface, occurrence, occurrences: total.get(surface) ?? 1, index } as WordToken;
+    const key = wordOf(surface);
+    const occurrence = (seen.get(key) ?? 0) + 1;
+    seen.set(key, occurrence);
+    return { verseSid, surface, occurrence, occurrences: total.get(key) ?? 1, index } as WordToken;
   });
 }
 

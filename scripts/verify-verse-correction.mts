@@ -435,6 +435,11 @@ await test("un renglón de solo puntuación no se pierde en la pregunta", () => 
   assert.equal(d.now.length, d.before.length, "los mismos renglones");
 });
 
+await test("una palabra junto a comillas cuenta como la misma palabra, como en el borrador", () => {
+  const words = tokensFromText(`Yo mismo dije: "Yo he sido apartado`, "JON 2:4");
+  assert.deepEqual(words.filter((w) => /Yo/.test(w.surface)).map((w) => `${w.surface} ${w.occurrence}/${w.occurrences}`), ["Yo 1/2", `"Yo 2/2`]);
+});
+
 await test("dos guardadas a la vez: todas las pantallas toman la misma, la primera", () => {
   const a = correction({ id: "bea-2", createdAt: "2026-12-01T10:00:05.000Z" });
   const b = correction({ id: "ana-1", createdAt: "2026-12-01T10:00:01.000Z" });
