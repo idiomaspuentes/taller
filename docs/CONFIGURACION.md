@@ -125,16 +125,17 @@ Si se omite `oauth`, solo queda la entrada con contraseña o token. El identific
 ## Quien acompaña los libros («Acompañamiento»)
 
 Hay personas que no reparten trabajo pero quieren ver cómo va cada libro: dirección, financiadores, quien acompaña al
-equipo. Para ellas está «Panorama».
+equipo. Para ellas está «Todo», el nivel general de «Avance», con su parte «Personas».
 
 1. En Door43, en la organización del espacio (`pmOrg`), cree un equipo llamado `acompanamiento` con permiso de
    **lectura** sobre el repositorio del plan (`pmRepo`, hoy `taller`). No necesita escribir.
-2. Agregue a esas personas. Al volver a entrar, la app las lleva a «Panorama» con una barra corta
-   (Panorama · Avisos · Perfil).
-3. Si la persona también trabaja en un equipo, sigue viendo sus tareas y suma «Panorama».
+2. Agregue a esas personas. Al volver a entrar, la app las lleva a «Avance» (solo «Todo») con una barra corta
+   (Avance · Avisos · Yo).
+3. Si la persona también trabaja en un equipo, sigue viendo sus tareas y los tres niveles de «Avance».
 
 Para usar otro nombre de equipo, escríbalo en el `config.json` del repositorio del plan: `"followTeam": "direccion"`.
-Quien gestiona o coordina ya tiene «Panorama»; no hace falta agregarlo a este equipo.
+Todos ven «Todo»; lo que suma este equipo es «Personas». Quien gestiona o coordina ya la tiene; no hace falta
+agregarlo a este equipo.
 
 ## Comprobar
 

@@ -78,9 +78,9 @@ excluir asignado de la subtarea, incluir a quien hizo el paso previo).
   monta si `canManage` es verdadero.
 - Landing: gestores en vista Gestor → `#/proyectos`; resto → `#/mis-tareas`.
 - **Acompañamiento** = miembro del equipo `acompanamiento` (`followTeam` en `config.json`). Sigue los libros sin
-  repartir trabajo: tiene «Panorama» (`#/panorama`). Si solo acompaña, entra en «Panorama», su barra es
-  Panorama · Avisos · Perfil y las pantallas del equipo lo devuelven a «Panorama». Si además trabaja en un equipo,
-  conserva sus tareas y suma «Panorama». Gestionar o coordinar pesa más que acompañar.
+  repartir trabajo: ve «Personas» en «Todo» de «Avance». Si solo acompaña, entra en «Avance» (solo su nivel «Todo»,
+  `#/avance/todo`), su barra es Avance · Avisos · Yo y las pantallas del equipo lo devuelven ahí. Si además trabaja
+  en un equipo, conserva sus tareas y los tres niveles. Gestionar o coordinar pesa más que acompañar.
 - Scopes: `read:user`, `read:organization`, `write:repository`, `write:issue`,
   `write:organization`, `read:notification`.
 
@@ -457,21 +457,27 @@ número.
 
 **Qué muestra cada panel.**
 
-- **«Panorama»** (`#/panorama`) responde «¿cómo va cada libro?». Lo ven quien administra, quien coordina (solo sus
-  equipos) y quien acompaña. Muestra una parte a la vez: «Resumen» (cada libro en una línea y cuántas cosas llevan
-  días quietas, con el paso a «Equipo hoy» para quien puede actuar), «Libros» (un libro con sus fases) y «Personas».
-  En el teléfono son pestañas bajo el título; en la computadora, una columna a la izquierda con los libros debajo de
-  «Libros».
-- **«Equipo hoy»** queda para lo que espera algo de usted hoy («Para atender hoy») y lleva a «Panorama». En la
+- **«Avance»** (`#/avance`, desde el 7-12-2026) junta lo que eran «Mi trabajo», «Mi equipo» y «Panorama» en tres
+  niveles, como pestañas bajo el título; abre el último que se miró. Las direcciones viejas llevan a su nivel
+  (`#/mi-trabajo`, `#/mi-equipo`, `#/panorama`).
+  - **«Lo mío»** (`#/avance/mio`): lo que hizo la persona, en tres listas.
+  - **«Mi equipo»** (`#/avance/equipo`): la cuenta «Su fase» de cada libro actual.
+  - **«Todo»** (`#/avance/todo`) responde «¿cómo va cada libro?», para todos. Muestra cada libro en una línea y
+    cuántas cosas llevan días quietas (con el paso a «Equipo hoy» para quien puede actuar). Tocar un libro lo abre
+    en el mismo lugar, con «Volver a los libros»; no hay una segunda fila de pestañas. **«Personas»** (un enlace al
+    final) solo la ven quien administra, quien coordina (su gente) y quien acompaña: entre compañeros sería
+    comparación. En la computadora, una columna a la izquierda con el resumen, los libros y «Personas».
+  - Quien solo acompaña tiene solo «Todo».
+- **«Equipo hoy»** queda aparte, para lo que espera algo de usted hoy («Para atender hoy»), y lleva a «Todo». En la
   computadora, «Todo lo demás» va abierto en una segunda columna.
-- **Los libros** (en «Panorama»): salen todos los libros del espacio:
+- **Los libros** (en «Todo»): salen todos los libros del espacio, también para quien coordina:
   primero los que se trabajan en Taller (en el orden de «Proyectos»), después los que faltan traer, los pausados y
   los terminados.
   - Cada libro trae una barra y una línea: «Publicado antes de Taller», el ritmo, «En pausa», o «45 % se hizo antes
     de Taller».
   - Al tocar un libro se abren sus fases y tareas.
-- **Quien coordina un equipo sin administrar** (`coordinators` en `config.json`): también tiene «Equipo hoy» y
-  «Panorama», en la barra y en el menú. Ve las tareas de su equipo: sus libros, sus subtareas y su gente. Puede recordar, pero no
+- **Quien coordina un equipo sin administrar** (`coordinators` en `config.json`): también tiene «Equipo hoy», en la
+  barra y en el menú. Ve las tareas de su equipo: sus subtareas y su gente (en «Todo», todos los libros). Puede recordar, pero no
   reasignar.
 - **«Mi equipo»** (`#/equipo/<equipo>`): «Libros» plegado, con el avance de ese equipo.
 

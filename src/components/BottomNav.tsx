@@ -1,8 +1,8 @@
-import { Bell, BookCheck, ChartBarStacked, FolderKanban, ListChecks, Telescope, UserRound, Users } from "lucide-react";
+import { Bell, ChartBarStacked, FolderKanban, ListChecks, UserRound, Users } from "lucide-react";
 import type { NavRole } from "../domain/roles";
 import { useT, type MessageKey } from "../i18n/messages";
 
-export type BottomNavId = "mis-tareas" | "mi-trabajo" | "mi-equipo" | "avisos" | "hoy" | "panorama" | "proyectos" | "perfil";
+export type BottomNavId = "mis-tareas" | "avance" | "avisos" | "hoy" | "proyectos" | "perfil";
 
 export type { NavRole };
 
@@ -16,57 +16,29 @@ type Props = {
 
 type Item = { id: BottomNavId; label: MessageKey; Icon: typeof Bell };
 
-/** How the person's phase goes, the same for the whole team (Abel, 7 December 2026): not personal, so not in «Mi trabajo». */
-const MY_TEAM: Item = { id: "mi-equipo", label: "nav.myTeam", Icon: ChartBarStacked };
-
-// «Mi trabajo» right after «Mis tareas»: what is left to do, and what was done (Abel, 1 December 2026).
-const TEAM: Item[] = [
-  { id: "mis-tareas", label: "nav.myTasks", Icon: ListChecks },
-  { id: "mi-trabajo", label: "nav.myWork", Icon: BookCheck },
-  MY_TEAM,
-  { id: "avisos", label: "nav.alerts", Icon: Bell },
-  { id: "perfil", label: "nav.me", Icon: UserRound },
-];
-
-const COORDINATION: Item[] = [
-  { id: "hoy", label: "nav.teamToday", Icon: Users },
-  { id: "mis-tareas", label: "nav.myTasks", Icon: ListChecks },
-  { id: "mi-trabajo", label: "nav.myWork", Icon: BookCheck },
-  { id: "avisos", label: "nav.alerts", Icon: Bell },
-  { id: "proyectos", label: "nav.projects", Icon: FolderKanban },
-];
-
 /**
- * Whoever coordinates a team: their tasks first, as anybody in the team, and the day of their team beside them. Five
- * is all a phone holds, so «Yo» gives its place to «Mi equipo»: the profile is also behind the picture in the header.
+ * «Avance» (Abel, 7 December 2026): what the person did, how their phase goes and how every book goes, in one place
+ * with three levels, instead of «Mi trabajo», «Mi equipo» and «Panorama». «Equipo hoy» stays apart: it is for acting.
  */
-const TEAM_COORDINATION: Item[] = [
-  { id: "mis-tareas", label: "nav.myTasks", Icon: ListChecks },
-  { id: "mi-trabajo", label: "nav.myWork", Icon: BookCheck },
-  MY_TEAM,
-  { id: "hoy", label: "nav.teamToday", Icon: Users },
-  { id: "avisos", label: "nav.alerts", Icon: Bell },
-];
+const AVANCE: Item = { id: "avance", label: "nav.avance", Icon: ChartBarStacked };
+const MY_TASKS: Item = { id: "mis-tareas", label: "nav.myTasks", Icon: ListChecks };
+const ALERTS: Item = { id: "avisos", label: "nav.alerts", Icon: Bell };
+const ME: Item = { id: "perfil", label: "nav.me", Icon: UserRound };
+const TODAY: Item = { id: "hoy", label: "nav.teamToday", Icon: Users };
 
-/** Whoever only follows how the books go («Acompañamiento»): nothing to do, so nothing of the team's work. */
-const FOLLOW: Item[] = [
-  { id: "panorama", label: "nav.panorama", Icon: Telescope },
-  { id: "avisos", label: "nav.alerts", Icon: Bell },
-  { id: "perfil", label: "nav.me", Icon: UserRound },
-];
+// «Avance» right after «Mis tareas»: what is left to do, and how it goes.
+const TEAM: Item[] = [MY_TASKS, AVANCE, ALERTS, ME];
 
-/** Whoever follows and also works in a team: their tasks first, as anybody in the team, and «Panorama» beside them. «Yo» is in the header. */
-const FOLLOW_TEAM: Item[] = [
-  { id: "mis-tareas", label: "nav.myTasks", Icon: ListChecks },
-  { id: "mi-trabajo", label: "nav.myWork", Icon: BookCheck },
-  MY_TEAM,
-  { id: "panorama", label: "nav.panorama", Icon: Telescope },
-  { id: "avisos", label: "nav.alerts", Icon: Bell },
-];
+/** Whoever manages starts from every team's day, and has the projects at hand. */
+const COORDINATION: Item[] = [TODAY, MY_TASKS, AVANCE, ALERTS, { id: "proyectos", label: "nav.projects", Icon: FolderKanban }];
 
-// Whoever manages or coordinates reaches «Panorama» from «Equipo hoy»: a sixth tab would not fit a phone. Whoever
-// manages sees every team in «Equipo hoy», so «Mi equipo» is only in the wide screen's bar for them.
-const ITEMS: Record<NavRole, Item[]> = { manage: COORDINATION, coordinate: TEAM_COORDINATION, follow: FOLLOW, "follow-team": FOLLOW_TEAM, team: TEAM };
+/** Whoever coordinates a team: their tasks first, as anybody in the team, and the day of their team beside them. */
+const TEAM_COORDINATION: Item[] = [MY_TASKS, AVANCE, TODAY, ALERTS, ME];
+
+/** Whoever only follows how the books go («Acompañamiento»): nothing to do, so «Avance» first (only its «Todo»). */
+const FOLLOW: Item[] = [AVANCE, ALERTS, ME];
+
+const ITEMS: Record<NavRole, Item[]> = { manage: COORDINATION, coordinate: TEAM_COORDINATION, follow: FOLLOW, "follow-team": TEAM, team: TEAM };
 
 /** Phone navigation: the places a person goes every day, by role. Hidden on wide screens. */
 export function itemsFor(role: NavRole): BottomNavId[] {

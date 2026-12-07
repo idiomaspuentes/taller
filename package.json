@@ -35,6 +35,7 @@
     "verify:door43-load": "tsx --tsconfig tsconfig.scripts.json scripts/verify-door43-load.mts",
     "verify:my-tasks-cache": "tsx scripts/verify-my-tasks-cache.mts",
     "verify:my-work": "tsx --tsconfig tsconfig.scripts.json scripts/verify-my-work.mts",
+    "verify:avance": "tsx --tsconfig tsconfig.scripts.json scripts/verify-avance.mts",
     "verify:phase-counts": "tsx --tsconfig tsconfig.scripts.json scripts/verify-phase-counts.mts",
     "verify:notice-target": "tsx --tsconfig tsconfig.scripts.json scripts/verify-notice-target.mts",
     "verify:held-tap": "tsx --tsconfig tsconfig.scripts.json scripts/verify-held-tap.mts",

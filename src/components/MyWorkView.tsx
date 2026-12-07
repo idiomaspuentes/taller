@@ -452,8 +452,8 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
   const monthName = ({ year, month }: WorkMonth) => new Date(year, month, 1).toLocaleDateString(language, { month: "long", year: "numeric" });
 
   return (
+    // Its title is «Avance», of which it is the level «Lo mío» (`AvanceView`).
     <div className="task-home my-work">
-      <h1 className="hub-title">{t("mw.title")}</h1>
 
       <div className="my-work__lists">
         <div className="my-work__period" role="group" aria-label={t("mw.periodLabel")}>
