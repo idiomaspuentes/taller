@@ -27,7 +27,6 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { useColumns } from "./MyTasksBoard";
 import { cardStep, handInCard, introStepOf, markStarted, openTaskTool, takeIfFree } from "./openFromCard";
 import { TaskIntro } from "./TaskIntro";
-import { PhaseCounts } from "./PhaseCounts";
 
 /**
  * «Mi trabajo» (Abel, 1 December 2026): this week, then what the person did in three lists with their count, by book,
@@ -455,9 +454,6 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
   return (
     <div className="task-home my-work">
       <h1 className="hub-title">{t("mw.title")}</h1>
-
-      {/* How the person's phase goes in each current book (Abel, 7 December 2026): above the dates, which it does not follow. */}
-      <PhaseCounts session={session} pmOrg={pmOrg} lang={spaceLang} contentOrg={contentOrg} again={attempt} />
 
       <div className="my-work__lists">
         <div className="my-work__period" role="group" aria-label={t("mw.periodLabel")}>

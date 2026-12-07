@@ -5,6 +5,8 @@ export type AppNavLink = {
   label: string;
   active: boolean;
   onSelect: () => void;
+  /** Only where the bar has room for it (1024 px and wider): a link someone reaches some other way too. */
+  roomy?: boolean;
 };
 
 type Props = {
@@ -44,7 +46,7 @@ export function AppNav({ links, attentionCount, attentionLinkId }: Props) {
           <button
             key={link.id}
             type="button"
-            className="app-nav-btn"
+            className={link.roomy ? "app-nav-btn app-nav-btn--roomy" : "app-nav-btn"}
             data-guide={`nav-${link.id}`}
             data-active={link.active ? "true" : "false"}
             aria-label={link.id === attentionLinkId && count > 0 ? `${link.label} · ${attentionLabel(count, t)}` : undefined}
