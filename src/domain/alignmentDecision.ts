@@ -49,7 +49,29 @@ export type ProposalFile = {
   proposed?: AlignmentGroup[];
   /** Objections only: the words of the original it is about, as «word#occurrence». */
   words?: string[];
+  /**
+   * «El borrador tiene un error»: a correction of the text that lives in the verse, with no subtarea
+   * (`verseCorrection.ts`). Whoever enters the tool answers it there; the answers are kept in each person's
+   * decisions file.
+   */
+  via?: "verse";
+  /** The text it corrects, as the process names it (`tpl`, `tps`): what is asked again when it is accepted. */
+  resource?: string;
+  /** `oldText` and `newText` are in their lines (a line end between two), as the person left them. */
+  lines?: boolean;
+  /** The marks the lines of the verse begin with in the text it is translated from: for a line it did not have. */
+  leads?: string[];
+  /** Why, by its kinds (`CorrectionReason`); `note` is what the person wrote, and may be empty. */
+  reasons?: string[];
+  /** The correction as it was adjusted, oldest first: the last one is the one answered. */
+  versions?: CorrectionVersion[];
 };
+
+/**
+ * One wording of a correction in the verse. `oldText` is there when the adjustment was made over another text of the
+ * verse (the draft changed meanwhile): from then on it is what the correction changes.
+ */
+export type CorrectionVersion = { by: string; at: string; newText: string; reasons?: string[]; note?: string; oldText?: string };
 
 /** What the team decided, written once when the decision closes. */
 export type ResultFile = {
@@ -62,8 +84,11 @@ export type ResultFile = {
   outcome: DecisionOutcome;
   /** Who closed it and how. */
   by: string;
-  how: "consenso" | "coordinacion";
+  /** `plazo`: a correction in the verse closed when its time was over; `retirada`: withdrawn by whoever made it. */
+  how: "consenso" | "coordinacion" | "plazo" | "retirada";
   at: string;
+  /** A correction in the verse: who agreed with it when it closed. */
+  agreed?: string[];
   /** The proposer, so whoever reads the result knows whose open answer it settles. */
   proposer: string;
   baseHash: string;

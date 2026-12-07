@@ -1,0 +1,451 @@
+/**
+ * «El borrador tiene un error»: a correction that lives in its verse. The rule that closes it (pure), and saving,
+ * aligning on it, answering, closing and withdrawing it against a fake Door43: the draft does not change until the
+ * team accepts it, and then it is written in the lines the person left, with its footnote, keeping the alignment of
+ * the words that did not change, and nothing else of the book moves (idiomaspuentes/taller#259).
+ */
+import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
+import type { AlignmentGroup } from "@usfm-tools/types";
+import { extractAlignmentDocumentFromUsfm } from "@usfm-tools/editor-core";
+import type { GtSession } from "../src/dcs/auth";
+import { saveVerseAlignment } from "../src/dcs/alignmentStore";
+import { loadDecisionFiles, saveCorrection } from "../src/dcs/afinacionStore";
+import { currentVerseHash, loadProposalFiles } from "../src/dcs/alignmentDecisionStore";
+import { answerVerseCorrection, closeVerseCorrection, saveCorrectionLinks, saveVerseCorrection, withdrawVerseCorrection } from "../src/dcs/verseCorrectionStore";
+import { alignmentHash } from "../src/domain/alignmentHash";
+import { PROPOSAL_SCHEMA, type ProposalFile } from "../src/domain/alignmentDecision";
+import { mergeDecisionFiles, type ReviewDecision } from "../src/domain/reviewRound";
+import { applyVerseEdits, listVerseSpans, skeletonUsfmFromSource, verseLeads, verseParts } from "../src/domain/usfmEdit";
+import { tokensFromText, wordDiffInLines } from "../src/domain/verseEditView";
+import {
+  asksMe,
+  carriedOver,
+  correctionItemId,
+  correctionStanding,
+  correctionSummary,
+  correctionVersionHash,
+  currentVersion,
+  draftVerseLines,
+  firstOpenCorrection,
+  flatText,
+  newWordCount,
+  newWordIndices,
+  openCorrections,
+  tallyVerseCorrection,
+} from "../src/domain/verseCorrection";
+
+let passed = 0;
+async function test(name: string, fn: () => void | Promise<void>) {
+  await fn();
+  passed++;
+  console.log(`ok  ${name}`);
+}
+
+const BS = String.fromCharCode(92);
+const NL = String.fromCharCode(10);
+const mark = (line: string) => (line ? BS + line : line);
+
+// ---------------------------------------------------------------- the rule
+
+const levels = { ana: "habilitada", bea: "habilitada", carla: "habilitada", dani: "habilitada", eli: "aprendiz" } as const;
+const thresholds = { minAgree: 3, minIndependent: 2 };
+const created = "2026-12-01T10:00:00.000Z";
+const correction = (extra: Partial<ProposalFile> = {}): ProposalFile => ({
+  schema: PROPOSAL_SCHEMA,
+  id: "ana-1",
+  kind: "proposal",
+  via: "verse",
+  book: "TIT",
+  chapter: 1,
+  verse: 1,
+  by: "ana",
+  createdAt: created,
+  baseHash: "x",
+  note: "",
+  oldText: "la fe de los escogidos y el conocimiento",
+  newText: "la fe de los escogidos de Dios y el conocimiento",
+  ...extra,
+});
+let tick = 0;
+const answer = (who: string, status: "approved" | "rejected", p: ProposalFile, note = ""): ReviewDecision => ({
+  itemId: correctionItemId(p.chapter, p.verse),
+  ref: { start: { chapter: p.chapter, verse: p.verse } },
+  sessionId: "1",
+  stageId: "afinacion",
+  status,
+  reviewer: who,
+  timestamp: new Date(Date.parse(created) + ++tick * 60_000).toISOString(),
+  textHash: correctionVersionHash(currentVersion(p).newText),
+  proposalId: p.id,
+  ...(note ? { note } : {}),
+});
+const before = new Date("2026-12-02T10:00:00.000Z");
+const after = new Date("2026-12-04T10:00:01.000Z");
+const tally = (p: ProposalFile, decisions: ReviewDecision[], now = before, aligners = ["ana"]) => tallyVerseCorrection({ correction: p, decisions, aligners, levels, thresholds, now });
+
+await test("quien corrige cuenta como una: con dos más de acuerdo se cierra enseguida", () => {
+  const p = correction();
+  assert.equal(tally(p, [answer("bea", "approved", p)]).state, "abierta");
+  const t = tally(p, [answer("bea", "approved", p), answer("carla", "approved", p)]);
+  assert.equal(t.state, "aceptada");
+  assert.equal(t.how, "consenso");
+  assert.deepEqual(t.agree, ["ana", "bea", "carla"]);
+});
+
+await test("con alguien que prefiere el texto de antes no se cierra antes del plazo; al vencer, sí, con 3 de acuerdo", () => {
+  const p = correction();
+  const answers = [answer("bea", "approved", p), answer("dani", "rejected", p, "Así está bien"), answer("carla", "approved", p)];
+  assert.equal(tally(p, answers).state, "abierta");
+  const late = tally(p, answers, after);
+  assert.equal(late.state, "aceptada");
+  assert.equal(late.how, "plazo");
+  assert.deepEqual(late.against, [{ by: "dani", note: "Así está bien" }]);
+});
+
+await test("al vencer sin 3 de acuerdo sigue abierta, para quien venga: nadie la decide solo", () => {
+  const p = correction();
+  const t = tally(p, [answer("bea", "approved", p)], after);
+  assert.equal(t.state, "plazo");
+  assert.equal(t.how, undefined);
+});
+
+await test("cuentan los niveles del equipo y los independientes: quien alineó no lo es", () => {
+  const p = correction();
+  // Eli is an apprentice: agreeing is said, but does not count for the minimum.
+  assert.equal(tally(p, [answer("bea", "approved", p), answer("eli", "approved", p)]).state, "abierta");
+  // Bea aligned the verse: three agree, but only Carla is independent.
+  const t = tally(p, [answer("bea", "approved", p), answer("carla", "approved", p)], before, ["bea"]);
+  assert.equal(t.counted, 3);
+  assert.equal(t.independent, 1);
+  assert.equal(t.state, "abierta");
+});
+
+await test("un ajuste deja viejos los acuerdos: quien estaba de acuerdo y quien corrigió primero vuelven a verla", () => {
+  const p0 = correction();
+  const agreed = answer("carla", "approved", p0);
+  const p = correction({ newText: "la fe de los elegidos de Dios y el conocimiento", versions: [{ by: "bea", at: "2026-12-01T12:00:00.000Z", newText: "la fe de los elegidos de Dios y el conocimiento" }] });
+  const t = tally(p, [agreed]);
+  assert.deepEqual(t.agree, ["bea"], "quien ajusta cuenta como de acuerdo con su versión");
+  assert.deepEqual(t.toSeeAgain.sort(), ["ana", "carla"]);
+  assert.equal(asksMe(p, [agreed], "carla"), true);
+  assert.equal(asksMe(p, [agreed], "bea"), false, "a su autora no se le pregunta");
+  assert.equal(asksMe(p, [agreed], "ana"), true);
+  // The time is still the first one: an adjustment does not start it again.
+  assert.equal(tally(p, [agreed, answer("ana", "approved", p), answer("dani", "approved", p)], after, []).how, "consenso");
+});
+
+await test("«Prefiero el texto de antes» cuenta aunque la corrección se ajuste, hasta que su autora lo cambie", () => {
+  const p0 = correction();
+  const no = answer("dani", "rejected", p0, "No hace falta");
+  const p = correction({ versions: [{ by: "bea", at: "2026-12-01T12:00:00.000Z", newText: "la fe de los escogidos de Dios, y el conocimiento" }], newText: "la fe de los escogidos de Dios, y el conocimiento" });
+  assert.deepEqual(tally(p, [no]).against.map((a) => a.by), ["dani"]);
+  assert.equal(asksMe(p, [no], "dani"), false);
+  const yes = { ...answer("dani", "approved", p) };
+  assert.deepEqual(tally(p, [no, yes]).against, []);
+});
+
+await test("lo que cambia, dicho corto, y las palabras nuevas", () => {
+  assert.deepEqual(correctionSummary("los escogidos y el", "los escogidos de Dios y el"), { kind: "added", to: "de Dios" });
+  assert.deepEqual(correctionSummary("siervo de Dios", "esclavo de Dios"), { kind: "changed", from: "siervo", to: "esclavo" });
+  assert.deepEqual(correctionSummary("y el conocimiento y", "y el conocimiento"), { kind: "removed", from: "y" });
+  assert.deepEqual(correctionSummary(`uno dos${NL}tres`, `uno${NL}dos tres`), { kind: "lines" });
+  assert.equal(newWordCount("los escogidos y el", "los escogidos de Dios y el"), 2);
+  assert.deepEqual([...newWordIndices("los escogidos y el", "los escogidos de Dios y el")], [2, 3]);
+});
+
+await test("una propuesta vieja, con subtarea y sin «via», no es una corrección en el versículo", () => {
+  const old = { ...correction(), via: undefined, issue: 12 } as ProposalFile;
+  assert.deepEqual(openCorrections([old, correction()], []).map((p) => p.id), ["ana-1"]);
+  assert.deepEqual(openCorrections([correction()], [{ id: "ana-1" } as never]), []);
+});
+
+// ---------------------------------------------------------------- a tiny Door43
+
+const files = new Map<string, { text: string; sha: string }>();
+let counter = 0;
+let writes = 0;
+const key = (branch: string, path: string) => `${branch}::${path}`;
+const put = (branch: string, path: string, text: string) => files.set(key(branch, path), { text, sha: `sha${++counter}` });
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = new URL(String(input));
+  const m = /\/repos\/([^/]+)\/([^/]+)\/contents\/(.+)$/.exec(url.pathname);
+  if (!m) return json({ message: "not found" }, 404);
+  const path = decodeURIComponent(m[3]!);
+  const method = init?.method ?? "GET";
+  if (method === "GET") {
+    const branch = url.searchParams.get("ref") ?? "main";
+    const hit = files.get(key(branch, path));
+    if (hit) return json({ name: path.split("/").pop(), path, sha: hit.sha, size: hit.text.length, type: "file", content: Buffer.from(hit.text, "utf-8").toString("base64"), encoding: "base64" });
+    const prefix = `${branch}::${path}/`;
+    const inDir = [...files.entries()].filter(([k]) => k.startsWith(prefix));
+    if (inDir.length) return json(inDir.map(([k, v]) => ({ name: k.slice(prefix.length), path: k.slice(`${branch}::`.length), sha: v.sha, size: v.text.length, type: "file" })));
+    return json({ message: "not found" }, 404);
+  }
+  const body = JSON.parse(String(init?.body ?? "{}")) as { content: string; sha?: string; branch?: string };
+  const target = key(body.branch ?? "main", path);
+  const current = files.get(target);
+  if (current && body.sha !== current.sha) return json({ message: "sha mismatch" }, 409);
+  if (!current && body.sha) return json({ message: "not found" }, 404);
+  writes++;
+  files.set(target, { text: Buffer.from(body.content, "base64").toString("utf-8"), sha: `sha${++counter}` });
+  return json({ content: { sha: files.get(target)!.sha }, commit: { sha: "c", message: "m" } });
+}) as typeof fetch;
+
+const session = (username: string) => ({ host: "http://fake.local", token: "t", username }) as unknown as GtSession;
+const target = { owner: "es-419_gl", repo: "es-419_glt", branch: "borrador/jon/tpl" };
+const draftPath = "32-JON.usfm";
+const source = { id: "unfoldingWord/hbo_uhb", layerDir: "hbo_uhb" };
+const draft = () => files.get(key(target.branch, draftPath))!.text;
+const group = (content: string, ...targets: string[]): AlignmentGroup => ({
+  sources: [{ strong: "H0001", lemma: content, morph: "He,Ncmsa", content, occurrence: 1, occurrences: 1 }],
+  targets: targets.map((word) => ({ word, occurrence: 1, occurrences: 1 })),
+});
+const bodyOf = (usfm: string, verse: number) => {
+  const span = listVerseSpans(usfm).find((s) => s.chapter === 2 && s.verse === verse)!;
+  return usfm.slice(span.start, verseParts(usfm, span).textEnd);
+};
+const restOf = (usfm: string, verse: number) => {
+  const span = listVerseSpans(usfm).find((s) => s.chapter === 2 && s.verse === verse)!;
+  return usfm.slice(0, span.start) + usfm.slice(verseParts(usfm, span).textEnd);
+};
+const leadsOf = (usfm: string, verse: number) => {
+  const span = listVerseSpans(usfm).find((s) => s.chapter === 2 && s.verse === verse)!;
+  return verseParts(usfm, span).lines.map((line) => line.lead.split(BS).join("@"));
+};
+const linked = (usfm: string, verse: number) =>
+  (extractAlignmentDocumentFromUsfm(usfm, { id: "JON" }, { id: "x" }).verses[`JON 2:${verse}`] ?? []).flatMap((g) => g.targets.map((t) => t.word)).sort();
+const allDecisions = async () => mergeDecisionFiles(await loadDecisionFiles(session("ana"), target, "JON"));
+const openOf = async (verse: number) => {
+  const { proposals, results } = await loadProposalFiles(session("ana"), target, "JON");
+  return openCorrections(proposals, results).find((p) => p.chapter === 2 && p.verse === verse);
+};
+
+// Jonah 2 as a source has it: 2:2 a psalm in three lines of two depths; the draft has a footnote in 2:1 and 2:2.
+const ult = ["id JON EN_ULT", "usfm 3.0", "c 2", "p", "v 1 And Jonah prayed to Yahweh.", "v 2 And he said,", "q1 “I cried out to Yahweh,", "q2 from the belly of Sheol.", "q1", "v 3 Now you had cast me;", "q2 all your waves.", ""].map(mark).join(NL);
+const leads = verseLeads(ult, 2);
+let book = skeletonUsfmFromSource("JON", ult, "Jonás");
+book = applyVerseEdits(book, 2, [
+  { from: 1, to: 1, text: "Y Jonás oró a Jehová su Dios." },
+  { from: 2, to: 2, text: `Y dijo:${NL}«Clamé a Jehová desde mi angustia,${NL}desde el vientre del Seol clamé.`, leads: leads[2] },
+  { from: 3, to: 3, text: `Me echaste a lo profundo;${NL}todas tus ondas pasaron.`, leads: leads[3] },
+]);
+book = book.replace("su Dios.", `su Dios.${BS}f + ${BS}fr 2:1 ${BS}ft O: rogó.${BS}f*`).replace("desde mi angustia,", `desde mi angustia,${BS}f + ${BS}fr 2:2 ${BS}ft Nota de prueba.${BS}f*`);
+put(target.branch, draftPath, book);
+await saveVerseAlignment({ session: session("ana"), target, filepath: draftPath, book: "JON", chapter: 2, verse: 1, groups: [group("יונה", "Jonás"), group("פלל", "oró"), group("יהוה", "Jehová")], source });
+await saveVerseAlignment({ session: session("ana"), target, filepath: draftPath, book: "JON", chapter: 2, verse: 2, groups: [group("קראתי", "Clamé"), group("צרה", "angustia"), group("שאול", "Seol")], source });
+const aligned = draft();
+const reasons = ["wordChoice" as const];
+
+await test("guardar la corrección no toca el borrador: vive en su archivo, con los enlaces de las palabras que siguen", async () => {
+  const lines = draftVerseLines(aligned, 2, 2);
+  assert.equal(lines, `Y dijo:${NL}«Clamé a Jehová desde mi angustia,${NL}desde el vientre del Seol clamé.`, "el versículo se lee en sus renglones, sin la nota");
+  // A word changed, and a line break moved: «desde mi angustia,» goes down to the third line.
+  const p = await saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 2, resource: "tpl", newText: `Y dijo:${NL}«Grité a Jehová${NL}desde mi angustia, desde el vientre del Seol clamé.`, reasons, note: "«Clamé» es más literal, pero se repite", leads: leads[2] });
+  assert.equal(draft(), aligned, "el borrador sigue igual, byte por byte");
+  assert.equal(p.via, "verse");
+  assert.equal(p.issue, undefined, "sin subtarea");
+  assert.equal(p.lines, true);
+  assert.deepEqual(p.proposed!.flatMap((g) => g.targets.map((t) => t.word)).sort(), ["Seol", "angustia"], "«Clamé» cambió: pierde su enlace; los demás siguen");
+  assert.equal((await openOf(2))?.id, p.id);
+});
+
+await test("quien alinea sigue sobre el texto corregido: los enlaces van al archivo de la corrección, con la regla de choque", async () => {
+  const p = (await openOf(2))!;
+  const grité = group("קראתי", "Grité");
+  const stored = await saveCorrectionLinks({ session: session("ana"), target, correction: p, groups: [...p.proposed!, grité], opened: (await import("../src/dcs/alignmentStore")).linksFingerprint(p.proposed!) });
+  assert.equal(stored.length, 3);
+  assert.equal(draft(), aligned, "el borrador sigue igual");
+  // Somebody saving over links they did not see is stopped, as in the draft.
+  await assert.rejects(() => saveCorrectionLinks({ session: session("bea"), target, correction: p, groups: [], opened: "otra" }), /alignment-clash/);
+});
+
+let redoAsked = 0;
+await test("la responden dos más y se acepta: se escribe en los renglones que dejó, con su nota, y lo demás del libro no se mueve", async () => {
+  const p = (await openOf(2))!;
+  await answerVerseCorrection({ session: session("bea"), target, correction: p, status: "approved", sessionId: "7" });
+  let t = tallyVerseCorrection({ correction: p, decisions: await allDecisions(), aligners: ["ana"], levels, thresholds, now: before });
+  assert.equal(t.state, "abierta");
+  await answerVerseCorrection({ session: session("carla"), target, correction: p, status: "approved", sessionId: "7" });
+  t = tallyVerseCorrection({ correction: p, decisions: await allDecisions(), aligners: ["ana"], levels, thresholds, now: before });
+  assert.equal(t.state, "aceptada");
+
+  const closed = await closeVerseCorrection({ session: session("carla"), target, draftFilepath: draftPath, source, correction: p, how: t.how!, agreed: t.agree, redo: async () => void redoAsked++ });
+  assert.equal(closed.outcome, "aceptada");
+  const now = draft();
+  assert.equal(draftVerseLines(now, 2, 2), `Y dijo:${NL}«Grité a Jehová${NL}desde mi angustia, desde el vientre del Seol clamé.`, "en los renglones que dejó la persona");
+  assert.deepEqual(leadsOf(now, 2), ["", "@q1", "@q2"], "con las marcas de sus renglones");
+  assert.ok(bodyOf(now, 2).includes(`${BS}f + ${BS}fr 2:2 ${BS}ft Nota de prueba.${BS}f*`), "con su nota al pie");
+  assert.deepEqual(linked(now, 2), ["Grité", "Seol", "angustia"], "y alineado: lo que se alineó sobre la corrección");
+  assert.equal(restOf(now, 2), restOf(aligned, 2), "el resto del libro, byte por byte");
+  assert.equal(redoAsked, 1, "se pide rehacer lo que dependía del texto, una vez");
+  const result = JSON.parse(files.get(key(target.branch, `checkings/proposals/JON.2-2.${p.id}.result.json`))!.text);
+  assert.equal(result.outcome, "aceptada");
+  assert.deepEqual(result.agreed, ["ana", "bea", "carla"]);
+  // What was marked «Terminé» over the corrected verse while it was open is what the draft is now.
+  const words = tokensFromText(flatText(currentVersion(p).newText), "JON 2:2").map((w) => w.surface);
+  const stored = (await import("../src/dcs/alignmentStore")).alignmentOfDraft(now, "JON", source).verses["JON 2:2"]!;
+  assert.equal(alignmentHash(words, stored), currentVerseHash(now, "JON", 2, 2, source), "la huella del versículo abierto es la del borrador");
+  assert.equal(result.newHash, currentVerseHash(now, "JON", 2, 2, source));
+});
+
+await test("cerrarla otra vez no escribe nada ni pide rehacer de nuevo", async () => {
+  const { proposals } = await loadProposalFiles(session("ana"), target, "JON");
+  const p = proposals.find((x) => x.chapter === 2 && x.verse === 2)!;
+  const count = writes;
+  const again = await closeVerseCorrection({ session: session("dani"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [], redo: async () => void redoAsked++ });
+  assert.equal(again.outcome, "ya-cerrada");
+  assert.equal(writes, count);
+  assert.equal(redoAsked, 1);
+});
+
+await test("un versículo con nota al pie, ya alineado: la nota y la alineación de lo que no cambió siguen", async () => {
+  const start = draft();
+  const p = await saveVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 1, resource: "tpl", newText: "Y Jonás oró a Jehová, su Dios.", reasons: ["punctuation"], note: "" });
+  await answerVerseCorrection({ session: session("ana"), target, correction: p, status: "approved", sessionId: "7" });
+  await answerVerseCorrection({ session: session("carla"), target, correction: p, status: "approved", sessionId: "7" });
+  // Bea did not align it, and neither did Carla: two independent with Ana, who aligned it, makes three.
+  const t = tallyVerseCorrection({ correction: p, decisions: await allDecisions(), aligners: ["dani"], levels, thresholds, now: before });
+  assert.equal(t.state, "aceptada");
+  await closeVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: t.agree });
+  const now = draft();
+  assert.equal(draftVerseLines(now, 2, 1), "Y Jonás oró a Jehová, su Dios.");
+  assert.ok(bodyOf(now, 1).includes(`${BS}f + ${BS}fr 2:1 ${BS}ft O: rogó.${BS}f*`), "la nota al pie sigue");
+  assert.deepEqual(linked(now, 1), ["Jehová", "Jonás", "oró"]);
+  assert.equal(restOf(now, 1), restOf(start, 1), "el resto del libro, byte por byte");
+});
+
+await test("retirarla: el borrador no cambia de texto, y lo alineado mientras tanto en las palabras que siguen se queda", async () => {
+  // 2:3 has no alignment yet: Bea corrects it and aligns over the correction, then withdraws it.
+  const start = draft();
+  const p = await saveVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 3, resource: "tpl", newText: `Me arrojaste a lo profundo;${NL}todas tus ondas pasaron.`, reasons, note: "" });
+  await saveCorrectionLinks({ session: session("bea"), target, correction: p, groups: [group("גל", "ondas"), group("השליך", "arrojaste")] });
+  await assert.rejects(() => withdrawVerseCorrection({ session: session("carla"), target, draftFilepath: draftPath, source, correction: p }), /Solo quien hizo/);
+  assert.equal(await withdrawVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, correction: p }), "retirada");
+  const now = draft();
+  assert.equal(draftVerseLines(now, 2, 3), draftVerseLines(start, 2, 3), "dice lo mismo que antes");
+  assert.deepEqual(linked(now, 3), ["ondas"], "«ondas» sigue alineada; «arrojaste» no está en el texto");
+  assert.deepEqual(leadsOf(now, 3), leadsOf(start, 3), "en sus renglones");
+  assert.equal(restOf(now, 3), restOf(start, 3));
+  assert.equal(await openOf(3), undefined, "ya no está abierta");
+});
+
+await test("si el versículo cambió por otro lado no se aplica; ajustada sobre el texto nuevo, sí", async () => {
+  const p = await saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 1, resource: "tpl", newText: "Y Jonás rogó a Jehová, su Dios.", reasons, note: "" });
+  // Somebody corrects the verse in another tool meanwhile.
+  await saveCorrection({ session: session("dani"), target, filepath: draftPath, book: "JON", chapter: 2, verse: 1, text: "Entonces Jonás oró a Jehová, su Dios.", reason: "otra herramienta" });
+  const changed = draft();
+  const closed = await closeVerseCorrection({ session: session("carla"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [] });
+  assert.equal(closed.outcome, "cambio");
+  assert.equal(draft(), changed, "no se escribe nada");
+  const adjusted = await saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 1, resource: "tpl", newText: "Entonces Jonás rogó a Jehová, su Dios.", reasons, note: "", adjusting: p });
+  assert.equal(adjusted.id, p.id, "una corrección por versículo: se ajusta la misma");
+  assert.equal(currentVersion(adjusted).oldText, "Entonces Jonás oró a Jehová, su Dios.");
+  const done = await closeVerseCorrection({ session: session("carla"), target, draftFilepath: draftPath, source, correction: adjusted, how: "consenso", agreed: [] });
+  assert.equal(done.outcome, "aceptada");
+  assert.equal(draftVerseLines(draft(), 2, 1), "Entonces Jonás rogó a Jehová, su Dios.");
+});
+
+await test("un cierre cortado tras escribir el texto se termina en la siguiente visita, sin escribirlo dos veces", async () => {
+  const p = await saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 1, resource: "tpl", newText: "Entonces Jonás rogó a Jehová su Dios.", reasons, note: "" });
+  await saveCorrectionLinks({ session: session("ana"), target, correction: p, groups: [group("יונה", "Jonás")] });
+  // The first close wrote the text and was cut off there.
+  await saveCorrection({ session: session("carla"), target, filepath: draftPath, book: "JON", chapter: 2, verse: 1, text: currentVersion(p).newText, reason: "", lines: true });
+  const text = draftVerseLines(draft(), 2, 1);
+  const closed = await closeVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [] });
+  assert.equal(closed.outcome, "aceptada");
+  assert.equal(draftVerseLines(draft(), 2, 1), text);
+  assert.deepEqual(linked(draft(), 1), ["Jonás"], "la alineación de la corrección se escribe");
+});
+
+await test("una corrección por versículo: guardar otra en el mismo versículo ajusta la abierta", async () => {
+  const p = await saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 3, resource: "tpl", newText: `Me echaste a lo hondo;${NL}todas tus ondas pasaron.`, reasons, note: "" });
+  const q = await saveVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 3, resource: "tpl", newText: `Me echaste a lo más hondo;${NL}todas tus ondas pasaron.`, reasons, note: "" });
+  assert.equal(q.id, p.id);
+  assert.equal(currentVersion(q).by, "bea");
+  assert.equal(q.newText, `Me echaste a lo más hondo;${NL}todas tus ondas pasaron.`, "el archivo repite la versión vigente");
+  await assert.rejects(() => saveVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 3, resource: "tpl", newText: q.newText!, reasons, note: "" }), /ya se está viendo/);
+});
+
+await test("lo que el equipo aceptó es lo que se aplica: ajustada mientras tanto, no se escribe", async () => {
+  const p = (await openOf(3))!;
+  const first = `Me echaste a lo hondo;${NL}todas tus ondas pasaron.`;
+  const start = draft();
+  // The agreement was given to Ana's wording; Bea's adjustment came after.
+  const closed = await closeVerseCorrection({ session: session("carla"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [], version: correctionVersionHash(first) });
+  assert.equal(closed.outcome, "ajustada");
+  assert.equal(draft(), start, "no se escribe nada");
+  assert.ok(await openOf(3), "sigue abierta");
+});
+
+await test("una corrección cerrada no se ajusta ni se realinea desde una pantalla vieja", async () => {
+  const { proposals } = await loadProposalFiles(session("ana"), target, "JON");
+  const closed = proposals.find((x) => x.chapter === 2 && x.verse === 2)!;
+  await assert.rejects(() => saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 2, resource: "tpl", newText: "Y dijo otra cosa.", reasons, note: "", adjusting: closed }), /ya se cerró|ya dice lo que propone/);
+  await assert.rejects(() => saveCorrectionLinks({ session: session("ana"), target, correction: closed, groups: [] }), /ya se cerró/);
+});
+
+await test("una corrección que solo mueve un renglón también se aplica, y un acuerdo a otros renglones no vale", async () => {
+  const p = (await openOf(3))!;
+  assert.equal(await withdrawVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, correction: p }), "retirada");
+  const was = draftVerseLines(draft(), 2, 3);
+  const joined = was.split(NL).join(" ");
+  const q = await saveVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 3, resource: "tpl", newText: joined, reasons: ["other"], note: "un solo renglón" });
+  assert.equal(correctionStanding(q, was), "vigente", "abierta: el borrador aún tiene dos renglones");
+  assert.notEqual(correctionVersionHash(joined), correctionVersionHash(was), "otros renglones, otra versión");
+  const closed = await closeVerseCorrection({ session: session("carla"), target, draftFilepath: draftPath, source, correction: q, how: "consenso", agreed: [] });
+  assert.equal(closed.outcome, "aceptada");
+  assert.equal(draftVerseLines(draft(), 2, 3), joined);
+});
+
+await test("retirar lo que ya está en el borrador no se puede: un cierre cortado se termina, no se deshace", async () => {
+  const p = await saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 1, resource: "tpl", newText: "Así Jonás rogó a Jehová su Dios.", reasons, note: "" });
+  await saveCorrection({ session: session("carla"), target, filepath: draftPath, book: "JON", chapter: 2, verse: 1, text: currentVersion(p).newText, reason: "", lines: true });
+  await assert.rejects(() => withdrawVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, correction: p }), /ya dice lo que propone/);
+  await assert.rejects(
+    () => saveVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 1, resource: "tpl", newText: "Así Jonás oró a Jehová su Dios.", reasons, note: "" }),
+    /ya dice lo que propone/,
+    "ni se ajusta: lo acordado se termina",
+  );
+  assert.equal((await closeVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [] })).outcome, "aceptada");
+});
+
+await test("la pregunta muestra cada lado en sus renglones: un renglón movido se ve", () => {
+  const d = wordDiffInLines(`Clamé a Jehová y él me respondió;${NL}desde el vientre clamé.`, `Clamé a Jehová${NL}y él me respondió;${NL}desde el vientre clamé, y tú.`);
+  const plain = (lines: { text: string }[][]) => lines.map((l) => l.map((x) => x.text).join(" "));
+  assert.deepEqual(plain(d.before), ["Clamé a Jehová y él me respondió;", "desde el vientre clamé."]);
+  assert.deepEqual(plain(d.now), ["Clamé a Jehová", "y él me respondió;", "desde el vientre clamé, y tú."]);
+  assert.deepEqual(d.now[2]!.filter((x) => x.kind === "ins").map((x) => x.text), ["y tú."], "lo nuevo, marcado");
+  assert.ok(d.before.flat().every((x) => x.kind === "same" || x.text === "clamé."), "cada lado con sus palabras");
+});
+
+await test("lo respondido sobre la corrección pasa al versículo escrito, y nada más", () => {
+  const p = correction({ id: "ana-c", chapter: 2, verse: 3, newText: "Me echaste al mar.", proposed: [group("מצולה", "mar.")] });
+  const over = alignmentHash(tokensFromText("Me echaste al mar.", "JON 2:3").map((w) => w.surface), p.proposed!);
+  const result = { schema: "x", id: "ana-c", kind: "proposal", book: "JON", chapter: 2, verse: 3, outcome: "aceptada", by: "carla", at: "", newHash: "escrito" } as never;
+  const at = (verse: number, itemId: string, textHash: string): ReviewDecision => ({ itemId, ref: { start: { chapter: 2, verse } }, sessionId: "1", stageId: "afinacion", status: "approved", reviewer: "bea", timestamp: "", textHash });
+  const out = carriedOver([at(3, "al-done:2:3", over), at(3, "al:2:3", over), at(4, "al:2:4", over), at(3, "al:2:3", "otro"), at(3, "fx:2:3", correctionVersionHash("Me echaste al mar."))], { proposals: [p], results: [result] });
+  assert.deepEqual(out.map((d) => d.textHash), ["escrito", "escrito", over, "otro", correctionVersionHash("Me echaste al mar.")]);
+  assert.equal(carriedOver(out, { proposals: [p], results: [] })[0]!.textHash, "escrito", "sin resultado, nada se mueve");
+});
+
+await test("un renglón de solo puntuación no se pierde en la pregunta", () => {
+  const d = wordDiffInLines(`Dijo:${NL}—${NL}Vete.`, `Dijo:${NL}—${NL}Vete ya.`);
+  assert.equal(d.now.length, d.before.length, "los mismos renglones");
+});
+
+await test("una palabra junto a comillas cuenta como la misma palabra, como en el borrador", () => {
+  const words = tokensFromText(`Yo mismo dije: "Yo he sido apartado`, "JON 2:4");
+  assert.deepEqual(words.filter((w) => /Yo/.test(w.surface)).map((w) => `${w.surface} ${w.occurrence}/${w.occurrences}`), ["Yo 1/2", `"Yo 2/2`]);
+});
+
+await test("dos guardadas a la vez: todas las pantallas toman la misma, la primera", () => {
+  const a = correction({ id: "bea-2", createdAt: "2026-12-01T10:00:05.000Z" });
+  const b = correction({ id: "ana-1", createdAt: "2026-12-01T10:00:01.000Z" });
+  assert.equal(firstOpenCorrection([a, b], a.chapter, a.verse)?.id, "ana-1");
+  assert.equal(firstOpenCorrection([b, a], a.chapter, a.verse)?.id, "ana-1");
+  assert.deepEqual(correctionSummary("de Jesucristo, conforme", "de Jesús el Cristo, conforme"), { kind: "changed", from: "Jesucristo", to: "Jesús el Cristo" }, "sin la puntuación de los bordes");
+});
+
+console.log(`\nverify-verse-correction: ${passed} checks passed.`);

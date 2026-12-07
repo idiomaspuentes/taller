@@ -15,6 +15,8 @@ import { DEFAULT_SOURCE_PACKAGE, originalTextRef, type SourcePackage } from "../
 import { tryParseUsj, tryParseUsjWithAlignments, verseTextsFromUsj } from "../domain/usfmAst";
 import { glossesFor } from "../domain/alignmentGloss";
 import { bookUsfmName } from "../prep/discover";
+import { verseLeads } from "../domain/usfmEdit";
+import { chapterForms, type VerseForm } from "../domain/verseCorrection";
 
 export type AlignmentVerse = {
   /** The verse; the first of them when the draft writes several as one (`\v 4-5`). */
@@ -50,6 +52,11 @@ export type AlineacionData = {
   /** General levels; the views count with the levels of the task's team (`levelBook`). */
   levels: Record<string, PersonLevel>;
   levelBook: LevelBook;
+  /** Each verse of the chapter as the draft writes it, in its lines, with its shape and notes: what the field that
+   * corrects it opens with. */
+  forms: Record<number, VerseForm>;
+  /** The marks of the lines of each verse in its English text (`verseLeads`), for a verse of a poem. */
+  patterns: Record<number, string[]>;
 };
 
 function verseNumber(sid: string, chapter: number): number | null {
@@ -169,5 +176,7 @@ export async function loadAlineacion(params: {
     titleLeftOut: (!covered || covered.from <= 1) && Object.entries(draftTokens).some(([sid, tokens]) => verseNumber(sid, chapter) === 0 && tokens.length > 0),
     levels: pmConfig.levels,
     levelBook: pmConfig,
+    forms: chapterForms(found.text, chapter),
+    patterns: gatewayRaw ? verseLeads(gatewayRaw, chapter) : {},
   };
 }
