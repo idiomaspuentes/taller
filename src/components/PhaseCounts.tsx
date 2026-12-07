@@ -12,8 +12,6 @@ type Props = {
   pmOrg: string;
   lang: string;
   contentOrg: string;
-  /** Goes up when the screen is read again («Intentar de nuevo», after a delivery). */
-  again?: number;
 };
 
 /**
@@ -42,10 +40,10 @@ function counted(text: string, n: number): ReactNode {
  * «Su fase» (Abel, 7 December 2026): in each current book, how many subtareas of the person's phase are finished,
  * under way and not started. Each phase is a bar split in three and the same three numbers in words, so the share
  * reads at a glance and nothing rests on colour alone. Nothing is done here, so nothing is filled. While it is read, a
- * placeholder of its size keeps the screen from jumping; without a current book with work of the person's phases it is
- * not shown at all.
+ * placeholder of its size keeps the screen from jumping; without a current book with work of the person's phases, that
+ * is said.
  */
-export function PhaseCounts({ session, pmOrg, lang, contentOrg, again = 0 }: Props) {
+export function PhaseCounts({ session, pmOrg, lang, contentOrg }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const ui = language === "pt" ? "pt" : "es";
@@ -67,7 +65,7 @@ export function PhaseCounts({ session, pmOrg, lang, contentOrg, again = 0 }: Pro
     };
     // By what the session is, not the object: the app passes a new one on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session.host, session.username, session.token, teamsKey, pmOrg, lang, contentOrg, again, attempt]);
+  }, [session.host, session.username, session.token, teamsKey, pmOrg, lang, contentOrg, attempt]);
 
   if (books === undefined)
     return (
@@ -87,7 +85,7 @@ export function PhaseCounts({ session, pmOrg, lang, contentOrg, again = 0 }: Pro
         </button>
       </p>
     );
-  if (!books.length) return null;
+  if (!books.length) return <p className="task-board__empty">{t("pf.none")}</p>;
 
   // One phase in every book, the same one: it goes up to the title and is not said again in each book.
   const names = new Set(books.flatMap((row) => row.phases.map((phase) => phase.name)));

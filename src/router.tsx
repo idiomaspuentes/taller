@@ -22,6 +22,8 @@ export type AppRoute =
   | { name: "seguir" }
   /** «Mi trabajo»: what the person did, in three lists (`MyWorkView`). */
   | { name: "mi-trabajo" }
+  /** «Mi equipo»: how the person's phase goes in each current book, the same for the whole team (`MyTeamView`). */
+  | { name: "mi-equipo" }
   /** The person's Door43 profile, read-only (editing happens in Door43). */
   | { name: "perfil" }
   /**
@@ -123,6 +125,7 @@ export function parseHash(hash: string): AppRoute {
   if (parts[0] === "sugerencias") return { name: "sugerencias" };
   if (parts[0] === "perfil") return { name: "perfil" };
   if (parts[0] === "mi-trabajo") return { name: "mi-trabajo" };
+  if (parts[0] === "mi-equipo") return { name: "mi-equipo" };
   if (parts[0] === "organizacion") return { name: "organizacion" };
   if (parts[0] === "plantillas") {
     return { name: "plantillas", workflowId: parts[1] || undefined };
@@ -219,6 +222,8 @@ export function routeToHash(route: AppRoute): string {
       return "#/perfil";
     case "mi-trabajo":
       return "#/mi-trabajo";
+    case "mi-equipo":
+      return "#/mi-equipo";
     case "organizacion":
       return "#/organizacion";
     case "plantillas":
