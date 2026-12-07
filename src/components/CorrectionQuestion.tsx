@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { CorrectionReason } from "../domain/correctionLog";
-import { flatText } from "../domain/verseCorrection";
-import { wordDiff } from "../domain/verseEditView";
+import { wordDiffInLines, type DiffPiece } from "../domain/verseEditView";
 import { useT } from "../i18n/messages";
 import { reasonLine } from "./CorrectionReasons";
 import { ReasonField } from "./ReasonField";
@@ -15,6 +14,24 @@ import type { SolverLaunchContext } from "../domain/solverLaunch";
  * conversation in the verse, which comes later: correct it another way (the same sheet, from this correction) or
  * keep the text as it was, saying why.
  */
+/** One side of the comparison, a line of the verse on each line. */
+function Lines({ lines }: { lines: DiffPiece[][] }) {
+  return (
+    <p className="de-compare__text">
+      {lines.map((pieces, l) => (
+        <span key={l} className="de-compare__line">
+          {pieces.map((piece, i) => (
+            <span key={i}>
+              {i ? " " : ""}
+              {piece.kind === "del" ? <del>{piece.text}</del> : piece.kind === "ins" ? <ins>{piece.text}</ins> : piece.text}
+            </span>
+          ))}
+        </span>
+      ))}
+    </p>
+  );
+}
+
 export function CorrectionQuestion({
   who,
   refLabel,
@@ -63,7 +80,8 @@ export function CorrectionQuestion({
   const t = useT();
   const [choosing, setChoosing] = useState<"no" | "prefer" | null>(null);
   const [why, setWhy] = useState("");
-  const pieces = wordDiff(flatText(before), flatText(now));
+  // In their lines: a correction may only move where a line of a poem breaks, and that is what is agreed to.
+  const diff = wordDiffInLines(before, now);
   const because = reasonLine(reasons, note, t);
   const ask = t(adjusted ? "de.askAdjusted" : "de.ask").replace("{who}", who).replace("{ref}", refLabel);
 
@@ -75,29 +93,11 @@ export function CorrectionQuestion({
       <div className="de-compare">
         <div className="de-compare__row">
           <p className="af-lbl">{t("de.before")}</p>
-          <p className="de-compare__text">
-            {pieces.map((piece, i) =>
-              piece.kind === "ins" ? null : (
-                <span key={i}>
-                  {i ? " " : ""}
-                  {piece.kind === "del" ? <del>{piece.text}</del> : piece.text}
-                </span>
-              ),
-            )}
-          </p>
+          <Lines lines={diff.before} />
         </div>
         <div className="de-compare__row">
           <p className="af-lbl">{t("de.now")}</p>
-          <p className="de-compare__text">
-            {pieces.map((piece, i) =>
-              piece.kind === "del" ? null : (
-                <span key={i}>
-                  {i ? " " : ""}
-                  {piece.kind === "ins" ? <ins>{piece.text}</ins> : piece.text}
-                </span>
-              ),
-            )}
-          </p>
+          <Lines lines={diff.now} />
         </div>
         {original ? (
           <details className="de-original">

@@ -17,7 +17,7 @@ import { alignmentHash } from "../src/domain/alignmentHash";
 import { PROPOSAL_SCHEMA, type ProposalFile } from "../src/domain/alignmentDecision";
 import { mergeDecisionFiles, type ReviewDecision } from "../src/domain/reviewRound";
 import { applyVerseEdits, listVerseSpans, skeletonUsfmFromSource, verseLeads, verseParts } from "../src/domain/usfmEdit";
-import { tokensFromText } from "../src/domain/verseEditView";
+import { tokensFromText, wordDiffInLines } from "../src/domain/verseEditView";
 import {
   asksMe,
   correctionItemId,
@@ -408,6 +408,15 @@ await test("retirar lo que ya está en el borrador no se puede: un cierre cortad
     "ni se ajusta: lo acordado se termina",
   );
   assert.equal((await closeVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [] })).outcome, "aceptada");
+});
+
+await test("la pregunta muestra cada lado en sus renglones: un renglón movido se ve", () => {
+  const d = wordDiffInLines(`Clamé a Jehová y él me respondió;${NL}desde el vientre clamé.`, `Clamé a Jehová${NL}y él me respondió;${NL}desde el vientre clamé, y tú.`);
+  const plain = (lines: { text: string }[][]) => lines.map((l) => l.map((x) => x.text).join(" "));
+  assert.deepEqual(plain(d.before), ["Clamé a Jehová y él me respondió;", "desde el vientre clamé."]);
+  assert.deepEqual(plain(d.now), ["Clamé a Jehová", "y él me respondió;", "desde el vientre clamé, y tú."]);
+  assert.deepEqual(d.now[2]!.filter((x) => x.kind === "ins").map((x) => x.text), ["y tú."], "lo nuevo, marcado");
+  assert.ok(d.before.flat().every((x) => x.kind === "same" || x.text === "clamé."), "cada lado con sus palabras");
 });
 
 await test("dos guardadas a la vez: todas las pantallas toman la misma, la primera", () => {

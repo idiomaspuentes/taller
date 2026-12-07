@@ -44,6 +44,33 @@ export function wordDiff(oldText: string, newText: string): DiffPiece[] {
   return out;
 }
 
+/**
+ * The old and the new verse word by word, each in its own lines: a correction may move where a line of a poem
+ * breaks, and whoever answers agrees to those lines too. Each side keeps its own words (`mares,` stays as written).
+ */
+export function wordDiffInLines(oldText: string, newText: string): { before: DiffPiece[][]; now: DiffPiece[][] } {
+  const linesOf = (text: string) => text.split(/\r?\n/).map((line) => tokenizeWords(line) as string[]).filter((words) => words.length);
+  const oldLines = linesOf(oldText);
+  const newLines = linesOf(newText);
+  const ow = oldLines.flat();
+  const nw = newLines.flat();
+  const { oldKept, newKept } = lcsWordAlignment(ow.map((w: string) => normalizeWordForAlignmentMatch(w)), nw.map((w: string) => normalizeWordForAlignmentMatch(w)));
+  const side = (lines: string[][], kept: Set<number>, changed: DiffPiece["kind"]): DiffPiece[][] => {
+    let at = 0;
+    return lines.map((words) => {
+      const out: DiffPiece[] = [];
+      for (const word of words) {
+        const kind = kept.has(at++) ? "same" : changed;
+        const last = out[out.length - 1];
+        if (last && last.kind === kind) last.text += ` ${word}`;
+        else out.push({ kind, text: word });
+      }
+      return out;
+    });
+  };
+  return { before: side(oldLines, oldKept, "del"), now: side(newLines, newKept, "ins") };
+}
+
 /** Whether two verse texts say the same, ignoring spacing. */
 export function sameText(a: string, b: string): boolean {
   return (tokenizeWords(a) as string[]).join(" ") === (tokenizeWords(b) as string[]).join(" ");

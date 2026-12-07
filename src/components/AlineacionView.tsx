@@ -429,6 +429,28 @@ function Bank({ children, editable, foot }: { children: ReactNode; editable: boo
  * correction (`proposed`): the draft does not change until the team accepts it. Only where the draft still says what
  * the correction changes; a verse that changed some other way meanwhile shows the draft, and its author is told.
  */
+/**
+ * Answers given over an open correction (finished, agreed with its alignment) were given on its text and links. Once
+ * the team accepts it, the draft is written from exactly those, but reads back with another hash: the answers are
+ * carried to the version written, so nobody has to give them again.
+ */
+function carriedOver(decisions: ReviewDecision[], files: { proposals: ProposalFile[]; results: ResultFile[] }): ReviewDecision[] {
+  const moved = new Map<string, string>();
+  for (const r of files.results) {
+    if (r.outcome !== "aceptada" || !r.newHash) continue;
+    const p = files.proposals.find((x) => x.id === r.id);
+    if (!p || !isVerseCorrection(p)) continue;
+    const words = tokensFromText(flatText(currentVersion(p).newText), `${p.book} ${p.chapter}:${p.verse}`).map((w) => w.surface);
+    moved.set(`${p.chapter}:${p.verse}:${alignmentHash(words, p.proposed ?? [])}`, r.newHash);
+  }
+  if (!moved.size) return decisions;
+  return decisions.map((d) => {
+    const at = d.ref?.start;
+    const to = at && d.textHash ? moved.get(`${at.chapter}:${at.verse}:${d.textHash}`) : undefined;
+    return to ? { ...d, textHash: to } : d;
+  });
+}
+
 function withCorrections(data: AlineacionData, files: { proposals: ProposalFile[]; results: ResultFile[] }): AlineacionData {
   const open = openCorrections(files.proposals, files.results).filter((p) => p.chapter === data.chapter);
   if (!open.length) return data;
@@ -466,7 +488,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const [withdrawAsk, setWithdrawAsk] = useState(false);
   const [fixAnswerError, setFixAnswerError] = useState("");
   const [task, setTask] = useState<ProjectTask | null>(null);
-  const [decisions, setDecisions] = useState<ReviewDecision[]>([]);
+  const [decisionsRead, setDecisions] = useState<ReviewDecision[]>([]);
   const [position, setPosition] = useState(0);
   const [groups, setGroups] = useState<Record<number, AlignmentGroup[]>>({});
   const [dirty, setDirty] = useState<Record<number, boolean>>({});
@@ -489,6 +511,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const [dragging, setDragging] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [proposals, setProposals] = useState<{ proposals: ProposalFile[]; results: ResultFile[] }>({ proposals: [], results: [] });
+  const decisions = useMemo(() => carriedOver(decisionsRead, proposals), [decisionsRead, proposals]);
   /** A proposal being written: the alignment as it was, to put back if it is cancelled or sent. */
   /** `fromClash`: proposed after somebody else saved another alignment of the verse while this one was being done. */
   const [proposing, setProposing] = useState<{ base: AlignmentGroup[]; text: string; tokens: WordToken[] | null; fromClash?: boolean } | null>(null);
@@ -612,30 +635,14 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const effective = useMemo(() => decisions.filter((d) => !(d.proposalId && settled.has(d.proposalId))), [decisions, settled]);
   /** An accepted proposal is what the verse looks like now: its result carries the hash of that version. */
   // A correction of the draft accepted changes the text, not who aligned it: its result alone does not finish the
-  // verse; a «Terminé» given over it does (`fixFinishers`).
+  // verse; a «Terminé» given over it does (`carriedOver`).
   const verseFixIds = useMemo(() => new Set(proposals.proposals.filter(isVerseCorrection).map((p) => p.id)), [proposals]);
   const acceptedFor = (v: AlignmentVerse): ResultFile[] =>
     data ? proposals.results.filter((r) => r.outcome === "aceptada" && !verseFixIds.has(r.id) && r.chapter === data.chapter && r.verse === v.verse && r.newHash === hashOf(v)) : [];
-  /**
-   * Who finished the verse over its correction, once the team accepted it and the draft is that version: the mark
-   * was given on the correction's text and links, and the draft written from them reads back with another hash.
-   */
-  const fixFinishers = (v: AlignmentVerse, hash: string): string[] => {
-    if (!data) return [];
-    const sid = v.draft[0]?.verseSid ?? `${data.book} ${data.chapter}:${v.verse}`;
-    return proposals.results
-      .filter((r) => r.outcome === "aceptada" && verseFixIds.has(r.id) && r.chapter === data.chapter && r.verse === v.verse && r.newHash === hash)
-      .flatMap((r) => {
-        const p = proposals.proposals.find((x) => x.id === r.id);
-        if (!p) return [];
-        const over = alignmentFingerprint(tokensFromText(flatText(currentVersion(p).newText), sid), p.proposed ?? []);
-        return effective.filter((d) => d.itemId === doneId(data.chapter, v.verse) && d.textHash === over).map((d) => d.reviewer);
-      });
-  };
   // A verse the team asked to adjust is not finished until it is adjusted: it went on reading «terminado», the tool
   // told whoever aligned it «Listo», and nothing said which verse the team was waiting for.
   const isDone = (v: AlignmentVerse) =>
-    Boolean(data) && !realignFor(v).length && (effective.some((d) => d.itemId === doneId(data!.chapter, v.verse) && d.textHash === hashOf(v)) || acceptedFor(v).length > 0 || fixFinishers(v, hashOf(v)).length > 0);
+    Boolean(data) && !realignFor(v).length && (effective.some((d) => d.itemId === doneId(data!.chapter, v.verse) && d.textHash === hashOf(v)) || acceptedFor(v).length > 0);
   /** Decisions about this verse that nobody has closed yet. */
   const openFor = (v: AlignmentVerse) =>
     data ? proposals.proposals.filter((p) => !isVerseCorrection(p) && p.chapter === data.chapter && p.verse === v.verse && !proposals.results.some((r) => r.id === p.id)) : [];
@@ -660,7 +667,6 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       ? [
           ...effective.filter((d) => d.itemId === doneId(data.chapter, v.verse) && d.textHash === hash).map((d) => d.reviewer),
           ...proposals.results.filter((r) => r.outcome === "aceptada" && !verseFixIds.has(r.id) && r.chapter === data.chapter && r.verse === v.verse && r.newHash === hash).map((r) => r.proposer),
-          ...fixFinishers(v, hash),
         ]
       : [];
   const authorsOf = (v: AlignmentVerse): string[] => authorsAt(v, hashOf(v));

@@ -13031,6 +13031,8 @@ html[data-text] .alg-lex__word { font-size: calc(1.5rem * var(--ts)); }
 .de-compare { display: grid; gap: 0.75rem; }
 .de-compare__row { display: grid; gap: 0.25rem; }
 .de-compare__text { margin: 0; font-size: 1rem; line-height: 1.6; overflow-wrap: anywhere; }
+/* A line of the verse starts at the edge and what wraps is indented: a wrap never reads as a new line. */
+.de-compare__line { display: block; padding-inline-start: 1.25rem; text-indent: -1.25rem; }
 .de-compare__text del { background: #fee2e2; color: #991b1b; text-decoration: line-through; padding: 0 0.125rem; border-radius: 3px; }
 .de-compare__text ins { background: #dcfce7; color: #166534; text-decoration: none; padding: 0 0.125rem; border-radius: 3px; font-weight: 600; }
 .de-original > summary { min-height: 2.75rem; display: flex; align-items: center; cursor: pointer; color: var(--primary); font-weight: 600; font-size: 0.875rem; }
