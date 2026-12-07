@@ -18,7 +18,8 @@ export type SubtaskState = "pending" | "doing" | "done";
 /** A phase of the person in one book: its name as the plan writes it (shown with `localizeName`) and its count. */
 export type PhaseCount = { phaseId: string; name: string; pending: number; doing: number; done: number };
 
-export type BookPhaseCounts = { projectId: string; title: string; book: string; phases: PhaseCount[] };
+/** A book and the person's phases in it; `failed` when its subtareas could not be read (said, never shown as nothing). */
+export type BookPhaseCounts = { projectId: string; title: string; book: string; phases: PhaseCount[]; failed?: true };
 
 type Plan = Pick<AssignmentsDoc, "teams" | "phases">;
 type SessionTeams = Parameters<typeof userInvolvedInProject>[1];
@@ -86,11 +87,12 @@ const canon = (book: string): number => {
   return at < 0 ? BOOKS.length : at;
 };
 
-/** In the order of «Proyectos», then the rest in the order of the Bible. */
+/** In the order of «Proyectos» (which names a project by its id or its book), then the rest in the order of the Bible. */
 export function orderByProjects<T extends { projectId: string; book: string }>(rows: T[], projectOrder: string[]): T[] {
   const order = projectOrder.map((id) => id.toUpperCase());
   const place = (row: T): number => {
-    const at = order.indexOf(row.projectId.toUpperCase());
+    const byId = order.indexOf(row.projectId.toUpperCase());
+    const at = byId >= 0 ? byId : order.indexOf(row.book.toUpperCase());
     return at >= 0 ? at : order.length + canon(row.book);
   };
   return [...rows].sort((a, b) => place(a) - place(b));

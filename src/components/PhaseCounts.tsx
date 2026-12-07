@@ -34,11 +34,13 @@ export function PhaseCounts({ session, pmOrg, lang, contentOrg, again = 0 }: Pro
   const [books, setBooks] = useState<BookPhaseCounts[] | null | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
   // The person's teams arrive after the first frame (read again from Door43): the count is read again when they change.
-  const teamsKey = (session.teams ?? []).map((team) => `${team.organization?.name ?? ""}/${team.name}`).sort().join("|");
+  const teamsKey = session.teams === undefined ? "?" : session.teams.map((team) => `${team.organization?.name ?? ""}/${team.name}`).sort().join("|");
 
   useEffect(() => {
-    if (!pmOrg) return;
+    // Without the person's teams yet, every plan would be read for nothing and read again when they arrive.
+    if (!pmOrg || session.teams === undefined) return;
     let live = true;
+    setBooks(undefined);
     loadPhaseCounts({ session, pmOrg, lang, contentOrg })
       .then((rows) => live && setBooks(rows))
       .catch(() => live && setBooks(null));
@@ -70,6 +72,8 @@ export function PhaseCounts({ session, pmOrg, lang, contentOrg, again = 0 }: Pro
         {books.map((row) => (
           <div key={row.projectId} className="phase-counts__book">
             <h3 className="phase-counts__book-name">{BOOKS.some((known) => known.code === row.book) ? bookLabel(row.book, ui) : row.title}</h3>
+            {row.failed ? <p className="phase-counts__failed">{t("pf.bookFailed")}</p> : null}
+            {row.phases.length ? (
             <div className="phase-counts__phases">
             {row.phases.map((phase) => (
               <div key={phase.phaseId} className="phase-counts__phase">
@@ -85,6 +89,7 @@ export function PhaseCounts({ session, pmOrg, lang, contentOrg, again = 0 }: Pro
               </div>
             ))}
             </div>
+            ) : null}
           </div>
         ))}
       </div>

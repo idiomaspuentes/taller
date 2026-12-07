@@ -3316,6 +3316,7 @@
   "pf.doing": "En proceso",
   "pf.done": "Terminadas",
   "pf.failed": "No se pudo leer cómo va su fase.",
+  "pf.bookFailed": "No se pudo leer cómo va su fase en este libro.",
   "mw.back": "Volver a mi trabajo",
   "mw.mine": "Mías",
   "mw.tookPart": "De otros",

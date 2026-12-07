@@ -66,7 +66,15 @@ test("en proceso: alguien la tomó, alguien se sentó en un paso, o tiene algo h
 
 test("terminada: cerrada con sus pasos hechos; la que el plan retiró no cuenta", () => {
   assert.equal(stateOf(issue("tpl", { closed: true, marker: done(["borrador", "pares"]) })), "done");
+  assert.equal(stateOf(issue("tpl", { closed: true, marker: done(["borrador", "pares"]), assignee: "bea" })), "done", "cerrada con su asignada sigue terminada");
   assert.equal(countedWork([issue("tpl", { closed: true, marker: done(["borrador"]) })], plan).length, 0, "cerrada con pasos sin hacer: retirada");
+});
+
+test("esperar a otra tarea no cambia nada: sin tocar es pendiente, tomada es en proceso", () => {
+  const waiting = { ...plan, teams: plan.teams.map((t) => (t.id === "tps" ? { ...t, waitsFor: [{ taskId: "tpl", scope: "portion" }] } : t)) } as typeof plan;
+  const issues = [issue("tpl"), issue("tps"), issue("tps", { assignee: "bea" })];
+  const rows = phaseCounts({ plan: waiting, issues, sessionTeams: teams("traductores"), pmOrg: ORG, login: "bea" });
+  assert.deepEqual(rows.map((row) => [row.pending, row.doing, row.done]), [[2, 1, 0]]);
 });
 
 test("solo cuenta las tareas de los equipos de la persona, o las que la nombran, una cuenta por fase en el orden del plan", () => {
@@ -114,6 +122,8 @@ test("un libro actual: no está pausado, y algo de cualquier equipo sigue abiert
 test("los libros van en el orden de «Proyectos», y los demás en el de la Biblia", () => {
   const rows = [{ projectId: "NEH", book: "NEH" }, { projectId: "EST", book: "EST" }, { projectId: "EZR", book: "EZR" }, { projectId: "RUT", book: "RUT" }];
   assert.deepEqual(orderByProjects(rows, ["est", "neh"]).map((row) => row.book), ["EST", "NEH", "RUT", "EZR"]);
+  const named = [{ projectId: "esdras-2026", book: "EZR" }, { projectId: "NEH", book: "NEH" }];
+  assert.deepEqual(orderByProjects(named, ["ezr", "neh"]).map((row) => row.book), ["EZR", "NEH"], "«Proyectos» puede nombrar el libro de un proyecto con otro id");
 });
 
 console.log(`\n${passed} comprobaciones de «Su fase» pasaron.`);
