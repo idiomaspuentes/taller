@@ -83,7 +83,7 @@ import { WordSheet } from "./WordSheet";
 import { referentKey } from "../domain/referents";
 import { DraftErrorSheet, type DraftErrorSource } from "./DraftErrorSheet";
 import { CorrectionQuestion } from "./CorrectionQuestion";
-import { asksMe, correctionAnswers, correctionStanding, correctionSummary, correctionVersionHash, currentVersion, flatText, isVerseCorrection, newWordIndices, openCorrections, tallyVerseCorrection } from "../domain/verseCorrection";
+import { asksMe, correctionAnswers, correctionStanding, correctionSummary, correctionVersionHash, currentVersion, firstOpenCorrection, flatText, isVerseCorrection, newWordIndices, openCorrections, tallyVerseCorrection } from "../domain/verseCorrection";
 import { answerVerseCorrection, closeVerseCorrection, saveCorrectionLinks, saveVerseCorrection, withdrawVerseCorrection } from "../dcs/verseCorrectionStore";
 import { askRedoAfterCorrection, redoSaid } from "../dcs/redoAfterCorrection";
 import type { CorrectionReason } from "../domain/correctionLog";
@@ -435,7 +435,7 @@ function withCorrections(data: AlineacionData, files: { proposals: ProposalFile[
   return {
     ...data,
     verses: data.verses.map((v) => {
-      const p = open.find((c) => c.verse === v.verse);
+      const p = firstOpenCorrection(open, data.chapter, v.verse);
       const form = data.forms[v.verse];
       if (!p || !form || correctionStanding(p, form.lines) !== "vigente") return v;
       const text = flatText(currentVersion(p).newText);
@@ -548,6 +548,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       setGroups(Object.fromEntries(shown.verses.map((v) => [v.verse, v.groups])));
       setOpened(Object.fromEntries(shown.verses.map((v) => [v.verse, linksFingerprint(v.groups)])));
       setDirty({});
+      setHistory({});
       // Not awaited: the marks come a moment later; the screen never waits on the whole list of the project.
       if (board) {
         void listProjectOpenIssues(session, decoded.pmOrg, board.projectId)
@@ -610,8 +611,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const settled = useMemo(() => settledProposalIds(proposals.results), [proposals]);
   const effective = useMemo(() => decisions.filter((d) => !(d.proposalId && settled.has(d.proposalId))), [decisions, settled]);
   /** An accepted proposal is what the verse looks like now: its result carries the hash of that version. */
+  // A correction of the draft accepted changes the text, not who aligned it: it does not finish the verse.
+  const verseFixIds = useMemo(() => new Set(proposals.proposals.filter(isVerseCorrection).map((p) => p.id)), [proposals]);
   const acceptedFor = (v: AlignmentVerse): ResultFile[] =>
-    data ? proposals.results.filter((r) => r.outcome === "aceptada" && r.chapter === data.chapter && r.verse === v.verse && r.newHash === hashOf(v)) : [];
+    data ? proposals.results.filter((r) => r.outcome === "aceptada" && !verseFixIds.has(r.id) && r.chapter === data.chapter && r.verse === v.verse && r.newHash === hashOf(v)) : [];
   // A verse the team asked to adjust is not finished until it is adjusted: it went on reading «terminado», the tool
   // told whoever aligned it «Listo», and nothing said which verse the team was waiting for.
   const isDone = (v: AlignmentVerse) =>
@@ -621,13 +624,15 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     data ? proposals.proposals.filter((p) => !isVerseCorrection(p) && p.chapter === data.chapter && p.verse === v.verse && !proposals.results.some((r) => r.id === p.id)) : [];
   /** The correction of the draft open in a verse, if any: one per verse. */
   const fixOf = (v: AlignmentVerse): ProposalFile | undefined =>
-    data ? openCorrections(proposals.proposals, proposals.results).find((p) => p.chapter === data.chapter && p.verse === v.verse) : undefined;
-  /** Whether the verse is shown with its correction: the draft still says what it corrects. */
-  const fixShown = (v: AlignmentVerse) => {
+    data ? firstOpenCorrection(openCorrections(proposals.proposals, proposals.results), data.chapter, v.verse) : undefined;
+  /** Where the correction of the verse stands against the draft as it was read. */
+  const fixStanding = (v: AlignmentVerse) => {
     const p = fixOf(v);
     const form = data?.forms[v.verse];
-    return Boolean(p && form && correctionStanding(p, form.lines) === "vigente");
+    return p && form ? correctionStanding(p, form.lines) : undefined;
   };
+  /** Whether the verse is shown with its correction: the draft still says what it corrects. */
+  const fixShown = (v: AlignmentVerse) => fixStanding(v) === "vigente";
   /** Objections that prospered and asked for an adjustment nobody has made yet. */
   const realignFor = (v: AlignmentVerse) =>
     data ? proposals.results.filter((r) => r.outcome === "realinear" && r.chapter === data.chapter && r.verse === v.verse && r.baseHash === hashOf(v)) : [];
@@ -637,7 +642,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     data
       ? [
           ...effective.filter((d) => d.itemId === doneId(data.chapter, v.verse) && d.textHash === hash).map((d) => d.reviewer),
-          ...proposals.results.filter((r) => r.outcome === "aceptada" && r.chapter === data.chapter && r.verse === v.verse && r.newHash === hash).map((r) => r.proposer),
+          ...proposals.results.filter((r) => r.outcome === "aceptada" && !verseFixIds.has(r.id) && r.chapter === data.chapter && r.verse === v.verse && r.newHash === hash).map((r) => r.proposer),
         ]
       : [];
   const authorsOf = (v: AlignmentVerse): string[] => authorsAt(v, hashOf(v));
@@ -1509,10 +1514,12 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   // of its verse, and what depended on the text is asked again. Each correction is tried once on this screen.
   const tried = useRef(new Set<string>());
   useEffect(() => {
-    if (!session || !data || !ctx || busy) return;
+    // A reload would drop links not saved yet: it waits until they are.
+    if (!session || !data || !ctx || busy || hasUnsaved) return;
     const now = new Date();
     const ready = data.verses.flatMap((v) => {
-      const p = fixShown(v) ? fixOf(v) : undefined;
+      const standing = fixStanding(v);
+      const p = standing === "vigente" || standing === "aplicada" ? fixOf(v) : undefined;
       if (!p || tried.current.has(p.id)) return [];
       const tally = tallyVerseCorrection({ correction: p, decisions, aligners: authorsAt(v, hashOf(v)), levels: teamLevels, thresholds, now });
       return tally.state === "aceptada" && tally.how ? [{ v, p, how: tally.how, agreed: tally.agree }] : [];
@@ -1532,6 +1539,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             correction: p,
             how,
             agreed,
+            // What was agreed to: an adjustment made meanwhile is not applied with this agreement.
+            version: correctionVersionHash(currentVersion(p).newText),
             // What depended on the text is asked again only now that the text is in the draft (Abel, 7 December).
             redo: async (file) => {
               try {
@@ -1553,18 +1562,20 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           if (out.outcome === "aceptada") announce(t("de.accepted").replace("{ref}", ref));
           if (out.outcome === "aceptada" || out.outcome === "ya-cerrada") changed = true;
         } catch (err) {
+          // Tried again when something changes here (an answer, a reload), not in a loop.
+          tried.current.delete(p.id);
           setError(explainError(err));
         }
       }
       if (changed) await load();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, decisions, busy]);
+  }, [data, decisions, busy, hasUnsaved]);
 
   /** One of three states per verse, told by a mark and a word, never only by colour. */
   function verseState(v: AlignmentVerse): { id: string; mark: string; label: string } {
     if (openFor(v).length) return { id: "discussion", mark: "…", label: t("al.stDiscussion") };
-    if (fixOf(v)) return { id: "fix", mark: "✎", label: t("de.stOpen") };
+    if (fixShown(v)) return { id: "fix", mark: "✎", label: t("de.stOpen") };
     if (mode === "alinear") {
       if (realignFor(v).length) return { id: "adjust", mark: "!", label: t("al.stAdjust") };
       if (isDone(v)) return { id: "done", mark: "✓", label: t("al.stDone") };
@@ -1753,7 +1764,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           open={fixing}
           refLabel={`${data.book} ${data.chapter}:${spanLabel(verse)}`}
           verseText={data.forms[verse.verse]?.lines ?? verse.text}
-          start={fixVersion ? { text: fixVersion.newText, reasons: (fixVersion.reasons ?? []) as CorrectionReason[], note: fixVersion.note ?? "" } : undefined}
+          start={fixVersion && (fixLive || mineFix) ? { text: fixVersion.newText, reasons: (fixVersion.reasons ?? []) as CorrectionReason[], note: fixVersion.note ?? "" } : undefined}
           shape={data.forms[verse.verse]?.shape}
           pattern={data.patterns[verse.verse] ?? []}
           markup={data.forms[verse.verse]?.markup}
@@ -1990,7 +2001,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
           {fixHere && fixVersion && !askingFix ? (
             <p className={fixLive ? "af-hint de-line" : "af-stale de-line"} role="status">
-              {fixLive ? (mineFix ? `${t("de.mine")} ${fixLine} ${t("de.teamSees")}` : `${t("de.theirs").replace("{who}", nameOf(fixVersion.by))} ${fixLine}`) : t(mineFix ? "de.stale" : "de.staleTheirs")}{" "}
+              {fixLive ? (mineFix ? t("de.mine").replace("{change}", fixLine) : t("de.theirs").replace("{who}", nameOf(fixVersion.by)).replace("{change}", fixLine)) : t(mineFix ? "de.stale" : "de.staleTheirs")}{" "}
               {mineFix ? (
                 <button type="button" className="af-link" onClick={openFix} disabled={saving}>
                   {t("de.seeOrChange")}
@@ -2006,6 +2017,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           {askingFix && fixHere && fixVersion ? (
             <section className="af-card de-card">
               <CorrectionQuestion
+                key={`${fixHere.id}:${correctionVersionHash(fixVersion.newText)}`}
                 who={nameOf(fixVersion.by)}
                 refLabel={`${data.book} ${data.chapter}:${spanLabel(verse)}`}
                 adjusted={(fixHere.versions?.length ?? 0) > 0}

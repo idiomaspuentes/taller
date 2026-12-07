@@ -21,10 +21,12 @@ import { tokensFromText } from "../src/domain/verseEditView";
 import {
   asksMe,
   correctionItemId,
+  correctionStanding,
   correctionSummary,
   correctionVersionHash,
   currentVersion,
   draftVerseLines,
+  firstOpenCorrection,
   flatText,
   newWordCount,
   newWordIndices,
@@ -363,6 +365,52 @@ await test("una corrección por versículo: guardar otra en el mismo versículo 
   assert.equal(currentVersion(q).by, "bea");
   assert.equal(q.newText, `Me echaste a lo más hondo;${NL}todas tus ondas pasaron.`, "el archivo repite la versión vigente");
   await assert.rejects(() => saveVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 3, resource: "tpl", newText: q.newText!, reasons, note: "" }), /ya se está viendo/);
+});
+
+await test("lo que el equipo aceptó es lo que se aplica: ajustada mientras tanto, no se escribe", async () => {
+  const p = (await openOf(3))!;
+  const first = `Me echaste a lo hondo;${NL}todas tus ondas pasaron.`;
+  const start = draft();
+  // The agreement was given to Ana's wording; Bea's adjustment came after.
+  const closed = await closeVerseCorrection({ session: session("carla"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [], version: correctionVersionHash(first) });
+  assert.equal(closed.outcome, "ajustada");
+  assert.equal(draft(), start, "no se escribe nada");
+  assert.ok(await openOf(3), "sigue abierta");
+});
+
+await test("una corrección cerrada no se ajusta ni se realinea desde una pantalla vieja", async () => {
+  const { proposals } = await loadProposalFiles(session("ana"), target, "JON");
+  const closed = proposals.find((x) => x.chapter === 2 && x.verse === 2)!;
+  await assert.rejects(() => saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 2, resource: "tpl", newText: "Y dijo otra cosa.", reasons, note: "", adjusting: closed }), /ya se cerró/);
+  await assert.rejects(() => saveCorrectionLinks({ session: session("ana"), target, correction: closed, groups: [] }), /ya se cerró/);
+});
+
+await test("una corrección que solo mueve un renglón también se aplica, y un acuerdo a otros renglones no vale", async () => {
+  const p = (await openOf(3))!;
+  assert.equal(await withdrawVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, correction: p }), "retirada");
+  const was = draftVerseLines(draft(), 2, 3);
+  const joined = was.split(NL).join(" ");
+  const q = await saveVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 3, resource: "tpl", newText: joined, reasons: ["other"], note: "un solo renglón" });
+  assert.equal(correctionStanding(q, was), "vigente", "abierta: el borrador aún tiene dos renglones");
+  assert.notEqual(correctionVersionHash(joined), correctionVersionHash(was), "otros renglones, otra versión");
+  const closed = await closeVerseCorrection({ session: session("carla"), target, draftFilepath: draftPath, source, correction: q, how: "consenso", agreed: [] });
+  assert.equal(closed.outcome, "aceptada");
+  assert.equal(draftVerseLines(draft(), 2, 3), joined);
+});
+
+await test("retirar lo que ya está en el borrador no se puede: un cierre cortado se termina, no se deshace", async () => {
+  const p = await saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 1, resource: "tpl", newText: "Así Jonás rogó a Jehová su Dios.", reasons, note: "" });
+  await saveCorrection({ session: session("carla"), target, filepath: draftPath, book: "JON", chapter: 2, verse: 1, text: currentVersion(p).newText, reason: "", lines: true });
+  await assert.rejects(() => withdrawVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, correction: p }), /ya está en el borrador/);
+  assert.equal((await closeVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [] })).outcome, "aceptada");
+});
+
+await test("dos guardadas a la vez: todas las pantallas toman la misma, la primera", () => {
+  const a = correction({ id: "bea-2", createdAt: "2026-12-01T10:00:05.000Z" });
+  const b = correction({ id: "ana-1", createdAt: "2026-12-01T10:00:01.000Z" });
+  assert.equal(firstOpenCorrection([a, b], a.chapter, a.verse)?.id, "ana-1");
+  assert.equal(firstOpenCorrection([b, a], a.chapter, a.verse)?.id, "ana-1");
+  assert.deepEqual(correctionSummary("de Jesucristo, conforme", "de Jesús el Cristo, conforme"), { kind: "changed", from: "Jesucristo", to: "Jesús el Cristo" }, "sin la puntuación de los bordes");
 });
 
 console.log(`\nverify-verse-correction: ${passed} checks passed.`);

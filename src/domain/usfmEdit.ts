@@ -287,6 +287,11 @@ export type VerseSlotEdit = {
    * group): it is broken where the verse it replaces is (`textInLines`).
    */
   flat?: boolean;
+  /**
+   * The lines typed are the lines meant, even one over a verse in two (the verse field of «El borrador tiene un
+   * error»). Without it, the same words on one line are an old text, not a change of the lines.
+   */
+  exact?: boolean;
 };
 
 /** An edit of one verse may be given by its number alone. */
@@ -391,7 +396,7 @@ export function changingEdits(usfm: string, chapter: number, edits: VerseEdit[])
     // `\v 10a` and `\v 10b` are edited as one verse.
     const said = hits.map((s) => s.text).filter(Boolean).join(" ");
     if (normalizeVerseText(typed.join(" ")) !== normalizeVerseText(said)) return true;
-    if (typed.length <= 1) return false;
+    if (typed.length <= 1 && !(edit.exact && !edit.flat && hits.length === 1)) return false;
     return hits.length !== 1 || typed.join("\n") !== verseLinesText(usfm, hits[0]!);
   });
 }

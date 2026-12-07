@@ -197,7 +197,7 @@ export async function saveCorrection(params: {
     // written as one with others (`\v 4-5`) is corrected as the whole it is: written under one of its numbers
     // alone it would lose the others.
     const span = spanOfVerse(current.text, params.chapter, params.verse);
-    const shape = params.lines ? { ...(params.leads?.length ? { leads: params.leads } : {}) } : { flat: true as const };
+    const shape = params.lines ? { exact: true, ...(params.leads?.length ? { leads: params.leads } : {}) } : { flat: true as const };
     const kept = applyVerseEditsKeepingAlignment(current.text, params.chapter, [
       span.to > span.from ? { from: span.from, to: span.to, text: params.text, ...shape } : { verse: params.verse, text: params.text, ...shape },
     ]);

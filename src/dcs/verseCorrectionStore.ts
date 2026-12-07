@@ -18,6 +18,7 @@ import {
   correctionItemId,
   correctionStanding,
   correctionVersionHash,
+  firstOpenCorrection,
   currentVersion,
   draftVerseLines,
   flatText,
@@ -25,7 +26,7 @@ import {
   normLines,
   openCorrections,
 } from "../domain/verseCorrection";
-import { groupsAfterTextEdit, sameText } from "../domain/verseEditView";
+import { groupsAfterTextEdit } from "../domain/verseEditView";
 import { withoutPunctuation } from "../domain/alignmentKeep";
 import type { CorrectionReason } from "../domain/correctionLog";
 import type { ReviewDecision } from "../domain/reviewRound";
@@ -53,8 +54,10 @@ async function writeNewFile(session: GtSession, target: RepoTarget, path: string
 async function rewriteCorrection(session: GtSession, target: RepoTarget, p: Pick<ProposalFile, "book" | "chapter" | "verse" | "id">, message: string, change: (file: ProposalFile) => ProposalFile): Promise<ProposalFile> {
   const path = proposalPath(p.book, p.chapter, p.verse, p.id);
   for (let attempt = 1; attempt <= 4; attempt++) {
-    const saved = await readRepoFile(session, target, path);
+    const [saved, closed] = await Promise.all([readRepoFile(session, target, path), readRepoFile(session, target, resultPath(p.book, p.chapter, p.verse, p.id))]);
     if (!saved) throw new Error("No se encontró la corrección.");
+    // A screen read before it closed must not change what was applied or taken back.
+    if (closed) throw new Error("Esta corrección ya se cerró. Vuelva a abrir la herramienta para ver el versículo como está.");
     const next = change(JSON.parse(saved.text) as ProposalFile);
     try {
       await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, path, { content: json(next), message, sha: saved.sha, branch: target.branch, token: session.token });
@@ -105,13 +108,13 @@ export async function saveVerseCorrection(params: SaveVerseCorrectionParams): Pr
   let open = params.adjusting;
   if (!open) {
     const files = await loadProposalFiles(session, target, book);
-    open = openCorrections(files.proposals, files.results).find((p) => p.chapter === params.chapter && p.verse === params.verse);
+    open = firstOpenCorrection(openCorrections(files.proposals, files.results), params.chapter, params.verse);
   }
 
   // A line moved is a correction too: the texts are compared with their lines.
   if (open) {
     const was = currentVersion(open);
-    const rebased = !sameText(flatText(oldText), flatText(was.oldText));
+    const rebased = oldText !== normLines(was.oldText);
     if (newText === normLines(rebased ? oldText : was.oldText)) throw new Error("Así dice el versículo ahora: no hay nada que corregir.");
     if (!rebased && newText === normLines(was.newText)) throw new Error("Esa es la corrección que ya se está viendo.");
     return rewriteCorrection(session, target, open, `TAS: corrección ajustada ${book} ${params.chapter}:${params.verse} · ${open.id}`, (file) => {
@@ -194,7 +197,7 @@ export async function answerVerseCorrection(params: { session: GtSession; target
   return decision;
 }
 
-export type CloseOutcome = "aceptada" | "retirada" | "ya-cerrada" | "cambio";
+export type CloseOutcome = "aceptada" | "retirada" | "ya-cerrada" | "cambio" | "ajustada";
 
 /**
  * Applies an accepted correction, and says so once. It can be run again: each step looks first at whether it is
@@ -212,6 +215,8 @@ export async function closeVerseCorrection(params: {
   correction: ProposalFile;
   how: "consenso" | "plazo";
   agreed: string[];
+  /** The wording the team agreed to (`correctionVersionHash`): if it was adjusted since, nothing is applied. */
+  version?: string;
   redo?: (correction: ProposalFile) => Promise<unknown>;
 }): Promise<{ outcome: CloseOutcome; usfm?: string }> {
   const { session, target, correction: p } = params;
@@ -224,6 +229,7 @@ export async function closeVerseCorrection(params: {
   const saved = await readRepoFile(session, target, proposalPath(book, p.chapter, p.verse, p.id));
   const file = saved ? (JSON.parse(saved.text) as ProposalFile) : p;
   const version = currentVersion(file);
+  if (params.version && correctionVersionHash(version.newText) !== params.version) return { outcome: "ajustada" };
   const standing = correctionStanding(file, draftVerseLines(draft.text, p.chapter, p.verse));
   if (standing === "cambio") return { outcome: "cambio" };
 
@@ -290,7 +296,10 @@ export async function withdrawVerseCorrection(params: { session: GtSession; targ
   const file = saved ? (JSON.parse(saved.text) as ProposalFile) : p;
   const version = currentVersion(file);
   const lines = draftVerseLines(draft.text, p.chapter, p.verse);
-  if (correctionStanding(file, lines) === "vigente" && file.proposed?.length) {
+  const standing = correctionStanding(file, lines);
+  // Its text is already in the draft (a close cut off halfway): it was accepted, and the next visit finishes it.
+  if (standing === "aplicada") throw new Error("Esta corrección ya está en el borrador: el equipo la aceptó.");
+  if (standing === "vigente" && file.proposed?.length) {
     const key = draftVerseKey(draft.text, book, p.chapter, p.verse);
     const now = alignmentOfDraft(draft.text, book, params.source).verses[key] ?? [];
     // What the draft had stays (a word the correction changed keeps its link there); what was aligned on the

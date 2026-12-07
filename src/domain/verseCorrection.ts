@@ -41,7 +41,9 @@ export function flatText(text: string): string {
 
 /** What an answer of agreement is given to: the words of one wording, however they are broken in lines. */
 export function correctionVersionHash(newText: string): string {
-  return textFingerprint(flatText(newText));
+  // With its lines: an adjustment that only parts the lines another way is another wording to agree to.
+  // The fingerprint folds every space, line breaks included, so each break is written as a mark it keeps.
+  return textFingerprint(normLines(newText).split("\n").join(" ¶ "));
 }
 
 /** The wording answered now: the last adjustment, or the correction as it was saved. */
@@ -143,6 +145,16 @@ export function tallyVerseCorrection(params: {
   return { agree, against, counted, independent, state: how ? "aceptada" : late ? "plazo" : "abierta", ...(how ? { how } : {}), toSeeAgain };
 }
 
+/**
+ * The correction open in a verse. Two saved at the same moment can both exist: every screen takes the same one, the
+ * first saved, so the team answers one wording; the other waits until that one closes.
+ */
+export function firstOpenCorrection(open: ProposalFile[], chapter: number, verse: number): ProposalFile | undefined {
+  return open
+    .filter((p) => p.chapter === chapter && p.verse === verse)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id))[0];
+}
+
 /** Whether this person still has to answer the wording in view: not its author, and no answer to it yet. */
 export function asksMe(p: ProposalFile, decisions: ReviewDecision[], me: string): boolean {
   const login = me.trim().toLowerCase();
@@ -231,8 +243,14 @@ export function draftVerseLines(usfm: string, chapter: number, verse: number): s
  */
 export function correctionStanding(p: ProposalFile, draftLines: string): "vigente" | "aplicada" | "cambio" {
   const version = currentVersion(p);
-  if (sameText(flatText(draftLines), flatText(version.newText))) return "aplicada";
-  if (sameText(flatText(draftLines), flatText(version.oldText))) return "vigente";
+  // A correction may only move a line: the verse is compared in its lines first, and by its words only when the
+  // correction changes words (a draft written again with other spacing still says the same).
+  const now = normLines(draftLines);
+  if (now === normLines(version.newText)) return "aplicada";
+  if (now === normLines(version.oldText)) return "vigente";
+  if (sameText(flatText(version.newText), flatText(version.oldText))) return "cambio";
+  if (sameText(flatText(now), flatText(version.newText))) return "aplicada";
+  if (sameText(flatText(now), flatText(version.oldText))) return "vigente";
   return "cambio";
 }
 
