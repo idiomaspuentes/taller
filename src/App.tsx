@@ -1876,7 +1876,9 @@ export function App() {
             </div>
           )
         ) : null}
-        {route.name === "mi-equipo" && session ? <MyTeamView session={session} pmOrg={pmOrg} lang={lang} contentOrg={contentOrg} /> : null}
+        {route.name === "mi-equipo" && session ? (
+          <MyTeamView session={session} pmOrg={pmOrg} lang={lang} contentOrg={contentOrg} rolesRead={rolesRead} onReadRoles={() => void refreshRoles()} />
+        ) : null}
         {route.name === "perfil" && session ? (
           <ProfileView
             session={session}

@@ -12,6 +12,10 @@ type Props = {
   pmOrg: string;
   lang: string;
   contentOrg: string;
+  /** The app finished reading the person's roles: without teams by then, they could not be read. */
+  rolesRead: boolean;
+  /** Read the person's roles again («Intentar de nuevo» when their teams could not be read). */
+  onReadRoles: () => void;
 };
 
 /**
@@ -43,7 +47,7 @@ function counted(text: string, n: number): ReactNode {
  * placeholder of its size keeps the screen from jumping; without a current book with work of the person's phases, that
  * is said.
  */
-export function PhaseCounts({ session, pmOrg, lang, contentOrg }: Props) {
+export function PhaseCounts({ session, pmOrg, lang, contentOrg, rolesRead, onReadRoles }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const ui = language === "pt" ? "pt" : "es";
@@ -67,7 +71,9 @@ export function PhaseCounts({ session, pmOrg, lang, contentOrg }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.host, session.username, session.token, teamsKey, pmOrg, lang, contentOrg, attempt]);
 
-  if (books === undefined)
+  // The roles were read and the teams did not come (no connection, Door43 down): said, rather than waiting for ever.
+  const noTeams = rolesRead && session.teams === undefined;
+  if (books === undefined && !noTeams)
     return (
       <section className="phase-counts" aria-busy="true" aria-labelledby="phase-counts-title">
         <h2 id="phase-counts-title" className="phase-counts__title">
@@ -76,11 +82,11 @@ export function PhaseCounts({ session, pmOrg, lang, contentOrg }: Props) {
         <div className="phase-counts__skeleton" />
       </section>
     );
-  if (books === null)
+  if (!books || noTeams)
     return (
       <p className="phase-counts__failed">
         {t("pf.failed")}{" "}
-        <button type="button" className="my-work__retry" onClick={() => setAttempt((n) => n + 1)}>
+        <button type="button" className="my-work__retry" onClick={() => (noTeams ? onReadRoles() : setAttempt((n) => n + 1))}>
           {t("mw.retry")}
         </button>
       </p>
