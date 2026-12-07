@@ -12991,6 +12991,13 @@ html[data-text] .alg-lex__word { font-size: calc(1.5rem * var(--ts)); }
 /* «El borrador tiene un error» (E1–E5). The sheet: the original above, the verse in the field of the phase 1 editor,
    what it changes and why under it, one full button. Groups apart (24 px), what belongs together close (8 px). */
 .de-sheet .fx-body { gap: 1.5rem; padding-block: 1rem 1.5rem; }
+/* Wide: the original beside, staying in view; the verse, what it changes and why down the other column. */
+@media (min-width: 64rem) {
+  .de-sheet .fx-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 1.5rem 1.5rem; }
+  .de-sheet .fx-body > .de-source { grid-column: 1; grid-row: 1 / span 4; align-self: start; position: sticky; top: 0; }
+  .de-sheet .fx-body > .de-field, .de-sheet .fx-body > .de-effect, .de-sheet .fx-body > .de-why, .de-sheet .fx-body > .ws-error { grid-column: 2; grid-row: auto; }
+  .de-sheet .de-source__text { max-height: none; }
+}
 .de-source { display: grid; gap: 0.5rem; }
 .de-source__text { font-size: 1rem; line-height: 1.6; }
 .de-source__text .de-empty { background: #fef3c7; color: inherit; border-radius: 3px; padding: 0 0.125rem; box-shadow: inset 0 -2px 0 #f59e0b; }
@@ -13000,7 +13007,9 @@ html[data-text] .alg-lex__word { font-size: calc(1.5rem * var(--ts)); }
 .de-foot { grid-template-columns: 1fr; gap: 0.5rem; }
 .de-foot .btn { width: 100%; }
 .de-foot__links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; }
-.de-foot__links .af-link, .de-line .af-link, .de-back, .al-door { min-height: 2.75rem; }
+.de-foot__links .af-link, .de-back, .al-door { min-height: 2.75rem; }
+/* A link inside a line of text: the finger gets its 44 px without the line growing. */
+.de-line .af-link { padding-block: 0.75rem; margin-block: -0.75rem; }
 .de-withdraw { color: var(--danger-700, #b91c1c); }
 /* The verse field outside the chapter editor. */
 .vf { display: grid; gap: 0.5rem; }
@@ -13024,6 +13033,7 @@ html[data-text] .alg-lex__word { font-size: calc(1.5rem * var(--ts)); }
 .de-compare__text { margin: 0; font-size: 1rem; line-height: 1.6; overflow-wrap: anywhere; }
 .de-compare__text del { background: #fee2e2; color: #991b1b; text-decoration: line-through; padding: 0 0.125rem; border-radius: 3px; }
 .de-compare__text ins { background: #dcfce7; color: #166534; text-decoration: none; padding: 0 0.125rem; border-radius: 3px; font-weight: 600; }
+.de-original > summary { min-height: 2.75rem; display: flex; align-items: center; cursor: pointer; color: var(--primary); font-weight: 600; font-size: 0.875rem; }
 .de-because { margin: 0; font-size: 0.9375rem; line-height: 1.5; }
 .de-answers { display: grid; gap: 0.5rem; }
 .de-answers .btn { width: 100%; }

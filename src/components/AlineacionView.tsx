@@ -2013,6 +2013,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 now={fixVersion.newText}
                 reasons={(fixVersion.reasons ?? []) as CorrectionReason[]}
                 note={fixVersion.note ?? ""}
+                original={{ label: data.originalLabel, text: verse.original.map((token) => token.surface).join(" "), lang: data.originalRtl ? "hbo" : "grc", rtl: data.originalRtl }}
                 agreed={(fixTally?.agree ?? [fixVersion.by]).map(nameOf)}
                 needed={thresholds.minAgree}
                 mine={myFixStance}

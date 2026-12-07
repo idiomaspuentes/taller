@@ -160,7 +160,7 @@ export function asksMe(p: ProposalFile, decisions: ReviewDecision[], me: string)
  * The first change only, which is what most corrections are; the whole is in the diff.
  */
 export function correctionSummary(oldText: string, newText: string): { kind: "added" | "removed" | "changed" | "lines"; from?: string; to?: string } {
-  const pieces = wordDiff(flatText(oldText), flatText(newText));
+  const pieces = wordDiff(flatText(oldText), flatText(newText)).map((p) => ({ ...p, text: bare(p.text) }));
   const firstDel = pieces.findIndex((p) => p.kind === "del");
   const firstIns = pieces.findIndex((p) => p.kind === "ins");
   if (firstDel < 0 && firstIns < 0) return { kind: "lines" };
@@ -169,6 +169,11 @@ export function correctionSummary(oldText: string, newText: string): { kind: "ad
   // A deletion followed by an addition is one word changed for another.
   if (Math.abs(firstIns - firstDel) === 1) return { kind: "changed", from: pieces[firstDel]!.text, to: pieces[firstIns]!.text };
   return firstIns < firstDel ? { kind: "added", to: pieces[firstIns]!.text } : { kind: "removed", from: pieces[firstDel]!.text };
+}
+
+/** Words as they are said in a sentence about them: without the punctuation at their edges, unless that is all they are. */
+function bare(text: string): string {
+  return text.replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, "") || text;
 }
 
 /** How many words of the new text are not in the old one: what will be left to align. */

@@ -23,6 +23,7 @@ export function CorrectionQuestion({
   now,
   reasons,
   note,
+  original,
   agreed,
   needed,
   mine,
@@ -43,6 +44,8 @@ export function CorrectionQuestion({
   now: string;
   reasons: CorrectionReason[];
   note: string;
+  /** The verse in the original, a touch away. */
+  original?: { label: string; text: string; lang?: string; rtl?: boolean };
   /** Who agrees with it as it is now, by name. */
   agreed: string[];
   needed: number;
@@ -96,6 +99,14 @@ export function CorrectionQuestion({
             )}
           </p>
         </div>
+        {original ? (
+          <details className="de-original">
+            <summary>{original.label}</summary>
+            <p className="af-orig de-compare__text" lang={original.lang} dir={original.rtl ? "rtl" : undefined}>
+              {original.text}
+            </p>
+          </details>
+        ) : null}
         {because ? (
           <p className="de-because">
             <span className="af-lbl">{t("de.why")}</span> {because}
