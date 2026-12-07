@@ -196,6 +196,19 @@ Sin efecto visible:
 9. Si dos personas cierran a la vez, el resultado se escribe una sola vez (`writeNewFile`), y aplicar el mismo texto dos
    veces no cambia nada (`saveCorrection` no escribe si el libro queda igual).
 
+Tras la revisión de los peces dorados:
+10. Si dos personas guardan a la vez una corrección del mismo versículo, gana la más antigua (`firstOpenCorrection`):
+    todas las pantallas muestran la misma, y la otra se ve como ajuste al volver a guardar.
+11. Los acuerdos valen para una redacción **con sus renglones** (`correctionVersionHash`). Una corrección que solo
+    mueve un renglón es una corrección, y al aceptarse el versículo queda en los renglones que dejó la persona.
+12. Se cierra solo la redacción que el equipo aceptó: si alguien la ajustó mientras tanto, no se aplica nada
+    (`ajustada`) y la pregunta vuelve con el texto nuevo.
+13. Una corrección que ya está en el borrador (un cierre que se cortó a medias) no se puede retirar: se termina en la
+    siguiente visita. Una corrección cerrada no se ajusta ni se realinea desde una pantalla abierta antes del cierre.
+14. Si el borrador del versículo cambió por otro lado, la corrección deja de mostrarse en la herramienta y cualquiera
+    puede corregir de nuevo desde el texto como está; quien la escribió ve «Ver o cambiar» para rehacerla.
+15. Una corrección del borrador aceptada cambia el texto, no quién lo alineó: no da por terminado el versículo.
+
 ## Pruebas
 
 - `npm run verify:verse-correction` (nueva), con un Door43 falso en memoria como `verify:alignment-decision-store`:

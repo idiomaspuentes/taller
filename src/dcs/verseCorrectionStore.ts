@@ -113,6 +113,8 @@ export async function saveVerseCorrection(params: SaveVerseCorrectionParams): Pr
 
   // A line moved is a correction too: the texts are compared with their lines.
   if (open) {
+    // Its text is already in the draft (a close cut off halfway): what was agreed is finished, not reopened.
+    if (correctionStanding(open, oldText) === "aplicada") throw new Error("Esta corrección ya está en el borrador: el equipo la aceptó.");
     const was = currentVersion(open);
     const rebased = oldText !== normLines(was.oldText);
     if (newText === normLines(rebased ? oldText : was.oldText)) throw new Error("Así dice el versículo ahora: no hay nada que corregir.");

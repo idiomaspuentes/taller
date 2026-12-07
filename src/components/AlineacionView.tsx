@@ -615,10 +615,26 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const verseFixIds = useMemo(() => new Set(proposals.proposals.filter(isVerseCorrection).map((p) => p.id)), [proposals]);
   const acceptedFor = (v: AlignmentVerse): ResultFile[] =>
     data ? proposals.results.filter((r) => r.outcome === "aceptada" && !verseFixIds.has(r.id) && r.chapter === data.chapter && r.verse === v.verse && r.newHash === hashOf(v)) : [];
+  /**
+   * Who finished the verse over its correction, once the team accepted it and the draft is that version: the mark
+   * was given on the correction's text and links, and the draft written from them reads back with another hash.
+   */
+  const fixFinishers = (v: AlignmentVerse, hash: string): string[] => {
+    if (!data) return [];
+    const sid = v.draft[0]?.verseSid ?? `${data.book} ${data.chapter}:${v.verse}`;
+    return proposals.results
+      .filter((r) => r.outcome === "aceptada" && verseFixIds.has(r.id) && r.chapter === data.chapter && r.verse === v.verse && r.newHash === hash)
+      .flatMap((r) => {
+        const p = proposals.proposals.find((x) => x.id === r.id);
+        if (!p) return [];
+        const over = alignmentFingerprint(tokensFromText(flatText(currentVersion(p).newText), sid), p.proposed ?? []);
+        return effective.filter((d) => d.itemId === doneId(data.chapter, v.verse) && d.textHash === over).map((d) => d.reviewer);
+      });
+  };
   // A verse the team asked to adjust is not finished until it is adjusted: it went on reading «terminado», the tool
   // told whoever aligned it «Listo», and nothing said which verse the team was waiting for.
   const isDone = (v: AlignmentVerse) =>
-    Boolean(data) && !realignFor(v).length && (effective.some((d) => d.itemId === doneId(data!.chapter, v.verse) && d.textHash === hashOf(v)) || acceptedFor(v).length > 0);
+    Boolean(data) && !realignFor(v).length && (effective.some((d) => d.itemId === doneId(data!.chapter, v.verse) && d.textHash === hashOf(v)) || acceptedFor(v).length > 0 || fixFinishers(v, hashOf(v)).length > 0);
   /** Decisions about this verse that nobody has closed yet. */
   const openFor = (v: AlignmentVerse) =>
     data ? proposals.proposals.filter((p) => !isVerseCorrection(p) && p.chapter === data.chapter && p.verse === v.verse && !proposals.results.some((r) => r.id === p.id)) : [];
@@ -643,6 +659,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       ? [
           ...effective.filter((d) => d.itemId === doneId(data.chapter, v.verse) && d.textHash === hash).map((d) => d.reviewer),
           ...proposals.results.filter((r) => r.outcome === "aceptada" && !verseFixIds.has(r.id) && r.chapter === data.chapter && r.verse === v.verse && r.newHash === hash).map((r) => r.proposer),
+          ...fixFinishers(v, hash),
         ]
       : [];
   const authorsOf = (v: AlignmentVerse): string[] => authorsAt(v, hashOf(v));
@@ -1513,6 +1530,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   // A correction the rule accepts is applied by the first one here after: the text goes into the draft, with the links
   // of its verse, and what depended on the text is asked again. Each correction is tried once on this screen.
   const tried = useRef(new Set<string>());
+  // Per wording: a close refused because it was adjusted meanwhile is tried again once the adjustment is agreed to.
+  const triedKey = (p: ProposalFile) => `${p.id}:${correctionVersionHash(currentVersion(p).newText)}`;
   useEffect(() => {
     // A reload would drop links not saved yet: it waits until they are.
     if (!session || !data || !ctx || busy || hasUnsaved) return;
@@ -1520,12 +1539,12 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     const ready = data.verses.flatMap((v) => {
       const standing = fixStanding(v);
       const p = standing === "vigente" || standing === "aplicada" ? fixOf(v) : undefined;
-      if (!p || tried.current.has(p.id)) return [];
+      if (!p || tried.current.has(triedKey(p))) return [];
       const tally = tallyVerseCorrection({ correction: p, decisions, aligners: authorsAt(v, hashOf(v)), levels: teamLevels, thresholds, now });
       return tally.state === "aceptada" && tally.how ? [{ v, p, how: tally.how, agreed: tally.agree }] : [];
     });
     if (!ready.length) return;
-    for (const each of ready) tried.current.add(each.p.id);
+    for (const each of ready) tried.current.add(triedKey(each.p));
     void (async () => {
       let changed = false;
       for (const { v, p, how, agreed } of ready) {
@@ -1563,7 +1582,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           if (out.outcome === "aceptada" || out.outcome === "ya-cerrada") changed = true;
         } catch (err) {
           // Tried again when something changes here (an answer, a reload), not in a loop.
-          tried.current.delete(p.id);
+          tried.current.delete(triedKey(p));
           setError(explainError(err));
         }
       }
@@ -1575,7 +1594,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   /** One of three states per verse, told by a mark and a word, never only by colour. */
   function verseState(v: AlignmentVerse): { id: string; mark: string; label: string } {
     if (openFor(v).length) return { id: "discussion", mark: "…", label: t("al.stDiscussion") };
-    if (fixShown(v)) return { id: "fix", mark: "✎", label: t("de.stOpen") };
+    if (fixShown(v) || fixStanding(v) === "aplicada") return { id: "fix", mark: "✎", label: t("de.stOpen") };
     if (mode === "alinear") {
       if (realignFor(v).length) return { id: "adjust", mark: "!", label: t("al.stAdjust") };
       if (isDone(v)) return { id: "done", mark: "✓", label: t("al.stDone") };
