@@ -625,6 +625,8 @@ await test("alinear repartido: a Bea la tarjeta le dice cuántos versículos le 
   const words = dealtWords("bea", turns);
   assert.equal(words.line, "Le toca revisar 3 versículos que alinearon otras personas.");
   assert.equal(words.button, "Revisar");
+  // The button does not say how many: «Ver detalles» opens with the line.
+  assert.equal(words.told, true);
 });
 
 await test("alinear repartido: a Ana, que tiene uno a medio alinear, se lo dice primero", () => {

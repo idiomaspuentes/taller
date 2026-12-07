@@ -178,7 +178,7 @@ export function TaskCard(props: Props) {
   // The steps of what waits or is set aside too (who closed each, «Terminé…»): not of what is done.
   const showSteps = steps.length > 0 && state !== "decide" && state !== "proposals" && card.situation.morePart !== "done";
   // The line that left the face, first in the panel, only where it says what the card no longer does.
-  const status = words.line && statusInDetails(card) ? words.line : "";
+  const status = words.line && (words.told || statusInDetails(card)) ? words.line : "";
   const hasDetails = Boolean(status) || showSteps || Boolean(waitingSince) || arrivals.length > 0 || Boolean(goesTo);
 
   const menuItems: { id: string; label: string; run: () => void; danger?: boolean }[] = [];

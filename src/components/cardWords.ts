@@ -59,7 +59,8 @@ export function peopleList(logins: string[], t: T, nameOf: NameOf = atLogin): st
 /** «Judas 1:1–4» style range, of one chapter: `3:1–6`. */
 export const rangeText = (chapter: number, row: { from: number; to: number }) => (row.from === row.to ? `${chapter}:${row.from}` : `${chapter}:${row.from}–${row.to}`);
 
-export type CardWords = { line: string; strong: boolean; button?: string };
+/** `told`: the line says what only it says, so «Ver detalles» opens with it (see `cardStatusInDetails.ts`). */
+export type CardWords = { line: string; strong: boolean; button?: string; told?: true };
 
 /** The states whose button opens the work itself: a review asked again says «Revisar lo corregido» there. */
 const REDO_BUTTON = new Set(["free", "toStart", "ownStep", "group", "groupOffered", "reviewing", "reviewOffered"]);
@@ -178,9 +179,11 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
       // A step whose verses Taller deals: what is there for this person, said as theirs (Abel, 3 December 2026).
       const turn = step && opts.login ? dealtTurn(parseTaskProgressMarker(card.issue.body ?? ""), step, opts.login) : undefined;
       if (turn && !approve) {
-        if (turn.own) return say(t("tc.line.dealtOwn"), t("tc.btn.dealtOwn"));
-        if (turn.review) return say(fill(t(turn.review === 1 ? "tc.line.dealtReviewOne" : "tc.line.dealtReview"), { n: turn.review }), t("tc.btn.dealtReview"));
-        if (turn.free) return say(fill(t(turn.free === 1 ? "tc.line.dealtFreeOne" : "tc.line.dealtFree"), { n: turn.free }), words.continue || stepButton(step, language) || t("tc.btn.continue"));
+        // What is there for this person is said only here, not by the button: the panel opens with it.
+        const told = (said: CardWords): CardWords => ({ ...said, told: true });
+        if (turn.own) return told(say(t("tc.line.dealtOwn"), t("tc.btn.dealtOwn")));
+        if (turn.review) return told(say(fill(t(turn.review === 1 ? "tc.line.dealtReviewOne" : "tc.line.dealtReview"), { n: turn.review }), t("tc.btn.dealtReview")));
+        if (turn.free) return told(say(fill(t(turn.free === 1 ? "tc.line.dealtFreeOne" : "tc.line.dealtFree"), { n: turn.free }), words.continue || stepButton(step, language) || t("tc.btn.continue")));
       }
       const line = card.arrivals ? arrivedLine(card.arrivals, t) : words.line || fill(t("tc.line.group"), { step: name });
       const button = approve ?? (words.continue || stepButton(step, language) || t("tc.btn.continue"));

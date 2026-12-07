@@ -843,7 +843,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     if (!session || !data || !ctx) return { got: "error" };
     const repo = repoOf(data);
     const id = takeId(data.chapter, target.verse);
-    const seen = ownerOf(target);
+    // Taken from whoever has it on record, even when they are away and the screen shows the verse free: a take that
+    // named nobody would not count against their reservation.
+    const seen = verseOwner(decisions, id, now);
     const stamp = new Date().toISOString();
     const base = { sessionId: String(ctx.issueNumber || ctx.taskId), stageId: "afinacion", status: "approved" as const, reviewer: session.username, timestamp: stamp };
     const giveBack: ReviewDecision[] = data.verses

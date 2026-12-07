@@ -13098,7 +13098,7 @@ html[data-text] .de-because { font-size: calc(0.9375rem * var(--ts)); }
 
 /* «Taller le da el siguiente» (alinear, entrega 2): where the verse is and what there is to do in it, one line each;
    «Siguiente» after an answer; the end when nothing is dealt; the list and «fuera por unos días» as sheets. */
-.al-where { display: grid; gap: 0.25rem; padding: 0.25rem 0 0.5rem; }
+.al-where { display: grid; gap: 0.25rem; padding: 0.25rem 0 0; margin-bottom: 1.25rem; }
 .al-where__list { justify-self: start; min-height: 2.75rem; padding: 0 0.25rem; margin-left: -0.25rem; border: 0; background: none; color: var(--accent-700); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .al-turn { margin: 0; font-weight: 700; color: var(--gray-900, #111827); line-height: 1.35; }
 .al-turn[data-turn="taken"], .al-turn[data-turn="agreed"], .al-turn[data-turn="answered"], .al-turn[data-turn="own"] { font-weight: 600; color: var(--gray-700, #374151); }
