@@ -914,9 +914,14 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
   /** «Siguiente»: what was edited is saved, Door43 is read again (somebody may have just taken a verse), and Taller deals. */
   async function askNext() {
-    if (!session || !data) return;
-    if (verse && mode === "alinear" && dirty[verse.verse] && !(await saveVerseOf(verse))) return;
+    // A second tap while the first is saving or reading would deal twice from the same reading. Only those seated
+    // on the step are dealt verses: whoever opened it from elsewhere looks, as before.
+    if (!session || !data || dealing || !iAmSeated) return;
     setDealing(true);
+    if (verse && mode === "alinear" && dirty[verse.verse] && !(await saveVerseOf(verse))) {
+      setDealing(false);
+      return;
+    }
     const files = await loadDecisionFiles(session, repoOf(data), data.book).catch(() => null);
     if (files) setDecisions(mergeDecisionFiles(files));
     setNow(Date.now());
@@ -1370,6 +1375,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
    */
   async function takeVerse() {
     if (!verse) return;
+    // Taking a verse while marked away is coming back: otherwise Taller would keep not dealing to them.
+    if (awayOf(me)) await markAway(me, 0);
     setSaving(true);
     setError("");
     try {
@@ -1732,7 +1739,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
   /** One of three states per verse, told by a mark and a word, never only by colour. */
   function verseState(v: AlignmentVerse): { id: string; mark: string; label: string } {
-    if (openFor(v).length) return { id: "discussion", mark: "…", label: t("al.stDiscussion") };
+    if (openFor(v).length) return { id: "discussion", mark: "…", label: t("al.listTalk") };
     if (fixShown(v) || fixStanding(v) === "aplicada") return { id: "fix", mark: "✎", label: t("de.stOpen") };
     if (mode === "alinear") {
       if (realignFor(v).length) return { id: "adjust", mark: "!", label: t("al.stAdjust") };
@@ -1759,9 +1766,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     const say = (id: string, key: MessageKey, values: Record<string, string> = {}) => ({ id, text: Object.entries({ ref, ...values }).reduce((s, [k, val]) => s.split(`{${k}}`).join(val), t(key)) });
     const authors = authorsOf(v).filter((a) => a.trim().toLowerCase() !== me);
     if (data && agreedIds.has(itemId(data.chapter, v.verse))) return say("agreed", short ? "al.listAgreed" : "al.turnAgreed");
-    if (openFor(v).length) return say("talk", short ? "al.stDiscussion" : "al.turnTalk");
+    if (openFor(v).length) return say("talk", short ? "al.listTalk" : "al.turnTalk");
     if (isDone(v)) {
-      if (authoredByMe(v)) return say("own", short ? "al.listOwn" : "al.turnOwn", { n: String(thresholds.minAgree - 1) });
+      if (authoredByMe(v)) return say("own", short ? "al.listOwn" : thresholds.minAgree - 1 === 1 ? "al.turnOwnOne" : "al.turnOwn", { n: String(thresholds.minAgree - 1) });
       if (answeredByMe(v)) return say("answered", short ? "al.listAnswered" : "al.turnAnswered");
       const who = authors.length ? authors.map(nameOf).join(", ") : "";
       return who ? say("review", short ? "al.listReview" : "al.turnReview", { who }) : say("review", short ? "al.listReview" : "al.turnReviewAnon");
@@ -2197,7 +2204,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           <h2 className="al-end__title">{ended === "away" ? t("al.endAwayTitle") : ended === "chapterDone" ? t("al.endChapterTitle").replace("{ref}", `${data.book} ${data.chapter}`) : t("al.endNothingTitle")}</h2>
           <p className="al-end__text">
             {ended === "away"
-              ? t("al.endAway").replace("{date}", (awayOf(me) ?? new Date()).toLocaleDateString(language, { weekday: "long", day: "numeric", month: "long" }))
+              ? awayOf(me)
+                ? t("al.endAway").replace("{date}", awayOf(me)!.toLocaleDateString(language, { weekday: "long", day: "numeric", month: "long" }))
+                : t("al.endAwayNoDate")
               : ended === "chapterDone"
                 ? t("al.endChapter")
                 : t("al.endNothing")}
@@ -2491,12 +2500,12 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               <div className="al-actionbar__note al-done" role="status">
                 <p className="al-done__said">
                   {finished.kind === "aligned"
-                    ? t("al.doneAligned").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(verse)}`).replace("{n}", String(thresholds.minAgree - 1))
+                    ? t(thresholds.minAgree - 1 === 1 ? "al.doneAlignedOne" : "al.doneAligned").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(verse)}`).replace("{n}", String(thresholds.minAgree - 1))
                     : finished.kind === "answered"
                       ? t("al.doneAnswered")
                       : t("al.doneSent")}
                 </p>
-                <Button type="button" size="lg" className="al-actionbar__main" onClick={() => void askNext()} disabled={dealing} data-guide="al-next">
+                <Button type="button" size="lg" variant="secondary" className="al-actionbar__main" onClick={() => void askNext()} disabled={dealing} data-guide="al-next">
                   {dealing ? t("al.dealing") : t("al.next")}
                 </Button>
               </div>
@@ -2512,7 +2521,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                     {saving ? t("al.saving") : t("al.alignThis")}
                   </Button>
                 )}
-                <Button type="button" className="al-actionbar__main" onClick={() => void askNext()} disabled={dealing}>
+                <Button type="button" variant="secondary" className="al-actionbar__main" onClick={() => void askNext()} disabled={dealing}>
                   {dealing ? t("al.dealing") : t("al.next")}
                 </Button>
               </div>
@@ -2616,16 +2625,16 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               // three buttons that do nothing.
               <div className="al-actionbar__row">
                 {shared ? (
-                  <>
+                  <div className="al-next-stack">
+                    <Button type="button" variant="secondary" className="al-actionbar__main" onClick={() => void askNext()} disabled={dealing}>
+                      {dealing ? t("al.dealing") : t("al.next")}
+                    </Button>
                     {mine && readyToReview && !authoredByMe(verse) ? (
-                      <button type="button" className="af-link" onClick={() => setChanging(true)}>
+                      <button type="button" className="af-link al-change" onClick={() => setChanging(true)}>
                         {t("al.changeAnswer")}
                       </button>
                     ) : null}
-                    <Button type="button" className="al-actionbar__main" onClick={() => void askNext()} disabled={dealing}>
-                      {dealing ? t("al.dealing") : t("al.next")}
-                    </Button>
-                  </>
+                  </div>
                 ) : (
                   <Button type="button" variant="outline" disabled={position >= data.verses.length - 1} onClick={() => void goTo(position + 1)}>
                     {t("al.continue")}

@@ -112,6 +112,11 @@ test("entre los libres, primero el que la persona tenía antes (su reserva caduc
   assert.deepEqual(dealNext({ verses, me: "ana" }), { index: 1, kind: "align" });
 });
 
+test("vuelve tras unos días: su versículo a medias va antes que revisar, aunque su reserva caducó", () => {
+  const verses = [verse({ done: true, authors: ["bea"] }), verse({ lastTaker: "ana" })];
+  assert.deepEqual(dealNext({ verses, me: "ana" }), { index: 1, kind: "align" });
+});
+
 test("una corrección del texto que le pide su respuesta cuenta como revisión", () => {
   const verses = [verse(), verse({ asks: (l) => l === "ana" })];
   assert.deepEqual(dealNext({ verses, me: "ana" }), { index: 1, kind: "review" });

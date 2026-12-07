@@ -4779,14 +4779,14 @@
   "al.endNothing": "Quando outra pessoa terminar um, o Taller o dará a você para revisar.",
   "al.endChapterTitle": "Todos os versículos de {ref} estão prontos",
   "al.endChapter": "A equipe terminou de alinhar e revisar este capítulo.",
-  "al.endAwayTitle": "Está marcado fora por alguns dias",
+  "al.endAwayTitle": "Você está fora por alguns dias",
   "al.endAway": "A coordenação marcou você como fora até {date}. Enquanto isso, o Taller não lhe dá versículos.",
   "al.comeBack": "Já voltei",
   "al.endLeave": "Voltar a Minhas tarefas",
   "al.askAgain": "Procurar outra vez",
   "al.seeVerses": "Ver os versículos",
   "al.awayMenu": "Alguém não está por alguns dias",
-  "al.awayMenuHint": "O Taller deixa de lhe dar versículos",
+  "al.awayMenuHint": "O Taller deixa de dar versículos a essa pessoa",
   "al.awayTitle": "Quem não está por alguns dias?",
   "al.awaySaid": "O Taller não dá versículos a quem está fora, e o que estava reservado fica livre para outra pessoa. Cada versículo continua precisando de {n} pessoas.",
   "al.awayHere": "Está trabalhando",
@@ -4807,5 +4807,9 @@
   "tc.line.dealtFreeOne": "Falta 1 versículo para alinhar.",
   "tc.line.dealtNothing": "Por enquanto não há versículos para você.",
   "tc.btn.dealtLook": "Ver os versículos",
-  "intro.dealt": "Sua equipe divide os versículos do capítulo. O Taller lhe dá um de cada vez: alguns para alinhar e outros para revisar o que outra pessoa alinhou."
+  "intro.dealt": "Sua equipe divide os versículos do capítulo. O Taller lhe dá um de cada vez: alguns para alinhar e outros para revisar o que outra pessoa alinhou.",
+  "al.turnOwnOne": "Você alinhou {ref}. Agora mais uma pessoa da equipe o revisa.",
+  "al.doneAlignedOne": "{ref} ficou alinhado. Agora mais uma pessoa da equipe o revisa.",
+  "al.endAwayNoDate": "A coordenação marcou você como fora por alguns dias. Enquanto isso, o Taller não lhe dá versículos.",
+  "al.listTalk": "Em conversa da equipe"
 }

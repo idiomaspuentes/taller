@@ -47,9 +47,10 @@ export function isFree(v: DealVerse): boolean {
 
 /**
  * The verse to give `me` now (Abel, 7 December 2026: their own verse half aligned first):
- * 1. the one they have reserved and not finished;
+ * 1. the one they have reserved and not finished, or, its reservation run out, the one they had before and nobody
+ *    took since (back after some days, their half aligned verse is still theirs to finish);
  * 2. else one somebody else finished and they have not reviewed (never one they aligned);
- * 3. else a free one to align, the one they had before first.
+ * 3. else the first free one to align.
  * In the order of the verses. `skip`: verses just lost to somebody else, tried no more this time.
  */
 export function dealNext(input: { verses: DealVerse[]; me: string; away?: boolean; skip?: ReadonlySet<number> }): Dealt | NotDealt {
@@ -58,10 +59,10 @@ export function dealNext(input: { verses: DealVerse[]; me: string; away?: boolea
   const open = (i: number) => !skip?.has(i);
   const resume = verses.findIndex((v, i) => open(i) && !v.done && same(v.owner, me));
   if (resume >= 0) return { index: resume, kind: "resume" };
-  const review = verses.findIndex((v, i) => open(i) && toReviewBy(v, me));
-  if (review >= 0) return { index: review, kind: "review" };
   const before = verses.findIndex((v, i) => open(i) && isFree(v) && same(v.lastTaker, me));
   if (before >= 0) return { index: before, kind: "align" };
+  const review = verses.findIndex((v, i) => open(i) && toReviewBy(v, me));
+  if (review >= 0) return { index: review, kind: "review" };
   const free = verses.findIndex((v, i) => open(i) && isFree(v));
   if (free >= 0) return { index: free, kind: "align" };
   return { reason: verses.length && verses.every((v) => v.agreed) ? "chapterDone" : "nothing" };

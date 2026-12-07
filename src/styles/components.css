@@ -13131,3 +13131,7 @@ html[data-text] .al-end__text { font-size: calc(1.0625rem * var(--ts)); }
 html[data-text] .al-list__ref, html[data-text] .al-list__state { font-size: calc(1rem * var(--ts)); }
 html[data-text] .al-away__name { font-size: calc(1.0625rem * var(--ts)); }
 html[data-text] .al-away__state { font-size: calc(0.9375rem * var(--ts)); }
+/* «Cambiar mi respuesta» under the way on, at the height of a finger. */
+.al-next-stack { display: grid; gap: 0.5rem; width: 100%; justify-items: center; }
+.al-next-stack .al-actionbar__main { width: 100%; }
+.al-change { min-height: 2.75rem; padding: 0 0.75rem; border: 0; background: none; }
