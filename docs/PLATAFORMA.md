@@ -367,7 +367,7 @@ Todo sale de **dos fuentes que ya existían**; Taller no guarda nada aparte:
   ítems comprobados o acordados, versículos alineados). Cerrado, vale entero.
 - **Subtarea**: sus pasos, cada uno vale lo mismo, y el que está abierto cuenta por lo que lleva.
   En la tarjeta la barra va partida en pasos: «1 de 3 pasos · 42 %».
-- **Tarea, fase y proyecto**: la media de sus subtareas. En «Avance» del proyecto y en «Equipo hoy».
+- **Tarea, fase y proyecto**: la media de sus subtareas. En «Avance» del proyecto y en «Coordinar».
 - No cuentan las decisiones del equipo ni las subtareas que el plan retiró (cerradas con pasos sin
   hacer). Un porcentaje nunca dice «100 %» de algo sin terminar ni «0 %» de algo empezado.
 - Cada trabajo cuenta una vez (`countedWork`). Cuando unas porciones se juntan en la subtarea de su capítulo,
@@ -389,7 +389,7 @@ proyecto más joven se mide por las semanas que tiene). Con lo que falta —una 
 cuenta por media— da una fecha: «A este ritmo, termina hacia el 18 de octubre». Sin nada terminado
 en esas semanas no promete fecha.
 
-**Cada persona** (`src/domain/activity.ts`): en «Equipo hoy» → «Personas», y cada quien ve lo suyo
+**Cada persona** (`src/domain/activity.ts`): en «Coordinar» → «Personas», y cada quien ve lo suyo
 en «Yo» → «Tu trabajo». Días trabajados y tiempo aproximado de las últimas 4 semanas, un calendario
 de 12 semanas (una columna por semana, un cuadro por día, más oscuro cuanto más se trabajó) y los
 últimos 7 días en palabras («3 h 15 min · entre las 8:45 y las 15:45»), porque un cuadro no se
@@ -463,20 +463,20 @@ número.
   - **«Lo mío»** (`#/avance/mio`): lo que hizo la persona, en tres listas.
   - **«Mi equipo»** (`#/avance/equipo`): la cuenta «Su fase» de cada libro actual.
   - **«Todo»** (`#/avance/todo`) responde «¿cómo va cada libro?», para todos. Muestra cada libro en una línea y
-    cuántas cosas llevan días quietas (con el paso a «Equipo hoy» para quien puede actuar). Tocar un libro lo abre
+    cuántas cosas llevan días quietas (con el paso a «Coordinar» para quien puede actuar). Tocar un libro lo abre
     en el mismo lugar, con «Volver a los libros»; no hay una segunda fila de pestañas. **«Personas»** (un enlace al
     final) solo la ven quien administra, quien coordina (su gente) y quien acompaña: entre compañeros sería
     comparación. En la computadora, una columna a la izquierda con el resumen, los libros y «Personas».
   - Quien solo acompaña tiene solo «Todo».
-- **«Equipo hoy»** queda aparte, para lo que espera algo de usted hoy («Para atender hoy»), y lleva a «Todo». En la
-  computadora, «Todo lo demás» va abierto en una segunda columna.
+- **«Coordinar»** (`#/hoy`; se llamaba «Equipo hoy» hasta el 7-12-2026) queda aparte, para lo que espera algo de
+  usted hoy («Para atender hoy»), y lleva a «Todo». En la computadora, «Todo lo demás» va abierto en una segunda columna.
 - **Los libros** (en «Todo»): salen todos los libros del espacio, también para quien coordina:
   primero los que se trabajan en Taller (en el orden de «Proyectos»), después los que faltan traer, los pausados y
   los terminados.
   - Cada libro trae una barra y una línea: «Publicado antes de Taller», el ritmo, «En pausa», o «45 % se hizo antes
     de Taller».
   - Al tocar un libro se abren sus fases y tareas.
-- **Quien coordina un equipo sin administrar** (`coordinators` en `config.json`): también tiene «Equipo hoy», en la
+- **Quien coordina un equipo sin administrar** (`coordinators` en `config.json`): también tiene «Coordinar», en la
   barra y en el menú. Ve las tareas de su equipo: sus subtareas y su gente (en «Todo», todos los libros). Puede recordar, pero no
   reasignar.
 - **«Mi equipo»** (`#/equipo/<equipo>`): «Libros» plegado, con el avance de ese equipo.
