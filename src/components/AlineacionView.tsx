@@ -462,6 +462,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const [ended, setEnded] = useState<NotDealt["reason"] | null>(null);
   /** «Siguiente» asked: dealt on the next paint, with what was just read (`skip`: verses lost to somebody else). */
   const [dealAsk, setDealAsk] = useState<{ skip: number[] } | null>(null);
+  const dealingNow = useRef(false);
   const [dealing, setDealing] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [awayOpen, setAwayOpen] = useState(false);
@@ -867,9 +868,14 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
   /** Taller gives this person their next verse, from what was just read. */
   async function dealNow(skip: Set<number>) {
-    if (!data || !session) return;
+    if (!data || !session) {
+      dealingNow.current = false;
+      return;
+    }
+    dealingNow.current = true;
     setDealing(true);
     setError("");
+    let again = false;
     try {
       const dealt = dealNext({ verses: data.verses.map(dealOf), me, away: Boolean(awayOf(me)), skip });
       if ("reason" in dealt) {
@@ -887,6 +893,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             setError(t("al.dealLost"));
             return;
           }
+          again = true;
           setDealAsk({ skip: [...skip, dealt.index] });
           return;
         }
@@ -900,7 +907,11 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       setChanging(false);
       setPosition(dealt.index);
     } finally {
-      setDealing(false);
+      // A verse lost by seconds is tried again at once: «Siguiente» stays busy until that try ends.
+      if (!again) {
+        dealingNow.current = false;
+        setDealing(false);
+      }
     }
   }
 
@@ -916,9 +927,16 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   async function askNext() {
     // A second tap while the first is saving or reading would deal twice from the same reading. Only those seated
     // on the step are dealt verses: whoever opened it from elsewhere looks, as before.
-    if (!session || !data || dealing || !iAmSeated) return;
+    if (!session || !data || dealingNow.current) return;
+    if (!iAmSeated) {
+      // Not seated on the step: nothing is dealt to them, «Siguiente» only shows the next verse.
+      void goTo(Math.min(position + 1, data.verses.length - 1));
+      return;
+    }
+    dealingNow.current = true;
     setDealing(true);
     if (verse && mode === "alinear" && dirty[verse.verse] && !(await saveVerseOf(verse))) {
+      dealingNow.current = false;
       setDealing(false);
       return;
     }
@@ -927,6 +945,12 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     setNow(Date.now());
     setDealAsk({ skip: [] });
   }
+
+  // The days away ran out while the screen was open: they are back, and Taller deals again.
+  const awayEnded = shared && ended === "away" && !awayOf(me);
+  useEffect(() => {
+    if (awayEnded) setDealAsk({ skip: [] });
+  }, [awayEnded]);
 
   // On arrival, whoever is seated on the open step is given their verse. Once.
   const placed = useRef(false);
@@ -938,8 +962,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   }, [shared, data, busy, seated, stepDone]);
 
   /** «Fuera por unos días», by whoever coordinates; `days` 0 says they are back. In the coordinator's own file. */
-  async function markAway(login: string, days: number) {
-    if (!session || !data || !ctx) return;
+  async function markAway(login: string, days: number): Promise<boolean> {
+    if (!session || !data || !ctx) return false;
     setSaving(true);
     setError("");
     try {
@@ -957,8 +981,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       setDecisions((prev) => [...prev, decision]);
       setNow(Date.now());
       announce(days > 0 ? t("al.awaySaved").replace("{who}", nameOf(login)) : t("al.backSaved").replace("{who}", nameOf(login)));
+      return true;
     } catch (err) {
       setError(explainError(err));
+      return false;
     } finally {
       setSaving(false);
     }
@@ -1376,7 +1402,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   async function takeVerse() {
     if (!verse) return;
     // Taking a verse while marked away is coming back: otherwise Taller would keep not dealing to them.
-    if (awayOf(me)) await markAway(me, 0);
+    if (awayOf(me) && !(await markAway(me, 0))) return;
     setSaving(true);
     setError("");
     try {
@@ -2206,7 +2232,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             {ended === "away"
               ? awayOf(me)
                 ? t("al.endAway").replace("{date}", awayOf(me)!.toLocaleDateString(language, { weekday: "long", day: "numeric", month: "long" }))
-                : t("al.endAwayNoDate")
+                : t("al.dealing")
               : ended === "chapterDone"
                 ? t("al.endChapter")
                 : t("al.endNothing")}

@@ -4810,6 +4810,5 @@
   "intro.dealt": "Su equipo se reparte los versículos del capítulo. Taller le da uno a la vez: unos para alinear y otros para revisar lo que alineó otra persona.",
   "al.turnOwnOne": "Usted alineó {ref}. Ahora lo revisa una persona más del equipo.",
   "al.doneAlignedOne": "{ref} quedó alineado. Ahora lo revisa una persona más del equipo.",
-  "al.endAwayNoDate": "La coordinación lo marcó fuera por unos días. Mientras tanto, Taller no le da versículos.",
   "al.listTalk": "En conversación del equipo"
 }
