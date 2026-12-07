@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import type { DcsIssue } from "@ip-lms/dcs-client";
-import { commentedBy, commentIssueNumber, mergeWork, monthDays, monthOfDays, myWork, periodBounds, stepMonth, workEntry, workIn, workTotals } from "../src/domain/myWork";
+import { keepShowDone, keptShowDone, workShown, commentedBy, commentIssueNumber, mergeWork, monthDays, monthOfDays, myWork, periodBounds, stepMonth, workEntry, workIn, workTotals } from "../src/domain/myWork";
 import { opensTheTask } from "../src/domain/myTasksBoard";
 import { formatChatEvent } from "../src/domain/chatEvent";
 import { forgetOpenedFrom, markThen, noteOpenedFrom, openedFromScreen, toolShownFor, returnFromTool, takeReturnTo } from "../src/domain/returnTo";
@@ -307,6 +307,21 @@ test("a reminder the app posted by itself from the person's device is not her co
   assert.deepEqual(commentedBy(comments, "Elisha"), [{ number: 2700, at: "2026-12-01T20:05:00Z" }]);
   const byHand = formatChatEvent({ type: "alineacion-recordatorio", emitter: "equipo-hoy", issue: 2771, summary: "@AnerG: falta su voto…", mentions: ["AnerG"] });
   assert.deepEqual(commentedBy([{ body: byHand, user: { login: "abelper8" }, issue_url: url(2771), created_at: "2026-12-01T10:00:00Z" }], "abelper8"), [{ number: 2771, at: "2026-12-01T10:00:00Z" }], "recordar a mano sí es algo que hizo");
+});
+
+test("the lists hide the finished until the person asks for them, and the choice is kept", () => {
+  const open = { number: 1, closed: false } as never;
+  const done = { number: 2, closed: true } as never;
+  assert.deepEqual(workShown([open, done], false), [open], "hidden: only what is open");
+  assert.deepEqual(workShown([open, done], true), [open, done], "asked for: all of it");
+  const store = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
+  assert.equal(keptShowDone(), false, "hidden at first");
+  keepShowDone(true);
+  assert.equal(keptShowDone(), true, "kept once chosen");
+  keepShowDone(false);
+  assert.equal(keptShowDone(), false, "hidden again");
+  delete (globalThis as { localStorage?: unknown }).localStorage;
 });
 
 console.log(`\n${passed} passed`);

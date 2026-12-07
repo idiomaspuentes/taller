@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import type { GtSession } from "../dcs/auth";
 import { keptWork, refreshMyWork } from "../dcs/myWork";
 import { bookLabel } from "../domain/books";
-import { monthDays, monthOfDays, myWork, stepMonth, workIn, workTotals, type KeptWork, type WorkMonth, type WorkEntry, type WorkRow, type WorkTotals, type WorkList, type WorkPeriod } from "../domain/myWork";
+import { keepShowDone, keptShowDone, monthDays, monthOfDays, myWork, stepMonth, workIn, workShown, workTotals, type KeptWork, type WorkMonth, type WorkEntry, type WorkRow, type WorkTotals, type WorkList, type WorkPeriod } from "../domain/myWork";
 import { subtaskName } from "../domain/noticeText";
 import type { ReadCursorDoc } from "../domain/readCursor";
 import { useWorkCards } from "./useWorkCards";
@@ -119,6 +119,7 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
   const [shownMonth, setShownMonth] = useState<WorkMonth>(lastMonth);
   const [open, setOpen] = useState<Set<WorkList>>(() => new Set());
   const [whole, setWhole] = useState<Set<WorkList>>(() => new Set());
+  const [showDone, setShowDone] = useState(keptShowDone);
 
   useEffect(() => {
     let live = true;
@@ -139,7 +140,8 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
   }, [session.host, session.username, session.token, pmOrg, attempt]);
 
   const shownEntries = useMemo(() => (kept ? workIn(kept.entries, period) : undefined), [kept, period]);
-  const work = useMemo(() => (shownEntries ? myWork(shownEntries) : undefined), [shownEntries]);
+  // The lists hold what is open, and the finished only when asked; the table counts all of it.
+  const work = useMemo(() => (shownEntries ? myWork(workShown(shownEntries, showDone)) : undefined), [shownEntries, showDone]);
   const totals = useMemo(() => (shownEntries ? workTotals(shownEntries) : undefined), [shownEntries]);
   const filtered = period.kind !== "all";
   const lang = language === "pt" ? "pt" : "es";
@@ -563,10 +565,25 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
                 </table>
               </section>
             ) : null}
+            {totals?.closed.all ? (
+              <label className="my-work__show-done">
+                <input
+                  type="checkbox"
+                  checked={showDone}
+                  onChange={(e) => {
+                    setShowDone(e.target.checked);
+                    keepShowDone(e.target.checked);
+                  }}
+                />
+                <span>{t("mw.showDone").replace("{n}", String(totals.closed.all))}</span>
+              </label>
+            ) : null}
             <div className={wide ? "task-board task-board--columns" : "task-board"} style={wide ? ({ "--columns": LISTS.length } as CSSProperties) : undefined}>
               {LISTS.map(({ id, title, empty, hint }) => {
                 const count = work[id].count;
-                const body = count ? renderList(id) : <p className="task-board__empty">{t(filtered ? "mw.emptyPeriod" : empty)}</p>;
+                // Empty only because its finished are hidden: says so, rather than that nothing was done.
+                const doneHidden = !showDone && Boolean(totals?.closed[id]);
+                const body = count ? renderList(id) : <p className="task-board__empty">{t(doneHidden ? "mw.emptyOpen" : filtered ? "mw.emptyPeriod" : empty)}</p>;
                 const hintLine = hint ? <p className="my-work__hint">{t(hint)}</p> : null;
                 if (wide) {
                   return (

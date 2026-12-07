@@ -6367,6 +6367,19 @@ html[data-text] .signin__door43 .signin__link {
   text-decoration: underline;
   cursor: pointer;
 }
+/* Finished work comes in only when asked (Abel, 7 December 2026): a quiet check under the table, a whole row to tap. */
+.my-work__show-done {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  align-self: flex-start;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+.my-work__show-done input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent-700); cursor: pointer; }
 .my-work .task-board__empty { margin: 0; padding: 0 4px; font-size: 0.9375rem; line-height: 1.45; color: var(--text-muted); }
 /* The work in numbers, of the dates chosen, as a table (Abel, 1 December): rows open, finished and both; columns the
    whole count, then the person's own, others' and the group's. The totals weigh more than their parts, by weight and
@@ -6481,7 +6494,7 @@ html[data-text] .phase-counts__failed { font-size: calc(0.9375rem * var(--ts)); 
 @media (min-width: 1024px) {
   .my-work .my-work__cards { display: flex; flex-direction: column; }
 }
-html[data-text] .my-work__period-option, html[data-text] .my-work__day, html[data-text] .my-work__retry, html[data-text] .my-work__stale, html[data-text] .my-work .task-board__empty, html[data-text] .my-work__hint, html[data-text] .my-work__book-name, html[data-text] .my-work__card .task-card__meta, html[data-text] .my-work__status, html[data-text] .my-work__purpose { font-size: calc(0.9375rem * var(--ts)); }
+html[data-text] .my-work__show-done, html[data-text] .my-work__period-option, html[data-text] .my-work__day, html[data-text] .my-work__retry, html[data-text] .my-work__stale, html[data-text] .my-work .task-board__empty, html[data-text] .my-work__hint, html[data-text] .my-work__book-name, html[data-text] .my-work__card .task-card__meta, html[data-text] .my-work__status, html[data-text] .my-work__purpose { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] .my-work__go, html[data-text] .my-work__card .task-card__title, html[data-text] .my-work__month-name { font-size: calc(1rem * var(--ts)); }
 html[data-text] .my-work__month-step { font-size: calc(1.25rem * var(--ts)); }
 .profile__list {

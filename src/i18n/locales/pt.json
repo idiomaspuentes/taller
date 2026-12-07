@@ -3334,6 +3334,8 @@
   "mw.emptyTookPart": "Quando revisar ou comentar a tarefa de outra pessoa, ela aparecerá aqui.",
   "mw.emptyGroup": "Quando se juntar a uma tarefa da equipe, ela aparecerá aqui.",
   "mw.emptyPeriod": "Nada nestas datas.",
+  "mw.emptyOpen": "Nada aberto. As terminadas estão ocultas.",
+  "mw.showDone": "Mostrar as terminadas ({n})",
   "mw.chapter": "capítulo {n}",
   "mw.finished": "Terminada em {date}",
   "mw.finishedNoDate": "Terminada",
