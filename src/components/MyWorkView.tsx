@@ -460,6 +460,7 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
       <PhaseCounts session={session} pmOrg={pmOrg} lang={spaceLang} contentOrg={contentOrg} again={attempt} />
 
       <div className="my-work__lists">
+        <h2 className="my-work__own-title">{t("mw.ownTitle")}</h2>
         <div className="my-work__period" role="group" aria-label={t("mw.periodLabel")}>
           <div className="my-work__period-options">
             {PERIODS.map((p) => (
