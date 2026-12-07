@@ -2141,9 +2141,9 @@
               "actionLabels": {
                 "pt": "Alinhar"
               },
-              "description": "Taller le da un versículo a la vez: unos para alinear y otros para revisar lo que alineó otra persona.\nAlinee cada palabra del TPL con la palabra del original que traduce y toque «Terminé».\nCon quien alineó y dos personas más de acuerdo, el versículo queda listo.",
+              "description": "Taller le da un versículo a la vez: unos para alinear y otros para revisar lo que alineó otra persona.\nAlinee cada palabra del TPL con la palabra del original que traduce y toque «Terminé».\nCon quien alineó y dos personas más de acuerdo, el versículo queda listo. Uno que ya viene alineado se comprueba: con tres «Sí» queda listo.",
               "descriptions": {
-                "pt": "O Taller lhe dá um versículo de cada vez: alguns para alinhar e outros para revisar o que outra pessoa alinhou.\nAlinhe cada palavra do TPL com a palavra do original que ela traduz e toque em «Terminei».\nCom quem alinhou e mais duas pessoas de acordo, o versículo fica pronto."
+                "pt": "O Taller lhe dá um versículo de cada vez: alguns para alinhar e outros para revisar o que outra pessoa alinhou.\nAlinhe cada palavra do TPL com a palavra do original que ela traduz e toque em «Terminei».\nCom quem alinhou e mais duas pessoas de acordo, o versículo fica pronto. Um que já vem alinhado é conferido: com três «Sim» fica pronto."
               },
               "howTo": "Toque una palabra del TPL y luego la caja de la palabra del original que traduce.\nCuando todas estén en su caja, toque «Terminé».\nToque «Siguiente»: Taller le da otro versículo.",
               "howTos": {
@@ -2368,9 +2368,9 @@
               "actionLabels": {
                 "pt": "Alinhar"
               },
-              "description": "Taller le da un versículo a la vez: unos para alinear y otros para revisar lo que alineó otra persona.\nAlinee cada palabra del TPS con la palabra del original que traduce y toque «Terminé».\nCon quien alineó y dos personas más de acuerdo, el versículo queda listo.",
+              "description": "Taller le da un versículo a la vez: unos para alinear y otros para revisar lo que alineó otra persona.\nAlinee cada palabra del TPS con la palabra del original que traduce y toque «Terminé».\nCon quien alineó y dos personas más de acuerdo, el versículo queda listo. Uno que ya viene alineado se comprueba: con tres «Sí» queda listo.",
               "descriptions": {
-                "pt": "O Taller lhe dá um versículo de cada vez: alguns para alinhar e outros para revisar o que outra pessoa alinhou.\nAlinhe cada palavra do TPS com a palavra do original que ela traduz e toque em «Terminei».\nCom quem alinhou e mais duas pessoas de acordo, o versículo fica pronto."
+                "pt": "O Taller lhe dá um versículo de cada vez: alguns para alinhar e outros para revisar o que outra pessoa alinhou.\nAlinhe cada palavra do TPS com a palavra do original que ela traduz e toque em «Terminei».\nCom quem alinhou e mais duas pessoas de acordo, o versículo fica pronto. Um que já vem alinhado é conferido: com três «Sim» fica pronto."
               },
               "howTo": "Toque una palabra del TPS y luego la caja de la palabra del original que traduce.\nCuando todas estén en su caja, toque «Terminé».\nToque «Siguiente»: Taller le da otro versículo.",
               "howTos": {

@@ -474,7 +474,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   /** Their own answer is in: the answers come back only if they ask to change it. */
   const [changing, setChanging] = useState(false);
   const language = useUiLanguage();
-  const stanceLabel = (status: string) => t(STANCE_KEY[status as ReviewStance] ?? "rv.approved");
+  // Checking a verse that came aligned, an agreement is said as it was given: «Sí, está bien».
+  const stanceLabel = (status: string) => t(status === "approved" && checking ? "af.yesFine" : STANCE_KEY[status as ReviewStance] ?? "rv.approved");
   const n = (key: MessageKey, count: number) => t(key).replace("{n}", String(count));
   const [session] = useState<GtSession | undefined>(() => loadSession());
   const [ctx, setCtx] = useState<SolverLaunchContext | null>(null);
@@ -517,7 +518,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const decisions = useMemo(() => carriedOver(decisionsRead, proposals), [decisionsRead, proposals]);
   /** A proposal being written: the alignment as it was, to put back if it is cancelled or sent. */
   /** `fromClash`: proposed after somebody else saved another alignment of the verse while this one was being done. */
-  const [proposing, setProposing] = useState<{ base: AlignmentGroup[]; text: string; tokens: WordToken[] | null; fromClash?: boolean; whyOptional?: boolean } | null>(null);
+  const [proposing, setProposing] = useState<{ base: AlignmentGroup[]; text: string; tokens: WordToken[] | null; fromClash?: boolean; whyOptional?: boolean; inReview?: boolean } | null>(null);
   /** «No del todo…» over a verse that came aligned: the two ways to say why, and the way back to the question. */
   const [noSheet, setNoSheet] = useState(false);
   const [objecting, setObjecting] = useState(false);
@@ -714,7 +715,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     shared &&
     Boolean(data) &&
     arrivedAligned({
-      complete: verseComplete(v, groups[v.verse] ?? []),
+      // While a proposal moves words, what came aligned is what is stored, not the words being moved.
+      complete: verseComplete(v, proposing && baseVerse?.verse === v.verse ? proposing.base : groups[v.verse] ?? []),
       everDone: decisions.some((d) => d.itemId === doneId(data!.chapter, v.verse)),
       worked: decisions.some((d) => d.itemId === workId(data!.chapter, v.verse)),
       accepted: acceptedFor(v).length > 0,
@@ -733,7 +735,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const nameOf = useDoor43Names([...decisions.map((d) => d.reviewer), ...proposals.proposals.map((p) => p.by)]);
   // In a shared step there is no «Alinear / Revisar» to choose (Abel, 3 December 2026): a verse nobody finished is
   // aligned, one somebody finished is reviewed. The two tabs were one more thing to learn before the first word.
-  const mode: AlineacionMode = shared && verse && data ? (ready(verse) ? "revisar" : "alinear") : modeChosen;
+  // A proposal made from the review stays in the review while words are moved: the moved links change the verse's
+  // fingerprint (and may leave words out), and the screen turned to aligning, with its guide, under the proposal.
+  const mode: AlineacionMode = shared && verse && data ? (proposing?.inReview || ready(verse) ? "revisar" : "alinear") : modeChosen;
   /** In a shared step a verse is aligned only by whoever took it; otherwise by whoever has the step. */
   const mineToAlign = (v: AlignmentVerse) => !shared || ownerOf(v) === me;
   const needsWork = (v: AlignmentVerse) => (mode === "alinear" ? !ready(v) && (mineToAlign(v) || !ownerOf(v)) : pendingForMe(v));
@@ -1569,7 +1573,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   /** `whyOptional`: «Creo que va de otra manera» over a verse that came aligned; the words first, why only if wanted. */
   function startProposal(whyOptional = false) {
     if (!verse || !baseVerse) return;
-    setProposing({ base: current, text: baseVerse.text, tokens: null, ...(whyOptional ? { whyOptional } : {}) });
+    setProposing({ base: current, text: baseVerse.text, tokens: null, inReview: true, ...(whyOptional ? { whyOptional } : {}) });
     setObjecting(false);
     setNote("");
     setSentIssue(null);

@@ -4807,7 +4807,7 @@
   "tc.line.dealtFreeOne": "Falta 1 versículo para alinhar.",
   "tc.line.dealtNothing": "Por enquanto não há versículos para você.",
   "tc.btn.dealtLook": "Ver os versículos",
-  "intro.dealt": "Sua equipe divide os versículos do capítulo. O Taller lhe dá um de cada vez: alguns para alinhar e outros para revisar o que outra pessoa alinhou.",
+  "intro.dealt": "Sua equipe divide os versículos do capítulo. O Taller lhe dá um de cada vez: alguns para alinhar, outros para revisar o que outra pessoa alinhou e outros para conferir os que já vêm alinhados.",
   "al.turnOwnOne": "Você alinhou {ref}. Agora mais uma pessoa da equipe o revisa.",
   "al.doneAlignedOne": "{ref} ficou alinhado. Agora mais uma pessoa da equipe o revisa.",
   "al.listTalk": "Em conversa da equipe",

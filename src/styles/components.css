@@ -13124,7 +13124,7 @@ html[data-text] .de-because { font-size: calc(0.9375rem * var(--ts)); }
 .al-list__row[aria-current="true"] { border-color: var(--accent-500); box-shadow: 0 0 0 2px var(--accent-500); }
 .al-list__ref { flex: none; min-width: 3.5rem; font-weight: 700; }
 .al-list__state { color: var(--gray-700, #374151); }
-.al-list__row[data-turn="mine"] .al-list__state, .al-list__row[data-turn="review"] .al-list__state { color: var(--accent-700); font-weight: 600; }
+.al-list__row[data-turn="mine"] .al-list__state, .al-list__row[data-turn="review"] .al-list__state, .al-list__row[data-turn="check"] .al-list__state { color: var(--accent-700); font-weight: 600; }
 .al-away { display: grid; gap: 1.5rem; margin: 1.5rem 0 0; padding: 0; list-style: none; }
 .al-away__person { display: grid; gap: 0.25rem; }
 .al-away__name { margin: 0; font-weight: 700; }
