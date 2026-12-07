@@ -10,7 +10,7 @@ import { ToolHeader } from "./ToolHeader";
 import { GuidePurpose, guideDid, taskGuideKeys } from "../guide";
 import { AligningGuide } from "./tuningGuides";
 import { alignedAlready } from "../domain/alignGuide";
-import { PassageIntroText, StepAsk } from "./StepAsk";
+import { PassageIntroText, StepAsk, useItemHints } from "./StepAsk";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { canConfirmForTeam, levelsForTeam } from "../domain/levels";
@@ -64,7 +64,7 @@ import {
 } from "../domain/reviewRound";
 import { shortGloss } from "../domain/alignmentGloss";
 import { AlignmentBoxes } from "./AlignmentBoxes";
-import { groupsAfterTextEdit, objectedBoxKeys, sameText, tokensFromText, viewFromTokens, wordDiff } from "../domain/verseEditView";
+import { objectedBoxKeys, sameText, tokensFromText, viewFromTokens } from "../domain/verseEditView";
 import { decodeSolverLaunchContext, type SolverLaunchContext } from "../domain/solverLaunch";
 import { DEFAULT_SOURCE_PACKAGE, resolveSourcePackage, type SourcePackage } from "../domain/sourcePackage";
 import type { ProjectTask } from "../domain/types";
@@ -81,7 +81,12 @@ import { lexiconRepos, loadLexiconEntry } from "../dcs/lexicon";
 import { glossesInclude, strongParts, type LexiconFile } from "../domain/lexicon";
 import { WordSheet } from "./WordSheet";
 import { referentKey } from "../domain/referents";
-import { CorrectionSheet } from "./CorrectionSheet";
+import { DraftErrorSheet, type DraftErrorSource } from "./DraftErrorSheet";
+import { CorrectionQuestion } from "./CorrectionQuestion";
+import { asksMe, correctionAnswers, correctionStanding, correctionSummary, correctionVersionHash, currentVersion, flatText, isVerseCorrection, newWordIndices, openCorrections, tallyVerseCorrection } from "../domain/verseCorrection";
+import { answerVerseCorrection, closeVerseCorrection, saveCorrectionLinks, saveVerseCorrection, withdrawVerseCorrection } from "../dcs/verseCorrectionStore";
+import { askRedoAfterCorrection, redoSaid } from "../dcs/redoAfterCorrection";
+import type { CorrectionReason } from "../domain/correctionLog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { spanLabel } from "../domain/joinedVerses";
 import { LoadingState } from "./LoadingState";
@@ -147,6 +152,7 @@ function BankWord({
   disabled,
   onTap,
   guide,
+  fresh,
 }: {
   token: WordToken;
   index: number;
@@ -157,6 +163,8 @@ function BankWord({
   onTap: (index: number) => void;
   /** What the step-by-step guide calls it, when it points at it. */
   guide?: string;
+  /** A word an open correction of the draft added: it is new to align. */
+  fresh?: boolean;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `word-${index}`,
@@ -171,6 +179,7 @@ function BankWord({
       {...attributes}
       className="al-word"
       data-guide={guide}
+      data-fresh={fresh ? "true" : undefined}
       data-aligned={aligned ? "true" : undefined}
       data-selected={selected ? "true" : undefined}
       data-dragging={isDragging ? "true" : undefined}
@@ -415,6 +424,27 @@ function Bank({ children, editable, foot }: { children: ReactNode; editable: boo
  * dragging (long press) works too. Whoever reviews sees the same boxes
  * read-only and answers.
  */
+/**
+ * While a correction of the draft is open, its verse is aligned over the corrected text, with the links kept in the
+ * correction (`proposed`): the draft does not change until the team accepts it. Only where the draft still says what
+ * the correction changes; a verse that changed some other way meanwhile shows the draft, and its author is told.
+ */
+function withCorrections(data: AlineacionData, files: { proposals: ProposalFile[]; results: ResultFile[] }): AlineacionData {
+  const open = openCorrections(files.proposals, files.results).filter((p) => p.chapter === data.chapter);
+  if (!open.length) return data;
+  return {
+    ...data,
+    verses: data.verses.map((v) => {
+      const p = open.find((c) => c.verse === v.verse);
+      const form = data.forms[v.verse];
+      if (!p || !form || correctionStanding(p, form.lines) !== "vigente") return v;
+      const text = flatText(currentVersion(p).newText);
+      const sid = v.draft[0]?.verseSid ?? `${data.book} ${data.chapter}:${v.verse}`;
+      return { ...v, draft: tokensFromText(text, sid), text, groups: p.proposed ?? [] };
+    }),
+  };
+}
+
 export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedByRoute = false, onClose, announce }: Props) {
   const [mode, setMode] = useState<AlineacionMode>(initialMode);
   const t = useT();
@@ -431,6 +461,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const [fixing, setFixing] = useState(false);
   /** What went wrong inside the correction sheet: shown there, not behind it. */
   const [fixError, setFixError] = useState("");
+  /** «Verla»: the question about the correction of the verse in view, opened by whoever is not asked it now. */
+  const [seeingFix, setSeeingFix] = useState(false);
+  const [withdrawAsk, setWithdrawAsk] = useState(false);
+  const [fixAnswerError, setFixAnswerError] = useState("");
   const [task, setTask] = useState<ProjectTask | null>(null);
   const [decisions, setDecisions] = useState<ReviewDecision[]>([]);
   const [position, setPosition] = useState(0);
@@ -509,9 +543,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       ]);
       setDecisions(mergeDecisionFiles(files));
       setProposals(loadedProposals);
-      setData(loaded);
-      setGroups(Object.fromEntries(loaded.verses.map((v) => [v.verse, v.groups])));
-      setOpened(Object.fromEntries(loaded.verses.map((v) => [v.verse, linksFingerprint(v.groups)])));
+      const shown = withCorrections(loaded, loadedProposals);
+      setData(shown);
+      setGroups(Object.fromEntries(shown.verses.map((v) => [v.verse, v.groups])));
+      setOpened(Object.fromEntries(shown.verses.map((v) => [v.verse, linksFingerprint(v.groups)])));
       setDirty({});
       // Not awaited: the marks come a moment later; the screen never waits on the whole list of the project.
       if (board) {
@@ -583,7 +618,16 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     Boolean(data) && !realignFor(v).length && (effective.some((d) => d.itemId === doneId(data!.chapter, v.verse) && d.textHash === hashOf(v)) || acceptedFor(v).length > 0);
   /** Decisions about this verse that nobody has closed yet. */
   const openFor = (v: AlignmentVerse) =>
-    data ? proposals.proposals.filter((p) => p.chapter === data.chapter && p.verse === v.verse && !proposals.results.some((r) => r.id === p.id)) : [];
+    data ? proposals.proposals.filter((p) => !isVerseCorrection(p) && p.chapter === data.chapter && p.verse === v.verse && !proposals.results.some((r) => r.id === p.id)) : [];
+  /** The correction of the draft open in a verse, if any: one per verse. */
+  const fixOf = (v: AlignmentVerse): ProposalFile | undefined =>
+    data ? openCorrections(proposals.proposals, proposals.results).find((p) => p.chapter === data.chapter && p.verse === v.verse) : undefined;
+  /** Whether the verse is shown with its correction: the draft still says what it corrects. */
+  const fixShown = (v: AlignmentVerse) => {
+    const p = fixOf(v);
+    const form = data?.forms[v.verse];
+    return Boolean(p && form && correctionStanding(p, form.lines) === "vigente");
+  };
   /** Objections that prospered and asked for an adjustment nobody has made yet. */
   const realignFor = (v: AlignmentVerse) =>
     data ? proposals.results.filter((r) => r.outcome === "realinear" && r.chapter === data.chapter && r.verse === v.verse && r.baseHash === hashOf(v)) : [];
@@ -612,7 +656,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   /** Whether somebody already told them about the verse as it is now, so three reviewers do not send three notices. */
   const alreadyTold = (v: AlignmentVerse) => Boolean(data) && decisions.some((d) => d.itemId === askId(data!.chapter, v.verse) && d.textHash === hashOf(v));
   /** In review: finished by its author, not written by me, and not answered by me since it last changed. */
-  const pendingForMe = (v: AlignmentVerse) => isDone(v) && !answeredByMe(v) && !authoredByMe(v);
+  const pendingForMe = (v: AlignmentVerse) => (isDone(v) && !answeredByMe(v) && !authoredByMe(v)) || (fixShown(v) && asksMe(fixOf(v)!, decisions, me));
   /** Shared step: who took the verse to align it (the latest «lo tomo» that was not given back). */
   const ownerOf = (v: AlignmentVerse): string => (data ? verseOwner(decisions, takeId(data.chapter, v.verse)) : "");
   // Everybody a verse may be said to be with, by the name they go by.
@@ -758,6 +802,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     setObjecting(false);
     setObjectWords([]);
     setSentIssue(null);
+    setSeeingFix(false);
+    setFixAnswerError("");
   }, [verse?.verse]);
 
   function clearSelection() {
@@ -886,22 +932,30 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     setSaving(true);
     setError("");
     try {
-      const saved = await saveVerseAlignment({
-        session,
-        target: { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch },
-        filepath: data.draft.filepath,
-        book: data.book,
-        chapter: data.chapter,
-        verse: target.verse,
-        groups: groups[target.verse] ?? [],
-        source: data.source,
-        opened: opened[target.verse],
-      });
-      setGroups((prev) => ({ ...prev, [target.verse]: saved.stored }));
-      setOpened((prev) => ({ ...prev, [target.verse]: linksFingerprint(saved.stored) }));
+      const repo = { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch };
+      const fix = fixShown(target) ? fixOf(target) : undefined;
+      // While the verse has a correction open, it is aligned over its text, and its links are kept with it.
+      const stored = fix
+        ? await saveCorrectionLinks({ session, target: repo, correction: fix, groups: groups[target.verse] ?? [], opened: opened[target.verse] })
+        : (
+            await saveVerseAlignment({
+              session,
+              target: repo,
+              filepath: data.draft.filepath,
+              book: data.book,
+              chapter: data.chapter,
+              verse: target.verse,
+              groups: groups[target.verse] ?? [],
+              source: data.source,
+              opened: opened[target.verse],
+            })
+          ).stored;
+      if (fix) setProposals((prev) => ({ ...prev, proposals: prev.proposals.map((p) => (p.id === fix.id ? { ...p, proposed: stored } : p)) }));
+      setGroups((prev) => ({ ...prev, [target.verse]: stored }));
+      setOpened((prev) => ({ ...prev, [target.verse]: linksFingerprint(stored) }));
       setDirty((prev) => ({ ...prev, [target.verse]: false }));
       announce(t("al.saved").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(target)}`));
-      return saved.stored;
+      return stored;
     } catch (err) {
       // Somebody else aligned it meanwhile: nothing was written, and this person chooses what stays.
       if (err instanceof AlignmentClash) {
@@ -1000,50 +1054,88 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     onClose();
   }
 
+  const repoOf = (d: AlineacionData) => ({ owner: d.draft.owner, repo: d.draft.repo, branch: d.draft.branch });
+
   /**
-   * Leave the verse for the group instead of changing it: the comment, or the wording the person proposes,
-   * becomes a decision of the team in its own subtarea. Nothing is written to the draft: a correction reaches
-   * it when the team agrees to it (see `tallyDecision`), not when somebody writes it.
+   * «El borrador tiene un error» (E2): the verse in its field, from the door, from «Ver o cambiar» and from «Lo
+   * corregiría de otra manera». Links not saved yet are saved first: the sheet changes the text they are over.
    */
-  async function askGroup(text: string, why: string) {
-    if (!session || !data || !verse || !ctx || !why.trim()) return;
-    const textChanged = Boolean(text.trim()) && !sameText(text, verse.text);
-    const sid = `${data.book} ${data.chapter}:${verse.verse}`;
+  function openFix() {
+    if (!verse) return;
+    void (async () => {
+      if (mode === "alinear" && dirty[verse.verse] && !(await saveVerseOf(verse))) return;
+      setFixError("");
+      setFixing(true);
+    })();
+  }
+
+  /** «Guardar la corrección»: one per verse, so a second one adjusts it. Nothing reaches the draft until it is accepted. */
+  async function saveFix(text: string, reasons: CorrectionReason[], why: string) {
+    if (!session || !data || !verse) return;
+    const fix = fixOf(verse);
     setSaving(true);
     setFixError("");
     try {
-      const target = { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch };
-      const hash = alignmentFingerprint(verse.draft, current);
-      const opened = await openAlignmentDecision({
+      await saveVerseCorrection({
         session,
-        pmOrg: ctx.pmOrg,
-        task: { projectId: ctx.projectId, taskId: ctx.taskId, taskName: ctx.taskName || ctx.taskId, resource: data.resource, parentIssue: ctx.issueNumber },
-        target,
+        target: repoOf(data),
         draftFilepath: data.draft.filepath,
         source: data.source,
         book: data.book,
         chapter: data.chapter,
         verse: verse.verse,
-        kind: textChanged ? "proposal" : "objection",
+        resource: data.resource,
+        newText: text,
+        reasons,
         note: why,
-        baseHash: hash,
-        before: current,
-        // With a wording proposed, the links follow the words that stay; the new ones are left to place.
-        ...(textChanged ? { proposed: groupsAfterTextEdit(current, verse.text, text), newText: text.trim() } : { words: [] }),
-        view: viewFromTokens({ rtl: data.originalRtl, original: verse.original, gloss: verse.gloss, draftBefore: verse.draft, draftAfter: textChanged ? tokensFromText(text, sid) : verse.draft }),
-        oldText: verse.text,
-        aligners: authorsAt(verse, hash),
-        tell: Object.keys(teamLevels),
-        thresholds,
+        leads: data.patterns[verse.verse],
+        ...(fix ? { adjusting: fix } : {}),
       });
       setFixing(false);
-      const [files, loadedProposals] = await Promise.all([loadDecisionFiles(session, target, data.book), loadProposalFiles(session, target, data.book)]);
-      setDecisions(mergeDecisionFiles(files));
-      setProposals(loadedProposals);
-      setSentIssue(opened.issue.number);
-      announce(n("al.decisionOpened", opened.issue.number));
+      setSeeingFix(false);
+      announce(t("de.saved").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(verse)}`));
+      await load();
     } catch (err) {
       setFixError(explainError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** «Retirar la corrección», by whoever made it: the draft stays as it was, and the links of the words that stay too. */
+  async function withdrawFix() {
+    if (!session || !data || !verse) return;
+    const fix = fixOf(verse);
+    if (!fix) return;
+    setWithdrawAsk(false);
+    setSaving(true);
+    setFixError("");
+    try {
+      await withdrawVerseCorrection({ session, target: repoOf(data), draftFilepath: data.draft.filepath, source: data.source, correction: fix });
+      setFixing(false);
+      announce(t("de.withdrawn"));
+      await load();
+    } catch (err) {
+      setFixError(explainError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** The answer to the correction of the verse in view (E5): agreeing, or preferring the text as it was, with why. */
+  async function answerFix(status: "approved" | "rejected", why?: string) {
+    if (!session || !data || !verse || !ctx) return;
+    const fix = fixOf(verse);
+    if (!fix) return;
+    setSaving(true);
+    setFixAnswerError("");
+    try {
+      const decision = await answerVerseCorrection({ session, target: repoOf(data), correction: fix, status, ...(why ? { note: why } : {}), sessionId: String(ctx.issueNumber || ctx.taskId) });
+      setDecisions((prev) => [...prev, decision]);
+      setSeeingFix(false);
+      announce(t(status === "approved" ? "de.agreed" : "de.preferred"));
+    } catch (err) {
+      setFixAnswerError(explainError(err));
     } finally {
       setSaving(false);
     }
@@ -1143,6 +1235,18 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       const saved = await saveVerse();
       if (!saved) return;
       stored = saved;
+    } else if (fixShown(verse)) {
+      // Over an open correction the links live in the correction: somebody may have aligned it there meanwhile.
+      const fix = fixOf(verse)!;
+      const fresh = await loadProposalFiles(session, { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, data.book).catch(() => null);
+      const now = fresh?.proposals.find((p) => p.id === fix.id);
+      if (now && linksFingerprint(now.proposed ?? []) !== opened[verse.verse]) {
+        if (fresh) setProposals(fresh);
+        setGroups((prev) => ({ ...prev, [verse.verse]: now.proposed ?? [] }));
+        setOpened((prev) => ({ ...prev, [verse.verse]: linksFingerprint(now.proposed ?? []) }));
+        setError(t("al.changedBeforeAnon"));
+        return;
+      }
     } else {
       // Nothing to save here, but somebody may have aligned it since it was read: «Terminé» would mark a version
       // this person never saw, and the mark would quietly count for nothing.
@@ -1239,15 +1343,6 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     setProposing(null);
     setNote("");
     clearSelection();
-  }
-
-  /** Editing the text in a proposal: the links follow the words that stay, the rest are left to place. */
-  function changeProposalText(text: string) {
-    if (!data || !verse || !baseVerse || !proposing) return;
-    const sid = `${data.book} ${data.chapter}:${verse.verse}`;
-    const back = sameText(text, baseVerse.text);
-    setProposing({ ...proposing, text, tokens: back ? null : tokensFromText(text, sid) });
-    change(back ? proposing.base : groupsAfterTextEdit(current, proposing.text, text));
   }
 
   function startObjection() {
@@ -1362,7 +1457,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const openHere = verse ? openFor(verse) : [];
   const realignHere = verse ? realignFor(verse) : [];
   /** The tools card has something to show: a proposal being written, or notes of decisions taken. */
-  const hasTools = (mode === "revisar" && proposing && Boolean(baseVerse)) || Boolean(sentIssue) || (mode === "alinear" && realignHere.length > 0);
+  const hasTools = Boolean(sentIssue) || (mode === "alinear" && realignHere.length > 0);
   const decisionNotes = (
     <>
       {sentIssue ? (
@@ -1386,9 +1481,90 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     </>
   );
 
+  const fixHere = verse ? fixOf(verse) : undefined;
+  const fixVersion = fixHere ? currentVersion(fixHere) : undefined;
+  /** This person wrote the wording in view. */
+  const mineFix = Boolean(fixVersion && fixVersion.by.trim().toLowerCase() === me);
+  const fixLive = Boolean(verse && fixShown(verse));
+  const fixTally =
+    fixHere && verse && fixLive ? tallyVerseCorrection({ correction: fixHere, decisions, aligners: authorsAt(verse, hashOf(verse)), levels: teamLevels, thresholds, now: new Date() }) : null;
+  /** E5: asked of whoever reviews and has not answered this wording, or opened with «Verla». */
+  const askingFix = Boolean(fixHere && fixLive && !mineFix && (seeingFix || (mode === "revisar" && asksMe(fixHere, decisions, me))));
+  const myFixAnswer = fixHere && fixVersion ? correctionAnswers(decisions, fixHere).find((d) => d.reviewer.trim().toLowerCase() === me) : undefined;
+  const myFixStance =
+    myFixAnswer && fixVersion && (myFixAnswer.status === "rejected" || myFixAnswer.textHash === correctionVersionHash(fixVersion.newText)) ? (myFixAnswer.status as "approved" | "rejected") : undefined;
+  /** The words the correction added, which the bank marks as new. */
+  const freshWords = fixLive && fixVersion ? newWordIndices(fixVersion.oldText, fixVersion.newText) : null;
+  /** E1: every word of the draft is placed and a box of the original is still empty; something may be missing. */
+  const emptyBox = boxes.find((box) => box.alignedSourceWords.length === 0);
+  const missingSignal = mode === "alinear" && editable && !proposing && Boolean(verse?.draft.length) && pendingWords === 0 && emptyBox ? t("de.signal").replace("{word}", emptyBox.targetTokens.map((token) => token.surface).join(" ")) : "";
+  const hintsFor = useItemHints(session, ctx);
+  const fixLine = (() => {
+    if (!fixVersion) return "";
+    const said = correctionSummary(fixVersion.oldText, fixVersion.newText);
+    return t(`de.${said.kind}` as MessageKey).replace("{from}", said.from ?? "").replace("{to}", said.to ?? "");
+  })();
+
+  // A correction the rule accepts is applied by the first one here after: the text goes into the draft, with the links
+  // of its verse, and what depended on the text is asked again. Each correction is tried once on this screen.
+  const tried = useRef(new Set<string>());
+  useEffect(() => {
+    if (!session || !data || !ctx || busy) return;
+    const now = new Date();
+    const ready = data.verses.flatMap((v) => {
+      const p = fixShown(v) ? fixOf(v) : undefined;
+      if (!p || tried.current.has(p.id)) return [];
+      const tally = tallyVerseCorrection({ correction: p, decisions, aligners: authorsAt(v, hashOf(v)), levels: teamLevels, thresholds, now });
+      return tally.state === "aceptada" && tally.how ? [{ v, p, how: tally.how, agreed: tally.agree }] : [];
+    });
+    if (!ready.length) return;
+    for (const each of ready) tried.current.add(each.p.id);
+    void (async () => {
+      let changed = false;
+      for (const { v, p, how, agreed } of ready) {
+        const ref = `${data.book} ${data.chapter}:${spanLabel(v)}`;
+        try {
+          const out = await closeVerseCorrection({
+            session,
+            target: repoOf(data),
+            draftFilepath: data.draft.filepath,
+            source: data.source,
+            correction: p,
+            how,
+            agreed,
+            // What depended on the text is asked again only now that the text is in the draft (Abel, 7 December).
+            redo: async (file) => {
+              try {
+                const asked = await askRedoAfterCorrection({
+                  session,
+                  pmOrg: ctx.pmOrg,
+                  lang: ctx.lang,
+                  projectId: ctx.projectId,
+                  contentOrg: ctx.contentOrg,
+                  corrected: { resource: file.resource ?? data.resource, chapter: data.chapter, from: v.verse, to: v.to ?? v.verse, by: session.username, changedBy: currentVersion(file).by, ...(ctx.taskId ? { changedIn: ctx.taskId } : {}) },
+                });
+                const said = redoSaid(ref, asked, tNow);
+                if (said && ctx.issueNumber) await commentOnIssue(session, ctx.pmOrg, ctx.issueNumber, refComment(data.book, `${data.chapter}:${spanLabel(v)}`, said)).catch(() => undefined);
+              } catch {
+                announce(t("de.redoFailed"));
+              }
+            },
+          });
+          if (out.outcome === "aceptada") announce(t("de.accepted").replace("{ref}", ref));
+          if (out.outcome === "aceptada" || out.outcome === "ya-cerrada") changed = true;
+        } catch (err) {
+          setError(explainError(err));
+        }
+      }
+      if (changed) await load();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, decisions, busy]);
+
   /** One of three states per verse, told by a mark and a word, never only by colour. */
   function verseState(v: AlignmentVerse): { id: string; mark: string; label: string } {
     if (openFor(v).length) return { id: "discussion", mark: "…", label: t("al.stDiscussion") };
+    if (fixOf(v)) return { id: "fix", mark: "✎", label: t("de.stOpen") };
     if (mode === "alinear") {
       if (realignFor(v).length) return { id: "adjust", mark: "!", label: t("al.stAdjust") };
       if (isDone(v)) return { id: "done", mark: "✓", label: t("al.stDone") };
@@ -1426,15 +1602,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                       data-guide="al-fix"
                       // With links not saved yet the button was off, and said why only where a mouse rests: on a
                       // phone it was a button that did nothing. The links are saved first, and then it opens.
-                      onClick={() => {
-                        void (async () => {
-                          if (dirty[verse.verse] && !(await saveVerseOf(verse))) return;
-                          setFixError("");
-                          setFixing(true);
-                        })();
-                      }}
+                      onClick={openFix}
                     >
-                      {t("al.fixOrAsk")}
+                      {t("de.door")}
                     </button>
                   ) : null
                 }
@@ -1474,6 +1644,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                       disabled={!editable}
                       onTap={tapWord}
                       guide={i === firstFree ? "al-word" : undefined}
+                      fresh={freshWords?.has(i)}
                     />
                   ))}
                 </div>
@@ -1495,6 +1666,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                           `${t("al.teamAsked")} ${realignHere.map((r) => proposals.proposals.find((p) => p.id === r.id)?.note ?? t("al.objectionHeld")).join(" · ")}`
                         : nextWord
                         ? t(current.length ? "al.guideGoOn" : "al.guideNext").replace("{word}", nextWord)
+                        : missingSignal
+                        ? missingSignal
                         : allAligned && !shared
                           ? t(stepDone ? "al.stepFinished" : "al.guideAllDone")
                           : ""}
@@ -1576,23 +1749,49 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   return (
     <div className="af al">
       {data && verse ? (
-        <CorrectionSheet
+        <DraftErrorSheet
           open={fixing}
           refLabel={`${data.book} ${data.chapter}:${spanLabel(verse)}`}
-          text={verse.text}
-          references={[
-            { id: "orig", label: data.originalLabel, text: verse.original.map((token) => token.surface).join(" "), lang: data.originalRtl ? "hbo" : "grc", rtl: data.originalRtl, original: true },
-            ...(verse.reference ? [{ id: "ref", label: data.referenceLabel, text: verse.reference, lang: "en" }] : []),
+          verseText={data.forms[verse.verse]?.lines ?? verse.text}
+          start={fixVersion ? { text: fixVersion.newText, reasons: (fixVersion.reasons ?? []) as CorrectionReason[], note: fixVersion.note ?? "" } : undefined}
+          shape={data.forms[verse.verse]?.shape}
+          pattern={data.patterns[verse.verse] ?? []}
+          markup={data.forms[verse.verse]?.markup}
+          sources={[
+            {
+              id: "orig",
+              label: data.originalLabel,
+              words: verse.original.map((token) => token.surface),
+              // The boxes left without a word, where something may be missing.
+              marked: new Set(boxes.filter((box) => box.alignedSourceWords.length === 0).flatMap((box) => box.targetTokenIndices)),
+              lang: data.originalRtl ? "hbo" : "grc",
+              rtl: data.originalRtl,
+              original: true,
+            } satisfies DraftErrorSource,
+            ...(verse.reference ? [{ id: "ref", label: data.referenceLabel, words: verse.reference.split(/\s+/).filter(Boolean), lang: "en" } satisfies DraftErrorSource] : []),
           ]}
+          hints={hintsFor(verse.reference)}
+          hintSource={verse.reference ? { name: data.referenceLabel, text: verse.reference } : undefined}
+          rule={fixHere ? t("de.ruleAdjust") : t("de.ruleFirst").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(verse)}`).replace("{n}", String(thresholds.minAgree))}
           busy={saving}
           error={fixError}
-          // A correction is a proposal: it reaches the draft when the team agrees to it, not when it is written.
-          onFix={(text, why) => void askGroup(text, why || t("fx.proposalNote"))}
-          onAsk={(text, why) => void askGroup(text, why)}
+          onSave={(text, reasons, why) => void saveFix(text, reasons, why)}
           onClose={() => setFixing(false)}
+          onWithdraw={fixHere && fixHere.by.trim().toLowerCase() === me ? () => setWithdrawAsk(true) : undefined}
           cite={{ session, ctx, chapter: data.chapter, verse: verse.verse }}
         />
       ) : null}
+      <ConfirmDialog
+        open={withdrawAsk}
+        title={t("de.withdrawTitle")}
+        text={t("de.withdrawBody")}
+        yes={t("de.withdrawYes")}
+        no={t("al.cancel")}
+        safe
+        onYes={() => void withdrawFix()}
+        onNo={() => setWithdrawAsk(false)}
+        onDismiss={() => setWithdrawAsk(false)}
+      />
       {/* Somebody else saved this verse while it was aligned here: nothing was written over theirs. Keeping theirs is
           the plain way on; proposing this one opens the team's decision between the two. */}
       <ConfirmDialog
@@ -1789,6 +1988,50 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             </section>
           ) : null}
 
+          {fixHere && fixVersion && !askingFix ? (
+            <p className={fixLive ? "af-hint de-line" : "af-stale de-line"} role="status">
+              {fixLive ? (mineFix ? `${t("de.mine")} ${fixLine} ${t("de.teamSees")}` : `${t("de.theirs").replace("{who}", nameOf(fixVersion.by))} ${fixLine}`) : t(mineFix ? "de.stale" : "de.staleTheirs")}{" "}
+              {mineFix ? (
+                <button type="button" className="af-link" onClick={openFix} disabled={saving}>
+                  {t("de.seeOrChange")}
+                </button>
+              ) : fixLive ? (
+                <button type="button" className="af-link" onClick={() => setSeeingFix(true)}>
+                  {t("de.seeIt")}
+                </button>
+              ) : null}
+            </p>
+          ) : null}
+
+          {askingFix && fixHere && fixVersion ? (
+            <section className="af-card de-card">
+              <CorrectionQuestion
+                who={nameOf(fixVersion.by)}
+                refLabel={`${data.book} ${data.chapter}:${spanLabel(verse)}`}
+                adjusted={(fixHere.versions?.length ?? 0) > 0}
+                before={fixVersion.oldText}
+                now={fixVersion.newText}
+                reasons={(fixVersion.reasons ?? []) as CorrectionReason[]}
+                note={fixVersion.note ?? ""}
+                agreed={(fixTally?.agree ?? [fixVersion.by]).map(nameOf)}
+                needed={thresholds.minAgree}
+                mine={myFixStance}
+                busy={saving}
+                error={fixAnswerError}
+                step={mode === "revisar" ? t("de.step1") : undefined}
+                onAgree={() => void answerFix("approved")}
+                onOtherWay={openFix}
+                onPrefer={(why) => void answerFix("rejected", why)}
+                cite={{ session, ctx, chapter: data.chapter, verse: verse.verse }}
+              />
+              {seeingFix ? (
+                <button type="button" className="af-link de-back" onClick={() => setSeeingFix(false)}>
+                  {backWord(t)}
+                </button>
+              ) : null}
+            </section>
+          ) : (
+          <>
           {editable ? (
             dnd
           ) : mode === "alinear" && !current.length && !readyToReview ? (
@@ -1844,29 +2087,11 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
           {editable && !hasTools ? null : editable ? (
             <section className="af-card al-tools" aria-label={t("al.toolsAria")}>
-              {mode === "revisar" && proposing && baseVerse ? (
-                <div className="al-textedit">
-                  <p className="af-hint">{t("al.proposalIntro")}</p>
-                  <label className="af-field">
-                    <span>{t("al.verseTextEdit")}</span>
-                    <textarea value={proposing.text} onChange={(e) => changeProposalText(e.target.value)} rows={3} />
-                  </label>
-                  {!sameText(proposing.text, baseVerse.text) ? (
-                    <p className="al-diff" aria-label={t("al.textDiffAria")}>
-                      {wordDiff(baseVerse.text, proposing.text).map((piece, i) => (
-                        <span key={i}>
-                          {i ? " " : ""}
-                          {piece.kind === "del" ? <del>{piece.text}</del> : piece.kind === "ins" ? <ins>{piece.text}</ins> : piece.text}
-                        </span>
-                      ))}
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
               {decisionNotes}
             </section>
           ) : (
             <section className="af-card" aria-label={t("al.yourAnswerAria")}>
+              {mode === "revisar" && fixLive && !mineFix ? <p className="af-lbl de-step">{t("de.step2")}</p> : null}
               {decisionNotes}
               {/* One reason at a time: a verse nobody marked as finished is not answered yet, whatever else it lacks
                   (the words left to place are listed above the boxes). */}
@@ -2055,15 +2280,23 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 </Button>
               </div>
             ) : (
-              <div className="al-actionbar__row">
-                {(["approved", "revise", "rejected"] as ReviewStance[]).map((stance) => (
-                  <Button key={stance} type="button" variant={stance === "approved" ? "default" : "outline"} disabled={saving || !readyToReview} onClick={() => void answer(stance)}>
-                    {t(STANCE_KEY[stance])}
-                  </Button>
-                ))}
-              </div>
+              <>
+                <div className="al-actionbar__row">
+                  {(["approved", "revise", "rejected"] as ReviewStance[]).map((stance) => (
+                    <Button key={stance} type="button" variant={stance === "approved" ? "default" : "outline"} disabled={saving || !readyToReview} onClick={() => void answer(stance)}>
+                      {t(STANCE_KEY[stance])}
+                    </Button>
+                  ))}
+                </div>
+                {/* What is wrong is the text, not the boxes: the same door as aligning, under the answers. */}
+                <button type="button" className="af-link al-door" disabled={saving} onClick={openFix}>
+                  {t("de.door")}
+                </button>
+              </>
             )}
           </div>
+          </>
+          )}
         </>
       ) : null}
     </div>

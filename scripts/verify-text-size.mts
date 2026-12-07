@@ -43,7 +43,9 @@ test("cada texto que se lee o se escribe en una herramienta tiene su regla de ta
     // «Traducir notas»: the chapter beside the help, with the words of the help marked; the help on white.
     ".he-col__text", ".he-col__legend", ".he-panels__btn", ".rv-screen .rv-help__en", ".rv-screen .rv-help__es", ".rv-screen .rv-help__label", ".rv-screen .rv-help__none", ".rv-screen .rv-help__done", ".rv-screen .rv-help__error", ".rv-screen .rv-one .rv-help__say", ".rv-screen .he-position", ".hl-entry__tag--reviewed", ".he-screen .hs-phrases dd", ".he-screen .hs-phrases dt", ".he-screen .ab-peek", ".he-screen .ab-say", ".he-screen .ab-row__next", ".hm--said .hm__send", ".hm--said .hm__cancel", ".hm--said .rv-comment__text", ".hm--said .rv-comment__meta",
     // The group reading as a conversation (delivery 6): its verses are the review's pieces; what is around them.
-    ".gr-top", ".gr-line", ".gr-passage__wait", ".gr-passage__place", ".gr-said__who", ".gr-faces__said", ".gr-faces__more", ".gr-pick .pe-seg__opt", ".rv-screen .rv-one .hs-phrases dd", ".gr-which__list > button", ".gr-end__agree", ".gr-said__gone"]) {
+    ".gr-top", ".gr-line", ".gr-passage__wait", ".gr-passage__place", ".gr-said__who", ".gr-faces__said", ".gr-faces__more", ".gr-pick .pe-seg__opt", ".rv-screen .rv-one .hs-phrases dd", ".gr-which__list > button", ".gr-end__agree", ".gr-said__gone",
+    // «El borrador tiene un error»: the original and the verse in the sheet, what it changes, and the question of the review.
+    ".de-source__text", ".de-diff", ".vf-box", ".vf .se-line__box", ".vf-note", ".de-compare__text", ".de-ask", ".de-because", ".de-choice__name"]) {
     assert.equal(rules.some((rule) => rule.selector.includes(text)), true, `falta la regla de ${text}`);
   }
   // `var(--ts, 1)` is the same size: a rule that also holds without `data-text` needs the fallback.

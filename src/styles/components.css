@@ -12988,3 +12988,49 @@ html[data-text] .alg-item__see { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] .alg-lex__word { font-size: calc(1.5rem * var(--ts)); }
 /* Without movement the guide shows how it ends: nothing flashes or fades on the way. */
 @media (prefers-reduced-motion: reduce) { .alg-flash { animation: none; } .alg-bank .al-word, .alg-grid .al-box { transition: none; } }
+/* «El borrador tiene un error» (E1–E5). The sheet: the original above, the verse in the field of the phase 1 editor,
+   what it changes and why under it, one full button. Groups apart (24 px), what belongs together close (8 px). */
+.de-sheet .fx-body { gap: 1.5rem; padding-block: 1rem 1.5rem; }
+.de-source { display: grid; gap: 0.5rem; }
+.de-source__text { font-size: 1rem; line-height: 1.6; }
+.de-source__text .de-empty { background: #fef3c7; color: inherit; border-radius: 3px; padding: 0 0.125rem; box-shadow: inset 0 -2px 0 #f59e0b; }
+.de-field, .de-why, .de-effect { display: grid; gap: 0.5rem; }
+.de-effect { padding: 0.75rem; border-radius: var(--radius-md); background: var(--surface-muted); }
+.de-diff { margin: 0; font-size: 1rem; line-height: 1.6; overflow-wrap: anywhere; }
+.de-foot { grid-template-columns: 1fr; gap: 0.5rem; }
+.de-foot .btn { width: 100%; }
+.de-foot__links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem; }
+.de-foot__links .af-link, .de-line .af-link, .de-back, .al-door { min-height: 2.75rem; }
+.de-withdraw { color: var(--danger-700, #b91c1c); }
+/* The verse field outside the chapter editor. */
+.vf { display: grid; gap: 0.5rem; }
+.vf-box { min-height: 6rem; font-size: 1rem; }
+.vf .se-line__box { font-size: 1rem; }
+.vf-note { margin: 0; font-size: 0.875rem; line-height: 1.5; color: var(--text-muted); }
+.vf-note__stays { font-style: italic; }
+/* The words a correction added, new to align: a mark besides the colour, so it is not told by colour alone. */
+.al-word[data-fresh="true"]:not([data-aligned="true"]) { border-style: solid; border-color: var(--accent-500); box-shadow: inset 0 -2px 0 var(--accent-400); }
+.al-word[data-fresh="true"]:not([data-aligned="true"])::before { content: "+"; margin-right: 0.125rem; font-weight: 700; color: var(--accent-700); }
+/* E4 and the mark in the other tools: one quiet line. */
+.de-line { margin: 0; }
+.de-open-mark { margin: 0.25rem 0 0; }
+/* E5: the question of the draft, before that of the alignment. */
+.de-card { display: grid; gap: 1.5rem; }
+.de-question { display: grid; gap: 1.5rem; }
+.de-step { margin: 0; }
+.de-ask { margin: 0; font-size: 1.0625rem; font-weight: 700; line-height: 1.4; }
+.de-compare { display: grid; gap: 0.75rem; }
+.de-compare__row { display: grid; gap: 0.25rem; }
+.de-compare__text { margin: 0; font-size: 1rem; line-height: 1.6; overflow-wrap: anywhere; }
+.de-compare__text del { background: #fee2e2; color: #991b1b; text-decoration: line-through; padding: 0 0.125rem; border-radius: 3px; }
+.de-compare__text ins { background: #dcfce7; color: #166534; text-decoration: none; padding: 0 0.125rem; border-radius: 3px; font-weight: 600; }
+.de-because { margin: 0; font-size: 0.9375rem; line-height: 1.5; }
+.de-answers { display: grid; gap: 0.5rem; }
+.de-answers .btn { width: 100%; }
+.de-choice { display: grid; gap: 0.125rem; min-height: 3.5rem; padding: 0.625rem 0.875rem; text-align: left; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--text); cursor: pointer; }
+.de-choice__name { font-weight: 700; font-size: 1rem; }
+.de-sofar { margin: 0; }
+html[data-text] .de-source__text, html[data-text] .de-diff, html[data-text] .vf-box, html[data-text] .vf .se-line__box, html[data-text] .de-compare__text, html[data-text] .de-choice__name { font-size: calc(1rem * var(--ts)); }
+html[data-text] .vf-note { font-size: calc(0.875rem * var(--ts)); }
+html[data-text] .de-ask { font-size: calc(1.0625rem * var(--ts)); }
+html[data-text] .de-because { font-size: calc(0.9375rem * var(--ts)); }

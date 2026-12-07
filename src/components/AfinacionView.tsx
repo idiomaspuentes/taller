@@ -1,5 +1,6 @@
 import { termAsk } from "../domain/afinacionWords";
-import { openTextProposal } from "../dcs/alignmentDecisionStore";
+import { loadProposalFiles, openTextProposal } from "../dcs/alignmentDecisionStore";
+import { openCorrections } from "../domain/verseCorrection";
 import { toolHeading } from "./toolHeading";
 import { ToolHeader } from "./ToolHeader";
 import { guide, guideDid, useGuideOpener, useGuideRun } from "../guide";
@@ -353,6 +354,8 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
   const [stepDone, setStepDone] = useState(false);
   const [closing, setClosing] = useState(false);
 
+  /** Verses («c:v») whose draft has a correction open (`verseCorrection.ts`). */
+  const [openFixes, setOpenFixes] = useState<Set<string>>(new Set());
   const load = useCallback(async () => {
     const decoded = decodeSolverLaunchContext(ctxEncoded);
     if (!decoded) {
@@ -385,6 +388,11 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
       const files = await loadDecisionFiles(session, { owner: loaded.draft.owner, repo: loaded.draft.repo, branch: loaded.draft.branch }, loaded.book);
       setDecisions(mergeDecisionFiles(files));
       setAnswersRead(true);
+      // A verse whose draft has a correction open may change when the team accepts it: said on its points, never
+      // blocking them (Abel, 7 December). What cannot be read only leaves the mark out.
+      void loadProposalFiles(session, { owner: loaded.draft.owner, repo: loaded.draft.repo, branch: loaded.draft.branch }, loaded.book)
+        .then((found) => setOpenFixes(new Set(openCorrections(found.proposals, found.results).map((p) => `${p.chapter}:${p.verse}`))))
+        .catch(() => undefined);
     } catch (err) {
       setError(err instanceof Error ? localizeThread(err.message, language) : String(err));
     } finally {
@@ -2636,6 +2644,11 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
               </button>
             ) : null}
           </div>
+          {openFixes.has(`${item.chapter}:${item.verse}`) ? (
+            <p className="af-hint de-open-mark" role="status">
+              {t("de.openMark")}
+            </p>
+          ) : null}
 
           <div className="af-work" data-cols={phase && !(wide && showReason) ? String(phase) : undefined}>
           {/* Why the point is back, said where it is read on arriving: under the answer it was below the screen. */}

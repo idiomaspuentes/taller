@@ -211,7 +211,7 @@ function AligningIndex({ ready, state: s }: { ready: boolean; state: AligningSta
   const closed = closedNow || guideSeen(ALIGN_GUIDE_CLOSED);
   const steps: GuideStep[] = [
     { id: "finish", seenKey: "alinear:finish", target: "al-finish", text: fill("guide.alFinish", { button: t("al.finishStep") }), ...(closed ? {} : { manual: true }) },
-    { id: "fix", seenKey: "alinear:fix", target: "al-fix", text: fill("guide.alFix", { button: t("al.fixOrAsk") }), ...(closed ? {} : { manual: true }) },
+    { id: "fix", seenKey: "alinear:fix", target: "al-fix", text: fill("guide.alFix", { button: t("de.door") }), ...(closed ? {} : { manual: true }) },
   ];
   return (
     <>
