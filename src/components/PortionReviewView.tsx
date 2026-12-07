@@ -1580,6 +1580,9 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   };
 
   const otherSource = sources.find((source) => source !== ownSource);
+  // A note is headed by its phrase in the text under review, braces and all: the UST of a TPS, not the ULT.
+  const ownHelpSource = helpSources.find((one) => one.short === ownSource?.short);
+  const headingSources = ownHelpSource ? [ownHelpSource, ...helpSources.filter((one) => one !== ownHelpSource)] : helpSources;
   const book = (ctx?.book || "").toUpperCase();
   /** A verse of a source as «Estudiar» reads it: its words, and the notes placed on them through the alignment. */
   const studyAt = (source: Source | undefined, chapter: number, verse: number): VerseStudy | null => {
@@ -1621,7 +1624,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     const shown = page >= 0 ? placed[page]! : null;
     const lit = new Set(shown?.at ?? []);
     const others = sources.filter((source) => source !== ownSource && source.verses[item.verse]);
-    const phrase = shown && own && shown.at.length ? shown.at.map((index) => own.words[index]?.written ?? "").join(" ") : shown ? noteHeading(helpSources, book, item.chapter, shown.help) : null;
+    const phrase = shown && own && shown.at.length ? shown.at.map((index) => own.words[index]?.written ?? "").join(" ") : shown ? noteHeading(headingSources, book, item.chapter, shown.help) : null;
     return (
       <>
         {ownSource?.verses[item.verse] ? (
@@ -2004,7 +2007,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 <ul className="fam-notes">
                   {verseNotes.map((note) => (
                     <li key={note.id}>
-                      {noteHeading(helpSources, (ctx?.book || "").toUpperCase(), item.chapter, note) ? <p className="fam-notes__quote">{noteHeading(helpSources, (ctx?.book || "").toUpperCase(), item.chapter, note)}</p> : null}
+                      {noteHeading(headingSources, book, item.chapter, note) ? <p className="fam-notes__quote">{noteHeading(headingSources, book, item.chapter, note)}</p> : null}
                       {note.body && note.body !== note.title ? (
                         <div className="fam-notes__body">
                           <HelpMarkdownView content={note.body} />

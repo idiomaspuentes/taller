@@ -458,15 +458,31 @@ export function isOriginalLanguageScript(text: string): boolean {
 
 export type GatewayQuoteMatch = {
   gatewayText: string | null;
+  /**
+   * The same words with the braces `{ }` the text writes around them («{they} burned», not «they burned»). Shown
+   * where someone translates or reviews a help beside the source, who copies them as they are (Abel, 5 December);
+   * `gatewayText`, without them, is what is compared, saved, and shown in «Estudiar» and the tuning.
+   */
+  writtenText: string | null;
   tokenIndices: number[];
 };
 
-/** Join matched verse tokens; non-contiguous spans use an ellipsis (usfm-editor). */
-export function gatewayQuoteFromTokenIndices(tokens: string[], idxs: number[]): string | null {
+/**
+ * Join matched verse tokens; non-contiguous spans use an ellipsis (usfm-editor). Each word loses the punctuation at
+ * its edges; `asWritten` keeps the braces among it, so «Samaria.}» is «Samaria}» and «({they}» is «{they}».
+ */
+export function gatewayQuoteFromTokenIndices(tokens: string[], idxs: number[], asWritten = false): string | null {
   if (!idxs.length || !tokens.length) return null;
   const clean = (i: number) => {
     const raw = tokens[i] ?? "";
-    return raw.replace(/^[^\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+$/gu, "");
+    const core = raw.replace(/^[^\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+$/gu, "");
+    // «was}{They» is one word: what is compared never carries a brace, even inside it.
+    if (!asWritten) return core.replace(/[{}]/g, "");
+    // A brace written apart («{ they }») is still shown.
+    if (!core) return raw.replace(/[^{}]/g, "");
+    const lead = (raw.match(/^[^\p{L}\p{N}\p{M}]+/u)?.[0] ?? "").replace(/[^{]/g, "");
+    const trail = (raw.match(/[^\p{L}\p{N}\p{M}]+$/u)?.[0] ?? "").replace(/[^}]/g, "");
+    return `${lead}${core}${trail}`;
   };
   const first = clean(idxs[0]!);
   if (!first && idxs.length === 1) return null;
@@ -502,12 +518,12 @@ export function alignedGatewayQuoteForHelpQuote(opts: {
 }): GatewayQuoteMatch {
   const tokens = tokenizeVersePlainText(opts.verseText);
   const tokenIndices = tokenIndicesForHelpQuote(opts);
-  if (!tokenIndices.length) return { gatewayText: null, tokenIndices: [] };
+  if (!tokenIndices.length) return { gatewayText: null, writtenText: null, tokenIndices: [] };
   const gatewayText = gatewayQuoteFromTokenIndices(tokens, tokenIndices);
   if (gatewayText && isOriginalLanguageScript(gatewayText)) {
-    return { gatewayText: null, tokenIndices };
+    return { gatewayText: null, writtenText: null, tokenIndices };
   }
-  return { gatewayText, tokenIndices };
+  return { gatewayText, writtenText: gatewayText && gatewayQuoteFromTokenIndices(tokens, tokenIndices, true), tokenIndices };
 }
 
 /** Unmatched quotes sort after mapped spans in the same verse. */
@@ -578,7 +594,7 @@ export function helpQuoteInTexts(p: {
     out[id] =
       p.help.quote && verseText
         ? alignedGatewayQuoteForHelpQuote({ verseText, quote: p.help.quote, occurrence: p.help.occurrence ?? 1, alignments: text?.alignments, book: p.book, chapter: p.help.chapter, verse: p.help.verse, ...(p.original ? { original: p.original } : {}) })
-        : { gatewayText: null, tokenIndices: [] };
+        : { gatewayText: null, writtenText: null, tokenIndices: [] };
   }
   return out;
 }

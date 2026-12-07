@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import type { AlignmentGroup } from "@usfm-tools/types";
 import { notesAtWord, studyVerse, type StudyHelp, type StudySource } from "../src/domain/passageHelps";
-import { alignedGatewayQuoteForHelpQuote, helpQuoteInTexts, matchHelpEntryToTokenIndicesByAlignment, matchHelpQuoteThroughOriginal, matchHelpQuoteToTokenIndices, tokenizeVersePlainText, tokensSayingTheSame } from "../src/domain/helpQuoteMatch";
+import { alignedGatewayQuoteForHelpQuote, gatewayQuoteFromTokenIndices, helpQuoteInTexts, matchHelpEntryToTokenIndicesByAlignment, matchHelpQuoteThroughOriginal, matchHelpQuoteToTokenIndices, tokenizeVersePlainText, tokensSayingTheSame } from "../src/domain/helpQuoteMatch";
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -56,9 +56,36 @@ test("una cita de varias palabras también cuenta sus apariciones una vez cada u
 
 test("la frase que se le muestra a la persona es la del lugar correcto", () => {
   const phrase = (occurrence: number) => alignedGatewayQuoteForHelpQuote({ verseText: verse, quote: "Θεοῦ", occurrence, alignments: { "TIT 1:1": groups }, book: "TIT", chapter: 1, verse: 1 });
-  assert.deepEqual(phrase(1), { gatewayText: "de Dios", tokenIndices: [2, 3] });
-  assert.deepEqual(phrase(2), { gatewayText: "de Dios", tokenIndices: [15, 16] }, "dice lo mismo, pero está en otro sitio del versículo");
-  assert.deepEqual(alignedGatewayQuoteForHelpQuote({ verseText: verse, quote: "χάρις", occurrence: 1, alignments: { "TIT 1:1": groups }, book: "TIT", chapter: 1, verse: 1 }), { gatewayText: null, tokenIndices: [] });
+  assert.deepEqual(phrase(1), { gatewayText: "de Dios", writtenText: "de Dios", tokenIndices: [2, 3] });
+  assert.deepEqual(phrase(2), { gatewayText: "de Dios", writtenText: "de Dios", tokenIndices: [15, 16] }, "dice lo mismo, pero está en otro sitio del versículo");
+  assert.deepEqual(alignedGatewayQuoteForHelpQuote({ verseText: verse, quote: "χάρις", occurrence: 1, alignments: { "TIT 1:1": groups }, book: "TIT", chapter: 1, verse: 1 }), { gatewayText: null, writtenText: null, tokenIndices: [] });
+});
+
+test("la frase de una nota se muestra al traducirla o revisarla con las llaves del UST, y se compara sin ellas", () => {
+  // NEH 2:10 and 1:3 of the UST, as the team copies them into the TPS (Abel, 5 December).
+  const ust = "{One of the people I showed my letters to was} Sanballat, from Horonaim. {They did not want anyone to help the Israelites.}";
+  const ustGroups: AlignmentGroup[] = [
+    group(src("סַנְבַלַּט"), tgt("Sanballat")),
+    group(src("הַחֹרֹנִי"), tgt("from"), tgt("Horonaim")),
+    group(src("וַיֵּרַע"), tgt("One"), tgt("of"), tgt("the", 1, 2), tgt("people"), tgt("I"), tgt("showed"), tgt("my"), tgt("letters"), tgt("to"), tgt("was")),
+    group(src("לְבַקֵּשׁ"), tgt("They"), tgt("did"), tgt("not"), tgt("want"), tgt("anyone"), tgt("to", 2, 2), tgt("help"), tgt("the", 2, 2), tgt("Israelites")),
+  ];
+  const hit = (quote: string) => alignedGatewayQuoteForHelpQuote({ verseText: ust, quote, occurrence: 1, alignments: { "NEH 2:10": ustGroups }, book: "NEH", chapter: 2, verse: 10 });
+  const whole = hit("וַיֵּרַע");
+  assert.equal(whole.writtenText, "{One of the people I showed my letters to was}", "las dos llaves de la frase");
+  assert.equal(whole.gatewayText, "One of the people I showed my letters to was", "lo que se compara y se guarda sigue sin ellas");
+  assert.equal(hit("הַחֹרֹנִי").writtenText, "from Horonaim", "una frase sin llaves no gana nada; la coma del borde se va como antes");
+  assert.equal(hit("לְבַקֵּשׁ").writtenText, "{They did not want anyone to help the Israelites}", "el punto antes de la llave se va, la llave queda");
+  assert.equal(hit("סַנְבַלַּט וַיֵּרַע").writtenText, "{One of the people I showed my letters to was} Sanballat", "una frase que cruza la llave la muestra donde está");
+  const burned = "Its gates {they} burned.";
+  const own = alignedGatewayQuoteForHelpQuote({ verseText: burned, quote: "{they} burned", occurrence: 1 });
+  assert.deepEqual([own.gatewayText, own.writtenText], ["they burned", "{they} burned"], "una sola palabra entre llaves");
+  const apart = ["{", "did", "}"];
+  assert.equal(gatewayQuoteFromTokenIndices(apart, [0, 1, 2], true), "{ did }", "una llave escrita aparte también se ve");
+  assert.equal(gatewayQuoteFromTokenIndices(apart, [0, 1, 2]), "did", "y no entra en lo que se compara");
+  const joined = ["was}{They", "did"];
+  assert.equal(gatewayQuoteFromTokenIndices(joined, [0, 1]), "wasThey did", "lo que se compara no lleva llaves ni dentro de una palabra");
+  assert.equal(gatewayQuoteFromTokenIndices(joined, [0, 1], true), "was}{They did", "lo que se muestra las lleva como están");
 });
 
 test("una cita con una coma dentro se encuentra en el versículo, que también la tiene", () => {
@@ -140,7 +167,7 @@ test("una palabra de la cita que el texto no dice no esconde el resto: «τῆς
   assert.deepEqual(guessed("τῆς"), []);
   // And by the way the screens ask for it.
   const asked = alignedGatewayQuoteForHelpQuote({ verseText: jude3.join(" "), quote: "τῆς & σωτηρίας", occurrence: 1, alignments: { "JUD 1:3": jude3Groups }, book: "JUD", chapter: 1, verse: 3, original: jude3Original });
-  assert.deepEqual(asked, { gatewayText: "salvación", tokenIndices: [8] });
+  assert.deepEqual(asked, { gatewayText: "salvación", writtenText: "salvación", tokenIndices: [8] });
 });
 
 test("de una palabra que el versículo dice dos veces se marca la de la cita, no la primera que aparece", () => {
@@ -280,11 +307,11 @@ test("en la revisión del versículo, la cita de cada nota se marca en el TPL y 
   const tpsGroups: AlignmentGroup[] = [group(src("Παῦλος"), tgt("Pablo")), group(src("δοῦλος"), tgt("sirve"), tgt("a")), group(src("Θεοῦ", 1, 2), tgt("Dios")), group(src("ἀπόστολος"), tgt("es"), tgt("apóstol")), group(src("Ἰησοῦ"), tgt("de"), tgt("Jesucristo"))];
   const texts = { tpl: { verses: { 1: verse }, alignments: { "TIT 1:1": groups } }, tps: { verses: { 1: tps }, alignments: { "TIT 1:1": tpsGroups } } };
   const marks = (quote: string, occurrence = 1) => helpQuoteInTexts({ texts, help: { quote, occurrence, chapter: 1, verse: 1 }, book: "TIT" });
-  assert.deepEqual(marks("δοῦλος Θεοῦ"), { tpl: { gatewayText: "siervo de Dios", tokenIndices: [1, 2, 3] }, tps: { gatewayText: "sirve a Dios", tokenIndices: [1, 2, 3] } });
+  assert.deepEqual(marks("δοῦλος Θεοῦ"), { tpl: { gatewayText: "siervo de Dios", writtenText: "siervo de Dios", tokenIndices: [1, 2, 3] }, tps: { gatewayText: "sirve a Dios", writtenText: "sirve a Dios", tokenIndices: [1, 2, 3] } });
   // The second «Θεοῦ» the TPS does not say: marked in the TPL alone, so it is seen that the TPS leaves it out.
-  assert.deepEqual(marks("Θεοῦ", 2), { tpl: { gatewayText: "de Dios", tokenIndices: [15, 16] }, tps: { gatewayText: null, tokenIndices: [] } });
-  assert.deepEqual(helpQuoteInTexts({ texts: { ...texts, tps: { verses: { 1: tps } } }, help: { quote: "δοῦλος", occurrence: 1, chapter: 1, verse: 1 }, book: "TIT" }).tps, { gatewayText: null, tokenIndices: [] }, "un texto sin alinear no marca nada");
-  assert.deepEqual(helpQuoteInTexts({ texts, help: { chapter: 1, verse: 1 }, book: "TIT" }), { tpl: { gatewayText: null, tokenIndices: [] }, tps: { gatewayText: null, tokenIndices: [] } }, "una ayuda sin cita no marca nada");
+  assert.deepEqual(marks("Θεοῦ", 2), { tpl: { gatewayText: "de Dios", writtenText: "de Dios", tokenIndices: [15, 16] }, tps: { gatewayText: null, writtenText: null, tokenIndices: [] } });
+  assert.deepEqual(helpQuoteInTexts({ texts: { ...texts, tps: { verses: { 1: tps } } }, help: { quote: "δοῦλος", occurrence: 1, chapter: 1, verse: 1 }, book: "TIT" }).tps, { gatewayText: null, writtenText: null, tokenIndices: [] }, "un texto sin alinear no marca nada");
+  assert.deepEqual(helpQuoteInTexts({ texts, help: { chapter: 1, verse: 1 }, book: "TIT" }), { tpl: { gatewayText: null, writtenText: null, tokenIndices: [] }, tps: { gatewayText: null, writtenText: null, tokenIndices: [] } }, "una ayuda sin cita no marca nada");
 });
 
 console.log(`\nverify-help-quote: ${passed} checks passed.`);
