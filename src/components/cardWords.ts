@@ -1,6 +1,6 @@
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import { formatRelativeEs } from "../domain/attention";
-import { pointsWithoutAgreement, type TaskGroup } from "../domain/cardSituation";
+import { dealtTurn, pointsWithoutAgreement, type TaskGroup } from "../domain/cardSituation";
 import { parseTaskProgressMarker } from "../domain/taskProgress";
 import type { BoardCard } from "../domain/myTasksBoard";
 import { localized, stepCardWords } from "../domain/processes";
@@ -90,7 +90,7 @@ export function redoCardWords(card: Pick<BoardCard, "redo" | "taskName" | "situa
 }
 
 /** The line and the button of a card. `button` is absent when there is nothing to press. */
-export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; externalTool: boolean; now: Date; nameOf?: NameOf }): CardWords {
+export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; externalTool: boolean; now: Date; nameOf?: NameOf; /** Whose card it is: what a step dealt verse by verse has for them. */ login?: string }): CardWords {
   const { t, language } = opts;
   const nameOf = opts.nameOf ?? atLogin;
   const { situation, action } = card;
@@ -175,10 +175,20 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
       return say(offer, words.join || stepButton(step, language) || t("tc.btn.join"));
     }
     case "group": {
+      // A step whose verses Taller deals: what is there for this person, said as theirs (Abel, 3 December 2026).
+      const turn = step && opts.login ? dealtTurn(parseTaskProgressMarker(card.issue.body ?? ""), step, opts.login) : undefined;
+      if (turn && !approve) {
+        if (turn.own) return say(t("tc.line.dealtOwn"), t("tc.btn.dealtOwn"));
+        if (turn.review) return say(fill(t(turn.review === 1 ? "tc.line.dealtReviewOne" : "tc.line.dealtReview"), { n: turn.review }), t("tc.btn.dealtReview"));
+        if (turn.free) return say(fill(t(turn.free === 1 ? "tc.line.dealtFreeOne" : "tc.line.dealtFree"), { n: turn.free }), words.continue || stepButton(step, language) || t("tc.btn.continue"));
+      }
       const line = card.arrivals ? arrivedLine(card.arrivals, t) : words.line || fill(t("tc.line.group"), { step: name });
       const button = approve ?? (words.continue || stepButton(step, language) || t("tc.btn.continue"));
       return say(line, button);
     }
+    case "groupWaits":
+      // Nothing is given ahead of time: it is there to open, not something waiting on the person.
+      return say(t("tc.line.dealtNothing"), opensTool ? t("tc.btn.dealtLook") : undefined);
     case "answered":
       return say(t("tc.line.answered"), opensStep ? t("tb.seeMine") : undefined);
     case "noAgreement": {

@@ -66,7 +66,28 @@ export type Brought = { from: string; at: string };
  * `short`: of the `open` points, those nobody objected to that only lack answers that count (a person without the
  * level the minimum asks gave hers, Esdras 1:7 on 4 December). They are not a disagreement: someone else must answer.
  */
-export type StepWork = { done: number; total: number; open?: number; short?: number; openVerses?: number[] };
+/**
+ * How far a step is, as its tool counts it. In a step whose verses Taller deals one at a time (see `verseDeal.ts`):
+ * `free`, the verses nobody has to align yet, and `turns`, what each person seated has (verses to review, their own
+ * half aligned), for their card to say what is theirs.
+ */
+export type StepWork = { done: number; total: number; open?: number; short?: number; openVerses?: number[]; free?: number; turns?: Record<string, { review: number; own: number }> };
+
+function normalizeTurns(raw: unknown): StepWork["turns"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: Record<string, { review: number; own: number }> = {};
+  for (const [login, row] of Object.entries(raw as Record<string, unknown>)) {
+    const who = login.trim().toLowerCase();
+    const r = row as { review?: unknown; own?: unknown } | null;
+    if (!who || !r || typeof r !== "object") continue;
+    const review = Math.max(0, Math.floor(Number(r.review)) || 0);
+    const own = Math.max(0, Math.floor(Number(r.own)) || 0);
+    out[who] = { review, own };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+const turnsKey = (turns: StepWork["turns"]) => JSON.stringify(Object.entries(turns ?? {}).sort(([a], [b]) => a.localeCompare(b)));
 
 export type TaskProgressMarker = {
   schema: typeof TASK_PROGRESS_SCHEMA | typeof TASK_PROGRESS_SCHEMA_V1;
@@ -144,7 +165,17 @@ function normalizeWork(raw: unknown): StepWork | undefined {
   const short = Math.floor(Number(row.short));
   const kept = typeof row.open === "number" && open >= 0 ? Math.min(open, total) : undefined;
   const verses = Array.isArray(row.openVerses) ? [...new Set(row.openVerses.map(Number).filter((v) => Number.isInteger(v) && v > 0))].sort((a, b) => a - b) : [];
-  return { done: Math.min(total, Math.max(0, done)), total, ...(kept !== undefined ? { open: kept } : {}), ...(kept && typeof row.short === "number" && short > 0 ? { short: Math.min(short, kept) } : {}), ...(verses.length ? { openVerses: verses } : {}) };
+  const free = Math.floor(Number(row.free));
+  const turns = normalizeTurns(row.turns);
+  return {
+    done: Math.min(total, Math.max(0, done)),
+    total,
+    ...(kept !== undefined ? { open: kept } : {}),
+    ...(kept && typeof row.short === "number" && short > 0 ? { short: Math.min(short, kept) } : {}),
+    ...(verses.length ? { openVerses: verses } : {}),
+    ...(typeof row.free === "number" && free >= 0 ? { free: Math.min(free, total) } : {}),
+    ...(turns ? { turns } : {}),
+  };
 }
 
 /** What is kept of a step besides its seats, as it is read or about to be written: only what is well formed. */
@@ -301,7 +332,7 @@ export function withStepWork(marker: TaskProgressMarker, stepId: string, work: S
   const next = normalizeWork(work);
   if (!stepId || !next || marker.doneStepIds.includes(stepId)) return marker;
   const runtime = marker.steps?.[stepId] ?? { assignees: [], approvals: [] };
-  if (runtime.work ? runtime.work.done === next.done && runtime.work.total === next.total && runtime.work.open === next.open && runtime.work.short === next.short && (runtime.work.openVerses ?? []).join() === (next.openVerses ?? []).join() : next.done === 0 && !next.open) return marker;
+  if (runtime.work ? runtime.work.done === next.done && runtime.work.total === next.total && runtime.work.open === next.open && runtime.work.short === next.short && (runtime.work.openVerses ?? []).join() === (next.openVerses ?? []).join() && runtime.work.free === next.free && turnsKey(runtime.work.turns) === turnsKey(next.turns) : next.done === 0 && !next.open && !next.turns) return marker;
   return { schema: TASK_PROGRESS_SCHEMA, doneStepIds: marker.doneStepIds, steps: { ...(marker.steps ?? {}), [stepId]: { ...runtime, work: next } } };
 }
 

@@ -611,4 +611,41 @@ await test("revisar lo corregido: la tarjeta dice de dónde viene el cambio, qui
   assert.ok(!redoCardWords(old, t as never, "es")!.why.includes("ana"));
 });
 
+// ---------------------------------------------------------------- «Taller le da el siguiente»: what is there for each one
+
+const dealtCard = (login: string, work: object) => {
+  const dealt = issue({ task: "afinar", title: "TIT 1 · Alinear", progress: { seats: { revisar: ["carla", "bea", "ana"] }, work: { revisar: work as never } } });
+  return where(boardFor([dealt], { login }), dealt);
+};
+const dealtWords = (login: string, work: object) =>
+  cardWords(dealtCard(login, work), { t: (key) => es[key] ?? key, language: "es", externalTool: false, now: new Date("2026-12-07T10:00:00Z"), login });
+const turns = { done: 2, total: 16, free: 9, turns: { ana: { review: 0, own: 1 }, bea: { review: 3, own: 0 }, carla: { review: 0, own: 0 } } };
+
+await test("alinear repartido: a Bea la tarjeta le dice cuántos versículos le toca revisar", () => {
+  const words = dealtWords("bea", turns);
+  assert.equal(words.line, "Le toca revisar 3 versículos que alinearon otras personas.");
+  assert.equal(words.button, "Revisar");
+});
+
+await test("alinear repartido: a Ana, que tiene uno a medio alinear, se lo dice primero", () => {
+  assert.equal(dealtWords("ana", turns).line, "Tiene un versículo a medio alinear.");
+  assert.equal(dealtWords("ana", turns).button, "Seguir alineando");
+});
+
+await test("alinear repartido: a Carla, sin nada que revisar, le dice cuántos quedan por alinear", () => {
+  assert.equal(dealtWords("carla", turns).line, "Quedan 9 versículos por alinear.");
+});
+
+await test("alinear repartido: sin nada para la persona, la tarjeta espera y no lleva botón lleno", () => {
+  const empty = { ...turns, free: 0, turns: { ...turns.turns, carla: { review: 0, own: 0 } } };
+  is(dealtCard("carla", empty), "groupWaits", "waiting");
+  assert.equal(dealtWords("carla", empty).line, "Por ahora no hay versículos para usted.");
+  // The others still have theirs.
+  is(dealtCard("bea", empty), "group", "mine");
+});
+
+await test("un paso de grupo cuya herramienta no reparte versículos sigue como antes", () => {
+  is(dealtCard("carla", { done: 1, total: 9 }), "group", "mine");
+});
+
 console.log(`\nverify-card-situation: ${passed} checks passed.`);

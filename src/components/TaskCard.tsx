@@ -140,7 +140,7 @@ export function TaskCard(props: Props) {
     ...(props.takenBy ? [props.takenBy] : []),
     ...(card.redo?.by ? [card.redo.by] : []),
   ]);
-  const words = cardWords(card, { t, language, externalTool: props.externalTool, now, nameOf });
+  const words = cardWords(card, { t, language, externalTool: props.externalTool, now, nameOf, login: props.login });
 
   const activity = card.activity.latest ? previewLine(card.activity.latest, (text) => placedPreview(localizeThread(text, language))) : "";
   const steps = card.task?.steps ?? [];

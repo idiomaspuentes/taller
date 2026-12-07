@@ -6,6 +6,7 @@ import { localized, stepPurpose } from "../domain/processes";
 import { localizeName } from "../domain/templateNames";
 import type { ProjectTask, TaskStep } from "../domain/types";
 import { useDoor43Names } from "../useDoor43Names";
+import { dealsVerses } from "../domain/verseDeal";
 
 /**
  * What the window of a review says to whoever translated the draft: who already read it, and what is asked of her.
@@ -45,7 +46,10 @@ export function TaskIntro({
   const purpose = forAuthor ? authorPurpose(forAuthor.readers, language, t, nameOf) : said.purpose;
   const steps = task?.steps ?? [];
   const stepName = (row: TaskStep) => (row.names?.[language] ? localized(row.name, row.names, language) : localizeName(row.name, language));
-  const lines = (forAuthor ? "" : said.howTo ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
+  // A step whose verses Taller deals one at a time says how in two sentences of its own (Abel, 3 December 2026): the
+  // process's words, and the copy a plan keeps of them, still spoke of «Lo tomo» and «Terminé».
+  const dealt = !forAuthor && dealsVerses(step ?? undefined);
+  const lines = (forAuthor || dealt ? "" : said.howTo ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onCancel()}>
       <DialogContent className="task-intro" data-state={open ? "open" : "closed"} aria-labelledby="task-intro-title">
@@ -72,6 +76,12 @@ export function TaskIntro({
                     </li>
                   ))}
                 </ol>
+              </section>
+            ) : null}
+            {dealt ? (
+              <section className="task-intro__group">
+                <h3 className="task-intro__label">{t("intro.how")}</h3>
+                <p className="task-intro__text">{t("intro.dealt")}</p>
               </section>
             ) : null}
             {lines.length ? (

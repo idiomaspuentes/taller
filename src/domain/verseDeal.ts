@@ -1,0 +1,125 @@
+import type { ReviewDecision } from "./reviewRound";
+import { DEFAULT_SOLVERS_CATALOG, findSolverApp, type SolversCatalog } from "./solvers";
+import type { TaskStep } from "./types";
+
+/**
+ * «Taller le da el siguiente» (Abel, 3–4 December 2026): in the shared step of aligning, nobody chooses, takes or
+ * gives back a verse. Whoever is in the tool and asks for one is given it, one at a time; nobody is given anything in
+ * advance or by name, so a verse never waits on somebody who is not there. Pure: the screen says, verse by verse, what
+ * it knows (`DealVerse`), and this says which one is next.
+ */
+
+/** What the screen knows of a verse, for the person asking and for the others. */
+export type DealVerse = {
+  /** Whoever aligned it said it is finished, over the version there is now. */
+  done: boolean;
+  /** Enough people agreed on it: nothing is left to do in it. */
+  agreed: boolean;
+  /** Who has it reserved now ("" when nobody; a lapsed reservation is nobody's). */
+  owner: string;
+  /** Who had it last, lapsed or not: offered back to them first when it is free. */
+  lastTaker: string;
+  /** Who wrote the version there is now: they never review it. */
+  authors: string[];
+  /** Whether this person answered the version there is now. */
+  answeredBy: (login: string) => boolean;
+  /** A correction of its text asks this person's answer (`asksMe`): that too is a review. */
+  asks?: (login: string) => boolean;
+  /** A decision of the team is open on it: it is talked over, not dealt. */
+  inTalk?: boolean;
+};
+
+export type Dealt = { index: number; kind: "resume" | "review" | "align" };
+export type NotDealt = { reason: "away" | "nothing" | "chapterDone" };
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Whether the verse waits for this person's review: finished by somebody else, not agreed, not answered by them. */
+export function toReviewBy(v: DealVerse, login: string): boolean {
+  if (v.asks?.(login)) return true;
+  return v.done && !v.agreed && !v.authors.some((a) => same(a, login)) && !v.answeredBy(login);
+}
+
+/** Free to be aligned by whoever asks: unfinished, reserved by nobody, not under discussion. */
+export function isFree(v: DealVerse): boolean {
+  return !v.done && !v.owner && !v.inTalk;
+}
+
+/**
+ * The verse to give `me` now (Abel, 7 December 2026: their own verse half aligned first):
+ * 1. the one they have reserved and not finished;
+ * 2. else one somebody else finished and they have not reviewed (never one they aligned);
+ * 3. else a free one to align, the one they had before first.
+ * In the order of the verses. `skip`: verses just lost to somebody else, tried no more this time.
+ */
+export function dealNext(input: { verses: DealVerse[]; me: string; away?: boolean; skip?: ReadonlySet<number> }): Dealt | NotDealt {
+  const { verses, me, skip } = input;
+  if (input.away) return { reason: "away" };
+  const open = (i: number) => !skip?.has(i);
+  const resume = verses.findIndex((v, i) => open(i) && !v.done && same(v.owner, me));
+  if (resume >= 0) return { index: resume, kind: "resume" };
+  const review = verses.findIndex((v, i) => open(i) && toReviewBy(v, me));
+  if (review >= 0) return { index: review, kind: "review" };
+  const before = verses.findIndex((v, i) => open(i) && isFree(v) && same(v.lastTaker, me));
+  if (before >= 0) return { index: before, kind: "align" };
+  const free = verses.findIndex((v, i) => open(i) && isFree(v));
+  if (free >= 0) return { index: free, kind: "align" };
+  return { reason: verses.length && verses.every((v) => v.agreed) ? "chapterDone" : "nothing" };
+}
+
+/** What each person seated in the step has to do, for their card: verses to review, and their own half aligned. */
+export type Turns = { free: number; turns: Record<string, { review: number; own: number }> };
+
+export function turnsOf(verses: DealVerse[], logins: string[]): Turns {
+  const turns: Turns["turns"] = {};
+  for (const login of new Set(logins.map((l) => l.trim().toLowerCase()).filter(Boolean))) {
+    turns[login] = {
+      review: verses.filter((v) => toReviewBy(v, login)).length,
+      own: verses.filter((v) => !v.done && same(v.owner, login)).length,
+    };
+  }
+  return { free: verses.filter(isFree).length, turns };
+}
+
+// ---------------------------------------------------------------- «Fuera por unos días»
+
+/** The mark of somebody away: written by whoever coordinates, in their own file of decisions of the book. */
+export const awayId = (login: string) => `al-away:${login.trim().toLowerCase()}`;
+const UNTIL = "until:";
+export const BACK = "back";
+export const awayNote = (until: Date) => `${UNTIL}${until.toISOString()}`;
+/** The lengths whoever coordinates chooses from (Abel, 7 December 2026): three days, a week, two weeks. */
+export const AWAY_DAYS = [3, 7, 14] as const;
+
+/**
+ * Until when `login` is away (none: they are not). The latest mark counts, if whoever wrote it may mark it: somebody
+ * who may close the round (`canMark`), or the person themself to say they are back. A mark past its date is over.
+ */
+export function awayUntil(decisions: ReviewDecision[], login: string, now: number, canMark: (writer: string) => boolean): Date | undefined {
+  const id = awayId(login);
+  const marks = decisions
+    .filter((d) => d.itemId === id)
+    .filter((d) => canMark(d.reviewer) || (same(d.reviewer, login) && d.note === BACK))
+    .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+  const last = marks.at(-1);
+  if (!last?.note?.startsWith(UNTIL)) return undefined;
+  const until = new Date(last.note.slice(UNTIL.length));
+  return Number.isFinite(until.getTime()) && until.getTime() > now ? until : undefined;
+}
+
+// ---------------------------------------------------------------- The step
+
+/** A step the whole team enters, that closes by agreement and leaves nobody out for an earlier step. */
+export function isSharedRound(step: Pick<TaskStep, "claimMode" | "closing" | "excludePriorStepIds"> | undefined): boolean {
+  return Boolean(step && step.claimMode === "pool" && step.closing === "consensus" && !step.excludePriorStepIds?.length);
+}
+
+/** The screen of the app where words are aligned (a route of this app, not of any process). */
+const ALIGNING_SCREEN = /#\/solver\/afinar\?(?:.*&)?step=alineacion(?:&|$)/;
+
+/** Whether Taller deals this step's verses one at a time: a shared round done in the aligning screen. */
+export function dealsVerses(step: Pick<TaskStep, "claimMode" | "closing" | "excludePriorStepIds" | "solverAppId"> | undefined, catalog: SolversCatalog = DEFAULT_SOLVERS_CATALOG): boolean {
+  if (!isSharedRound(step)) return false;
+  const app = findSolverApp(catalog, step?.solverAppId);
+  return Boolean(app && ALIGNING_SCREEN.test(app.launchUrl));
+}
