@@ -52,8 +52,9 @@ Un versículo del paso compartido que cumple todo esto:
 **La marca `al-work:c:v`** (hallazgo de la revisión del plan): guardar no dejaba rastro en las decisiones. Si Ana movía
 palabras de un versículo que llegó alineado, guardaba sin «Terminé» y su reserva caducaba (o la soltaba), el versículo
 parecía «ya alineado» y su «Sí» contaba como independiente. Ahora, en el paso compartido, el primer guardado de una
-persona en un versículo escribe en su archivo de decisiones `al-work:c:v` (`status: approved`, la huella guardada). Una
-vez por persona y versículo, no en cada guardado. Desde entonces ese versículo es trabajo de alguien en Taller: se
+persona en un versículo escribe, antes de las cajas, en su archivo de decisiones `al-work:c:v` (`status: approved`, la huella guardada). Una
+vez por persona y versículo, no en cada guardado. Si la marca no se puede escribir, no se guarda nada (revisión del
+código: escrita después, un fallo la perdía sin aviso). Desde entonces ese versículo es trabajo de alguien en Taller: se
 alinea y se termina con autora, como cualquier otro. Lo guardado antes de este cambio no tiene marca; el TPL de Esdras
 llegó hoy y nadie lo ha alineado en Taller, así que no hay casos viejos que se clasifiquen mal.
 
@@ -84,7 +85,7 @@ nueva tiene autora (quien la propuso) y sigue el camino normal.
   "proposal"`) con `note: ""`. El archivo `checkings/proposals/…` guarda `note: ""`; la respuesta de quien propone
   (`al:c:v`, `status: "revise"`, `proposalId`) va sin `note`. La subtarea «Decidir» se abre igual; su texto y su tarjeta
   omiten la cita cuando no hay porqué. Solo la objeción sigue exigiendo nota (una duda sin escribir no dice nada).
-  `editProposal` deja de exigir nota por lo mismo.
+  `editProposal` no cambia: solo edita propuestas que cambian el texto (de otras herramientas), que llevan porqué.
 - La propuesta bloquea el acuerdo mientras el equipo decide (su respuesta `revise` está abierta), como hoy. Si se
   acepta, la nueva versión tiene autora; si se rechaza, la respuesta deja de contar (`settledProposalIds`) y el
   versículo vuelve a comprobarse.

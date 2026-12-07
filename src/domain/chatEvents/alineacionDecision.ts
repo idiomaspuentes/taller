@@ -222,7 +222,8 @@ export const alineacionDecisionType: ChatEventType<DecisionPrepared> = {
     if (!d) return [];
     const sid = `${d.book} ${d.chapter}:${d.verse}`;
     // What the proposer says, change by change when it was written that way (`changesNote`).
-    const panels: DecisionPanel[] = [{ label: `Lo que dice @${d.by}`, text: d.note, custom: { kind: "reasons", data: { note: d.note } } }];
+    // A proposal may come without a why (#268): then the words it moves say it, and there is no empty panel.
+    const panels: DecisionPanel[] = d.note.trim() ? [{ label: `Lo que dice @${d.by}`, text: d.note, custom: { kind: "reasons", data: { note: d.note } } }] : [];
     const hasBoxes = d.view.original.length > 0;
     const boxes = (draft: DecisionView["draftBefore"], groups: AlignmentGroup[]) => boxesOf(d.view, draft, groups, sid);
     if (d.kind === "proposal") {

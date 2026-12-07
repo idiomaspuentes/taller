@@ -1184,6 +1184,22 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     try {
       const repo = { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch };
       const fix = fixShown(target) ? fixOf(target) : undefined;
+      if (shared && ctx && !decisions.some((d) => d.itemId === workId(data.chapter, target.verse) && d.reviewer.trim().toLowerCase() === me)) {
+        // Saving here once makes the verse this person's aligning work, never one that came aligned (#268). Written
+        // before the links: if it cannot be written, nothing is saved, so the verse never passes for an arrival.
+        const work: ReviewDecision = {
+          itemId: workId(data.chapter, target.verse),
+          ref: { start: { chapter: data.chapter, verse: target.verse } },
+          sessionId: String(ctx.issueNumber || ctx.taskId),
+          stageId: "afinacion",
+          status: "approved",
+          reviewer: session.username,
+          timestamp: new Date().toISOString(),
+          textHash: alignmentFingerprint(target.draft, groups[target.verse] ?? []),
+        };
+        await appendMyDecision(session, repo, data.book, work);
+        setDecisions((prev) => [...prev, work]);
+      }
       // While the verse has a correction open, it is aligned over its text, and its links are kept with it.
       const stored = fix
         ? await saveCorrectionLinks({ session, target: repo, correction: fix, groups: groups[target.verse] ?? [], opened: opened[target.verse] })
@@ -1205,22 +1221,6 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       setOpened((prev) => ({ ...prev, [target.verse]: linksFingerprint(stored) }));
       setDirty((prev) => ({ ...prev, [target.verse]: false }));
       announce(t("al.saved").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(target)}`));
-      if (shared && ctx && !decisions.some((d) => d.itemId === workId(data.chapter, target.verse) && d.reviewer.trim().toLowerCase() === me)) {
-        // Saved here once by this person: the verse is their aligning work now, not one that came aligned (#268).
-        const work: ReviewDecision = {
-          itemId: workId(data.chapter, target.verse),
-          ref: { start: { chapter: data.chapter, verse: target.verse } },
-          sessionId: String(ctx.issueNumber || ctx.taskId),
-          stageId: "afinacion",
-          status: "approved",
-          reviewer: session.username,
-          timestamp: new Date().toISOString(),
-          textHash: alignmentFingerprint(target.draft, stored),
-        };
-        await appendMyDecision(session, repo, data.book, work)
-          .then(() => setDecisions((prev) => [...prev, work]))
-          .catch(() => undefined);
-      }
       return stored;
     } catch (err) {
       // Somebody else aligned it meanwhile: nothing was written, and this person chooses what stays.
@@ -1720,7 +1720,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           <ul className="al-decisions">
             {realignHere.map((r) => (
               <li key={r.id}>
-                {proposals.proposals.find((p) => p.id === r.id)?.note ?? t("al.objectionHeld")}
+                {proposals.proposals.find((p) => p.id === r.id)?.note || t("al.objectionHeld")}
                 {r.issue ? <> · <a href={`#/mis-tareas/${r.issue}`}>{t("al.seeDecision")}</a></> : null}
               </li>
             ))}
@@ -1854,6 +1854,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         // Came aligned: nobody's to review, everybody's to check; what is left is said by who has yet to say «Sí».
         if (!answeredByMe(v)) return say("check", short ? "al.listCheck" : "al.turnCheckArrived");
         const left = leftToAgree(v);
+        // Enough «Sí» but not agreed (a «No del todo…» is open): nobody is left to check it; the team talks it over.
+        if (left === 0) return say("answered", short ? "al.listAnswered" : "al.turnAnswered");
         return say("answered", short ? "al.listAnswered" : left === 1 ? "al.turnCheckedOne" : "al.turnChecked", { n: String(left) });
       }
       if (answeredByMe(v)) return say("answered", short ? "al.listAnswered" : "al.turnAnswered");
@@ -1952,7 +1954,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                       ? t("al.boxChosen")
                       : mode === "alinear" && realignHere.length
                         ? // What the team asked for, over the boxes it is about: it was told under them, behind the bar.
-                          `${t("al.teamAsked")} ${realignHere.map((r) => proposals.proposals.find((p) => p.id === r.id)?.note ?? t("al.objectionHeld")).join(" · ")}`
+                          `${t("al.teamAsked")} ${realignHere.map((r) => proposals.proposals.find((p) => p.id === r.id)?.note || t("al.objectionHeld")).join(" · ")}`
                         : nextWord
                         ? t(current.length ? "al.guideGoOn" : "al.guideNext").replace("{word}", nextWord)
                         : missingSignal
@@ -2636,6 +2638,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                         ? (() => {
                             // A «Sí» on a verse that came aligned: how many are left to check it (none: it is ready).
                             const left = leftToAgree(verse);
+                            // «Ready» only when agreed: enough «Sí» with a «No del todo…» open is not.
+                            if (left === 0 && !agreedIds.has(itemId(data.chapter, verse.verse))) return t("al.doneAnswered");
                             return left === 0
                               ? t("al.doneCheckedLast").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(verse)}`)
                               : t(left === 1 ? "al.doneCheckedOne" : "al.doneChecked").replace("{n}", String(left));
