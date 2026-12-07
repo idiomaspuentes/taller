@@ -12,7 +12,9 @@
  */
 
 /** Why a text is corrected, as translators sort it: one tap each (the kinds translationCore asks for). */
-export const CORRECTION_REASONS = ["spelling", "punctuation", "wordChoice", "meaning", "grammar", "other"] as const;
+// `missing` («Falta o sobra algo») came with «El borrador tiene un error» (December 2026); `grammar` stays for the sheets
+// that still offer it and for the records that have it.
+export const CORRECTION_REASONS = ["spelling", "punctuation", "missing", "wordChoice", "meaning", "grammar", "other"] as const;
 export type CorrectionReason = (typeof CORRECTION_REASONS)[number];
 
 /** What the person had in hand when they corrected: the subtarea and step they were in, and the item in view. */

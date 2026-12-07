@@ -181,6 +181,13 @@ export async function saveCorrection(params: {
   reasons?: CorrectionReason[];
   note?: string;
   from?: CorrectionFrom;
+  /**
+   * `text` is in its lines, as the person left them (the verse field of «El borrador tiene un error»): it is written
+   * on those lines, not spread over the ones the verse had. `leads` are the marks of the source for a line the verse
+   * did not have.
+   */
+  lines?: boolean;
+  leads?: string[];
 }): Promise<CorrectionResult> {
   const { session, target, filepath } = params;
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -190,8 +197,9 @@ export async function saveCorrection(params: {
     // written as one with others (`\v 4-5`) is corrected as the whole it is: written under one of its numbers
     // alone it would lose the others.
     const span = spanOfVerse(current.text, params.chapter, params.verse);
+    const shape = params.lines ? { ...(params.leads?.length ? { leads: params.leads } : {}) } : { flat: true as const };
     const kept = applyVerseEditsKeepingAlignment(current.text, params.chapter, [
-      span.to > span.from ? { from: span.from, to: span.to, text: params.text, flat: true } : { verse: params.verse, text: params.text, flat: true },
+      span.to > span.from ? { from: span.from, to: span.to, text: params.text, ...shape } : { verse: params.verse, text: params.text, ...shape },
     ]);
     if (kept.usfm === current.text) return { clearedVerses: [], reducedVerses: [], usfm: current.text };
     const why = params.reason.trim();

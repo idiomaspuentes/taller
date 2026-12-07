@@ -11,6 +11,7 @@ import { useDoor43Names } from "../useDoor43Names";
 const LABEL: Record<CorrectionReason, MessageKey> = {
   spelling: "fx.rSpelling",
   punctuation: "fx.rPunctuation",
+  missing: "fx.rMissing",
   wordChoice: "fx.rWordChoice",
   meaning: "fx.rMeaning",
   grammar: "fx.rGrammar",
@@ -29,12 +30,15 @@ export function reasonLine(reasons: CorrectionReason[], note: string, t: Transla
   return [reasonNames(reasons, t).join(", "), note.trim()].filter(Boolean).join(": ");
 }
 
+/** The reasons the sheets offered before «Falta o sobra algo»: they go on offering them. */
+const CLASSIC_REASONS: readonly CorrectionReason[] = CORRECTION_REASONS.filter((reason) => reason !== "missing");
+
 /** The usual reasons to change a verse, one tap each, so the reason does not have to be typed every time. */
-export function CorrectionReasons({ value, onChange }: { value: CorrectionReason[]; onChange: (next: CorrectionReason[]) => void }) {
+export function CorrectionReasons({ value, onChange, options = CLASSIC_REASONS }: { value: CorrectionReason[]; onChange: (next: CorrectionReason[]) => void; options?: readonly CorrectionReason[] }) {
   const t = useT();
   return (
     <div className="fx-reasons" role="group" aria-label={t("fx.reasons")}>
-      {CORRECTION_REASONS.map((reason) => (
+      {options.map((reason) => (
         <button key={reason} type="button" aria-pressed={value.includes(reason)} onClick={() => onChange(value.includes(reason) ? value.filter((id) => id !== reason) : [...value, reason])}>
           {t(LABEL[reason])}
         </button>
