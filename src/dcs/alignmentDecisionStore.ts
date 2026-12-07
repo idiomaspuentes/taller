@@ -165,7 +165,11 @@ export async function openAlignmentDecision(params: OpenDecisionParams): Promise
   const now = params.now ?? new Date();
   const book = params.book.toUpperCase();
   const note = params.note.trim();
-  if (!note) throw new Error("Escribe qué quieres cambiar y por qué.");
+  // A proposal says itself in the words it moves; why is said only if wanted (#268: «Creo que va de otra manera»). An
+  // objection is only what is written.
+  if (!note && params.kind === "objection") throw new Error("Escribe qué quieres cambiar y por qué.");
+  /** The why, quoted, after the title; nothing when there is none. */
+  const quoted = note ? `\n\n> ${note.replace(/\n/g, "\n> ")}` : "";
   if (params.kind === "proposal" && !params.proposed) throw new Error("Falta la alineación propuesta.");
   const id = newDecisionId(session.username, now);
   const path = proposalPath(book, params.chapter, params.verse, id);
@@ -207,7 +211,7 @@ export async function openAlignmentDecision(params: OpenDecisionParams): Promise
     verse: params.verse,
     decisionId: id,
     title: `${book} ${params.chapter}:${params.verse} · Decidir: ${params.kind === "proposal" ? "propuesta" : "objeción"} de @${session.username}`,
-    text: `${decisionTitle(data)}.\n\n> ${note.replace(/\n/g, "\n> ")}\n\nEl equipo decide aquí, con comentarios y un voto por persona.`,
+    text: `${decisionTitle(data)}.${quoted}\n\nEl equipo decide aquí, con comentarios y un voto por persona.`,
     ...(params.task.parentIssue ? { parentIssue: params.task.parentIssue } : {}),
     ...(params.listed ? { listed: true } : {}),
   });
@@ -237,7 +241,7 @@ export async function openAlignmentDecision(params: OpenDecisionParams): Promise
     status: params.kind === "proposal" ? "revise" : "rejected",
     reviewer: session.username,
     timestamp: now.toISOString(),
-    note,
+    ...(note ? { note } : {}),
     textHash: params.baseHash,
     proposalId: id,
   });
@@ -249,7 +253,7 @@ export async function openAlignmentDecision(params: OpenDecisionParams): Promise
     PM_REPO_NAME,
     issue.number,
     // The people told are named where Door43 reads them: a mention it does not see is a notice nobody gets.
-    formatChatEvent(event, { visible: `${event.summary}\n\n> ${note.replace(/\n/g, "\n> ")}${named(params.listed ? [] : event.mentions)}` }),
+    formatChatEvent(event, { visible: `${event.summary}${quoted}${named(params.listed ? [] : event.mentions)}` }),
     session.token,
   );
   if (params.task.parentIssue && !params.listed && !params.quietParent) {

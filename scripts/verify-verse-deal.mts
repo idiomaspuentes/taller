@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { RELEASED, TAKE_HOURS, takeNote, verseOwner, verseTake } from "../src/domain/verseTake";
-import { AWAY_DAYS, BACK, awayId, awayNote, awayUntil, dealNext, dealsVerses, turnsOf, type DealVerse } from "../src/domain/verseDeal";
+import { AWAY_DAYS, BACK, arrivedAligned, awayId, awayNote, awayUntil, dealNext, dealsVerses, turnsOf, type DealVerse } from "../src/domain/verseDeal";
 import type { ReviewDecision } from "../src/domain/reviewRound";
 import { tallerConfig } from "../src/config";
 import { shippedWorkflows } from "../src/domain/processes";
@@ -179,6 +179,62 @@ test("el paso compartido de alinear de los paquetes reparte versículos; los dem
   assert.ok(dealt.length >= 2, "TPL and TPS aligning");
   assert.ok(dealt.every((s) => s.claimMode === "pool" && s.closing === "consensus"));
   assert.ok(steps.some((s) => s.closing === "consensus" && !dealsVerses(s)), "a shared step of another tool is not dealt");
+});
+
+// ---------------------------------------------------------------- a verse that came aligned (#268)
+
+const came = { complete: true, everDone: false, worked: false, accepted: false, inQuestion: false, owner: "" };
+
+test("un versículo con todas sus palabras alineadas que nadie tocó en Taller ya viene alineado", () => {
+  assert.equal(arrivedAligned(came), true);
+});
+
+test("no viene alineado si le faltan palabras (una corrección del borrador trae palabras nuevas sin alinear)", () => {
+  assert.equal(arrivedAligned({ ...came, complete: false }), false);
+});
+
+test("no viene alineado si alguien lo terminó alguna vez en Taller, aunque sea sobre otra versión", () => {
+  assert.equal(arrivedAligned({ ...came, everDone: true }), false);
+});
+
+test("no viene alineado si alguien guardó alineación en él desde Taller, aunque no tocara «Terminé» y su reserva caducara", () => {
+  assert.equal(arrivedAligned({ ...came, worked: true }), false);
+});
+
+test("no viene alineado si la versión de ahora la dejó una propuesta aceptada (esa tiene autora)", () => {
+  assert.equal(arrivedAligned({ ...came, accepted: true }), false);
+});
+
+test("no viene alineado mientras el equipo pide realinearlo o se corrige su borrador", () => {
+  assert.equal(arrivedAligned({ ...came, inQuestion: true }), false);
+});
+
+test("no viene alineado mientras alguien lo tiene reservado: lo está alineando", () => {
+  assert.equal(arrivedAligned({ ...came, owner: "ana" }), false);
+});
+
+test("lo que ya viene alineado se da a las tres a la vez para comprobar: cada «Sí» es de una persona distinta", () => {
+  const verses = [verse({ done: true, arrived: true }), verse({ done: true, arrived: true })];
+  for (const me of ["ana", "bea", "carla"]) assert.deepEqual(dealNext({ verses, me }), { index: 0, kind: "review" });
+});
+
+test("quien ya dijo «Sí» a un versículo que llegó alineado recibe el siguiente", () => {
+  const verses = [verse({ done: true, arrived: true, answeredBy: (l) => l === "ana" }), verse({ done: true, arrived: true })];
+  assert.deepEqual(dealNext({ verses, me: "ana" }), { index: 1, kind: "review" });
+  assert.deepEqual(dealNext({ verses, me: "bea" }), { index: 0, kind: "review" });
+});
+
+test("la tarjeta cuenta aparte lo que hay que comprobar y lo que hay que revisar", () => {
+  const verses = [
+    verse({ done: true, arrived: true }),
+    verse({ done: true, arrived: true, answeredBy: (l) => l === "bea" }),
+    verse({ done: true, authors: ["carla"] }),
+    verse(),
+  ];
+  assert.deepEqual(turnsOf(verses, ["ana", "bea", "carla"]), {
+    free: 1,
+    turns: { ana: { review: 1, own: 0, check: 2 }, bea: { review: 1, own: 0, check: 1 }, carla: { review: 0, own: 0, check: 2 } },
+  });
 });
 
 console.log(`\n${passed} pruebas pasaron`);

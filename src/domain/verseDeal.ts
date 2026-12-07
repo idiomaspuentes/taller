@@ -11,8 +11,13 @@ import type { TaskStep } from "./types";
 
 /** What the screen knows of a verse, for the person asking and for the others. */
 export type DealVerse = {
-  /** Whoever aligned it said it is finished, over the version there is now. */
+  /**
+   * Ready to be reviewed: whoever aligned it said it is finished, over the version there is now, or it came aligned
+   * (`arrived`).
+   */
   done: boolean;
+  /** It came already aligned and nobody aligned it here (`arrivedAligned`): it is checked, with no author. */
+  arrived?: boolean;
   /** Enough people agreed on it: nothing is left to do in it. */
   agreed: boolean;
   /** Who has it reserved now ("" when nobody; a lapsed reservation is nobody's). */
@@ -38,6 +43,35 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 export function toReviewBy(v: DealVerse, login: string): boolean {
   if (v.asks?.(login)) return true;
   return v.done && !v.agreed && !v.authors.some((a) => same(a, login)) && !v.answeredBy(login);
+}
+
+/**
+ * A verse that came already aligned (#268; Abel, 7 December 2026): every word of the draft is linked, and nobody
+ * aligned it here. It has no author: whoever checks it answers like any reviewer, and `minAgree` «Sí» of different
+ * people close it. A verse somebody ever marked finished or saved links in here, a version a proposal left, one the
+ * team asked to align again or whose draft is being corrected, and one somebody has reserved now are not.
+ */
+export function arrivedAligned(input: {
+  /** Every word of the draft is linked to the original. */
+  complete: boolean;
+  /** Somebody marked it finished («Terminé»), over this version or any other. */
+  everDone: boolean;
+  /**
+   * Somebody saved links in it here (`al-work`): their work, finished or not. Without it, whoever moved words and
+   * saved without «Terminé» would see the verse come back to them to check, and their «Sí» count as independent.
+   */
+  worked: boolean;
+  /** An accepted proposal made this version. */
+  accepted: boolean;
+  /**
+   * The team asked to align it again, or a correction of its draft is open. A decision open on it is not: it stays to
+   * check while the team talks it over, as a verse finished here stays to review.
+   */
+  inQuestion: boolean;
+  /** Who has it reserved now ("" when nobody; a lapsed reservation is nobody's). */
+  owner: string;
+}): boolean {
+  return input.complete && !input.everDone && !input.worked && !input.accepted && !input.inQuestion && !input.owner;
 }
 
 /** Free to be aligned by whoever asks: unfinished, reserved by nobody, not under discussion. */
@@ -69,14 +103,18 @@ export function dealNext(input: { verses: DealVerse[]; me: string; away?: boolea
 }
 
 /** What each person seated in the step has to do, for their card: verses to review, and their own half aligned. */
-export type Turns = { free: number; turns: Record<string, { review: number; own: number }> };
+export type Turns = { free: number; turns: Record<string, { review: number; own: number; check?: number }> };
 
 export function turnsOf(verses: DealVerse[], logins: string[]): Turns {
   const turns: Turns["turns"] = {};
   for (const login of new Set(logins.map((l) => l.trim().toLowerCase()).filter(Boolean))) {
+    const toReview = verses.filter((v) => toReviewBy(v, login));
+    const check = toReview.filter((v) => v.arrived).length;
     turns[login] = {
-      review: verses.filter((v) => toReviewBy(v, login)).length,
+      review: toReview.length - check,
       own: verses.filter((v) => !v.done && same(v.owner, login)).length,
+      // Verses that came aligned, to check: said apart on the card («ya vienen alineados»).
+      ...(check ? { check } : {}),
     };
   }
   return { free: verses.filter(isFree).length, turns };

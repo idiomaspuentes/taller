@@ -646,6 +646,21 @@ await test("alinear repartido: sin nada para la persona, la tarjeta espera y no 
   is(dealtCard("bea", empty), "group", "mine");
 });
 
+await test("ya viene alineado (#268): a Carla la tarjeta le dice cuántos versículos le toca comprobar", () => {
+  const arrived = { ...turns, free: 0, turns: { ...turns.turns, carla: { review: 0, own: 0, check: 12 } } };
+  assert.equal(dealtWords("carla", arrived).line, "Le toca comprobar 12 versículos que ya vienen alineados.");
+  assert.equal(dealtWords("carla", arrived).button, "Comprobar");
+  is(dealtCard("carla", arrived), "group", "mine");
+  const one = { ...arrived, turns: { ...arrived.turns, carla: { review: 0, own: 0, check: 1 } } };
+  assert.equal(dealtWords("carla", one).line, "Le toca comprobar 1 versículo que ya viene alineado.");
+});
+
+await test("ya viene alineado (#268): con versículos de los dos tipos, la tarjeta los cuenta juntos para revisar", () => {
+  const both = { ...turns, turns: { ...turns.turns, bea: { review: 3, own: 0, check: 2 } } };
+  assert.equal(dealtWords("bea", both).line, "Le toca revisar 5 versículos.");
+  assert.equal(dealtWords("bea", both).button, "Revisar");
+});
+
 await test("un paso de grupo cuya herramienta no reparte versículos sigue como antes", () => {
   is(dealtCard("carla", { done: 1, total: 9 }), "group", "mine");
 });
