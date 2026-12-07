@@ -118,6 +118,8 @@ import { GuideButton } from "./components/GuideButton";
 import { ProfileView } from "./components/ProfileView";
 import { MyWorkView } from "./components/MyWorkView";
 import { MyTeamView } from "./components/MyTeamView";
+import { AvanceView } from "./components/AvanceView";
+import { avanceLevels, avanceSeesPeople, keepAvanceLevel, keptAvanceLevel, pickAvanceLevel } from "./domain/avance";
 import { guide, setGuidePerson, useGuideRun } from "./guide";
 import { clearNotices, clearTaskNotices } from "./clearNotices";
 import { QaAdminDialog } from "./components/QaAdminDialog";
@@ -143,7 +145,7 @@ import { explainError } from "./dcs/userError";
 import { LoadingState } from "./components/LoadingState";
 
 /** Pages that keep the phone's bottom bar: the daily places and the personal ones. */
-const BOTTOM_NAV_ROUTES: string[] = ["avisos", "mis-tareas", "mi-trabajo", "mi-equipo", "perfil", "hoy", "panorama", "proyectos", "organizacion", "plantillas", "glosario"];
+const BOTTOM_NAV_ROUTES: string[] = ["avisos", "mis-tareas", "avance", "perfil", "hoy", "proyectos", "organizacion", "plantillas", "glosario"];
 
 /** Whether a person follows the books and works in a team, as last read: kept so the app opens with the right bar. */
 type FollowRole = { follow: boolean; works: boolean };
@@ -441,15 +443,15 @@ export function App() {
   const following = followRole.follow && roleView !== "trabajador";
   const navRole: NavRole = navRoleOf({ manage: effectiveCanManage, coordinate: coordinating, follow: following, works: followRole.works });
   const followOnly = navRole === "follow";
-  const canSeePanorama = effectiveCanManage || coordinating || following;
+  // «Avance» is for everybody; its people only for whoever can help them (`avance.ts`).
+  const avanceSeesPeopleHere = rolesRead && avanceSeesPeople({ manage: effectiveCanManage, coordinate: coordinating, follow: following });
+  const avanceLevelsHere = avanceLevels(navRole);
+  const avanceLevel = route.name === "avance" ? pickAvanceLevel(route.level, keptAvanceLevel(), avanceLevelsHere) : null;
   const showQaAdmin = canShowQaAdmin({ host: session?.host, canManage, viewMode: roleView });
   const myTasksActive =
     route.name === "mis-tareas" || route.name === "conversacion" || route.name === "propuestas" || route.name === "conflicto-prueba" || route.name === "equipo";
-  /** «Mi trabajo», right after «Mis tareas» for everybody (Abel, 1 December 2026). */
-  const myWorkLink = { id: "mi-trabajo", label: t("nav.myWork"), active: route.name === "mi-trabajo", onSelect: () => navigate({ name: "mi-trabajo" }) };
-  /** «Mi equipo», beside it: how the person's phase goes is the team's, not the person's (Abel, 7 December 2026). */
-  const myTeamLink = { id: "mi-equipo", label: t("nav.myTeam"), active: route.name === "mi-equipo", onSelect: () => navigate({ name: "mi-equipo" }) };
-  const panoramaLink = { id: "panorama", label: t("nav.panorama"), active: route.name === "panorama", onSelect: () => navigate({ name: "panorama" }) };
+  /** «Avance», one link for «Lo mío», «Mi equipo» and «Todo» (Abel, 7 December 2026): it opens the level last looked at. */
+  const avanceLink = { id: "avance", label: t("nav.avance"), active: route.name === "avance", onSelect: () => navigate({ name: "avance" }) };
   const [qaAdminOpen, setQaAdminOpen] = useState(false);
   const [draft, setDraft] = useState<AssignmentsDoc | null>(() => loadProjectDraft(lang, contentOrg, pmOrg));
   // A draft that was created stays on screen (its summary) until the person leaves; elsewhere it is gone.
@@ -466,7 +468,6 @@ export function App() {
     if (mode === "trabajador") {
       if (
         route.name === "hoy" ||
-        route.name === "panorama" ||
         route.name === "sugerencias" ||
         route.name === "proyectos" ||
         route.name === "proyecto" ||
@@ -585,19 +586,19 @@ export function App() {
     }
   }, [setupDone, route.name, effectiveCanManage, followOnly, navigate]);
 
-  // Whoever only follows has nothing to do in the team's screens: «Panorama» is theirs.
+  // Whoever only follows has nothing to do in the team's screens: «Todo» of «Avance» is theirs (and in «Avance» the
+  // other levels give way to it by themselves, `avanceLevels`).
   useEffect(() => {
     if (!followOnly) return;
     // Conversations stay open: a follower may be mentioned in one, and Door43 decides whether they can answer.
-    const teamScreens = ["mis-tareas", "mi-trabajo", "mi-equipo", "equipo", "propuestas", "conflicto-prueba", "hoy", "sugerencias", "proyectos", "proyecto", "proyecto-nuevo", "plantillas"];
-    if (teamScreens.includes(route.name)) navigate({ name: "panorama" });
+    const teamScreens = ["mis-tareas", "equipo", "propuestas", "conflicto-prueba", "hoy", "sugerencias", "proyectos", "proyecto", "proyecto-nuevo", "plantillas"];
+    if (teamScreens.includes(route.name)) navigate({ name: "avance", level: "todo" });
   }, [followOnly, route.name, navigate]);
 
-  // «Panorama» opened by whoever cannot see it (a link, a team they just left, the preview as a person of the team).
+  // The level of «Avance» looked at, so the next time it opens there.
   useEffect(() => {
-    if (route.name !== "panorama" || canSeePanorama || !rolesRead) return;
-    navigate(landingRoute(effectiveCanManage, followOnly));
-  }, [route.name, canSeePanorama, rolesRead, effectiveCanManage, followOnly, navigate]);
+    if (avanceLevel) keepAvanceLevel(avanceLevel);
+  }, [avanceLevel]);
 
   // Kick managers out of manager-only routes while previewing trabajador.
   useEffect(() => {
@@ -1251,9 +1252,9 @@ export function App() {
         window.close();
         return;
       }
-      // Back to the screen it was opened from: «Mi trabajo», or «Mis tareas» at the card of the subtarea that was
+      // Back to the screen it was opened from: «Lo mío» of «Avance», or «Mis tareas» at the card of the subtarea that was
       // being worked on (`returnTo.ts`).
-      navigate({ name: returnFromTool(launched?.issueNumber ?? 0) });
+      navigate(returnFromTool(launched?.issueNumber ?? 0) === "mi-trabajo" ? { name: "avance", level: "mio" } : { name: "mis-tareas" });
     };
     return (
       <div className="app-shell app-shell--solver">
@@ -1437,16 +1438,13 @@ export function App() {
                       active: route.name === "hoy" || route.name === "sugerencias",
                       onSelect: () => navigate({ name: "hoy" }),
                     },
-                    panoramaLink,
+                    avanceLink,
                     {
                       id: "mis-tareas",
                       label: t("nav.myTasks"),
                       active: myTasksActive,
                       onSelect: () => navigate({ name: "mis-tareas" }),
                     },
-                    myWorkLink,
-                    // Eight links do not fit a narrow bar; whoever manages sees every team in «Equipo hoy» anyway.
-                    { ...myTeamLink, roomy: true },
                     {
                       id: "avisos",
                       label: t("nav.alerts"),
@@ -1471,7 +1469,6 @@ export function App() {
                     ...(coordinating
                       ? [{ id: "hoy", label: t("nav.teamToday"), active: route.name === "hoy", onSelect: () => navigate({ name: "hoy" }) }]
                       : []),
-                    ...(canSeePanorama ? [panoramaLink] : []),
                     // Whoever only follows has no tasks of their own.
                     ...(followOnly
                       ? []
@@ -1482,9 +1479,8 @@ export function App() {
                             active: myTasksActive,
                             onSelect: () => navigate({ name: "mis-tareas" }),
                           },
-                          myWorkLink,
-                          myTeamLink,
                         ]),
+                    avanceLink,
                     {
                       id: "avisos",
                       label: t("nav.alerts"),
@@ -1617,20 +1613,46 @@ export function App() {
             announce={announce}
             onOpenThread={(issue) => navigate({ name: "conversacion", issue })}
             onOpenSuggestions={effectiveCanManage ? () => navigate({ name: "sugerencias" }) : undefined}
-            onOpenPanorama={() => navigate({ name: "panorama" })}
+            onOpenPanorama={() => navigate({ name: "avance", level: "todo" })}
             teams={effectiveCanManage ? undefined : coordinates}
           />
         ) : null}
-        {route.name === "panorama" && session && canSeePanorama ? (
-          <PanoramaView
-            session={session}
-            pmOrg={pmOrg}
-            lang={lang}
-            contentOrg={contentOrg}
-            // Whoever coordinates sees their teams; whoever manages or only follows, the whole space.
-            teams={effectiveCanManage || !coordinating ? undefined : coordinates}
-            onOpenToday={canSeeToday ? () => navigate({ name: "hoy" }) : undefined}
-          />
+        {avanceLevel && session ? (
+          <AvanceView level={avanceLevel} levels={avanceLevelsHere} onLevel={(level) => navigate({ name: "avance", level }, { replace: true })}>
+            {!pmOrg ? (
+              // Without a space there is no work to read: said, rather than a blank page.
+              <p className="task-board__empty">{t("mw.noSpace")}</p>
+            ) : avanceLevel === "mio" ? (
+              <MyWorkView
+                session={session}
+                pmOrg={pmOrg}
+                lang={lang}
+                contentOrg={contentOrg}
+                cursor={activity.cursor}
+                announce={announce}
+                onTaskTouched={(issue) => {
+                  // As a card of «Mis tareas» touched: what was said of it is seen (#84).
+                  activity.markSeen(issue);
+                  void clearTaskNotices(issue);
+                }}
+                onOpenThread={(issue) => navigate({ name: "conversacion", issue })}
+                onOpenProposals={(issue) => navigate({ name: "propuestas", issue })}
+              />
+            ) : avanceLevel === "equipo" ? (
+              <MyTeamView session={session} pmOrg={pmOrg} lang={lang} contentOrg={contentOrg} rolesRead={rolesRead} onReadRoles={() => void refreshRoles()} />
+            ) : (
+              <PanoramaView
+                session={session}
+                pmOrg={pmOrg}
+                lang={lang}
+                contentOrg={contentOrg}
+                // Whoever coordinates sees what stands still and the people of their teams; the books are all of them.
+                teams={effectiveCanManage || !coordinating ? undefined : coordinates}
+                seePeople={avanceSeesPeopleHere}
+                onOpenToday={canSeeToday ? () => navigate({ name: "hoy" }) : undefined}
+              />
+            )}
+          </AvanceView>
         ) : null}
         {route.name === "sugerencias" && session && effectiveCanManage ? (
           <SuggestionsView
@@ -1851,34 +1873,6 @@ export function App() {
           />
         ) : null}
 
-        {route.name === "mi-trabajo" && session ? (
-          pmOrg ? (
-            <MyWorkView
-              session={session}
-              pmOrg={pmOrg}
-              lang={lang}
-              contentOrg={contentOrg}
-              cursor={activity.cursor}
-              announce={announce}
-              onTaskTouched={(issue) => {
-                // As a card of «Mis tareas» touched: what was said of it is seen (#84).
-                activity.markSeen(issue);
-                void clearTaskNotices(issue);
-              }}
-              onOpenThread={(issue) => navigate({ name: "conversacion", issue })}
-              onOpenProposals={(issue) => navigate({ name: "propuestas", issue })}
-            />
-          ) : (
-            // Without a space there is no work to read: said, rather than a blank page.
-            <div className="task-home my-work">
-              <h1 className="hub-title">{t("mw.title")}</h1>
-              <p className="task-board__empty">{t("mw.noSpace")}</p>
-            </div>
-          )
-        ) : null}
-        {route.name === "mi-equipo" && session ? (
-          <MyTeamView session={session} pmOrg={pmOrg} lang={lang} contentOrg={contentOrg} rolesRead={rolesRead} onReadRoles={() => void refreshRoles()} />
-        ) : null}
         {route.name === "perfil" && session ? (
           <ProfileView
             session={session}

@@ -81,12 +81,12 @@ export function useSpaceWork({ session, pmOrg, lang, contentOrg, teams }: { sess
   }, [shown, levels]);
 
   // Every book of the space and how far it is, with what was done before Taller. A book without a project is laid out
-  // by the process the record names.
+  // by the process the record names. All of every book, whoever looks: «Todo» of «Avance» is the general view, also
+  // for whoever coordinates (Abel, 7 December 2026); only what stands still and the people are of their teams.
   const books = useMemo(() => {
     const process = processPlan(elsewhere?.process, { lang, contentOrg, pmOrg });
-    return spaceBooks({ projects, doneElsewhere: elsewhere ?? { books: {} }, process, teams: teams ? teamKey.split("|") : undefined, priority });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, elsewhere, teamKey, priority, lang, contentOrg, pmOrg]);
+    return spaceBooks({ projects, doneElsewhere: elsewhere ?? { books: {} }, process, priority });
+  }, [projects, elsewhere, priority, lang, contentOrg, pmOrg]);
 
   const people = useMemo(() => {
     const since = new Date(Date.now() - WORK_WEEKS * 7 * 86_400_000);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { StepId } from "./components/StepNav";
 import { normalizeProjectId } from "./domain/books";
 import { helpLinkHash, parseHelpLink, type HelpLink } from "./domain/helpLink";
+import { parseAvanceLevel, type AvanceLevel } from "./domain/avance";
 
 export type AppRoute =
   | { name: "home" }
@@ -10,8 +11,11 @@ export type AppRoute =
   | { name: "avisos" }
   /** «Equipo hoy»: how the work stands, for whoever coordinates. */
   | { name: "hoy" }
-  /** «Panorama»: how each book goes, for whoever follows the work without handing it out (and who manages or coordinates). */
-  | { name: "panorama" }
+  /**
+   * «Avance»: how the work goes, in three levels (`AvanceView`): «Lo mío» (what the person did), «Mi equipo» (their
+   * phase) and «Todo» (every book). Without a level, the one last looked at.
+   */
+  | { name: "avance"; level?: AvanceLevel }
   /** Changes to the text suggested from outside, on Door43, to look at (`outsideSuggestion.ts`). */
   | { name: "sugerencias" }
   | { name: "mis-tareas" }
@@ -20,10 +24,6 @@ export type AppRoute =
    * the daily notice opens, the same for everybody. Passes through «Mis tareas», which reads what is theirs now.
    */
   | { name: "seguir" }
-  /** «Mi trabajo»: what the person did, in three lists (`MyWorkView`). */
-  | { name: "mi-trabajo" }
-  /** «Mi equipo»: how the person's phase goes in each current book, the same for the whole team (`MyTeamView`). */
-  | { name: "mi-equipo" }
   /** The person's Door43 profile, read-only (editing happens in Door43). */
   | { name: "perfil" }
   /**
@@ -121,11 +121,16 @@ export function parseHash(hash: string): AppRoute {
     return { name: "glosario", book, chapter, from: Number(params.get("de")) || 1, to: Number(params.get("a")) || 200, text: params.get("texto") === "tps" ? "tps" : undefined };
   }
   if (parts[0] === "hoy") return { name: "hoy" };
-  if (parts[0] === "panorama") return { name: "panorama" };
+  if (parts[0] === "avance") {
+    const level = parseAvanceLevel(parts[1]);
+    return level ? { name: "avance", level } : { name: "avance" };
+  }
+  // «Mi trabajo», «Mi equipo» and «Panorama» became the levels of «Avance»: notices and kept links still land there.
+  if (parts[0] === "panorama") return { name: "avance", level: "todo" };
   if (parts[0] === "sugerencias") return { name: "sugerencias" };
   if (parts[0] === "perfil") return { name: "perfil" };
-  if (parts[0] === "mi-trabajo") return { name: "mi-trabajo" };
-  if (parts[0] === "mi-equipo") return { name: "mi-equipo" };
+  if (parts[0] === "mi-trabajo") return { name: "avance", level: "mio" };
+  if (parts[0] === "mi-equipo") return { name: "avance", level: "equipo" };
   if (parts[0] === "organizacion") return { name: "organizacion" };
   if (parts[0] === "plantillas") {
     return { name: "plantillas", workflowId: parts[1] || undefined };
@@ -202,8 +207,8 @@ export function routeToHash(route: AppRoute): string {
       return "#/avisos";
     case "hoy":
       return "#/hoy";
-    case "panorama":
-      return "#/panorama";
+    case "avance":
+      return route.level ? `#/avance/${route.level}` : "#/avance";
     case "sugerencias":
       return "#/sugerencias";
     case "mis-tareas":
@@ -220,10 +225,6 @@ export function routeToHash(route: AppRoute): string {
       return "#/prueba/seleccion";
     case "perfil":
       return "#/perfil";
-    case "mi-trabajo":
-      return "#/mi-trabajo";
-    case "mi-equipo":
-      return "#/mi-equipo";
     case "organizacion":
       return "#/organizacion";
     case "plantillas":
@@ -299,7 +300,8 @@ function rewriteLegacyProjectHash(): string | null {
 
 export function useHashRoute(): {
   route: AppRoute;
-  navigate: (route: AppRoute) => void;
+  /** `replace`: the address changes without a step in the history (a level of «Avance», not a new place). */
+  navigate: (route: AppRoute, options?: { replace?: boolean }) => void;
 } {
   const [route, setRoute] = useState<AppRoute>(() =>
     parseHash(typeof window !== "undefined" ? window.location.hash : ""),
@@ -318,9 +320,13 @@ export function useHashRoute(): {
     setRoute(parseHash(next));
   }, [route]);
 
-  const navigate = useCallback((next: AppRoute) => {
+  const navigate = useCallback((next: AppRoute, options?: { replace?: boolean }) => {
     const hash = routeToHash(next);
-    if (window.location.hash !== hash) {
+    if (options?.replace) {
+      // replaceState fires no hashchange: the route is set here, so it never lags behind the address.
+      if (window.location.hash !== hash) window.history.replaceState(null, "", hash);
+      setRoute(next);
+    } else if (window.location.hash !== hash) {
       window.location.hash = hash;
     } else {
       setRoute(next);
@@ -330,7 +336,7 @@ export function useHashRoute(): {
   return useMemo(() => ({ route, navigate }), [route, navigate]);
 }
 
-/** Where the app opens: «Equipo hoy» for whoever manages, «Panorama» for whoever only follows, «Mis tareas» for the rest. */
+/** Where the app opens: «Equipo hoy» for whoever manages, «Todo» of «Avance» for whoever only follows, «Mis tareas» for the rest. */
 export function landingRoute(canManage: boolean, followOnly = false): AppRoute {
-  return canManage ? { name: "hoy" } : followOnly ? { name: "panorama" } : { name: "mis-tareas" };
+  return canManage ? { name: "hoy" } : followOnly ? { name: "avance", level: "todo" } : { name: "mis-tareas" };
 }
