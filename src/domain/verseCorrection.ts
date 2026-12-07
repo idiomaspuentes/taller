@@ -1,7 +1,8 @@
 import { countsForMinimum, type PersonLevel } from "./levels";
 import { DECISION_DAYS, deadlineFrom, type CorrectionVersion, type DecisionThresholds, type ProposalFile, type ResultFile } from "./alignmentDecision";
 import { textFingerprint, type ReviewDecision } from "./reviewRound";
-import { sameText, wordDiff } from "./verseEditView";
+import { sameText, tokensFromText, wordDiff } from "./verseEditView";
+import { alignmentHash } from "./alignmentHash";
 import { stripAlignmentFromUsfm } from "@usfm-tools/editor-core";
 import { usfmHasAlignment } from "./alignmentKeep";
 import { chapterMarkup, listVerseSpans, textLines, verseLinesText } from "./usfmEdit";
@@ -263,4 +264,26 @@ export function linksAdded(base: AlignmentGroup[], more: AlignmentGroup[]): Alig
   const targets = new Set(base.flatMap((g) => g.targets.map((t) => `${t.word}#${t.occurrence}`)));
   const free = more.filter((g) => g.sources.every((s) => !sources.has(`${s.content}#${s.occurrence}`)) && g.targets.every((t) => !targets.has(`${t.word}#${t.occurrence}`)));
   return [...base, ...free];
+}
+
+/**
+ * Answers given over an open correction (finished, agreed with its alignment) were given on its text and links. Once
+ * the team accepts it, the draft is written from exactly those, but reads back with another hash: the answers are
+ * carried to the version written, so nobody has to give them again.
+ */
+export function carriedOver(decisions: ReviewDecision[], files: { proposals: ProposalFile[]; results: ResultFile[] }): ReviewDecision[] {
+  const moved = new Map<string, string>();
+  for (const r of files.results) {
+    if (r.outcome !== "aceptada" || !r.newHash) continue;
+    const p = files.proposals.find((x) => x.id === r.id);
+    if (!p || !isVerseCorrection(p)) continue;
+    const words = tokensFromText(flatText(currentVersion(p).newText), `${p.book} ${p.chapter}:${p.verse}`).map((w) => w.surface);
+    moved.set(`${p.chapter}:${p.verse}:${alignmentHash(words, p.proposed ?? [])}`, r.newHash);
+  }
+  if (!moved.size) return decisions;
+  return decisions.map((d) => {
+    const at = d.ref?.start;
+    const to = at && d.textHash ? moved.get(`${at.chapter}:${at.verse}:${d.textHash}`) : undefined;
+    return to ? { ...d, textHash: to } : d;
+  });
 }

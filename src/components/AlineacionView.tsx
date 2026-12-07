@@ -83,7 +83,7 @@ import { WordSheet } from "./WordSheet";
 import { referentKey } from "../domain/referents";
 import { DraftErrorSheet, type DraftErrorSource } from "./DraftErrorSheet";
 import { CorrectionQuestion } from "./CorrectionQuestion";
-import { asksMe, correctionAnswers, correctionStanding, correctionSummary, correctionVersionHash, currentVersion, firstOpenCorrection, flatText, isVerseCorrection, newWordIndices, openCorrections, tallyVerseCorrection } from "../domain/verseCorrection";
+import { asksMe, carriedOver, correctionAnswers, correctionStanding, correctionSummary, correctionVersionHash, currentVersion, firstOpenCorrection, flatText, isVerseCorrection, newWordIndices, openCorrections, tallyVerseCorrection } from "../domain/verseCorrection";
 import { answerVerseCorrection, closeVerseCorrection, saveCorrectionLinks, saveVerseCorrection, withdrawVerseCorrection } from "../dcs/verseCorrectionStore";
 import { askRedoAfterCorrection, redoSaid } from "../dcs/redoAfterCorrection";
 import type { CorrectionReason } from "../domain/correctionLog";
@@ -429,28 +429,6 @@ function Bank({ children, editable, foot }: { children: ReactNode; editable: boo
  * correction (`proposed`): the draft does not change until the team accepts it. Only where the draft still says what
  * the correction changes; a verse that changed some other way meanwhile shows the draft, and its author is told.
  */
-/**
- * Answers given over an open correction (finished, agreed with its alignment) were given on its text and links. Once
- * the team accepts it, the draft is written from exactly those, but reads back with another hash: the answers are
- * carried to the version written, so nobody has to give them again.
- */
-function carriedOver(decisions: ReviewDecision[], files: { proposals: ProposalFile[]; results: ResultFile[] }): ReviewDecision[] {
-  const moved = new Map<string, string>();
-  for (const r of files.results) {
-    if (r.outcome !== "aceptada" || !r.newHash) continue;
-    const p = files.proposals.find((x) => x.id === r.id);
-    if (!p || !isVerseCorrection(p)) continue;
-    const words = tokensFromText(flatText(currentVersion(p).newText), `${p.book} ${p.chapter}:${p.verse}`).map((w) => w.surface);
-    moved.set(`${p.chapter}:${p.verse}:${alignmentHash(words, p.proposed ?? [])}`, r.newHash);
-  }
-  if (!moved.size) return decisions;
-  return decisions.map((d) => {
-    const at = d.ref?.start;
-    const to = at && d.textHash ? moved.get(`${at.chapter}:${at.verse}:${d.textHash}`) : undefined;
-    return to ? { ...d, textHash: to } : d;
-  });
-}
-
 function withCorrections(data: AlineacionData, files: { proposals: ProposalFile[]; results: ResultFile[] }): AlineacionData {
   const open = openCorrections(files.proposals, files.results).filter((p) => p.chapter === data.chapter);
   if (!open.length) return data;

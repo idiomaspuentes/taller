@@ -20,6 +20,7 @@ import { applyVerseEdits, listVerseSpans, skeletonUsfmFromSource, verseLeads, ve
 import { tokensFromText, wordDiffInLines } from "../src/domain/verseEditView";
 import {
   asksMe,
+  carriedOver,
   correctionItemId,
   correctionStanding,
   correctionSummary,
@@ -417,6 +418,21 @@ await test("la pregunta muestra cada lado en sus renglones: un renglón movido s
   assert.deepEqual(plain(d.now), ["Clamé a Jehová", "y él me respondió;", "desde el vientre clamé, y tú."]);
   assert.deepEqual(d.now[2]!.filter((x) => x.kind === "ins").map((x) => x.text), ["y tú."], "lo nuevo, marcado");
   assert.ok(d.before.flat().every((x) => x.kind === "same" || x.text === "clamé."), "cada lado con sus palabras");
+});
+
+await test("lo respondido sobre la corrección pasa al versículo escrito, y nada más", () => {
+  const p = correction({ id: "ana-c", chapter: 2, verse: 3, newText: "Me echaste al mar.", proposed: [group("מצולה", "mar.")] });
+  const over = alignmentHash(tokensFromText("Me echaste al mar.", "JON 2:3").map((w) => w.surface), p.proposed!);
+  const result = { schema: "x", id: "ana-c", kind: "proposal", book: "JON", chapter: 2, verse: 3, outcome: "aceptada", by: "carla", at: "", newHash: "escrito" } as never;
+  const at = (verse: number, itemId: string, textHash: string): ReviewDecision => ({ itemId, ref: { start: { chapter: 2, verse } }, sessionId: "1", stageId: "afinacion", status: "approved", reviewer: "bea", timestamp: "", textHash });
+  const out = carriedOver([at(3, "al-done:2:3", over), at(3, "al:2:3", over), at(4, "al:2:4", over), at(3, "al:2:3", "otro"), at(3, "fx:2:3", correctionVersionHash("Me echaste al mar."))], { proposals: [p], results: [result] });
+  assert.deepEqual(out.map((d) => d.textHash), ["escrito", "escrito", over, "otro", correctionVersionHash("Me echaste al mar.")]);
+  assert.equal(carriedOver(out, { proposals: [p], results: [] })[0]!.textHash, "escrito", "sin resultado, nada se mueve");
+});
+
+await test("un renglón de solo puntuación no se pierde en la pregunta", () => {
+  const d = wordDiffInLines(`Dijo:${NL}—${NL}Vete.`, `Dijo:${NL}—${NL}Vete ya.`);
+  assert.equal(d.now.length, d.before.length, "los mismos renglones");
 });
 
 await test("dos guardadas a la vez: todas las pantallas toman la misma, la primera", () => {
