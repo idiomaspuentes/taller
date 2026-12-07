@@ -222,6 +222,34 @@ export function workIn(entries: WorkEntry[], period: WorkPeriod, now: Date = new
   });
 }
 
+/**
+ * What the lists show (Abel, 7 December 2026): what is still open, and the finished only when the person asks for them,
+ * so they do not fill the screen. The table of numbers counts everything all the same.
+ */
+export function workShown(entries: WorkEntry[], showDone: boolean): WorkEntry[] {
+  return showDone ? entries : entries.filter((e) => !e.closed);
+}
+
+const SHOW_DONE_KEY = "taller-work-show-done";
+
+/** Whether the person last chose to see the finished, kept in the device; hidden until then. */
+export function keptShowDone(): boolean {
+  try {
+    return localStorage.getItem(SHOW_DONE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function keepShowDone(show: boolean): void {
+  try {
+    if (show) localStorage.setItem(SHOW_DONE_KEY, "1");
+    else localStorage.removeItem(SHOW_DONE_KEY);
+  } catch {
+    // Without storage it is only for this visit.
+  }
+}
+
 /** The three lists, each by book: the book with the newest work first, and in each book the newest first. */
 export function myWork(entries: WorkEntry[]): MyWork {
   const out = {} as MyWork;

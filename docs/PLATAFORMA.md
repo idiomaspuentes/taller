@@ -460,7 +460,8 @@ número.
 - **«Avance»** (`#/avance`, desde el 7-12-2026) junta lo que eran «Mi trabajo», «Mi equipo» y «Panorama» en tres
   niveles, como pestañas bajo el título; abre el último que se miró. Las direcciones viejas llevan a su nivel
   (`#/mi-trabajo`, `#/mi-equipo`, `#/panorama`).
-  - **«Lo mío»** (`#/avance/mio`): lo que hizo la persona, en tres listas.
+  - **«Lo mío»** (`#/avance/mio`): lo que hizo la persona, en tres listas. Las listas muestran solo lo abierto; lo
+    terminado aparece con «Mostrar las terminadas», que se recuerda en el aparato. La tabla de números cuenta todo.
   - **«Mi equipo»** (`#/avance/equipo`): la cuenta «Su fase» de cada libro actual.
   - **«Todo»** (`#/avance/todo`) responde «¿cómo va cada libro?», para todos. Muestra cada libro en una línea y
     cuántas cosas llevan días quietas (con el paso a «Coordinar» para quien puede actuar). Tocar un libro lo abre
