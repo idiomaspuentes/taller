@@ -2141,13 +2141,13 @@
               "actionLabels": {
                 "pt": "Alinhar"
               },
-              "description": "Tome los versículos que va a alinear: toque «Lo tomo».\nUna cada palabra del TPL con la palabra del original que traduce y toque «Terminé».\nRevise los versículos que terminaron los demás. Con quien alineó y dos personas más de acuerdo, el versículo queda listo.",
+              "description": "Taller le da un versículo a la vez: unos para alinear y otros para revisar lo que alineó otra persona.\nAlinee cada palabra del TPL con la palabra del original que traduce y toque «Terminé».\nCon quien alineó y dos personas más de acuerdo, el versículo queda listo.",
               "descriptions": {
-                "pt": "Pegue os versículos que vai alinhar: toque em «Eu pego».\nUna cada palavra do TPL com a palavra do original que ela traduz e toque em «Terminei».\nRevise os versículos que os demais terminaram. Com quem alinhou e mais duas pessoas de acordo, o versículo fica pronto."
+                "pt": "O Taller lhe dá um versículo de cada vez: alguns para alinhar e outros para revisar o que outra pessoa alinhou.\nAlinhe cada palavra do TPL com a palavra do original que ela traduz e toque em «Terminei».\nCom quem alinhou e mais duas pessoas de acordo, o versículo fica pronto."
               },
-              "howTo": "Toque «Lo tomo» en un versículo.\nToque una palabra del TPL y luego la caja de la palabra del original que traduce.\nCuando todas estén en su caja, toque «Terminé». Después revise los versículos de los demás.",
+              "howTo": "Toque una palabra del TPL y luego la caja de la palabra del original que traduce.\nCuando todas estén en su caja, toque «Terminé».\nToque «Siguiente»: Taller le da otro versículo.",
               "howTos": {
-                "pt": "Toque em «Eu pego» em um versículo.\nToque em uma palavra do TPL e depois na caixa da palavra do original que ela traduz.\nQuando todas estiverem na sua caixa, toque em «Terminei». Depois revise os versículos dos demais."
+                "pt": "Toque em uma palavra do TPL e depois na caixa da palavra do original que ela traduz.\nQuando todas estiverem na sua caixa, toque em «Terminei».\nToque em «Próximo»: o Taller lhe dá outro versículo."
               },
               "purpose": "Una cada palabra del TPL con la palabra del original que traduce, y compruebe que en los versículos de los demás cada palabra esté en la caja que de verdad traduce.",
               "purposes": {
@@ -2368,13 +2368,13 @@
               "actionLabels": {
                 "pt": "Alinhar"
               },
-              "description": "Tome los versículos que va a alinear: toque «Lo tomo».\nUna cada palabra del TPS con la palabra del original que traduce y toque «Terminé».\nRevise los versículos que terminaron los demás. Con quien alineó y dos personas más de acuerdo, el versículo queda listo.",
+              "description": "Taller le da un versículo a la vez: unos para alinear y otros para revisar lo que alineó otra persona.\nAlinee cada palabra del TPS con la palabra del original que traduce y toque «Terminé».\nCon quien alineó y dos personas más de acuerdo, el versículo queda listo.",
               "descriptions": {
-                "pt": "Pegue os versículos que vai alinhar: toque em «Eu pego».\nUna cada palavra do TPS com a palavra do original que ela traduz e toque em «Terminei».\nRevise os versículos que os demais terminaram. Com quem alinhou e mais duas pessoas de acordo, o versículo fica pronto."
+                "pt": "O Taller lhe dá um versículo de cada vez: alguns para alinhar e outros para revisar o que outra pessoa alinhou.\nAlinhe cada palavra do TPS com a palavra do original que ela traduz e toque em «Terminei».\nCom quem alinhou e mais duas pessoas de acordo, o versículo fica pronto."
               },
-              "howTo": "Toque «Lo tomo» en un versículo.\nToque una palabra del TPS y luego la caja de la palabra del original que traduce.\nCuando todas estén en su caja, toque «Terminé». Después revise los versículos de los demás.",
+              "howTo": "Toque una palabra del TPS y luego la caja de la palabra del original que traduce.\nCuando todas estén en su caja, toque «Terminé».\nToque «Siguiente»: Taller le da otro versículo.",
               "howTos": {
-                "pt": "Toque em «Eu pego» em um versículo.\nToque em uma palavra do TPS e depois na caixa da palavra do original que ela traduz.\nQuando todas estiverem na sua caixa, toque em «Terminei». Depois revise os versículos dos demais."
+                "pt": "Toque em uma palavra do TPS e depois na caixa da palavra do original que ela traduz.\nQuando todas estiverem na sua caixa, toque em «Terminei».\nToque em «Próximo»: o Taller lhe dá outro versículo."
               },
               "purpose": "Una cada palabra del TPS con la palabra del original que traduce, y compruebe que en los versículos de los demás cada palabra esté en la caja que de verdad traduce.",
               "purposes": {

@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { canConfirmForTeam, levelsForTeam } from "../domain/levels";
 import { closesInItsTool } from "../domain/stepClaim";
-import { approveStepFromTool, completeStepFromTool, stepIsDone } from "../dcs/roundClose";
+import { approveStepFromTool, completeStepFromTool, stepIsDone, stepSeated } from "../dcs/roundClose";
 import { useOpenWindow } from "../useOpenWindow";
 import { deliverSharedSubtask } from "../dcs/deliverShared";
 import { useStepWork } from "../dcs/stepWork";
@@ -47,10 +47,11 @@ import {
   type AlignmentBoxModel,
 } from "@usfm-ast/alignment-box-model";
 import { loadSession, type GtSession } from "../dcs/auth";
-import { appendMyDecision, loadDecisionFiles } from "../dcs/afinacionStore";
+import { appendMyDecision, appendMyDecisions, loadDecisionFiles } from "../dcs/afinacionStore";
 import { loadAlineacion, type AlineacionData, type AlignmentVerse } from "../dcs/alignmentLoad";
 import { AlignmentClash, lastAlignerOf, linksFingerprint, saveVerseAlignment, storedVerseLinks } from "../dcs/alignmentStore";
-import { RELEASED, takeNote, verseOwner } from "../domain/verseTake";
+import { RELEASED, lastTaker, takeNote, verseOwner, verseTake } from "../domain/verseTake";
+import { AWAY_DAYS, BACK, awayId, awayNote, awayUntil, dealNext, turnsOf, type DealVerse, type NotDealt } from "../domain/verseDeal";
 import { loadProposalFiles, openAlignmentDecision } from "../dcs/alignmentDecisionStore";
 import { settledProposalIds, type ProposalFile, type ResultFile } from "../domain/alignmentDecision";
 import { alignmentHash } from "../domain/alignmentHash";
@@ -446,8 +447,27 @@ function withCorrections(data: AlineacionData, files: { proposals: ProposalFile[
 }
 
 export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedByRoute = false, onClose, announce }: Props) {
-  const [mode, setMode] = useState<AlineacionMode>(initialMode);
+  const [modeChosen] = useState<AlineacionMode>(initialMode);
   const t = useT();
+  /**
+   * The clock reservations are read with, taken when Door43 is read (on arrival, on «Siguiente»): a reservation does
+   * not lapse in the middle of the work because the screen stayed open.
+   */
+  const [now, setNow] = useState(() => Date.now());
+  /** Who is seated on the step: Taller deals only to them, and counts what each one has for their card. */
+  const [seated, setSeated] = useState<string[] | null>(null);
+  /** Just said «Terminé» or answered this verse: it says so, and «Siguiente» asks for the next. */
+  const [finished, setFinished] = useState<{ verse: number; kind: "aligned" | "answered" | "sent" } | null>(null);
+  /** Nothing was dealt: why (away, nothing for now, the chapter is done). */
+  const [ended, setEnded] = useState<NotDealt["reason"] | null>(null);
+  /** «Siguiente» asked: dealt on the next paint, with what was just read (`skip`: verses lost to somebody else). */
+  const [dealAsk, setDealAsk] = useState<{ skip: number[] } | null>(null);
+  const dealingNow = useRef(false);
+  const [dealing, setDealing] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
+  const [awayOpen, setAwayOpen] = useState(false);
+  /** Their own answer is in: the answers come back only if they ask to change it. */
+  const [changing, setChanging] = useState(false);
   const language = useUiLanguage();
   const stanceLabel = (status: string) => t(STANCE_KEY[status as ReviewStance] ?? "rv.approved");
   const n = (key: MessageKey, count: number) => t(key).replace("{n}", String(count));
@@ -543,6 +563,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         loadProposalFiles(session, repoTarget, loaded.book).catch(() => ({ proposals: [], results: [] })),
       ]);
       setDecisions(mergeDecisionFiles(files));
+      setNow(Date.now());
       setProposals(loadedProposals);
       const shown = withCorrections(loaded, loadedProposals);
       setData(shown);
@@ -664,10 +685,24 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const alreadyTold = (v: AlignmentVerse) => Boolean(data) && decisions.some((d) => d.itemId === askId(data!.chapter, v.verse) && d.textHash === hashOf(v));
   /** In review: finished by its author, not written by me, and not answered by me since it last changed. */
   const pendingForMe = (v: AlignmentVerse) => (isDone(v) && !answeredByMe(v) && !authoredByMe(v)) || (fixShown(v) && asksMe(fixOf(v)!, decisions, me));
-  /** Shared step: who took the verse to align it (the latest «lo tomo» that was not given back). */
-  const ownerOf = (v: AlignmentVerse): string => (data ? verseOwner(decisions, takeId(data.chapter, v.verse)) : "");
+  /** Who may mark somebody away: whoever may close the round (Abel, 4 December 2026). */
+  const canMarkAway = (writer: string) => canConfirmForTeam(data?.levelBook, task?.orgTeamName, writer);
+  /** Until when somebody is away, as whoever coordinates marked it (none: they are not). */
+  const awayOf = (login: string) => (shared ? awayUntil(decisions, login, now, canMarkAway) : undefined);
+  /**
+   * Shared step: who has the verse reserved to align it (the latest «lo tomo» that was not given back). A reservation
+   * lapses after 24 hours, and somebody away holds none: the verse is free for whoever asks.
+   */
+  const ownerOf = (v: AlignmentVerse): string => {
+    if (!data) return "";
+    const owner = verseOwner(decisions, takeId(data.chapter, v.verse), shared ? now : undefined);
+    return owner && awayOf(owner) ? "" : owner;
+  };
   // Everybody a verse may be said to be with, by the name they go by.
   const nameOf = useDoor43Names([...decisions.map((d) => d.reviewer), ...proposals.proposals.map((p) => p.by)]);
+  // In a shared step there is no «Alinear / Revisar» to choose (Abel, 3 December 2026): a verse nobody finished is
+  // aligned, one somebody finished is reviewed. The two tabs were one more thing to learn before the first word.
+  const mode: AlineacionMode = shared && verse && data ? (isDone(verse) ? "revisar" : "alinear") : modeChosen;
   /** In a shared step a verse is aligned only by whoever took it; otherwise by whoever has the step. */
   const mineToAlign = (v: AlignmentVerse) => !shared || ownerOf(v) === me;
   const needsWork = (v: AlignmentVerse) => (mode === "alinear" ? !isDone(v) && (mineToAlign(v) || !ownerOf(v)) : pendingForMe(v));
@@ -732,6 +767,17 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       cancelled = true;
     };
   }, [session, ctx?.pmOrg, ctx?.issueNumber, taskStep?.id]);
+  useEffect(() => {
+    if (!shared || !session || !ctx?.pmOrg || !ctx.issueNumber || !taskStep) return;
+    let cancelled = false;
+    // Not read: Taller deals to whoever entered (they reached the tool from their card), and counts only them.
+    void stepSeated({ session, pmOrg: ctx.pmOrg, issueNumber: ctx.issueNumber, stepId: taskStep.id })
+      .then((logins) => !cancelled && setSeated(logins.map((login) => login.toLowerCase())))
+      .catch(() => !cancelled && setSeated([me]));
+    return () => {
+      cancelled = true;
+    };
+  }, [shared, session, ctx?.pmOrg, ctx?.issueNumber, taskStep?.id, me]);
 
   async function closeRound() {
     if (!session || !ctx?.pmOrg || !ctx.issueNumber || !taskStep) return;
@@ -771,23 +817,184 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     }
   }
 
-  // An open round opens where this person is needed: on a verse waiting for their review if there is one (that is
-  // what lets somebody else's work move on), otherwise on the first verse nobody has aligned yet. Once, on arrival.
+  // ---------------------------------------------------------------- «Taller le da el siguiente»
+  // In a shared step nobody chooses, takes or gives back a verse (Abel, 3–4 December 2026): whoever is here and asks
+  // for one is given it (see `verseDeal.ts`). Nothing is given ahead of time or to somebody who is not here.
+
+  const agreedIds = useMemo(() => new Set((summary?.items ?? []).filter((item) => item.state === "agreed").map((item) => item.itemId)), [summary]);
+  const answeredBy = (v: AlignmentVerse, login: string) =>
+    Boolean(data) && effective.some((d) => d.itemId === itemId(data!.chapter, v.verse) && d.reviewer.trim().toLowerCase() === login && d.textHash === hashOf(v));
+  const dealOf = (v: AlignmentVerse): DealVerse => ({
+    done: isDone(v),
+    agreed: Boolean(data) && agreedIds.has(itemId(data!.chapter, v.verse)),
+    owner: ownerOf(v),
+    lastTaker: data ? lastTaker(decisions, takeId(data.chapter, v.verse)) : "",
+    authors: authorsOf(v),
+    answeredBy: (login) => answeredBy(v, login),
+    asks: (login) => fixShown(v) && asksMe(fixOf(v)!, decisions, login),
+    inTalk: openFor(v).length > 0,
+  });
+  const iAmSeated = !seated || seated.includes(me);
+
+  /**
+   * Writes the reservation of `target` for this person, giving back the verse they had reserved and not finished
+   * (one at a time), in one write; then reads again whether it stayed theirs. `lost`: somebody else got it first.
+   */
+  async function reserve(target: AlignmentVerse): Promise<{ got: "ok" | "lost" | "error"; owner?: string }> {
+    if (!session || !data || !ctx) return { got: "error" };
+    const repo = repoOf(data);
+    const id = takeId(data.chapter, target.verse);
+    // Taken from whoever has it on record, even when they are away and the screen shows the verse free: a take that
+    // named nobody would not count against their reservation.
+    const seen = verseOwner(decisions, id, now);
+    const stamp = new Date().toISOString();
+    const base = { sessionId: String(ctx.issueNumber || ctx.taskId), stageId: "afinacion", status: "approved" as const, reviewer: session.username, timestamp: stamp };
+    const giveBack: ReviewDecision[] = data.verses
+      .filter((v) => v.verse !== target.verse && !isDone(v) && ownerOf(v) === me)
+      .map((v) => ({ ...base, itemId: takeId(data.chapter, v.verse), ref: { start: { chapter: data.chapter, verse: v.verse } }, note: RELEASED }));
+    try {
+      await appendMyDecisions(session, repo, data.book, [...giveBack, { ...base, itemId: id, ref: { start: { chapter: data.chapter, verse: target.verse } }, note: takeNote(seen) }]);
+      const after = mergeDecisionFiles(await loadDecisionFiles(session, repo, data.book));
+      const at = Date.now();
+      setDecisions(after);
+      setNow(at);
+      const owner = verseOwner(after, id, at);
+      return owner && owner !== me ? { got: "lost", owner } : { got: "ok" };
+    } catch (err) {
+      setError(explainError(err));
+      return { got: "error" };
+    }
+  }
+
+  /** Taller gives this person their next verse, from what was just read. */
+  async function dealNow(skip: Set<number>) {
+    if (!data || !session) {
+      dealingNow.current = false;
+      return;
+    }
+    dealingNow.current = true;
+    setDealing(true);
+    setError("");
+    let again = false;
+    try {
+      const dealt = dealNext({ verses: data.verses.map(dealOf), me, away: Boolean(awayOf(me)), skip });
+      if ("reason" in dealt) {
+        setEnded(dealt.reason);
+        setFinished(null);
+        return;
+      }
+      const target = data.verses[dealt.index]!;
+      if (dealt.kind === "align") {
+        const { got } = await reserve(target);
+        if (got === "error") return;
+        if (got === "lost") {
+          // Somebody asked a moment before: the next one, a few times, then they are told to ask again.
+          if (skip.size >= 2) {
+            setError(t("al.dealLost"));
+            return;
+          }
+          again = true;
+          setDealAsk({ skip: [...skip, dealt.index] });
+          return;
+        }
+      } else if (dealt.kind === "resume") {
+        // Given back to them: the reservation counts from now (renewed at most once an hour, not on every visit).
+        const { since } = verseTake(decisions, takeId(data.chapter, target.verse), now);
+        if (now - since > 3_600_000 && (await reserve(target)).got === "error") return;
+      }
+      setEnded(null);
+      setFinished(null);
+      setChanging(false);
+      setPosition(dealt.index);
+    } finally {
+      // A verse lost by seconds is tried again at once: «Siguiente» stays busy until that try ends.
+      if (!again) {
+        dealingNow.current = false;
+        setDealing(false);
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!dealAsk) return;
+    const skip = new Set(dealAsk.skip);
+    setDealAsk(null);
+    void dealNow(skip);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dealAsk]);
+
+  /** «Siguiente»: what was edited is saved, Door43 is read again (somebody may have just taken a verse), and Taller deals. */
+  async function askNext() {
+    // A second tap while the first is saving or reading would deal twice from the same reading. Only those seated
+    // on the step are dealt verses: whoever opened it from elsewhere looks, as before.
+    if (!session || !data || dealingNow.current) return;
+    if (!iAmSeated) {
+      // Not seated on the step: nothing is dealt to them, «Siguiente» only shows the next verse.
+      void goTo(Math.min(position + 1, data.verses.length - 1));
+      return;
+    }
+    dealingNow.current = true;
+    setDealing(true);
+    if (verse && mode === "alinear" && dirty[verse.verse] && !(await saveVerseOf(verse))) {
+      dealingNow.current = false;
+      setDealing(false);
+      return;
+    }
+    const files = await loadDecisionFiles(session, repoOf(data), data.book).catch(() => null);
+    if (files) setDecisions(mergeDecisionFiles(files));
+    setNow(Date.now());
+    setDealAsk({ skip: [] });
+  }
+
+  // The days away ran out while the screen was open: they are back, and Taller deals again.
+  const awayEnded = shared && ended === "away" && !awayOf(me);
+  useEffect(() => {
+    if (awayEnded) setDealAsk({ skip: [] });
+  }, [awayEnded]);
+
+  // On arrival, whoever is seated on the open step is given their verse. Once.
   const placed = useRef(false);
   useEffect(() => {
-    if (!shared || !data || placed.current) return;
+    if (!shared || !data || busy || placed.current || seated === null || stepDone) return;
     placed.current = true;
-    const toReview = data.verses.findIndex(pendingForMe);
-    const toAlign = data.verses.findIndex((v) => !isDone(v) && (ownerOf(v) === me || !ownerOf(v)));
-    if (toReview >= 0) {
-      setMode("revisar");
-      setPosition(toReview);
-    } else if (toAlign >= 0) {
-      setMode("alinear");
-      setPosition(toAlign);
-    }
+    if (iAmSeated) setDealAsk({ skip: [] });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shared, data]);
+  }, [shared, data, busy, seated, stepDone]);
+
+  /** «Fuera por unos días», by whoever coordinates; `days` 0 says they are back. In the coordinator's own file. */
+  async function markAway(login: string, days: number): Promise<boolean> {
+    if (!session || !data || !ctx) return false;
+    setSaving(true);
+    setError("");
+    try {
+      const decision: ReviewDecision = {
+        itemId: awayId(login),
+        ref: { start: { chapter: data.chapter, verse: data.verses[0]?.verse ?? 1 } },
+        sessionId: String(ctx.issueNumber || ctx.taskId),
+        stageId: "afinacion",
+        status: "approved",
+        reviewer: session.username,
+        timestamp: new Date().toISOString(),
+        note: days > 0 ? awayNote(new Date(Date.now() + days * 86_400_000)) : BACK,
+      };
+      await appendMyDecision(session, repoOf(data), data.book, decision);
+      setDecisions((prev) => [...prev, decision]);
+      setNow(Date.now());
+      announce(days > 0 ? t("al.awaySaved").replace("{who}", nameOf(login)) : t("al.backSaved").replace("{who}", nameOf(login)));
+      return true;
+    } catch (err) {
+      setError(explainError(err));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** «Ya estoy de vuelta»: the person themself, and then they are given a verse. */
+  async function comeBack() {
+    await markAway(me, 0);
+    await askNext();
+  }
 
   // A step that is one person's opens where that person is needed too: on the verse the team asked to adjust, or
   // the first one left to align; in a review, on the first verse waiting for their answer. It opened on the first
@@ -1004,7 +1211,13 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     return -1;
   }
 
-  function moveOnAfterAction() {
+  function moveOnAfterAction(kind: "aligned" | "answered") {
+    // In a shared step the app does not jump by itself: the verse says what happened, and «Siguiente» asks for the
+    // next one (Afinación decided the same; the jump left people not knowing whether it was saved).
+    if (shared && verse) {
+      setFinished({ verse: verse.verse, kind });
+      return;
+    }
     const next = nextNeedingWork();
     if (next >= 0) setPosition(next);
     else announce(mode === "alinear" ? t("al.allDone") : t("al.noneToAnswer"));
@@ -1182,53 +1395,23 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     }
   }
 
-  /** Shared step: take the verse in view to align it, or give it back. */
-  async function takeVerse(release = false) {
-    if (!session || !data || !verse || !ctx) return;
+  /**
+   * Away from the dealt path (a verse chosen from the list): «Alinear este versículo», or «Tomarlo yo» of a verse
+   * somebody else has. The verse this person had reserved and not finished is given back: one at a time.
+   */
+  async function takeVerse() {
+    if (!verse) return;
+    // Taking a verse while marked away is coming back: otherwise Taller would keep not dealing to them.
+    if (awayOf(me) && !(await markAway(me, 0))) return;
     setSaving(true);
     setError("");
-    const target = { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch };
-    const id = takeId(data.chapter, verse.verse);
-    /** Who had it as this screen shows it: a take is from that person, or from nobody. */
-    const seen = ownerOf(verse);
     try {
-      if (!release) {
-        // Somebody may have taken it since this screen was read: then it is theirs, and nothing is written.
-        const fresh = mergeDecisionFiles(await loadDecisionFiles(session, target, data.book));
-        const now = verseOwner(fresh, id);
-        if (now !== seen && now !== me) {
-          setDecisions(fresh);
-          setError(t("al.takenFirst").replace("{who}", nameOf(now)));
-          return;
-        }
+      const { got, owner } = await reserve(verse);
+      if (got === "lost") {
+        setError(t("al.takenFirst").replace("{who}", nameOf(owner ?? "")));
+        return;
       }
-      const decision: ReviewDecision = {
-        itemId: id,
-        ref: { start: { chapter: data.chapter, verse: verse.verse } },
-        sessionId: String(ctx.issueNumber || ctx.taskId),
-        stageId: "afinacion",
-        status: "approved",
-        reviewer: session.username,
-        timestamp: new Date().toISOString(),
-        note: release ? RELEASED : takeNote(seen),
-      };
-      await appendMyDecision(session, target, data.book, decision);
-      if (!release) {
-        // Two takes at almost the same moment: each person's file is their own, so both are written; the first one
-        // keeps the verse (see `verseOwner`), and whoever came second is told now, not on their next reload.
-        const after = mergeDecisionFiles(await loadDecisionFiles(session, target, data.book));
-        setDecisions(after);
-        const owner = verseOwner(after, id);
-        if (owner && owner !== me) {
-          setError(t("al.takenFirst").replace("{who}", nameOf(owner)));
-          return;
-        }
-      } else {
-        setDecisions((prev) => [...prev, decision]);
-      }
-      announce(n(release ? "al.released" : "al.taken", verse.verse));
-    } catch (err) {
-      setError(explainError(err));
+      if (got === "ok") announce(n("al.taken", verse.verse));
     } finally {
       setSaving(false);
     }
@@ -1296,7 +1479,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       }
       announce(n("al.verseDone", verse.verse));
       guideDid("al:verse-done");
-      moveOnAfterAction();
+      moveOnAfterAction("aligned");
     } catch (err) {
       setError(explainError(err));
     } finally {
@@ -1326,7 +1509,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       setDecisions((prev) => [...prev, decision]);
       announce(t("af.savedAnswer").replace("{stance}", stanceLabel(status)));
       guideDid("al:answered");
-      moveOnAfterAction();
+      setChanging(false);
+      moveOnAfterAction("answered");
     } catch (err) {
       setError(explainError(err));
     } finally {
@@ -1404,6 +1588,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       setDecisions(mergeDecisionFiles(files));
       setProposals(loadedProposals);
       setSentIssue(opened.issue.number);
+      if (shared) setFinished({ verse: verse.verse, kind: "sent" });
       announce(n("al.decisionOpened", opened.issue.number));
       guideDid("al:answered");
     } catch (err) {
@@ -1425,6 +1610,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     mine: initialMode === "alinear" || !data?.verses.length ? undefined : doneCount === data.verses.length && toAnswer === 0,
     // Of its review, the verses still without agreement, which the card names once everybody has answered.
     open: initialMode === "alinear" || !summary || !data ? undefined : Math.max(0, data.verses.length - summary.agreed),
+    // What each person seated has, for their card to say what is theirs; counted here, where all of it changes.
+    turns: shared && data && seated && !busy ? turnsOf(data.verses.map(dealOf), seated) : undefined,
   });
   const allAligned = Boolean(data?.verses.length) && doneCount === data!.verses.length && mode === "alinear";
   const readyToReview = verse ? isDone(verse) : false;
@@ -1578,7 +1765,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
   /** One of three states per verse, told by a mark and a word, never only by colour. */
   function verseState(v: AlignmentVerse): { id: string; mark: string; label: string } {
-    if (openFor(v).length) return { id: "discussion", mark: "…", label: t("al.stDiscussion") };
+    if (openFor(v).length) return { id: "discussion", mark: "…", label: t("al.listTalk") };
     if (fixShown(v) || fixStanding(v) === "aplicada") return { id: "fix", mark: "✎", label: t("de.stOpen") };
     if (mode === "alinear") {
       if (realignFor(v).length) return { id: "adjust", mark: "!", label: t("al.stAdjust") };
@@ -1594,6 +1781,32 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     if (authoredByMe(v)) return { id: "own", mark: "✎", label: t("al.stOwn") };
     if (answeredByMe(v)) return { id: "done", mark: "✓", label: t("al.stAnswered") };
     return { id: "complete", mark: "○", label: t("al.stToAnswer") };
+  }
+
+  /**
+   * Shared step: what is there to do in a verse, in one line over it, said of this person («Le toca alinear Tito
+   * 1:4», «Le toca revisar lo que alineó Ana»). `short`: as the list of verses says it.
+   */
+  function turnOf(v: AlignmentVerse, short = false): { id: string; text: string } {
+    const ref = data ? `${data.book} ${data.chapter}:${spanLabel(v)}` : "";
+    const say = (id: string, key: MessageKey, values: Record<string, string> = {}) => ({ id, text: Object.entries({ ref, ...values }).reduce((s, [k, val]) => s.split(`{${k}}`).join(val), t(key)) });
+    const authors = authorsOf(v).filter((a) => a.trim().toLowerCase() !== me);
+    if (data && agreedIds.has(itemId(data.chapter, v.verse))) return say("agreed", short ? "al.listAgreed" : "al.turnAgreed");
+    if (openFor(v).length) return say("talk", short ? "al.listTalk" : "al.turnTalk");
+    if (isDone(v)) {
+      if (authoredByMe(v)) return say("own", short ? "al.listOwn" : thresholds.minAgree - 1 === 1 ? "al.turnOwnOne" : "al.turnOwn", { n: String(thresholds.minAgree - 1) });
+      if (answeredByMe(v)) return say("answered", short ? "al.listAnswered" : "al.turnAnswered");
+      const who = authors.length ? authors.map(nameOf).join(", ") : "";
+      return who ? say("review", short ? "al.listReview" : "al.turnReview", { who }) : say("review", short ? "al.listReview" : "al.turnReviewAnon");
+    }
+    const owner = ownerOf(v);
+    if (owner === me) {
+      // Every word came already aligned, and nothing was moved here: what is asked is to check it.
+      const arrived = verseComplete(v, groups[v.verse] ?? []) && !(history[v.verse]?.past.length) && !dirty[v.verse];
+      return say("mine", short ? "al.listMine" : arrived ? "al.turnCheck" : "al.turnAlign");
+    }
+    if (owner) return say("taken", "al.takenBy", { who: nameOf(owner) });
+    return say("free", short ? "al.listFree" : "al.turnFree");
   }
 
   /** The verse in English (ULT or UST) under the original, closed by default on a phone. */
@@ -1796,6 +2009,81 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           cite={{ session, ctx, chapter: data.chapter, verse: verse.verse }}
         />
       ) : null}
+      {shared && data ? (
+        // Choosing a verse is still there for whoever needs it, one touch away, never the way (Abel, 3 December).
+        <Dialog open={listOpen} onOpenChange={setListOpen}>
+          <DialogContent className="fix-sheet hint-sheet al-list-sheet" aria-describedby={undefined}>
+            <header className="fx-head">
+              <DialogTitle className="fx-title">{t("al.listTitle").replace("{ref}", `${data.book} ${data.chapter}`)}</DialogTitle>
+            </header>
+            <ul className="al-list">
+              {data.verses.map((v, i) => {
+                const turn = turnOf(v, true);
+                return (
+                  <li key={v.verse}>
+                    <button
+                      type="button"
+                      className="al-list__row"
+                      data-turn={turn.id}
+                      aria-current={i === position && !ended ? "true" : undefined}
+                      onClick={() => {
+                        setListOpen(false);
+                        setEnded(null);
+                        setFinished(null);
+                        void goTo(i);
+                      }}
+                    >
+                      <span className="al-list__ref">{`${data.chapter}:${spanLabel(v)}`}</span>
+                      <span className="al-list__state">{turn.text}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+      {shared && data && canClose ? (
+        <Dialog open={awayOpen} onOpenChange={setAwayOpen}>
+          <DialogContent className="fix-sheet hint-sheet al-away-sheet" aria-describedby="al-away-said">
+            <header className="fx-head">
+              <DialogTitle className="fx-title">{t("al.awayTitle")}</DialogTitle>
+            </header>
+            <div className="fx-body">
+              <p id="al-away-said" className="af-hint">
+                {t("al.awaySaid").replace("{n}", String(thresholds.minAgree))}
+              </p>
+              <ul className="al-away">
+                {(seated ?? []).filter((login) => login !== me).map((login) => {
+                  const until = awayOf(login);
+                  return (
+                    <li key={login} className="al-away__person">
+                      <p className="al-away__name">{nameOf(login)}</p>
+                      <p className="al-away__state">
+                        {until ? t("al.awayUntil").replace("{date}", until.toLocaleDateString(language, { weekday: "long", day: "numeric", month: "long" })) : t("al.awayHere")}
+                      </p>
+                      <div className="al-away__ways">
+                        {until ? (
+                          <Button type="button" variant="outline" disabled={saving} onClick={() => void markAway(login, 0)}>
+                            {t("al.awayBack")}
+                          </Button>
+                        ) : (
+                          AWAY_DAYS.map((days) => (
+                            <Button key={days} type="button" variant="outline" disabled={saving} onClick={() => void markAway(login, days)}>
+                              {t(days === 7 ? "al.awayWeek" : days === 14 ? "al.awayTwoWeeks" : "al.awayDays").replace("{n}", String(days))}
+                            </Button>
+                          ))
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              {(seated ?? []).filter((login) => login !== me).length === 0 ? <p className="af-hint">{t("al.awayNobody")}</p> : null}
+            </div>
+          </DialogContent>
+        </Dialog>
+      ) : null}
       <ConfirmDialog
         open={withdrawAsk}
         title={t("de.withdrawTitle")}
@@ -1848,22 +2136,13 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 { id: "chapter", label: t("al.readChapter"), hint: t("mm.chapterHint"), pressed: pane === "chapter", onSelect: () => setPane(pane === "chapter" ? "align" : "chapter") },
                 // Beside the chapter, as in the tuning tool (a tab there): it was a fold over the work.
                 { id: "intro", label: t("af.paneIntro"), hint: t("mm.introHint"), onSelect: () => setIntroOpen(true) },
+                // «Fuera por unos días»: only whoever may close the round, so nobody marks a colleague away.
+                ...(shared && canClose ? [{ id: "away", label: t("al.awayMenu"), hint: t("al.awayMenuHint"), onSelect: () => setAwayOpen(true) }] : []),
               ]
             : []
         }
         info={said.purpose ? { label: t("af.aboutTask"), onOpen: () => setAboutOpen(true) } : undefined}
-      >
-        {shared ? (
-          <div className="al-modes" role="tablist" aria-label={t("al.modesAria")}>
-            <button type="button" role="tab" aria-selected={mode === "alinear"} onClick={() => setMode("alinear")}>
-              {t("al.modeAlign")}
-            </button>
-            <button type="button" role="tab" aria-selected={mode === "revisar"} onClick={() => setMode("revisar")}>
-              {t("al.modeReview")}
-            </button>
-          </div>
-        ) : null}
-      </ToolHeader>
+      />
       <div className="step-ask-bar">
         {/* What the step is for, how it is done and the team's rules: a welcome the first time, then «ⓘ» in the header.
             Folded over the work, it scrolled inside its own height and pushed the verse down. */}
@@ -1944,8 +2223,55 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       ) : null}
 
       {data?.titleLeftOut && pane === "align" ? <p className="af-hint al-joined">{t("al.titleLeftOut")}</p> : null}
-      {data && verse && pane === "align" ? (
+      {data && pane === "align" && shared && ended ? (
+        // Nothing was dealt. Never an empty verse: why, and the way out (Abel: «nada por ahora» and «capítulo listo» are
+        // two different screens).
+        <section className="al-end" role="status" aria-live="polite">
+          <h2 className="al-end__title">{ended === "away" ? t("al.endAwayTitle") : ended === "chapterDone" ? t("al.endChapterTitle").replace("{ref}", `${data.book} ${data.chapter}`) : t("al.endNothingTitle")}</h2>
+          <p className="al-end__text">
+            {ended === "away"
+              ? awayOf(me)
+                ? t("al.endAway").replace("{date}", awayOf(me)!.toLocaleDateString(language, { weekday: "long", day: "numeric", month: "long" }))
+                : t("al.dealing")
+              : ended === "chapterDone"
+                ? t("al.endChapter")
+                : t("al.endNothing")}
+          </p>
+          <div className="al-end__ways">
+            {ended === "away" ? (
+              <Button type="button" size="lg" onClick={() => void comeBack()} disabled={saving || dealing}>
+                {t("al.comeBack")}
+              </Button>
+            ) : (
+              <Button type="button" size="lg" onClick={onClose}>
+                {t("al.endLeave")}
+              </Button>
+            )}
+            {ended === "nothing" ? (
+              <Button type="button" variant="outline" size="lg" onClick={() => void askNext()} disabled={dealing}>
+                {dealing ? t("al.dealing") : t("al.askAgain")}
+              </Button>
+            ) : null}
+            <button type="button" className="af-link" onClick={() => setListOpen(true)}>
+              {t("al.seeVerses")}
+            </button>
+          </div>
+        </section>
+      ) : null}
+      {data && verse && pane === "align" && !(shared && ended) ? (
         <>
+          {shared ? (
+            // Where the verse is, and what there is to do in it: one line each. The sixteen tabs invited to choose, and
+            // choosing is not the way here (it still is, from the list, for whoever needs it).
+            <div className="al-where" data-guide="al-verses">
+              <button type="button" className="al-where__list" onClick={() => setListOpen(true)} aria-haspopup="dialog">
+                {t("al.verseOf").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(verse)}`).replace("{i}", String(position + 1)).replace("{total}", String(data.verses.length))}
+              </button>
+              <p className="al-turn" data-turn={turnOf(verse).id} role="status">
+                {turnOf(verse).text}
+              </p>
+            </div>
+          ) : (
           <nav className="al-verses" aria-label={t("al.versesNav")} data-guide="al-verses">
             {data.verses.map((v, i) => {
               const state = verseState(v);
@@ -1970,6 +2296,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               );
             })}
           </nav>
+          )}
 
           {mode === "alinear" && textChanged(verse) ? (
             <p className="af-stale" role="status">
@@ -2194,6 +2521,36 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 </div>
                 {!dirty[verse.verse] ? <p className="af-hint">{t("al.changeToSend")}</p> : null}
               </div>
+            ) : shared && finished?.verse === verse.verse ? (
+              // Said, and the way on: the app does not jump by itself.
+              <div className="al-actionbar__note al-done" role="status">
+                <p className="al-done__said">
+                  {finished.kind === "aligned"
+                    ? t(thresholds.minAgree - 1 === 1 ? "al.doneAlignedOne" : "al.doneAligned").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(verse)}`).replace("{n}", String(thresholds.minAgree - 1))
+                    : finished.kind === "answered"
+                      ? t("al.doneAnswered")
+                      : t("al.doneSent")}
+                </p>
+                <Button type="button" size="lg" variant="secondary" className="al-actionbar__main" onClick={() => void askNext()} disabled={dealing} data-guide="al-next">
+                  {dealing ? t("al.dealing") : t("al.next")}
+                </Button>
+              </div>
+            ) : shared && mode === "alinear" && !mineToAlign(verse) ? (
+              // Away from the dealt path (chosen from the list): the way on stays «Siguiente».
+              <div className="al-actionbar__row">
+                {ownerOf(verse) ? (
+                  <Button type="button" variant="ghost" onClick={() => void takeVerse()} disabled={saving}>
+                    {t("al.takeOver")}
+                  </Button>
+                ) : (
+                  <Button type="button" variant="outline" onClick={() => void takeVerse()} disabled={saving} data-guide="al-take">
+                    {saving ? t("al.saving") : t("al.alignThis")}
+                  </Button>
+                )}
+                <Button type="button" variant="secondary" className="al-actionbar__main" onClick={() => void askNext()} disabled={dealing}>
+                  {dealing ? t("al.dealing") : t("al.next")}
+                </Button>
+              </div>
             ) : mode === "alinear" && !mineToAlign(verse) ? (
               <div className="al-actionbar__row">
                 {ownerOf(verse) && !readyToReview ? (
@@ -2217,13 +2574,6 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               </div>
             ) : mode === "alinear" ? (
               <>
-                {shared && !readyToReview ? (
-                  <div className="al-actionbar__row">
-                    <Button type="button" variant="ghost" disabled={saving} onClick={() => void takeVerse(true)}>
-                      {t("al.release")}
-                    </Button>
-                  </div>
-                ) : null}
                 <div className="al-actionbar__row al-actionbar__row--one" data-guide="al-tools">
                   <Button type="button" variant="ghost" size="icon" aria-label={t("al.undo")} title={t("al.undo")} disabled={!canUndo} onClick={undo}>
                     <Undo2 size={18} aria-hidden />
@@ -2258,6 +2608,13 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                         {saving ? t("al.saving") : t("al.finishStep")}
                       </Button>
                     )
+                  ) : shared ? (
+                    // The way on is to finish the verse («Terminé»); saving alone is there while something is unsaved.
+                    dirty[verse.verse] ? (
+                      <Button type="button" variant={complete ? "outline" : "default"} onClick={() => void saveVerse()} disabled={saving}>
+                        {saving ? t("al.saving") : t("al.saveShort")}
+                      </Button>
+                    ) : null
                   ) : (
                     <Button type="button" variant={complete && !readyToReview ? "outline" : "default"} onClick={() => void saveAndNext()} disabled={saving}>
                       {/* Beside "Terminé", which is the main way on, saving alone has a short name: the bar is one row on a phone. */}
@@ -2289,12 +2646,26 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                   {t("al.continue")}
                 </Button>
               </div>
-            ) : !readyToReview ? (
-              // Nothing to answer here yet: the bar offers the way on instead of three buttons that do nothing.
+            ) : !readyToReview || (shared && (authoredByMe(verse) || (mine && !tally?.stale.some((a) => a.reviewer.trim().toLowerCase() === me) && !changing))) ? (
+              // Nothing to answer here (yet, or any more: theirs, or answered): the bar offers the way on instead of
+              // three buttons that do nothing.
               <div className="al-actionbar__row">
-                <Button type="button" variant="outline" disabled={position >= data.verses.length - 1} onClick={() => void goTo(position + 1)}>
-                  {t("al.continue")}
-                </Button>
+                {shared ? (
+                  <div className="al-next-stack">
+                    <Button type="button" variant="secondary" className="al-actionbar__main" onClick={() => void askNext()} disabled={dealing}>
+                      {dealing ? t("al.dealing") : t("al.next")}
+                    </Button>
+                    {mine && readyToReview && !authoredByMe(verse) ? (
+                      <button type="button" className="af-link al-change" onClick={() => setChanging(true)}>
+                        {t("al.changeAnswer")}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : (
+                  <Button type="button" variant="outline" disabled={position >= data.verses.length - 1} onClick={() => void goTo(position + 1)}>
+                    {t("al.continue")}
+                  </Button>
+                )}
               </div>
             ) : (
               <>

@@ -36,6 +36,7 @@ const SAYS_MORE: Record<CardState, boolean> = {
   authorDelivers: true,
   othersApprove: true,
   othersTurn: true,
+  groupWaits: true,
   cannotTake: true,
   groupNotYet: true,
   answered: true,

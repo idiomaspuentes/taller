@@ -13100,3 +13100,43 @@ html[data-text] .de-source__text, html[data-text] .de-diff, html[data-text] .vf-
 html[data-text] .vf-note { font-size: calc(0.875rem * var(--ts)); }
 html[data-text] .de-ask { font-size: calc(1.0625rem * var(--ts)); }
 html[data-text] .de-because { font-size: calc(0.9375rem * var(--ts)); }
+
+/* «Taller le da el siguiente» (alinear, entrega 2): where the verse is and what there is to do in it, one line each;
+   «Siguiente» after an answer; the end when nothing is dealt; the list and «fuera por unos días» as sheets. */
+.al-where { display: grid; gap: 0.25rem; padding: 0.25rem 0 0; margin-bottom: 1.25rem; }
+.al-where__list { justify-self: start; min-height: 2.75rem; padding: 0 0.25rem; margin-left: -0.25rem; border: 0; background: none; color: var(--accent-700); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.al-turn { margin: 0; font-weight: 700; color: var(--gray-900, #111827); line-height: 1.35; }
+.al-turn[data-turn="taken"], .al-turn[data-turn="agreed"], .al-turn[data-turn="answered"], .al-turn[data-turn="own"] { font-weight: 600; color: var(--gray-700, #374151); }
+.al-done { display: grid; gap: 0.75rem; }
+.al-done__said { margin: 0; font-weight: 600; color: var(--gray-900, #111827); }
+.al-done .al-actionbar__main { width: 100%; min-height: 3rem; }
+.al-end { display: grid; gap: 0.75rem; max-width: 34rem; margin: 2rem auto; padding: 0 0.25rem; }
+.al-end__title { margin: 0; font-weight: 700; line-height: 1.25; }
+.al-end__text { margin: 0; color: var(--gray-700, #374151); line-height: 1.45; }
+.al-end__ways { display: grid; gap: 0.75rem; margin-top: 1.5rem; }
+.al-end__ways > button { min-height: 3rem; }
+.al-end__ways .af-link { justify-self: center; min-height: 2.75rem; }
+.al-list { display: grid; gap: 0.5rem; margin: 0; padding: 0 1rem 1rem; list-style: none; }
+.al-list__row { display: flex; width: 100%; align-items: center; gap: 0.75rem; min-height: 3rem; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); text-align: left; }
+.al-list__row[aria-current="true"] { border-color: var(--accent-500); box-shadow: 0 0 0 2px var(--accent-500); }
+.al-list__ref { flex: none; min-width: 3.5rem; font-weight: 700; }
+.al-list__state { color: var(--gray-700, #374151); }
+.al-list__row[data-turn="mine"] .al-list__state, .al-list__row[data-turn="review"] .al-list__state { color: var(--accent-700); font-weight: 600; }
+.al-away { display: grid; gap: 1.5rem; margin: 1.5rem 0 0; padding: 0; list-style: none; }
+.al-away__person { display: grid; gap: 0.25rem; }
+.al-away__name { margin: 0; font-weight: 700; }
+.al-away__state { margin: 0; color: var(--gray-700, #374151); }
+.al-away__ways { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+.al-away__ways > button { flex: 1 1 auto; min-height: 2.75rem; }
+html[data-text] .al-where__list { font-size: calc(0.9375rem * var(--ts)); }
+html[data-text] .al-turn { font-size: calc(1.0625rem * var(--ts)); }
+html[data-text] .al-done__said { font-size: calc(1rem * var(--ts)); }
+html[data-text] .al-end__title { font-size: calc(1.375rem * var(--ts)); }
+html[data-text] .al-end__text { font-size: calc(1.0625rem * var(--ts)); }
+html[data-text] .al-list__ref, html[data-text] .al-list__state { font-size: calc(1rem * var(--ts)); }
+html[data-text] .al-away__name { font-size: calc(1.0625rem * var(--ts)); }
+html[data-text] .al-away__state { font-size: calc(0.9375rem * var(--ts)); }
+/* «Cambiar mi respuesta» under the way on, at the height of a finger. */
+.al-next-stack { display: grid; gap: 0.5rem; width: 100%; justify-items: center; }
+.al-next-stack .al-actionbar__main { width: 100%; }
+.al-change { min-height: 2.75rem; padding: 0 0.75rem; border: 0; background: none; }

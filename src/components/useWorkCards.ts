@@ -111,7 +111,7 @@ export function useWorkCards({ session, pmOrg, lang, contentOrg, cursor, again =
     const now = new Date();
     const out = new Map<number, WorkCard>();
     for (const card of cards) {
-      const words = cardWords(card, { t, language, externalTool: cardOpensOutside(card, read.catalog), now, nameOf });
+      const words = cardWords(card, { t, language, externalTool: cardOpensOutside(card, read.catalog), now, nameOf, login: session.username });
       const back = retakeStep(card, session.username);
       let retake: WorkCard["retake"];
       if (back) {

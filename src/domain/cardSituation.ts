@@ -69,6 +69,8 @@ export type CardState =
   | "paused"
   | "othersApprove"
   | "othersTurn"
+  /** A step whose verses Taller deals one at a time, and nothing is there for the person now (see `dealtTurn`). */
+  | "groupWaits"
   | "cannotTake";
 
 export type CardSituation = {
@@ -98,6 +100,22 @@ export function pointsWithoutAgreement(progress: TaskProgressMarker, step: Pick<
   if (work.open !== undefined) return work.open > 0 ? { count: work.open, ...(work.short ? { short: work.short } : {}) } : undefined;
   return work.done < work.total ? {} : undefined;
 }
+
+/**
+ * In a step whose verses Taller deals one at a time, what is there for this person, as its tool last counted it:
+ * verses to review, their own half aligned, and those nobody has to align yet. Nothing when the tool has not said.
+ */
+export function dealtTurn(progress: TaskProgressMarker, step: Pick<TaskStep, "id">, login: string): { review: number; own: number; free: number } | undefined {
+  const work = getStepRuntime(progress, step.id).work;
+  if (!work || work.free === undefined) return undefined;
+  const mine = work.turns?.[login.trim().toLowerCase()];
+  return { review: mine?.review ?? 0, own: mine?.own ?? 0, free: work.free };
+}
+
+const nothingDealt = (progress: TaskProgressMarker, step: TaskStep, login: string) => {
+  const turn = dealtTurn(progress, step, login);
+  return Boolean(turn && !turn.review && !turn.own && !turn.free);
+};
 
 const same = (a: string | undefined, b: string | undefined) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
 
@@ -218,9 +236,11 @@ function decide(card: Input, login: string): CardSituation {
   }
   if (action.kind === "approveStep") {
     if (action.step.closing === "self") return situation("finishStep", "mine");
+    if (isGroupStep(action.step, author) && nothingDealt(progress, action.step, login)) return situation("groupWaits", "waiting");
     return isGroupStep(action.step, author) ? situation("group", "mine") : situation("reviewing", "mine", { who: by(author) });
   }
   if ((action.kind === "begin" || action.kind === "continue") && action.step && stepClaimMode(action.step) !== "none" && !isAuthor) {
+    if (isGroupStep(action.step, author) && nothingDealt(progress, action.step, login)) return situation("groupWaits", "waiting");
     return isGroupStep(action.step, author) ? situation("group", "mine") : situation("reviewing", "mine", { who: by(author) });
   }
   if (action.kind === "begin") return group === "free" ? situation("free", "take") : situation("toStart", "mine");

@@ -1368,7 +1368,7 @@ export function MyTasksView({
               const next = after.card ? nextPassage(taskBoard, after.card) : undefined;
               const leave = () => setAfter(null);
               // The words of its own card's button, so the window and the card say the same thing.
-              const label = next ? (cardWords(next, { t, language, externalTool: shownHandlers.isExternal(next), now, nameOf }).button ?? "") : "";
+              const label = next ? (cardWords(next, { t, language, externalTool: shownHandlers.isExternal(next), now, nameOf, login: session.username }).button ?? "") : "";
               return (
                 <StageWindow
                   open
