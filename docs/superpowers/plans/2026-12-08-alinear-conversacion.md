@@ -30,10 +30,10 @@ Las respuestas se anotan aquí antes de construir. Mi recomendación va entre pa
 3. **Pasos de una sola persona**, en los planes viejos. (Siguen con la subtarea, y se abre un issue.)
 4. **Versículo que ya viene alineado.** Nadie decide primero. Si gana la sugerencia, la revisa una persona más.
 
-**Sin respuesta todavía (8-12).** Se construyó con las cuatro recomendaciones. La 1 resultó necesaria en la prueba con el
-mock: si la minoría tuviera que volver a decir «Sí», el versículo le llegaba de nuevo y podía reabrir la conversación
-sin fin. Por eso, cuando dos de tres deciden, quien quedó del otro lado cuenta como acuerdo (`tallyTalk`, `agreed`).
-Si la encargada decide otra cosa, se cambia solo ahí.
+**Decidido (Abel, 8-12): «Sí, las cuatro».** Las cuatro recomendaciones quedan como están arriba. La 1 también resultó
+necesaria en la prueba con el mock: si la minoría tuviera que volver a decir «Sí», el versículo le llegaba de nuevo y
+podía reabrir la conversación sin fin. Por eso, cuando dos de tres deciden, quien quedó del otro lado cuenta como
+acuerdo (`tallyTalk`, `agreed`). En la 4 queda la forma en la que coincidan dos personas.
 
 ## Lo que la sesión de afinación dejó abierto
 
