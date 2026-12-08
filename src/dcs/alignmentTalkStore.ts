@@ -1,0 +1,175 @@
+import { createOrUpdateContents } from "@ip-lms/dcs-client";
+import type { AlignmentGroup } from "@usfm-tools/types";
+import type { GtSession } from "./auth";
+import { dcsConfig } from "./config";
+import { appendMyDecision, isShaConflict, readRepoFile, type RepoTarget } from "./afinacionStore";
+import { saveVerseAlignment, type AlignmentSourceRef } from "./alignmentStore";
+import { currentVerseHash, draftWordsOf } from "./alignmentDecisionStore";
+import { alignmentHash } from "../domain/alignmentHash";
+import { PROPOSAL_SCHEMA, RESULT_SCHEMA, newDecisionId, proposalPath, resultPath, type DecisionKind, type ProposalFile, type ResultFile } from "../domain/alignmentDecision";
+import { talkItemId, talkOutcome, type TalkTally } from "../domain/alignmentTalk";
+import type { ReviewDecision } from "../domain/reviewRound";
+
+/**
+ * A conversation in the verse in Door43 (`domain/alignmentTalk.ts`): the suggestion or the doubt is a file in the text
+ * repository next to the proposals of today, with no subtarea; each answer goes in its author's decisions file; and
+ * how it ended is written once, as a result. Nothing is written to the draft until it is settled.
+ */
+
+const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+/** Writes a file that must not exist yet. `false` when somebody wrote it first: theirs stays. */
+async function writeNewFile(session: GtSession, target: RepoTarget, path: string, content: string, message: string): Promise<boolean> {
+  try {
+    await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, path, { content, message, branch: target.branch, token: session.token });
+    return true;
+  } catch (err) {
+    if (isShaConflict(err)) return false;
+    throw err;
+  }
+}
+
+/**
+ * «No del todo…» in the verse: «Creo que va de otra manera» (a `proposal` with the links wanted) or «Tengo una duda»
+ * (an `objection`, its words in `note`). It also keeps the sender's open answer to the verse, which keeps it from being
+ * agreed while it is talked over, as a proposal always did.
+ */
+export async function openVerseTalk(params: {
+  session: GtSession;
+  target: RepoTarget;
+  book: string;
+  chapter: number;
+  verse: number;
+  kind: DecisionKind;
+  note: string;
+  /** Fingerprint of the verse as it was when the person disagreed: the suggestion applies only to that version. */
+  baseHash: string;
+  proposed?: AlignmentGroup[];
+  aligners: string[];
+  sessionId: string;
+  now?: Date;
+}): Promise<{ talk: ProposalFile; answer: ReviewDecision }> {
+  const { session, target } = params;
+  const note = params.note.trim();
+  if (params.kind === "objection" && !note) throw new Error("Escriba su duda.");
+  if (params.kind === "proposal" && !params.proposed) throw new Error("Falta la alineación propuesta.");
+  const now = params.now ?? new Date();
+  const book = params.book.toUpperCase();
+  const id = newDecisionId(session.username, now);
+  const talk: ProposalFile = {
+    schema: PROPOSAL_SCHEMA,
+    id,
+    kind: params.kind,
+    book,
+    chapter: params.chapter,
+    verse: params.verse,
+    by: session.username,
+    createdAt: now.toISOString(),
+    baseHash: params.baseHash,
+    note,
+    via: "talk",
+    aligners: [...new Set(params.aligners.filter((a) => a.trim() && a.trim().toLowerCase() !== session.username.toLowerCase()))],
+    ...(params.kind === "proposal" ? { proposed: params.proposed } : {}),
+  };
+  await writeNewFile(session, target, proposalPath(book, params.chapter, params.verse, id), json(talk), `TAS: ${params.kind === "proposal" ? "sugerencia" : "duda"} ${book} ${params.chapter}:${params.verse} · ${id}`);
+  const answer: ReviewDecision = {
+    itemId: `al:${params.chapter}:${params.verse}`,
+    ref: { start: { chapter: params.chapter, verse: params.verse } },
+    sessionId: params.sessionId,
+    stageId: "afinacion",
+    status: params.kind === "proposal" ? "revise" : "rejected",
+    reviewer: session.username,
+    timestamp: now.toISOString(),
+    ...(note ? { note } : {}),
+    textHash: params.baseHash,
+    proposalId: id,
+  };
+  await appendMyDecision(session, target, book, answer);
+  return { talk, answer };
+}
+
+/**
+ * An answer in the conversation, in this person's decisions file: `approved` stands with what was suggested,
+ * `rejected` with the verse as it is, `revise` only says something (`note`).
+ */
+export async function answerVerseTalk(params: { session: GtSession; target: RepoTarget; talk: ProposalFile; status: "approved" | "rejected" | "revise"; note?: string; sessionId: string; now?: Date }): Promise<ReviewDecision> {
+  const { talk } = params;
+  const note = params.note?.trim();
+  if (params.status === "revise" && !note) throw new Error("Escriba un mensaje.");
+  const decision: ReviewDecision = {
+    itemId: talkItemId(talk.chapter, talk.verse),
+    ref: { start: { chapter: talk.chapter, verse: talk.verse } },
+    sessionId: params.sessionId,
+    stageId: "afinacion",
+    status: params.status,
+    reviewer: params.session.username,
+    timestamp: (params.now ?? new Date()).toISOString(),
+    textHash: talk.baseHash,
+    proposalId: talk.id,
+    ...(note ? { note } : {}),
+  };
+  await appendMyDecision(params.session, params.target, talk.book, decision);
+  return decision;
+}
+
+export type TalkClose = { outcome: ResultFile["outcome"] | "ya-cerrada"; result?: ResultFile };
+
+/**
+ * Ends a settled conversation, once. What was suggested is written into the draft only if the verse is still as it
+ * was when it was suggested; otherwise it ends `caducada`, and nothing is written. Two people closing at once write
+ * one result; the second finds it there. Whoever comes after a close cut off halfway finishes it.
+ */
+export async function closeVerseTalk(params: {
+  session: GtSession;
+  target: RepoTarget;
+  draftFilepath: string;
+  source: AlignmentSourceRef;
+  talk: ProposalFile;
+  tally: TalkTally;
+  now?: Date;
+}): Promise<TalkClose> {
+  const { session, target, talk, tally } = params;
+  if (!tally.decided) throw new Error("La conversación todavía no se decidió.");
+  const path = resultPath(talk.book, talk.chapter, talk.verse, talk.id);
+  const there = await readRepoFile(session, target, path);
+  if (there) return { outcome: "ya-cerrada", result: JSON.parse(there.text) as ResultFile };
+  let outcome: ResultFile["outcome"] = talkOutcome(talk, tally.decided);
+  let newHash: string | undefined;
+  if (outcome === "aceptada") {
+    const current = await readRepoFile(session, target, params.draftFilepath);
+    if (!current) throw new Error("No se encontró el borrador grupal de este libro.");
+    const hashNow = currentVerseHash(current.text, talk.book, talk.chapter, talk.verse, params.source);
+    const proposed = talk.proposed ?? [];
+    if (hashNow === alignmentHash(draftWordsOf(current.text, talk.chapter, talk.verse), proposed)) {
+      // Somebody applied it a moment ago and was cut off before writing the result: the draft already has it.
+      newHash = hashNow;
+    } else if (hashNow !== talk.baseHash) {
+      outcome = "caducada";
+    } else {
+      const saved = await saveVerseAlignment({ session, target, filepath: params.draftFilepath, book: talk.book, chapter: talk.chapter, verse: talk.verse, groups: proposed, source: params.source });
+      newHash = currentVerseHash(saved.usfm, talk.book, talk.chapter, talk.verse, params.source);
+    }
+  }
+  const result: ResultFile = {
+    schema: RESULT_SCHEMA,
+    id: talk.id,
+    kind: talk.kind,
+    book: talk.book,
+    chapter: talk.chapter,
+    verse: talk.verse,
+    outcome,
+    by: session.username,
+    how: "conversacion",
+    at: (params.now ?? new Date()).toISOString(),
+    agreed: outcome === "caducada" ? [] : tally.agreed,
+    proposer: talk.by,
+    baseHash: talk.baseHash,
+    ...(newHash ? { newHash } : {}),
+  };
+  const wrote = await writeNewFile(session, target, path, json(result), `TAS: conversación ${talk.book} ${talk.chapter}:${talk.verse} · ${outcome} · ${talk.id}`);
+  if (!wrote) {
+    const after = await readRepoFile(session, target, path);
+    return { outcome: "ya-cerrada", ...(after ? { result: JSON.parse(after.text) as ResultFile } : {}) };
+  }
+  return { outcome, result };
+}

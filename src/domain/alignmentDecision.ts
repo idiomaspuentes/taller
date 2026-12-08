@@ -54,7 +54,12 @@ export type ProposalFile = {
    * (`verseCorrection.ts`). Whoever enters the tool answers it there; the answers are kept in each person's
    * decisions file.
    */
-  via?: "verse";
+  via?: "verse" | "talk";
+  /**
+   * A conversation in the verse (`via: "talk"`, `alignmentTalk.ts`): who aligned the version it was made on. They
+   * decide first; none, nobody does.
+   */
+  aligners?: string[];
   /** The text it corrects, as the process names it (`tpl`, `tps`): what is asked again when it is accepted. */
   resource?: string;
   /** `oldText` and `newText` are in their lines (a line end between two), as the person left them. */
@@ -85,9 +90,9 @@ export type ResultFile = {
   /** Who closed it and how. */
   by: string;
   /** `plazo`: a correction in the verse closed when its time was over; `retirada`: withdrawn by whoever made it. */
-  how: "consenso" | "coordinacion" | "plazo" | "retirada";
+  how: "consenso" | "coordinacion" | "plazo" | "retirada" | "conversacion";
   at: string;
-  /** A correction in the verse: who agreed with it when it closed. */
+  /** A correction or a conversation in the verse: who agreed with what stayed when it closed. */
   agreed?: string[];
   /** The proposer, so whoever reads the result knows whose open answer it settles. */
   proposer: string;

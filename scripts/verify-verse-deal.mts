@@ -237,4 +237,23 @@ test("la tarjeta cuenta aparte lo que hay que comprobar y lo que hay que revisar
   });
 });
 
+// ---------------------------------------------------------------- the conversation in the verse (entrega 4)
+
+test("una conversación que espera a Ana se le da antes que cualquier otro, incluso su versículo a medias", () => {
+  const verses = [verse({ owner: "ana" }), verse({ done: true, authors: ["bea"] }), verse({ done: true, authors: ["ana"], inTalk: true, talk: (l) => l === "ana" })];
+  assert.deepEqual(dealNext({ verses, me: "ana" }), { index: 2, kind: "talk" });
+});
+
+test("#274: un versículo en conversación no se le da a quien la conversación no espera", () => {
+  const verses = [verse({ done: true, authors: ["ana"], inTalk: true, talk: (l) => l === "ana" }), verse()];
+  assert.deepEqual(dealNext({ verses, me: "carla" }), { index: 1, kind: "align" });
+  const arrived = [verse({ done: true, arrived: true, inTalk: true, talk: () => false })];
+  assert.deepEqual(dealNext({ verses: arrived, me: "carla" }), { reason: "nothing" });
+});
+
+test("la tarjeta cuenta las conversaciones que esperan a cada quien, y no las cuenta como revisión", () => {
+  const verses = [verse({ done: true, authors: ["ana"], inTalk: true, talk: (l) => l === "ana" })];
+  assert.deepEqual(turnsOf(verses, ["ana", "bea"]), { free: 0, turns: { ana: { review: 0, own: 0, talk: 1 }, bea: { review: 0, own: 0 } } });
+});
+
 console.log(`\n${passed} pruebas pasaron`);

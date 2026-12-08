@@ -32,9 +32,14 @@ export type DealVerse = {
   asks?: (login: string) => boolean;
   /** A decision of the team is open on it: it is talked over, not dealt. */
   inTalk?: boolean;
+  /**
+   * The conversation open in it waits on this person (`alignmentTalk.waitsOn`): it is given to them before anything
+   * else (boceto, screen 9), and to nobody else while it waits on them (#274).
+   */
+  talk?: (login: string) => boolean;
 };
 
-export type Dealt = { index: number; kind: "resume" | "review" | "align" };
+export type Dealt = { index: number; kind: "talk" | "resume" | "review" | "align" };
 export type NotDealt = { reason: "away" | "nothing" | "chapterDone" };
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -42,6 +47,8 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 /** Whether the verse waits for this person's review: finished by somebody else, not agreed, not answered by them. */
 export function toReviewBy(v: DealVerse, login: string): boolean {
   if (v.asks?.(login)) return true;
+  // Talked over in the verse: it waits for the conversation, not for one more review (#274).
+  if (v.inTalk) return false;
   return v.done && !v.agreed && !v.authors.some((a) => same(a, login)) && !v.answeredBy(login);
 }
 
@@ -81,6 +88,7 @@ export function isFree(v: DealVerse): boolean {
 
 /**
  * The verse to give `me` now (Abel, 7 December 2026: their own verse half aligned first):
+ * 0. a conversation that waits on them, before anything else (Abel, 4 December 2026); one per «Siguiente»;
  * 1. the one they have reserved and not finished, or, its reservation run out, the one they had before and nobody
  *    took since (back after some days, their half aligned verse is still theirs to finish);
  * 2. else one somebody else finished and they have not reviewed (never one they aligned);
@@ -91,6 +99,8 @@ export function dealNext(input: { verses: DealVerse[]; me: string; away?: boolea
   const { verses, me, skip } = input;
   if (input.away) return { reason: "away" };
   const open = (i: number) => !skip?.has(i);
+  const talk = verses.findIndex((v, i) => open(i) && v.talk?.(me));
+  if (talk >= 0) return { index: talk, kind: "talk" };
   const resume = verses.findIndex((v, i) => open(i) && !v.done && same(v.owner, me));
   if (resume >= 0) return { index: resume, kind: "resume" };
   const before = verses.findIndex((v, i) => open(i) && isFree(v) && same(v.lastTaker, me));
@@ -103,18 +113,21 @@ export function dealNext(input: { verses: DealVerse[]; me: string; away?: boolea
 }
 
 /** What each person seated in the step has to do, for their card: verses to review, and their own half aligned. */
-export type Turns = { free: number; turns: Record<string, { review: number; own: number; check?: number }> };
+export type Turns = { free: number; turns: Record<string, { review: number; own: number; check?: number; talk?: number }> };
 
 export function turnsOf(verses: DealVerse[], logins: string[]): Turns {
   const turns: Turns["turns"] = {};
   for (const login of new Set(logins.map((l) => l.trim().toLowerCase()).filter(Boolean))) {
     const toReview = verses.filter((v) => toReviewBy(v, login));
     const check = toReview.filter((v) => v.arrived).length;
+    const talk = verses.filter((v) => v.talk?.(login)).length;
     turns[login] = {
       review: toReview.length - check,
       own: verses.filter((v) => !v.done && same(v.owner, login)).length,
       // Verses that came aligned, to check: said apart on the card («ya vienen alineados»).
       ...(check ? { check } : {}),
+      // Conversations that wait on them: said first on the card.
+      ...(talk ? { talk } : {}),
     };
   }
   return { free: verses.filter(isFree).length, turns };

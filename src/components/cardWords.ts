@@ -181,6 +181,8 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
       if (turn && !approve) {
         // What is there for this person is said only here, not by the button: the panel opens with it.
         const told = (said: CardWords): CardWords => ({ ...said, told: true });
+        // A conversation that waits on them comes first, as Taller gives it first (Abel, 4 December 2026).
+        if (turn.talk) return told(say(fill(t(turn.talk === 1 ? "tc.line.dealtTalkOne" : "tc.line.dealtTalk"), { n: turn.talk }), t("tc.btn.dealtTalk")));
         if (turn.own) return told(say(t("tc.line.dealtOwn"), t("tc.btn.dealtOwn")));
         // Verses aligned here and verses that came aligned are said apart; both, as verses to review.
         if (turn.review && turn.check) return told(say(fill(t("tc.line.dealtReviewMixed"), { n: turn.review + turn.check }), t("tc.btn.dealtReview")));

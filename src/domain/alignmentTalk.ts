@@ -1,0 +1,218 @@
+import type { AlignmentGroup } from "@usfm-tools/types";
+import { countsForMinimum, type PersonLevel } from "./levels";
+import { DECISION_DAYS, deadlineFrom, type ProposalFile, type ResultFile } from "./alignmentDecision";
+import type { ReviewDecision } from "./reviewRound";
+
+/**
+ * A disagreement about the alignment of a verse, talked over in the verse (Abel, 3–4 December 2026): no subtarea and
+ * no votes. Bea says «No del todo…» on a verse Ana aligned; Ana decides first. If she agrees, Bea's alignment is
+ * applied and the third person reviews it like any other. If she leaves it as it is, the verse goes first to the next
+ * person, who sees both; when two people stand on the same side, that side stays. Past its time, whoever coordinates
+ * is given it too, and answers as one more person: they never decide alone.
+ *
+ * Kept like a correction in the verse (`verseCorrection.ts`): a `ProposalFile` with `via: "talk"` and no issue, and the
+ * answers in each person's decisions file under `al-talk:c:v`. This module is the pure part.
+ */
+
+/** Each person's stance and messages on a conversation of the verse are kept under this item. */
+export const talkItemId = (chapter: number, verse: number) => `al-talk:${chapter}:${verse}`;
+/** The mark of the notice sent to whoever coordinates once the time is over: sent once, by the first app that saw it. */
+export const talkLateId = (chapter: number, verse: number) => `al-talk-late:${chapter}:${verse}`;
+
+export function isTalk(p: Pick<ProposalFile, "via">): boolean {
+  return p.via === "talk";
+}
+
+/** Conversations in the verse nobody has closed. */
+export function openTalks(proposals: ProposalFile[], results: ResultFile[]): ProposalFile[] {
+  const closed = new Set(results.map((r) => r.id));
+  return proposals.filter((p) => isTalk(p) && !closed.has(p.id));
+}
+
+/** The conversation open in a verse: the first saved, if two were saved at once (the other waits for it to close). */
+export function firstOpenTalk(open: ProposalFile[], chapter: number, verse: number): ProposalFile | undefined {
+  return open
+    .filter((p) => p.chapter === chapter && p.verse === verse)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id))[0];
+}
+
+const key = (login: string) => login.trim().toLowerCase();
+
+/** The answers given to this conversation, in time order. */
+function answersTo(decisions: ReviewDecision[], talk: Pick<ProposalFile, "id" | "chapter" | "verse">): ReviewDecision[] {
+  const item = talkItemId(talk.chapter, talk.verse);
+  return decisions.filter((d) => d.itemId === item && d.proposalId === talk.id).sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+}
+
+/** One thing said in the conversation: why it was opened, and each message or answer with words. */
+export type TalkMessage = { by: string; at: string; note: string; stance?: "theirs" | "current" };
+
+/** What was said, oldest first: the note it was opened with, then every answer that has words. */
+export function talkMessages(talk: ProposalFile, decisions: ReviewDecision[]): TalkMessage[] {
+  const out: TalkMessage[] = [];
+  if (talk.note.trim()) out.push({ by: talk.by, at: talk.createdAt, note: talk.note.trim() });
+  for (const d of answersTo(decisions, talk)) {
+    const note = d.note?.trim();
+    if (!note) continue;
+    out.push({ by: d.reviewer, at: d.timestamp, note, ...(d.status === "approved" ? { stance: "theirs" as const } : d.status === "rejected" ? { stance: "current" as const } : {}) });
+  }
+  return out;
+}
+
+export type TalkTally = {
+  /** Who stands with what was suggested (its author first), and who with the verse as it is, in the order they said it. */
+  withTheirs: string[];
+  withCurrent: string[];
+  /** The side that stays: two people who count stood on it first, or whoever suggested it took it back. */
+  decided?: "theirs" | "current";
+  /** Of those who stood on the side that stays, everybody, in order: who agreed. */
+  agreed: string[];
+  /** Whoever suggested it now stands with the verse as it is. */
+  withdrawn: boolean;
+  /** Whoever aligned the verse it was made on; they decide first. Empty: nobody decides first. */
+  aligners: string[];
+  /** Somebody who aligned it has answered, or nobody aligned it: the others may answer. */
+  alignersSpoke: boolean;
+  /** Its time is over: whoever coordinates is asked too. */
+  late: boolean;
+  deadline: string;
+};
+
+/** How many people on a side it takes for that side to stay (Abel, 4 December 2026: «cuando dos de las tres coinciden»). */
+export const TALK_SIDE = 2;
+
+/**
+ * Where a conversation stands. Each person's newest stance counts (`approved`: with what was suggested; `rejected`:
+ * with the verse as it is; `revise`: words only). The answers are gone through in the order they were given, and the
+ * first side to have two people who count for the minimum (`countsForMinimum`) stays.
+ */
+export function tallyTalk(params: { talk: ProposalFile; decisions: ReviewDecision[]; levels: Record<string, PersonLevel>; now: Date }): TalkTally {
+  const { talk } = params;
+  const proposer = key(talk.by);
+  const aligners = (talk.aligners ?? []).filter((a) => key(a) !== proposer);
+  const counts = (login: string) => countsForMinimum(params.levels[key(login)]);
+  const stance = new Map<string, "theirs" | "current">([[proposer, "theirs"]]);
+  const names = new Map<string, string>([[proposer, talk.by]]);
+  let decided: TalkTally["decided"];
+  let agreedAt: string[] = [];
+
+  const side = (which: "theirs" | "current") => [...stance.entries()].filter(([, s]) => s === which).map(([login]) => names.get(login)!);
+  for (const d of answersTo(params.decisions, talk)) {
+    if (d.status !== "approved" && d.status !== "rejected") continue;
+    const who = key(d.reviewer);
+    names.set(who, d.reviewer);
+    // Whoever suggested it, standing with the verse as it is, takes it back: it stays as it is, whoever else said what.
+    if (who === proposer && d.status === "rejected") {
+      stance.set(who, "current");
+      if (!decided) {
+        decided = "current";
+        agreedAt = side("current");
+      }
+      continue;
+    }
+    if (who === proposer) continue;
+    // Moved by order: a stance given before the conversation was settled is the one that settled it.
+    stance.delete(who);
+    stance.set(who, d.status === "approved" ? "theirs" : "current");
+    if (decided) continue;
+    for (const which of ["theirs", "current"] as const) {
+      if (side(which).filter(counts).length >= TALK_SIDE) {
+        decided = which;
+        agreedAt = side(which);
+        break;
+      }
+    }
+  }
+  const spoke = new Set([...stance.keys()].filter((login) => login !== proposer));
+  const deadline = deadlineFrom(new Date(talk.createdAt), DECISION_DAYS);
+  const end = Date.parse(deadline);
+  return {
+    withTheirs: side("theirs"),
+    withCurrent: side("current"),
+    ...(decided ? { decided } : {}),
+    agreed: decided ? agreedAt : [],
+    withdrawn: stance.get(proposer) === "current",
+    aligners,
+    alignersSpoke: !aligners.length || aligners.some((a) => spoke.has(key(a))),
+    late: Number.isFinite(end) && params.now.getTime() >= end,
+    deadline,
+  };
+}
+
+/**
+ * Whether the conversation waits on this person now: never on whoever suggested it or on somebody who already took a
+ * side. While whoever aligned the verse has not answered, it waits on them alone; then on anybody of the team (the
+ * screen deals it only to those seated in the step). Past its time it waits on whoever coordinates too, first.
+ */
+export function waitsOn(tally: TalkTally, talk: Pick<ProposalFile, "by">, login: string, opts: { coordinates?: (login: string) => boolean } = {}): boolean {
+  const me = key(login);
+  if (!me || tally.decided || me === key(talk.by)) return false;
+  if ([...tally.withTheirs, ...tally.withCurrent].some((p) => key(p) === me)) return false;
+  if (tally.late && opts.coordinates?.(login)) return true;
+  if (!tally.alignersSpoke) return tally.aligners.some((a) => key(a) === me);
+  return true;
+}
+
+/** Who the conversation waits on of these people (to name in a notice). */
+export function waitingOf(tally: TalkTally, talk: Pick<ProposalFile, "by">, people: string[], opts: { coordinates?: (login: string) => boolean } = {}): string[] {
+  return [...new Set(people.map((p) => p.trim()).filter(Boolean))].filter((p) => waitsOn(tally, talk, p, opts));
+}
+
+/** The result a settled conversation leaves: kept, applied, or (a doubt upheld) to be aligned again. */
+export function talkOutcome(talk: Pick<ProposalFile, "kind">, decided: "theirs" | "current"): "aceptada" | "mantenida" | "realinear" {
+  if (decided === "current") return "mantenida";
+  return talk.kind === "proposal" ? "aceptada" : "realinear";
+}
+
+const plain = (word: string) => word.replace(/[^\p{L}\p{N}\p{M}]/gu, "").toLocaleLowerCase();
+
+/** One word of the draft whose link changes: the original words it is with now, and with the suggestion. */
+export type LinkChange = { word: string; was: string; now: string };
+
+/**
+ * What a suggested alignment changes, in words (boceto, screen 9: «Así está «a» con πίστιν / Bea sugiere «a» con
+ * κατὰ»): each word of the draft whose words of the original differ, in the order of the draft.
+ */
+export function alignmentChanges(before: AlignmentGroup[], proposed: AlignmentGroup[], draft: { surface: string; occurrence?: number }[]): LinkChange[] {
+  const linksOf = (groups: AlignmentGroup[]) => {
+    const out = new Map<string, string>();
+    for (const g of groups) {
+      const sources = g.sources.map((s) => s.content).join(" ");
+      for (const t of g.targets) out.set(`${plain(t.word)}#${t.occurrence}`, sources);
+    }
+    return out;
+  };
+  const was = linksOf(before);
+  const now = linksOf(proposed);
+  const seen = new Map<string, number>();
+  const changes: LinkChange[] = [];
+  for (const token of draft) {
+    const word = plain(token.surface);
+    if (!word) continue;
+    const occurrence = token.occurrence ?? (seen.get(word) ?? 0) + 1;
+    seen.set(word, occurrence);
+    const at = `${word}#${occurrence}`;
+    const a = was.get(at) ?? "";
+    const b = now.get(at) ?? "";
+    if (a !== b) changes.push({ word: token.surface.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "") || token.surface, was: a, now: b });
+  }
+  return changes;
+}
+
+/**
+ * The answers a settled conversation leaves as «Sí» for the verse that stays: everybody who stood on that side, over
+ * the fingerprint the verse has with it (`hash`). The screen adds them to the round (`counted`), so nobody is asked
+ * to say again what they already said in the conversation.
+ */
+export function agreementsOf(result: Pick<ResultFile, "agreed" | "at" | "chapter" | "verse">, hash: string, item: string): ReviewDecision[] {
+  return (result.agreed ?? []).map((login) => ({
+    itemId: item,
+    ref: { start: { chapter: result.chapter, verse: result.verse } },
+    sessionId: "",
+    stageId: "afinacion",
+    status: "approved" as const,
+    reviewer: login,
+    timestamp: result.at,
+    textHash: hash,
+  }));
+}

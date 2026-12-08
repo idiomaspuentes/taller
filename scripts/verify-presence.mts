@@ -177,6 +177,19 @@ await test("anunciar una respuesta llega a los demás con quién la dio", () => 
   assert.equal(h.sockets.length, 1, "cerrar a propósito no reconecta");
 });
 
+await test("algo dicho en la conversación de un versículo llega a los demás; un tipo desconocido no", () => {
+  const h = harness();
+  const events: unknown[] = [];
+  const conn = connectPresence({ url: "ws://relay.test", room: "r|o/x|k", session, onPeers: () => undefined, onEvent: (e) => events.push(e), socket: h.socket, now: h.now, timers: h.fakeTimers });
+  h.sockets[0]!.open();
+  conn.announce({ type: "taller:talk", item: "al-talk:1:1" });
+  assert.deepEqual(JSON.parse(h.sockets[0]!.sent.at(-1)!), { type: "relay", message: { type: "taller:talk", senderId: "ana", payload: { type: "taller:talk", item: "al-talk:1:1" } } });
+  h.sockets[0]!.receive({ type: "relay", message: { type: "taller:talk", senderId: "Bea", payload: { type: "taller:talk", item: "al-talk:1:2" } } });
+  h.sockets[0]!.receive({ type: "relay", message: { type: "taller:otro", senderId: "bea", payload: { type: "taller:otro", item: "x" } } });
+  assert.deepEqual(events, [{ type: "taller:talk", item: "al-talk:1:2", by: "bea" }]);
+  conn.close();
+});
+
 await test("quien pierde la señal desaparece a los 55 s como mucho de su última señal", () => {
   const h = harness();
   let last: Peer[] = [];

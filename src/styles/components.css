@@ -13161,3 +13161,25 @@ html[data-text] .al-away__state { font-size: calc(0.9375rem * var(--ts)); }
 .al-next-stack { display: grid; gap: 0.5rem; width: 100%; justify-items: center; }
 .al-next-stack .al-actionbar__main { width: 100%; }
 .al-change { min-height: 2.75rem; padding: 0 0.75rem; border: 0; background: none; }
+/* La conversación en el versículo (alinear, entrega 4; boceto v2, screens 9 and 16): the title says what to decide, what
+   changes in words, what was said, whose turn it is, and the answers; groups 24 px apart, 8–12 px inside. */
+.al-tv { display: grid; gap: 1.5rem; margin-bottom: 1.5rem; }
+.al-tv__title { margin: 0; }
+.al-tv__compare { display: grid; gap: 0.75rem; }
+.al-tv__row { display: grid; gap: 0.25rem; }
+.al-tv__row .af-lbl { margin: 0; }
+.al-tv__link { margin: 0; font-size: 1rem; line-height: 1.5; overflow-wrap: anywhere; }
+.al-tv__link ins { background: #dcfce7; color: #166534; text-decoration: none; padding: 0 0.125rem; border-radius: 3px; font-weight: 600; }
+.al-tv__said { display: grid; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+.al-tv__msg { display: flex; gap: 0.625rem; align-items: flex-start; }
+.al-tv__msg p { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.al-tv__av { flex: none; display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: 999px; background: var(--accent-100, #e0e7ff); color: var(--accent-700); font-weight: 700; font-size: 0.8125rem; }
+.al-tv__state { margin: 0; color: var(--gray-700, #374151); line-height: 1.45; }
+.al-tv__answers, .al-tv__write { display: grid; gap: 0.5rem; }
+.al-tv__answers .btn, .al-tv__write .btn { width: 100%; min-height: 3rem; }
+.al-tv__write-go, .al-tv__back { justify-self: center; min-height: 2.75rem; padding: 0 0.75rem; }
+.al-tv .btn[data-kind="save"] { background: var(--success-700); border-color: var(--success-700); color: #fff; }
+.al-tv-notice { margin: 0 0 1rem; }
+.al-tv-notice .af-link { min-height: 2.75rem; }
+html[data-text] .al-tv__link, html[data-text] .al-tv__msg p { font-size: calc(1rem * var(--ts)); }
+html[data-text] .al-tv__state { font-size: calc(0.9375rem * var(--ts)); }
