@@ -68,7 +68,7 @@ const correction = (extra: Partial<ProposalFile> = {}): ProposalFile => ({
   ...extra,
 });
 let tick = 0;
-const answer = (who: string, status: "approved" | "rejected", p: ProposalFile, note = ""): ReviewDecision => ({
+const answer = (who: string, status: "approved" | "rejected" | "revise", p: ProposalFile, note = ""): ReviewDecision => ({
   itemId: correctionItemId(p.chapter, p.verse),
   ref: { start: { chapter: p.chapter, verse: p.verse } },
   sessionId: "1",
@@ -143,6 +143,30 @@ await test("«Prefiero el texto de antes» cuenta aunque la corrección se ajust
   assert.equal(asksMe(p, [no], "dani"), false);
   const yes = { ...answer("dani", "approved", p) };
   assert.deepEqual(tally(p, [no, yes]).against, []);
+});
+
+await test("«Tengo una duda» se lee bajo la corrección y frena el cierre antes del plazo; al vencer se cierra con 3", () => {
+  const p = correction();
+  const answers = [answer("bea", "approved", p), answer("dani", "revise", p, "¿«de Dios» está en el griego?"), answer("carla", "approved", p)];
+  const t = tally(p, answers);
+  assert.equal(t.state, "abierta");
+  assert.deepEqual(t.doubts, [{ by: "dani", note: "¿«de Dios» está en el griego?" }]);
+  assert.deepEqual(t.against, []);
+  assert.equal(asksMe(p, answers, "dani"), false, "ya respondió con su duda");
+  const late = tally(p, answers, after);
+  assert.equal(late.state, "aceptada");
+  assert.equal(late.how, "plazo");
+});
+
+await test("una duda es sobre una redacción: al ajustarla, se le vuelve a preguntar a quien dudó", () => {
+  const p0 = correction();
+  const doubt = answer("dani", "revise", p0, "¿Falta algo?");
+  const p = correction({ versions: [{ by: "ana", at: "2026-12-01T12:00:00.000Z", newText: "la fe de los escogidos de Dios, y el conocimiento" }], newText: "la fe de los escogidos de Dios, y el conocimiento" });
+  assert.deepEqual(tally(p, [doubt]).doubts, []);
+  assert.deepEqual(tally(p, [doubt]).toSeeAgain, ["dani"]);
+  assert.equal(asksMe(p, [doubt], "dani"), true);
+  // Agreeing afterwards, the doubt no longer holds it.
+  assert.deepEqual(tally(p0, [doubt, answer("dani", "approved", p0)]).doubts, []);
 });
 
 await test("lo que cambia, dicho corto, y las palabras nuevas", () => {

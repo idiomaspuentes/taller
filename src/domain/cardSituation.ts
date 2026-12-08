@@ -106,16 +106,16 @@ export function pointsWithoutAgreement(progress: TaskProgressMarker, step: Pick<
  * verses somebody aligned here to review, those that came aligned to check, their own half aligned, and those nobody
  * has to align yet. Nothing when the tool has not said.
  */
-export function dealtTurn(progress: TaskProgressMarker, step: Pick<TaskStep, "id">, login: string): { review: number; check: number; own: number; free: number; talk: number } | undefined {
+export function dealtTurn(progress: TaskProgressMarker, step: Pick<TaskStep, "id">, login: string): { review: number; check: number; own: number; free: number; talk: number; fix: number } | undefined {
   const work = getStepRuntime(progress, step.id).work;
   if (!work || work.free === undefined) return undefined;
   const mine = work.turns?.[login.trim().toLowerCase()];
-  return { review: mine?.review ?? 0, check: mine?.check ?? 0, own: mine?.own ?? 0, free: work.free, talk: mine?.talk ?? 0 };
+  return { review: mine?.review ?? 0, check: mine?.check ?? 0, own: mine?.own ?? 0, free: work.free, talk: mine?.talk ?? 0, fix: mine?.fix ?? 0 };
 }
 
 const nothingDealt = (progress: TaskProgressMarker, step: TaskStep, login: string) => {
   const turn = dealtTurn(progress, step, login);
-  return Boolean(turn && !turn.review && !turn.check && !turn.own && !turn.free && !turn.talk);
+  return Boolean(turn && !turn.review && !turn.check && !turn.own && !turn.free && !turn.talk && !turn.fix);
 };
 
 const same = (a: string | undefined, b: string | undefined) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
@@ -163,6 +163,9 @@ function decide(card: Input, login: string): CardSituation {
   if (group === "later") return more("nextBook", "later");
   if (group === "decide") return situation("decide", "mine");
   if (action.kind === "proposals") return situation("proposals", "mine");
+  // A correction of the draft past its time without enough agreeing waits on whoever coordinates, seated or not
+  // (Abel, 8 December): it is theirs to answer, said on their card before anything else of the step.
+  if (steps.some((step) => (dealtTurn(progress, step, login)?.fix ?? 0) > 0)) return situation("group", "mine");
   if (action.kind === "none" && action.why === "hold" && group === "waiting") return more(card.waitsFirstPassage ? "groupNotYet" : "held", "held");
   if (action.kind === "none" && action.why === "othersAnswer") {
     // Everybody in the step answered and some points still have no agreement: nobody's answer is missing, so waiting

@@ -37,9 +37,14 @@ export type DealVerse = {
    * else (boceto, screen 9), and to nobody else while it waits on them (#274).
    */
   talk?: (login: string) => boolean;
+  /**
+   * A correction of its text is past its time without enough agreeing, and waits on this person, who coordinates
+   * (Abel, 8 December): given to them right after a conversation, and counted apart on their card.
+   */
+  fix?: (login: string) => boolean;
 };
 
-export type Dealt = { index: number; kind: "talk" | "resume" | "review" | "align" };
+export type Dealt = { index: number; kind: "talk" | "fix" | "resume" | "review" | "align" };
 export type NotDealt = { reason: "away" | "nothing" | "chapterDone" };
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -101,6 +106,8 @@ export function dealNext(input: { verses: DealVerse[]; me: string; away?: boolea
   const open = (i: number) => !skip?.has(i);
   const talk = verses.findIndex((v, i) => open(i) && v.talk?.(me));
   if (talk >= 0) return { index: talk, kind: "talk" };
+  const fix = verses.findIndex((v, i) => open(i) && v.fix?.(me));
+  if (fix >= 0) return { index: fix, kind: "fix" };
   const resume = verses.findIndex((v, i) => open(i) && !v.done && same(v.owner, me));
   if (resume >= 0) return { index: resume, kind: "resume" };
   const before = verses.findIndex((v, i) => open(i) && isFree(v) && same(v.lastTaker, me));
@@ -113,10 +120,15 @@ export function dealNext(input: { verses: DealVerse[]; me: string; away?: boolea
 }
 
 /** What each person seated in the step has to do, for their card: verses to review, and their own half aligned. */
-export type Turns = { free: number; turns: Record<string, { review: number; own: number; check?: number; talk?: number }> };
+export type Turns = { free: number; turns: Record<string, { review: number; own: number; check?: number; talk?: number; fix?: number }> };
 
-export function turnsOf(verses: DealVerse[], logins: string[]): Turns {
+/**
+ * `coordinators`: who coordinates the team, seated or not. Those not seated get a row only for what waits on them as
+ * coordinators (corrections past their time), so their card says it and nothing else.
+ */
+export function turnsOf(verses: DealVerse[], logins: string[], coordinators: string[] = []): Turns {
   const turns: Turns["turns"] = {};
+  const seated = new Set(logins.map((l) => l.trim().toLowerCase()).filter(Boolean));
   for (const login of new Set(logins.map((l) => l.trim().toLowerCase()).filter(Boolean))) {
     const toReview = verses.filter((v) => toReviewBy(v, login));
     const check = toReview.filter((v) => v.arrived).length;
@@ -129,6 +141,11 @@ export function turnsOf(verses: DealVerse[], logins: string[]): Turns {
       // Conversations that wait on them: said first on the card.
       ...(talk ? { talk } : {}),
     };
+  }
+  for (const login of new Set([...seated, ...coordinators.map((l) => l.trim().toLowerCase()).filter(Boolean)])) {
+    const fix = verses.filter((v) => v.fix?.(login)).length;
+    if (!fix) continue;
+    turns[login] = { ...(turns[login] ?? { review: 0, own: 0 }), fix };
   }
   return { free: verses.filter(isFree).length, turns };
 }

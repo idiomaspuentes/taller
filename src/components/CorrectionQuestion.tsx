@@ -10,9 +10,9 @@ import type { SolverLaunchContext } from "../domain/solverLaunch";
 
 /**
  * The first question of a review when the draft of the verse was corrected (screen E5 of the design approved on
- * 4 December 2026): before, now and why, and one answer. «No del todo…» (E7) offers what can be done without the
- * conversation in the verse, which comes later: correct it another way (the same sheet, from this correction) or
- * keep the text as it was, saying why.
+ * 4 December 2026): before, now and why, and one answer. «No del todo…» (E7) offers three: correct it another way
+ * (the same sheet, from this correction), keep the text as it was saying why, or say a doubt. Both of the last are
+ * answers with their text that the team reads under the correction (Abel, 8 December), not a conversation apart.
  */
 /** One side of the comparison, a line of the verse on each line. */
 function Lines({ lines }: { lines: DiffPiece[][] }) {
@@ -47,9 +47,11 @@ export function CorrectionQuestion({
   busy,
   error,
   step,
+  late,
   onAgree,
   onOtherWay,
   onPrefer,
+  onDoubt,
   cite,
 }: {
   /** Who corrected it, as the team calls them. */
@@ -67,18 +69,21 @@ export function CorrectionQuestion({
   agreed: string[];
   needed: number;
   /** What this person answered to this version, if anything. */
-  mine?: "approved" | "rejected";
+  mine?: "approved" | "rejected" | "revise";
   busy: boolean;
   error: string;
   /** «1 de 2 · El borrador» when the alignment is asked next. */
   step?: string;
+  /** Said to whoever coordinates once its time is over: their answer counts as one more. */
+  late?: string;
   onAgree: () => void;
   onOtherWay: () => void;
   onPrefer: (why: string) => void;
+  onDoubt: (doubt: string) => void;
   cite?: { session: GtSession | null | undefined; ctx: SolverLaunchContext | null | undefined; chapter: number; verse: number };
 }) {
   const t = useT();
-  const [choosing, setChoosing] = useState<"no" | "prefer" | null>(null);
+  const [choosing, setChoosing] = useState<"no" | "prefer" | "doubt" | null>(null);
   const [why, setWhy] = useState("");
   // In their lines: a correction may only move where a line of a poem breaks, and that is what is agreed to.
   const diff = wordDiffInLines(before, now);
@@ -89,6 +94,7 @@ export function CorrectionQuestion({
     <section className="de-question" aria-label={ask}>
       {step ? <p className="af-lbl de-step">{step}</p> : null}
       <p className="de-ask">{ask}</p>
+      {late ? <p className="ws-meta de-late">{late}</p> : null}
 
       <div className="de-compare">
         <div className="de-compare__row">
@@ -119,7 +125,7 @@ export function CorrectionQuestion({
           <Button type="button" size="lg" disabled={busy} aria-pressed={mine === "approved"} onClick={onAgree}>
             {t("de.agree")}
           </Button>
-          <Button type="button" variant="outline" size="lg" disabled={busy} aria-pressed={mine === "rejected"} onClick={() => setChoosing("no")}>
+          <Button type="button" variant="outline" size="lg" disabled={busy} aria-pressed={mine === "rejected" || mine === "revise"} onClick={() => setChoosing("no")}>
             {t("de.notQuite")}
           </Button>
         </div>
@@ -134,6 +140,10 @@ export function CorrectionQuestion({
             <span className="de-choice__name">{t("de.prefer")}</span>
             <span className="ws-meta">{t("de.preferHint")}</span>
           </button>
+          <button type="button" className="de-choice" disabled={busy} onClick={() => setChoosing("doubt")}>
+            <span className="de-choice__name">{t("de.doubt")}</span>
+            <span className="ws-meta">{t("de.doubtHint")}</span>
+          </button>
           <button type="button" className="af-link de-back" disabled={busy} onClick={() => setChoosing(null)}>
             {t("de.backToQuestion")}
           </button>
@@ -141,10 +151,10 @@ export function CorrectionQuestion({
       ) : (
         <div className="de-answers">
           <label className="af-lbl" htmlFor="de-prefer-why">
-            {t("de.preferLabel")}
+            {t(choosing === "doubt" ? "de.doubtLabel" : "de.preferLabel")}
           </label>
           <ReasonField id="de-prefer-why" rows={3} value={why} onChange={setWhy} session={cite?.session} ctx={cite?.ctx} chapter={cite?.chapter ?? 0} verse={cite?.verse ?? 0} autoFocus />
-          <Button type="button" size="lg" disabled={busy || !why.trim()} onClick={() => onPrefer(why.trim())}>
+          <Button type="button" size="lg" disabled={busy || !why.trim()} onClick={() => (choosing === "doubt" ? onDoubt : onPrefer)(why.trim())}>
             {busy ? t("af.saving") : t("de.preferSend")}
           </Button>
           <button type="button" className="af-link de-back" disabled={busy} onClick={() => setChoosing("no")}>

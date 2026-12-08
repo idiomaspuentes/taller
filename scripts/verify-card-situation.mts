@@ -661,6 +661,13 @@ await test("ya viene alineado (#268): con versículos de los dos tipos, la tarje
   assert.equal(dealtWords("bea", both).button, "Revisar");
 });
 
+await test("una corrección vencida sin 3 de acuerdo: la tarjeta de quien coordina lo dice antes que lo demás", () => {
+  const late = { ...turns, turns: { ...turns.turns, ana: { review: 0, own: 1, fix: 1 }, dani: { review: 0, own: 0, fix: 2 } } };
+  assert.equal(dealtWords("ana", late).line, "1 corrección del borrador espera su respuesta.");
+  is(dealtCard("dani", late), "group", "mine");
+  assert.equal(dealtWords("dani", late).line, "2 correcciones del borrador esperan su respuesta.");
+});
+
 await test("un paso de grupo cuya herramienta no reparte versículos sigue como antes", () => {
   is(dealtCard("carla", { done: 1, total: 9 }), "group", "mine");
 });
