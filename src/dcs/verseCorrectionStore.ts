@@ -321,7 +321,6 @@ function atVersion(file: ProposalFile, version: string | undefined, wording?: Re
   if (wording && correctionVersionHash(wording.newText) === version)
     return { ...file, by: wording.by, createdAt: wording.at, newText: wording.newText, oldText: wording.oldText, reasons: wording.reasons, note: wording.note ?? "", versions: [], proposed: [] };
   const versions = file.versions ?? [];
-  if (correctionVersionHash(currentVersion(file).newText) === version) return file;
   for (let i = versions.length - 2; i >= 0; i--) if (correctionVersionHash(versions[i]!.newText) === version) return { ...file, versions: versions.slice(0, i + 1), proposed: [] };
   // The first wording is not kept once adjusted (`newText` repeats the one in force): it cannot be applied.
   return undefined;
