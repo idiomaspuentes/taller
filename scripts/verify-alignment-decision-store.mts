@@ -646,4 +646,75 @@ await test("«Creo que va de otra manera» sin porqué (#268): la propuesta se a
   assert.doesNotMatch(card.summary + ((comments.get(opened.issue.number) ?? [])[0]!.body ?? ""), /\n> /, "la tarjeta tampoco");
 });
 
+await test("una propuesta de texto en sus renglones sobre un poema alineado con nota al pie: al aceptarla, texto y alineación se escriben y lo demás no se mueve (#259)", async () => {
+  const { listVerseSpans, verseParts, verseLeads } = await import("../src/domain/usfmEdit");
+  const { extractAlignmentDocumentFromUsfm } = await import("@usfm-tools/editor-core");
+  const { draftVerseLines } = await import("../src/domain/verseCorrection");
+  const path = "32-JON.usfm";
+  const book = [
+    "id JON", "c 3", "p", "v 1 Y vino palabra de Jehová por segunda vez a Jonás, diciendo:",
+    "q1", "v 2 Levántate y ve a Nínive,", "q2 aquella gran ciudad,", "q1 y proclama en ella",
+    "v 3 Y se levantó Jonás y fue a Nínive.", "",
+  ].map((l) => (l ? BS + l : l)).join(NL).replace("gran ciudad,", `gran ciudad,${BS}f + ${BS}fr 3:2 ${BS}ft O: la ciudad grande.${BS}f*`);
+  put(REPO, "neh", path, book);
+  const now = () => files.get(fkey(REPO, "neh", path))!.text;
+  const group = (content: string, ...targets: string[]) => ({
+    sources: [{ strong: "H0001", lemma: content, morph: "He,Ncmsa", content, occurrence: 1, occurrences: 1 }],
+    targets: targets.map((word) => ({ word, occurrence: 1, occurrences: 1 })),
+  });
+  actor = "ana";
+  await saveVerseAlignment({ session: session("ana"), target, filepath: path, book: "JON", chapter: 3, verse: 2, groups: [group("קום", "Levántate"), group("נינוה", "Nínive"), group("עיר", "ciudad"), group("קרא", "proclama")], source });
+  const aligned = now();
+  const span = (usfm: string) => {
+    const s = listVerseSpans(usfm).find((x) => x.chapter === 3 && x.verse === 2)!;
+    return { start: s.start, end: verseParts(usfm, s).textEnd };
+  };
+  const rest = (usfm: string) => {
+    const s = span(usfm);
+    return usfm.slice(0, s.start) + usfm.slice(s.end);
+  };
+  const linked = (usfm: string) => (extractAlignmentDocumentFromUsfm(usfm, { id: "JON" }, { id: "x" }).verses["JON 3:2"] ?? []).flatMap((g) => g.targets.map((t) => t.word)).sort();
+  assert.deepEqual(linked(aligned), ["Levántate", "Nínive", "ciudad", "proclama"]);
+  const oldText = draftVerseLines(aligned, 3, 2);
+  assert.equal(oldText, `Levántate y ve a Nínive,${NL}aquella gran ciudad,${NL}y proclama en ella`, "el campo lee el versículo en sus renglones");
+  // A word changed («ve» → «anda») and a line break moved: «aquella gran ciudad,» goes up to the first line.
+  const newText = `Levántate y anda a Nínive, aquella gran ciudad,${NL}y proclama en ella`;
+  const leads = verseLeads(["id JON", "c 3", "q1", "v 2 Arise, go to Nineveh, that great city,", "q1 and call out against it", ""].map((l) => (l ? BS + l : l)).join(NL), 3)[2];
+
+  actor = "bea";
+  const opened = await openTextProposal({
+    session: session("bea"),
+    pmOrg: "BSOJ",
+    task: { projectId: "JON", taskId: "afinar-tpl-3", taskName: "Afinar TPL 3", resource: "tpl", parentIssue: 1 },
+    target,
+    draftFilepath: path,
+    book: "JON",
+    chapter: 3,
+    verse: 2,
+    oldText,
+    newText,
+    lines: true,
+    leads,
+    note: "Selección de palabra",
+    tell: ["ana", "bea", "carla"],
+    thresholds: { minAgree: 2, minIndependent: 1 },
+    now: new Date("2026-10-01T12:00:00Z"),
+  });
+  assert.equal(now(), aligned, "proponer no cambia el borrador");
+  const data = alineacionDecisionData(await cardOf(opened.issue.number))!;
+  actor = "carla";
+  await postVote(session("carla"), "BSOJ", opened.issue.number, data, "aceptar");
+  actor = "bea";
+  const closed = await closeAlignmentDecision({ session: session("bea"), pmOrg: "BSOJ", threadIssue: opened.issue.number, data, option: "aceptar", how: "consenso" });
+  assert.equal(closed.outcome, "aceptada");
+  const after = now();
+  assert.equal(draftVerseLines(after, 3, 2), newText, "en los renglones que dejó la persona, no repartido en los de antes");
+  const body = after.slice(span(after).start, span(after).end);
+  assert.ok(body.includes(`${BS}f + ${BS}fr 3:2 ${BS}ft O: la ciudad grande.${BS}f*`), "con su nota al pie");
+  const marks = body.match(new RegExp(BS + BS + "q\\d", "g")) ?? [];
+  assert.deepEqual(marks, [BS + "q2"], "dos renglones: el segundo con la marca que tenía, y el que subió ya no tiene la suya");
+  assert.deepEqual(linked(after), ["Levántate", "Nínive", "ciudad", "proclama"], "lo alineado en las palabras que no cambiaron sigue");
+  assert.equal(rest(after), rest(aligned), "el resto del libro, byte por byte");
+});
+
 console.log(`\nverify-alignment-decision-store: ${passed} checks passed.`);

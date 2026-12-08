@@ -77,7 +77,7 @@ export function DraftErrorSheet({
   const [sourceId, setSourceId] = useState(sources[0]?.id ?? "");
 
   // Each opening starts from the verse, or from the correction being adjusted, as they are now: done while rendering,
-  // so a sheet opened right after moving to another verse never shows the text of the one before (`CorrectionSheet`).
+  // so a sheet opened right after moving to another verse never shows the text of the one before.
   const shown = open ? `${refLabel}|${start?.text ?? verseText}` : null;
   const [last, setLast] = useState<string | null>(null);
   if (shown !== last) {

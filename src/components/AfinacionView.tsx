@@ -1,12 +1,13 @@
 import { termAsk } from "../domain/afinacionWords";
 import { loadProposalFiles, openTextProposal } from "../dcs/alignmentDecisionStore";
-import { openCorrections } from "../domain/verseCorrection";
+import { flatText, normLines, openCorrections } from "../domain/verseCorrection";
+import { VerseField } from "./VerseField";
 import { toolHeading } from "./toolHeading";
 import { ToolHeader } from "./ToolHeader";
 import { guide, guideDid, useGuideOpener, useGuideRun } from "../guide";
 import { StageWindow } from "./StageWindow";
 import { TuningGuide } from "./tuningGuides";
-import { PassageIntroText, StepAsk } from "./StepAsk";
+import { PassageIntroText, StepAsk, useItemHints } from "./StepAsk";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadSession, type GtSession } from "../dcs/auth";
 import { chapterTextOf, draftTaskId, groupDraftBranches, loadAfinacionNotes, loadArticleBody, loadArticleInfo, loadTermArticle, loadTermTitles, type AfinacionNotesData, type AfinacionStep, type ChapterText, type OriginalWord } from "../dcs/afinacionLoad";
@@ -28,7 +29,6 @@ import { ReasonField } from "./ReasonField";
 import { appendMyDecision, appendMyDecisions, loadDecisionFiles, savePreferredTerm, saveCorrection } from "../dcs/afinacionStore";
 import type { CorrectionReason } from "../domain/correctionLog";
 import { CorrectionReasons, reasonLine, VerseCorrections } from "./CorrectionReasons";
-import { HelpChecksHint } from "./HelpChecksHint";
 import { strongMismatch } from "../domain/termStrong";
 import { commentOnIssue, listProjectOpenIssues } from "../dcs/issues";
 import { namedLast, refComment, whileOpen } from "../domain/commentPlace";
@@ -535,6 +535,13 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
   const closesHere = Boolean(taskStep && closesInItsTool(taskStep) && ctx?.issueNumber);
   const verseText = item ? data?.draftVerses[item.verse] ?? "" : "";
   const hash = textFingerprint(verseText);
+  // A verse of the chapter in its lines, as the verse field writes it (#259); another chapter's, as one run of text.
+  const formAt = (chapter: number, verse: number) => (data && chapter === data.chapter ? data.forms?.[verse] : undefined);
+  const linesAt = (chapter: number, verse: number, flat: string) => formAt(chapter, verse)?.lines ?? flat;
+  /** What a field in lines saves with: the marks of the source for a line added. */
+  const linesOf = (chapter: number, verse: number) => (data && chapter === data.chapter ? { lines: true as const, leads: data.patterns?.[verse] ?? [] } : {});
+  const verseLines = item ? linesAt(item.chapter, item.verse, verseText) : "";
+  const hintsFor = useItemHints(session, ctx);
 
   // An agreed item stays open for those seated on the step.
   const { open, wakeAt } = useOpenWindow({ session, pmOrg: ctx?.pmOrg, issueNumber: ctx?.issueNumber, step: taskStep, closed: stepDone });
@@ -1147,8 +1154,8 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
    */
   async function proposeForPoint() {
     if (!session || !data || !item || !ctx) return;
-    const text = fixText.trim();
-    if (!text || text === verseText.trim()) return;
+    const text = normLines(fixText);
+    if (!text || text === normLines(verseLines)) return;
     const why = reasonLine(fixReasons, fixReason, t);
     setSaving(true);
     setError("");
@@ -1162,8 +1169,9 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
         book: data.book,
         chapter: item.chapter,
         verse: item.verse,
-        oldText: data.draftVerses[item.verse] ?? "",
+        oldText: verseLines,
         newText: text,
+        ...linesOf(item.chapter, item.verse),
         note: why || tNow("fx.proposalNote"),
         tell: Object.keys(teamLevels),
         thresholds,
@@ -1240,13 +1248,13 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
 
   async function saveFix() {
     if (!session || !data || !item || !ctx) return;
-    const text = fixText.trim();
+    const text = normLines(fixText);
     if (!text) return;
     setSaving(true);
     setError("");
     // The kinds chosen, then what the person wrote: one line for whoever reads the change later.
     const why = reasonLine(fixReasons, fixReason, t);
-    const before = data.draftVerses[item.verse] ?? "";
+    const before = verseLines;
     try {
       // A correction is a proposal: it reaches the draft when the team agrees to it and somebody applies it. The
       // one case that is written at once is the correction the team has already decided on this very point, made
@@ -1263,6 +1271,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
           verse: item.verse,
           oldText: before,
           newText: text,
+          ...linesOf(item.chapter, item.verse),
           note: why || tNow("fx.proposalNote"),
           tell: Object.keys(teamLevels),
           thresholds,
@@ -1280,6 +1289,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
         chapter: item.chapter,
         verse: item.verse,
         text,
+        ...linesOf(item.chapter, item.verse),
         reason: why,
         book: data.book,
         before,
@@ -1288,7 +1298,8 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
         // What was in hand: the note or the key term being checked, as the screen names it.
         from: { issue: ctx.issueNumber, task: ctx.taskId, step: taskStep?.id ?? ctx.stepId, item: item.id, label: item.phrase || item.quote },
       });
-      setData({ ...data, draftVerses: { ...data.draftVerses, [item.verse]: text }, bookDraft: { ...data.bookDraft, [`${item.chapter}:${item.verse}`]: text } });
+      const flat = flatText(text);
+      setData({ ...data, draftVerses: { ...data.draftVerses, [item.verse]: flat }, bookDraft: { ...data.bookDraft, [`${item.chapter}:${item.verse}`]: flat }, forms: { ...data.forms, [item.verse]: { ...data.forms?.[item.verse], lines: text } } });
       setFixing(false);
       setFixReason("");
       setFixReasons([]);
@@ -1384,9 +1395,9 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
    */
   async function proposeInChapter() {
     if (!session || !data || !item || !ctx || !pairFix) return;
-    const text = pairFix.text.trim();
-    const before = data.bookDraft[`${pairFix.chapter}:${pairFix.verse}`] ?? "";
-    if (!text || text === before.trim()) return setPairFix(null);
+    const text = normLines(pairFix.text);
+    const before = linesAt(pairFix.chapter, pairFix.verse, data.bookDraft[`${pairFix.chapter}:${pairFix.verse}`] ?? "");
+    if (!text || text === normLines(before)) return setPairFix(null);
     setSaving(true);
     setPairError("");
     try {
@@ -1401,6 +1412,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
         verse: pairFix.verse,
         oldText: before,
         newText: text,
+        ...linesOf(pairFix.chapter, pairFix.verse),
         note: reasonLine(pairReasons, pairReason, t) || tNow("fx.proposalNote"),
         tell: Object.keys(teamLevels),
         thresholds,
@@ -2098,7 +2110,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
               className="af-second" data-guide="af-second"
               onClick={() => {
                 setConfirmed(false);
-                setFixText(verseText);
+                setFixText(verseLines);
                 setFixing(true);
                 window.setTimeout(() => document.getElementById("af-fix-text")?.scrollIntoView({ block: "center" }), 50);
               }}
@@ -2287,7 +2299,18 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
                     if (pairFix?.chapter === c && pairFix.verse === v)
                       return (
                         <div className="crp__fix" role="group" aria-label={t("af.fixAria")}>
-                          <textarea className="af-textarea" rows={4} autoFocus value={pairFix.text} aria-label={t("af.verseText")} onChange={(e) => setPairFix({ chapter: c, verse: v, text: e.target.value })} />
+                          <VerseField
+                            id="af-pair-text"
+                            text={pairFix.text}
+                            shape={formAt(c, v)?.shape}
+                            pattern={c === data.chapter ? (data.patterns?.[v] ?? []) : []}
+                            markup={formAt(c, v)?.markup}
+                            hints={[]}
+                            disabled={saving}
+                            autoFocus
+                            ariaLabel={t("af.verseText")}
+                            onChange={(next) => setPairFix({ chapter: c, verse: v, text: next })}
+                          />
                           <span className="af-lbl">{t("fx.reasons")}</span>
                           <CorrectionReasons value={pairReasons} onChange={setPairReasons} />
                           <ReasonField id="af-pair-reason" rows={2} value={pairReason} onChange={setPairReason} session={session} ctx={ctx} chapter={c} verse={v} placeholder={t("fx.whyHint")} ariaLabel={t("fx.why")} />
@@ -2315,7 +2338,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
                           setPairError("");
                           setPairReasons([]);
                           setPairReason("");
-                          setPairFix({ chapter: c, verse: v, text: here ? verseText : body });
+                          setPairFix({ chapter: c, verse: v, text: linesAt(c, v, here ? verseText : body) });
                         }}
                       >
                         <span>{here ? <ChosenWords text={verseText} selected={selected} /> : body}</span>
@@ -2557,7 +2580,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
               className="af-opt"
               onClick={() => {
                 setNoSheet(false);
-                setFixText(verseText);
+                setFixText(verseLines);
                 setPending("revise");
               }}
             >
@@ -2851,8 +2874,18 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
               <p className="af-draft__where">{t("af.verseInRes").replace("{ref}", `${item.chapter}:${item.verse}`).replace("{res}", stageRes)}</p>
               {fixing ? (
                 <div className="af-fix" role="group" aria-label={t("af.fixAria")}>
-                  <textarea id="af-fix-text" className="af-textarea" rows={4} value={fixText} aria-label={t("af.verseText")} onChange={(e) => setFixText(e.target.value)} />
-                  <HelpChecksHint text={fixText} kind="verse" onFix={setFixText} />
+                  <VerseField
+                    id="af-fix-text"
+                    text={fixText}
+                    shape={formAt(item.chapter, item.verse)?.shape}
+                    pattern={data.patterns?.[item.verse] ?? []}
+                    markup={formAt(item.chapter, item.verse)?.markup}
+                    hints={hintsFor(data.gatewayVerses[item.verse])}
+                    hintContext={{ ref: `${data.book} ${item.chapter}:${item.verse}`, sourceName: data.gatewayLabel, source: data.gatewayVerses[item.verse], translation: fixText }}
+                    disabled={saving}
+                    ariaLabel={t("af.verseText")}
+                    onChange={setFixText}
+                  />
                   {/* Why, by a touch; what a touch does not say can be written. */}
                   <span className="af-lbl">{t("fx.reasons")}</span>
                   <CorrectionReasons value={fixReasons} onChange={setFixReasons} />
@@ -3136,7 +3169,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
                         variant="outline"
                         disabled={saving}
                         onClick={() => {
-                          setFixText(verseText);
+                          setFixText(verseLines);
                           setPending("revise");
                         }}
                       >
@@ -3240,10 +3273,22 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
                           )
                       : t("af.changeHint")}
                   </p>
-                  <textarea id="af-fix-point" className="af-textarea" rows={4} value={fixText} autoFocus aria-label={t("af.verseText")} onChange={(e) => setFixText(e.target.value)} />
-                  {fixText.trim() && fixText.trim() !== verseText.trim() ? (
+                  <VerseField
+                    id="af-fix-point"
+                    text={fixText}
+                    shape={formAt(item.chapter, item.verse)?.shape}
+                    pattern={data.patterns?.[item.verse] ?? []}
+                    markup={formAt(item.chapter, item.verse)?.markup}
+                    hints={hintsFor(data.gatewayVerses[item.verse])}
+                    hintContext={{ ref: `${data.book} ${item.chapter}:${item.verse}`, sourceName: data.gatewayLabel, source: data.gatewayVerses[item.verse], translation: fixText }}
+                    disabled={saving}
+                    autoFocus
+                    ariaLabel={t("af.verseText")}
+                    onChange={setFixText}
+                  />
+                  {normLines(fixText) && normLines(fixText) !== normLines(verseLines) ? (
                     <p className="af-prop__diff">
-                      {changedWords(verseText, fixText).map((word, at) => (
+                      {changedWords(verseText, flatText(fixText)).map((word, at) => (
                         <span key={at}>
                           {at ? " " : null}
                           {word.changed ? <ins>{word.text}</ins> : word.text}
@@ -3251,14 +3296,13 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
                       ))}
                     </p>
                   ) : null}
-                  <HelpChecksHint text={fixText} kind="verse" onFix={setFixText} />
                   {/* Why, by a touch; what a touch does not say can be written: as when correcting from the box. */}
                   <span className="af-lbl">{t("fx.reasons")}</span>
                   <CorrectionReasons value={fixReasons} onChange={setFixReasons} />
                   <ReasonField id="af-fix-point-reason" rows={2} value={fixReason} onChange={setFixReason} session={session} ctx={ctx} chapter={item.chapter} verse={item.verse} placeholder={t("fx.whyHint")} ariaLabel={t("fx.why")} />
                   <div className="af-decide af-decide--ask af-decide--one">
                     {/* A proposal is a change to the verse: the verse unchanged proposes nothing. */}
-                    <Button type="button" data-kind="save" disabled={saving || !fixText.trim() || fixText.trim() === verseText.trim()} onClick={() => void proposeForPoint()}>
+                    <Button type="button" data-kind="save" disabled={saving || !normLines(fixText) || normLines(fixText) === normLines(verseLines)} onClick={() => void proposeForPoint()}>
                       {saving ? (
                         t("af.saving")
                       ) : (

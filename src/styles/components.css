@@ -13082,6 +13082,8 @@ html[data-text] .alg-lex__word { font-size: calc(1.5rem * var(--ts)); }
 .vf { display: grid; gap: 0.5rem; }
 .vf-box { min-height: 6rem; font-size: 1rem; }
 .vf .se-line__box { font-size: 1rem; }
+/* Each box grows with its words, so no line of the verse hides behind a scrollbar. */
+.vf .se-line__box, .vf-box { field-sizing: content; }
 .vf-note { margin: 0; font-size: 0.875rem; line-height: 1.5; color: var(--text-muted); }
 .vf-note__stays { font-style: italic; }
 /* The words a correction added, new to align: a mark besides the colour, so it is not told by colour alone. */

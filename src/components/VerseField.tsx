@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { HintLine } from "./StepAsk";
 import { Hints } from "./StepAsk";
 import { HelpChecksHint } from "./HelpChecksHint";
@@ -21,6 +22,8 @@ export function VerseField({
   hints,
   hintContext,
   disabled,
+  autoFocus,
+  ariaLabel,
   onChange,
 }: {
   id: string;
@@ -34,11 +37,22 @@ export function VerseField({
   hints: HintLine[];
   hintContext?: { ref: string; sourceName: string; source?: string; translation: string };
   disabled?: boolean;
+  /** The first line takes the cursor when the field appears. */
+  autoFocus?: boolean;
+  /** Its name, where no label of its own says it. */
+  ariaLabel?: string;
   onChange: (text: string) => void;
 }) {
   const t = useT();
   const least = expectedLines(shape, pattern);
   const notes = markup ? verseNotes(markup, text) : [];
+  useEffect(() => {
+    if (!autoFocus) return;
+    const timer = window.setTimeout(() => document.getElementById(id)?.focus(), 30);
+    return () => window.clearTimeout(timer);
+    // Only when it appears: not again on every keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <div className="vf">
       {least > 1 ? (
@@ -55,7 +69,7 @@ export function VerseField({
           onBlur={() => undefined}
         />
       ) : (
-        <textarea id={id} className="scripture-editor__input vf-box" rows={4} value={text} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
+        <textarea id={id} className="scripture-editor__input vf-box" rows={4} value={text} disabled={disabled} aria-label={ariaLabel} onChange={(e) => onChange(e.target.value)} />
       )}
       {notes.map((note, at) => (
         <p key={at} className="vf-note" data-footnote>

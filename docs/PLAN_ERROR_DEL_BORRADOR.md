@@ -45,7 +45,7 @@ Puentes: lo escribe, lo prueba y lo revisa Claude.*
 - El editor de la fase 1 no se toca. El campo nuevo (`VerseField`) se arma con las mismas piezas (`VerseLines`,
   `verseNotes`, `HelpChecksHint`, `Hints`) y con las mismas reglas de forma (`verseShape`). Pasar el editor de la fase 1
   a `VerseField` queda en #259.
-- La lectura en grupo y las listas de comprobación siguen con `CorrectionSheet`, como dice el diseño.
+- La lectura en grupo y las listas de comprobación siguen con `CorrectionSheet`, como dice el diseño. (8-12: ninguna pantalla la usaba ya y se borró; las correcciones de Frases con nota y Palabras clave usan `VerseField`, #259.)
 
 ## Datos (cambia el formato; lo revisan dos peces dorados)
 

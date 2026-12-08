@@ -808,7 +808,7 @@ La entrada principal es «Entrar con Door43» (OAuth, cliente público con PKCE,
 | Lectura de una unidad por el comité | `src/components/EndorsementView.tsx`, `src/components/UnitReading.tsx`, `src/domain/unitReading.ts`, `src/domain/endorsement.ts` |
 | Familiarize / review | `src/components/FamiliarizeView.tsx`, `src/components/PortionReviewView.tsx` |
 | Textos fuente en el dispositivo | `src/dcs/sourceTexts.ts`, `src/domain/usfmChapters.ts`, `src/domain/referenceResources.ts` |
-| Registro de correcciones del texto | `src/domain/correctionLog.ts`, `src/dcs/correctionLog.ts`, `src/components/CorrectionReasons.tsx`, `src/components/CorrectionSheet.tsx` (no confundir con `corrections.ts`: lo que un comité pide corregir) |
+| Registro de correcciones del texto | `src/domain/correctionLog.ts`, `src/dcs/correctionLog.ts`, `src/components/CorrectionReasons.tsx`, `src/components/VerseField.tsx` (no confundir con `corrections.ts`: lo que un comité pide corregir) |
 | Avance, ritmo y trabajo de cada persona | `src/domain/workProgress.ts`, `src/domain/pace.ts`, `src/domain/activity.ts`, `src/dcs/stepWork.ts`, `src/dcs/activity.ts`, `src/components/ProgressBar.tsx`, `src/components/ActivityCalendar.tsx` |
 | Versión de las fuentes de cada paso | `src/domain/sourceVersions.ts`, `src/dcs/sourceVersions.ts`, `src/dcs/stepSources.ts`, `src/useSourcesNow.ts` |
 | Glosario | `src/domain/glossary.ts`, `src/dcs/glossaryStore.ts`, `src/useGlossary.ts`, `src/components/GlossaryView.tsx`, `docs/GLOSARIO_DOOR43.md` |
