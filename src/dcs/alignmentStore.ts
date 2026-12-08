@@ -75,6 +75,25 @@ export async function storedVerseLinks(params: {
   return { groups: alignmentOfDraft(current.text, params.book, params.source).verses[key] ?? [], key };
 }
 
+/**
+ * The links every verse of a chapter has in the draft now, in one reading: what somebody else saved since the screen
+ * was opened (alinear entrega 6: the next verse arrives without reloading). `null` when the draft could not be read.
+ */
+export async function storedChapterLinks(params: {
+  session: GtSession;
+  target: RepoTarget;
+  filepath: string;
+  book: string;
+  chapter: number;
+  verses: number[];
+  source: AlignmentSourceRef;
+}): Promise<Record<number, AlignmentGroup[]> | null> {
+  const current = await readRepoFile(params.session, params.target, params.filepath);
+  if (!current) return null;
+  const doc = alignmentOfDraft(current.text, params.book, params.source);
+  return Object.fromEntries(params.verses.map((v) => [v, doc.verses[draftVerseKey(current.text, params.book, params.chapter, v)] ?? []]));
+}
+
 
 /**
  * Somebody else saved another alignment of the verse after it was opened here. Nothing was written: the screen asks

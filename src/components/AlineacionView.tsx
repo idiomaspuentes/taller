@@ -49,7 +49,7 @@ import {
 import { loadSession, type GtSession } from "../dcs/auth";
 import { appendMyDecision, appendMyDecisions, isWriteRace, loadDecisionFiles } from "../dcs/afinacionStore";
 import { loadAlineacion, type AlineacionData, type AlignmentVerse } from "../dcs/alignmentLoad";
-import { AlignmentClash, lastAlignerOf, linksFingerprint, saveVerseAlignment, storedVerseLinks } from "../dcs/alignmentStore";
+import { AlignmentClash, lastAlignerOf, linksFingerprint, saveVerseAlignment, storedChapterLinks, storedVerseLinks } from "../dcs/alignmentStore";
 import { RELEASED, lastTaker, takeNote, verseOwner, verseTake } from "../domain/verseTake";
 import { AWAY_DAYS, BACK, arrivedAligned, awayId, awayNote, awayUntil, dealNext, turnsOf, type DealVerse, type NotDealt } from "../domain/verseDeal";
 import { loadProposalFiles, openAlignmentDecision } from "../dcs/alignmentDecisionStore";
@@ -64,7 +64,7 @@ import {
   type ReviewStance,
 } from "../domain/reviewRound";
 import { AlignmentBoxes } from "./AlignmentBoxes";
-import { objectedBoxKeys, sameText, tokensFromText, viewFromTokens } from "../domain/verseEditView";
+import { boxKey, objectedBoxKeys, sameText, tokensFromText, viewFromTokens } from "../domain/verseEditView";
 import { decodeSolverLaunchContext, type SolverLaunchContext } from "../domain/solverLaunch";
 import { DEFAULT_SOURCE_PACKAGE, resolveSourcePackage, type SourcePackage } from "../domain/sourcePackage";
 import type { ProjectTask } from "../domain/types";
@@ -93,7 +93,23 @@ import { dealsTo, agreementsOf, alignmentChanges, firstOpenTalk, isTalk, noticeL
 import { answerVerseTalk, claimLateNotice, closeVerseTalk, openVerseTalk } from "../dcs/alignmentTalkStore";
 import { clockAheadMs } from "../useNow";
 import { usePresence } from "./usePresence";
-import { presenceRoom } from "../domain/presence";
+import { presenceRoom, type Peer, type PresenceFocus } from "../domain/presence";
+import {
+  LIVE_RESEND_MS,
+  LIVE_THROTTLE_MS,
+  aligningNow,
+  changedBoxes,
+  decodeLiveLinks,
+  encodeLiveLinks,
+  liveBoxesMessage,
+  liveSignature,
+  peerDoing,
+  sayId,
+  sayingsFor,
+  watchersOf,
+  type LiveBoxes,
+} from "../domain/alignLive";
+import { PeopleLine, PeopleSheet, SaySheet, WatchView, type HereRow, type WatchState } from "./AlignTogether";
 import { spanLabel } from "../domain/joinedVerses";
 import { LoadingState } from "./LoadingState";
 import { useDoor43Names } from "../useDoor43Names";
@@ -145,6 +161,8 @@ const takeId = (chapter: number, verse: number) => `al-take:${chapter}:${verse}`
  * aligning work, never a verse that came aligned (#268).
  */
 const workId = (chapter: number, verse: number) => `al-work:${chapter}:${verse}`;
+/** Messages from watching already read here: by whom and when, the newest 200. */
+const SAID_SEEN_KEY = "taller-al-said-seen";
 /** «Avisar»: a reviewer told whoever aligned a verse that it changed and has to be finished again. */
 const askId = (chapter: number, verse: number) => `al-ask:${chapter}:${verse}`;
 
@@ -491,6 +509,25 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const [finished, setFinished] = useState<{ verse: number; kind: "aligned" | "answered" | "sent" | "talked"; talk?: string } | null>(null);
   /** Nothing was dealt: why (away, nothing for now, the chapter is done). */
   const [ended, setEnded] = useState<NotDealt["reason"] | null>(null);
+  /** «Ahora en Tito 1»: who else is in the chapter, and what each one does (entrega 6). */
+  const [hereOpen, setHereOpen] = useState(false);
+  /** Watching somebody align a verse, live and read only: their own verse stays as it was, unsaved work included. */
+  const [watching, setWatching] = useState<{ login: string; verse: number; doneBefore: number } | null>(null);
+  /** The verse watched as it was saved when watching began: shown until the first boxes arrive. */
+  const [watchBase, setWatchBase] = useState<AlignmentGroup[] | null>(null);
+  /** The boxes of whoever is watched, as they last came; `other`: they are changing the text, so what is saved is shown. */
+  const [live, setLive] = useState<{ seq: number; groups: AlignmentGroup[] | null; fresh: Set<number>; other: boolean } | null>(null);
+  /** «Escribirle a …» from watching. */
+  const [sayOpen, setSayOpen] = useState(false);
+  const [sayError, setSayError] = useState("");
+  /** Messages from watching that this person already read («Entendido»), on this device. */
+  const [saidSeen, setSaidSeen] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(SAID_SEEN_KEY) ?? "[]") as string[]);
+    } catch {
+      return new Set();
+    }
+  });
   /** «Siguiente» asked: dealt on the next paint, with what was just read (`skip`: verses lost to somebody else). */
   const [dealAsk, setDealAsk] = useState<{ skip: number[] } | null>(null);
   const dealingNow = useRef(false);
@@ -813,8 +850,66 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   // the answers again. Without the relay server nothing is heard, and everything is read as before: on opening and
   // with «Siguiente».
   const room = shared && data && session && ctx ? presenceRoom({ host: session.host, owner: data.draft.owner, repo: data.draft.repo, key: `al:${ctx.stepId ?? ""}:${data.book}.${data.chapter}` }) : null;
-  const focusHere = data && verse ? { item: itemId(data.chapter, verse.verse), doing: mode === "alinear" || proposing ? ("writing" as const) : ("viewing" as const) } : null;
-  const { announce: tellOthers } = usePresence({ room, session: session ?? null, focus: focusHere, onEvent: () => readSoon(), onRejoin: () => readSoon() });
+  // Where this person is (alinear entrega 6): aligning a verse they have, checking or reviewing one (also while moving
+  // words to suggest another alignment: nobody watches that, and it is not aligning), watching somebody, or waiting.
+  const watchItem = watching && data ? itemId(data.chapter, watching.verse) : null;
+  const focusHere: PresenceFocus | null = !data
+    ? null
+    : watchItem
+      ? { item: watchItem, doing: "watching" }
+      : !verse || (shared && ended)
+        ? null
+        : { item: itemId(data.chapter, verse.verse), doing: mode === "alinear" && !proposing && (!shared || ownerOf(verse) === me) ? "writing" : "viewing" };
+  const { peers, announce: tellOthers } = usePresence({
+    room,
+    session: session ?? null,
+    focus: focusHere,
+    // The boxes of whoever is watched are drawn; anything else is read again from Door43.
+    onEvent: (event) => (event.type === "taller:boxes" ? takeLiveBoxes(event) : readSoon()),
+    onRejoin: () => readSoon(),
+  });
+
+  // ---------------------------------------------------------------- Mirar en vivo (entrega 6)
+  // Whoever aligns sends their boxes to whoever watches them: when somebody starts watching, on every change, and every
+  // 20 s while watched (the relay server keeps nothing, so a watcher who came late or lost a message catches up).
+  const myAlignItem = focusHere?.doing === "writing" ? focusHere.item : null;
+  const watchedBy = myAlignItem ? watchersOf(peers, myAlignItem).join(",") : "";
+  const liveSeq = useRef(0);
+  const sendBoxes = useRef<() => void>(() => undefined);
+  sendBoxes.current = () => {
+    if (!myAlignItem || !verse || !data) return;
+    liveSeq.current = Math.max(Date.now(), liveSeq.current + 1);
+    tellOthers(
+      liveBoxesMessage({ item: myAlignItem, sig: liveSignature(verse.draft, verse.original), seq: liveSeq.current, links: encodeLiveLinks(current, verse.original, verse.draft), sender: me }),
+    );
+  };
+  useEffect(() => {
+    if (!watchedBy) return;
+    const id = window.setTimeout(() => sendBoxes.current(), LIVE_THROTTLE_MS);
+    return () => window.clearTimeout(id);
+  }, [watchedBy, current, myAlignItem]);
+  useEffect(() => {
+    if (!watchedBy) return;
+    const id = window.setInterval(() => sendBoxes.current(), LIVE_RESEND_MS);
+    return () => window.clearInterval(id);
+  }, [watchedBy]);
+
+  /** The boxes of whoever is watched, as they came; only theirs, for the verse watched, and never an older message. */
+  function takeLiveBoxes(event: LiveBoxes & { by: string }) {
+    if (!watching || !data || event.by !== watching.login || event.item !== itemId(data.chapter, watching.verse)) return;
+    const v = data.verses.find((x) => x.verse === watching.verse);
+    if (!v) return;
+    setLive((prev) => {
+      if (prev && prev.seq >= event.seq) return prev;
+      if (event.big || event.sig !== liveSignature(v.draft, v.original)) return { ...(prev ?? { groups: null, fresh: new Set<number>() }), seq: event.seq, other: true };
+      const next = decodeLiveLinks(event.links ?? "", v.original, v.draft);
+      if (!next) return prev;
+      const before = prev?.groups ?? watchBase;
+      // Sent again with nothing new (every 20 s): what was last aligned stays green.
+      const same = Boolean(before) && encodeLiveLinks(before!, v.original, v.draft) === (event.links ?? "");
+      return { seq: event.seq, groups: next, fresh: same && prev ? prev.fresh : changedBoxes(before, next, v.original, v.draft), other: false };
+    });
+  }
   // A burst of events (an answer, its close, a mark) is one reading, and one reading at a time.
   const readTimer = useRef<number | undefined>(undefined);
   const reading = useRef({ busy: false, again: false });
@@ -822,6 +917,12 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const staleDraft = useRef(false);
   // Read after an await: whether this person has work in hand now, not when the reading started.
   const workInHand = useRef(false);
+  /** What `refreshLinks` must not touch, as it is now: verses edited here, their links as read, the verse a proposal is on. */
+  const handsOn = useRef<{ dirty: Record<number, boolean>; opened: Record<number, string>; busyVerse: number | null }>({ dirty: {}, opened: {}, busyVerse: null });
+  handsOn.current = { dirty, opened, busyVerse: proposing || objecting ? (baseVerse?.verse ?? null) : null };
+  /** Waiting for a verse or watching one: an event reads the links again too. */
+  const waitingOrWatching = useRef(false);
+  waitingOrWatching.current = (shared && Boolean(ended)) || Boolean(watching);
   workInHand.current = hasUnsaved || Boolean(proposing) || Boolean(objecting);
   // A draft changed while this person had work in hand: read again as soon as the work is saved or left.
   const handsFree = !hasUnsaved && !proposing && !objecting;
@@ -862,6 +963,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       const target = repoOf(data);
       const [files, fresh] = await Promise.all([loadDecisionFiles(session, target, data.book).catch(() => null), loadProposalFiles(session, target, data.book).catch(() => null)]);
       await takeFresh(files, fresh, true);
+      // Waiting for a verse, or watching one: what was saved since is read too, so the next one shows up by itself.
+      if (waitingOrWatching.current) await refreshLinks();
     } finally {
       reading.current.busy = false;
       if (reading.current.again) {
@@ -1002,7 +1105,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     done: ready(v),
     arrived: arrivedHere(v),
     agreed: Boolean(data) && agreedIds.has(itemId(data!.chapter, v.verse)),
-    owner: ownerOf(v),
+    // Somebody aligning it right now, by the room, has it too, even with a reservation run out (24 h with the screen
+    // open): never two aligning one verse at a time (entrega 6). Door43's reservation still decides without the room.
+    owner: ownerOf(v) || (data ? aligningNow(peers, itemId(data.chapter, v.verse), me) : ""),
     lastTaker: data ? lastTaker(decisions, takeId(data.chapter, v.verse)) : "",
     authors: authorsOf(v),
     answeredBy: (login) => answeredBy(v, login),
@@ -1039,7 +1144,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       setDecisions(after);
       setNow(at);
       const owner = verseOwner(after, id, at);
-      return owner && owner !== me ? { got: "lost", owner } : { got: "ok" };
+      if (owner && owner !== me) return { got: "lost", owner };
+      // The others hear it is taken at once, not at their next «Siguiente».
+      tellOthers({ type: "taller:answered", item: id });
+      return { got: "ok" };
     } catch (err) {
       setError(explainError(err));
       return { got: "error" };
@@ -1124,7 +1232,28 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     // says. A conversation that changed the draft since reloads the verses before dealing.
     const [files, fresh] = await Promise.all([loadDecisionFiles(session, repoOf(data), data.book).catch(() => null), loadProposalFiles(session, repoOf(data), data.book).catch(() => null)]);
     await takeFresh(files, fresh, true);
+    // And the links others saved since: a verse just finished elsewhere is ready to review here only over its links.
+    await refreshLinks();
     setDealAsk({ skip: [] });
+  }
+
+  /**
+   * The links others saved since the verses were read (entrega 6). Without them a verse Ana had just finished looked
+   * unfinished here (her «Terminé» is over links this screen did not have) until the page was reloaded. A verse with
+   * work in hand here, the one a proposal or an objection is on, and one shown with its correction keep what they have.
+   */
+  async function refreshLinks() {
+    if (!session || !data || !shared) return;
+    const stored = await storedChapterLinks({ session, target: repoOf(data), filepath: data.draft.filepath, book: data.book, chapter: data.chapter, verses: data.verses.map((v) => v.verse), source: data.source }).catch(() => null);
+    if (!stored) return;
+    const held = handsOn.current;
+    const changed = data.verses
+      .filter((v) => !held.dirty[v.verse] && v.verse !== held.busyVerse && !fixShown(v) && stored[v.verse] && linksFingerprint(stored[v.verse]!) !== held.opened[v.verse])
+      .map((v) => v.verse);
+    if (!changed.length) return;
+    setGroups((prev) => ({ ...prev, ...Object.fromEntries(changed.map((n) => [n, stored[n]!])) }));
+    setOpened((prev) => ({ ...prev, ...Object.fromEntries(changed.map((n) => [n, linksFingerprint(stored[n]!)])) }));
+    setHistory((prev) => Object.fromEntries(Object.entries(prev).filter(([n]) => !changed.includes(Number(n)))));
   }
 
   // The days away ran out while the screen was open: they are back, and Taller deals again.
@@ -2244,6 +2373,134 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, decisions, busy, talkList, now, seated, coordinators]);
 
+  // ---------------------------------------------------------------- Who else is here (entrega 6)
+  const refOf = (n: number) => {
+    const v = data?.verses.find((x) => x.verse === n);
+    return data ? `${data.book} ${data.chapter}:${v ? spanLabel(v) : n}` : "";
+  };
+  const peerName = (p: Peer) => (p.name && p.name !== p.login ? p.name : nameOf(p.login));
+  const herePeople = peers.map((p) => ({ login: p.login, name: peerName(p), initials: initialsOf(peerName(p), language) }));
+  const hereRows: HereRow[] = data
+    ? peers.map((p) => {
+        const d = peerDoing(p, peers, data.chapter);
+        const name = peerName(p);
+        const row = { login: p.login, name, initials: initialsOf(name, language) };
+        if (d.kind === "aligning") return { ...row, doing: t("al.liveAligning").replace("{ref}", refOf(d.verse)), watch: { verse: d.verse, label: t("al.liveWatchAria").replace("{who}", name).replace("{ref}", refOf(d.verse)) } };
+        if (d.kind === "reviewing") return { ...row, doing: t("al.liveReviewing").replace("{ref}", refOf(d.verse)) };
+        if (d.kind === "watching") {
+          const whom = peers.find((x) => x.login === d.whom);
+          return { ...row, doing: whom ? t("al.liveWatchingWho").replace("{who}", peerName(whom)).replace("{ref}", refOf(d.verse)) : t("al.liveWatchingVerse").replace("{ref}", refOf(d.verse)) };
+        }
+        return { ...row, doing: t("al.liveWaiting") };
+      })
+    : [];
+  /** This person's own verse, to go back to; none while waiting for one. */
+  const myRef = verse && !(shared && ended) ? refOf(verse.verse) : "";
+  const backLabel = myRef ? t("al.liveBack").replace("{ref}", myRef) : t("al.liveBackNone");
+  /** «Terminé» marks of whoever is watched, of the verse watched: one more than when watching began says they finished. */
+  const doneMarksOf = (login: string, n: number) => (data ? decisions.filter((d) => d.itemId === doneId(data.chapter, n) && d.reviewer.trim().toLowerCase() === login).length : 0);
+  const watchToken = useRef(0);
+
+  /** «Mirar»: this person's own verse stays as it is, unsaved work included; nothing is saved by watching. */
+  async function startWatching(login: string, n: number) {
+    if (!session || !data) return;
+    const token = ++watchToken.current;
+    setHereOpen(false);
+    setLive(null);
+    setSayError("");
+    setWatchBase(groups[n] ?? null);
+    setWatching({ login, verse: n, doneBefore: doneMarksOf(login, n) });
+    const stored = await storedVerseLinks({ session, target: repoOf(data), filepath: data.draft.filepath, book: data.book, chapter: data.chapter, verse: n, source: data.source }).catch(() => null);
+    if (stored && watchToken.current === token) setWatchBase(stored.groups);
+  }
+  function stopWatching() {
+    watchToken.current++;
+    setWatching(null);
+    setLive(null);
+    setWatchBase(null);
+    setSayOpen(false);
+  }
+  const watchedVerse = watching && data ? data.verses.find((v) => v.verse === watching.verse) : undefined;
+  const watchedName = watching ? peerName(peers.find((p) => p.login === watching.login) ?? { login: watching.login, name: "", lastSeen: 0 }) : "";
+  const watchedHere = Boolean(watching && watchItem && peers.some((p) => p.login === watching.login && p.focus?.doing === "writing" && p.focus.item === watchItem));
+  const watchState: WatchState = !watching || !watchedVerse
+    ? "left"
+    : doneMarksOf(watching.login, watching.verse) > watching.doneBefore
+      ? "done"
+      : !watchedHere
+        ? "left"
+        : live?.other
+          ? "other"
+          : live?.groups
+            ? "live"
+            : "saved";
+  const watchGroups = live && !live.other && live.groups ? live.groups : watchBase ?? (watching ? groups[watching.verse] ?? [] : []);
+  const watchFresh = useMemo(() => {
+    if (!watchedVerse || !live?.fresh.size) return new Set<string>();
+    return new Set(deriveAlignmentBoxes(watchedVerse.original, watchGroups, watchedVerse.draft).filter((b) => b.targetTokenIndices.some((i) => live.fresh.has(i))).map(boxKey));
+  }, [watchedVerse, watchGroups, live]);
+
+  /** «Escribirle a …» from watching: kept in Door43, with the verse, and told to the room at once. */
+  async function sendSay(text: string): Promise<boolean> {
+    if (!session || !data || !ctx || !watching) return false;
+    setSaving(true);
+    setSayError("");
+    try {
+      const said: ReviewDecision = {
+        itemId: sayId(data.chapter, watching.verse),
+        ref: { start: { chapter: data.chapter, verse: watching.verse } },
+        sessionId: String(ctx.issueNumber || ctx.taskId),
+        stageId: "afinacion",
+        status: "approved",
+        reviewer: session.username,
+        timestamp: new Date().toISOString(),
+        note: text,
+      };
+      await appendMyDecision(session, repoOf(data), data.book, said);
+      setDecisions((prev) => [...prev, said]);
+      tellOthers({ type: "taller:talk", item: said.itemId });
+      announce(t("al.liveSaySent").replace("{who}", watchedName));
+      return true;
+    } catch (err) {
+      setSayError(explainError(err));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+  /** Messages left from watching for the verse this person aligns, not yet read here. */
+  const saysHere =
+    data && verse && shared && mode === "alinear" && !proposing && ownerOf(verse) === me
+      ? sayingsFor(
+          decisions,
+          data.chapter,
+          verse.verse,
+          me,
+          Math.max(0, ...decisions.filter((d) => d.itemId === doneId(data.chapter, verse.verse) && d.reviewer.trim().toLowerCase() === me).map((d) => Date.parse(d.timestamp))),
+        ).filter((d) => !saidSeen.has(`${d.reviewer}|${d.timestamp}`))
+      : [];
+  function sawSaid(key: string) {
+    setSaidSeen((prev) => {
+      const next = new Set([...prev, key]);
+      try {
+        localStorage.setItem(SAID_SEEN_KEY, JSON.stringify([...next].slice(-200)));
+      } catch {
+        // Kept for this visit only.
+      }
+      return next;
+    });
+  }
+
+  /**
+   * Boceto v2, screen 15: waiting for a verse, something is there now (Ana just finished hers): the screen says what,
+   * by itself, and the button asks for it as «Siguiente» does. It never jumps there on its own.
+   */
+  const arrival = (() => {
+    if (!data || !shared || ended !== "nothing" || dealing) return null;
+    const dealt = dealNext({ verses: data.verses.map(dealOf), me, away: Boolean(awayOf(me)) });
+    return "index" in dealt && data.verses[dealt.index] ? { kind: dealt.kind, v: data.verses[dealt.index]! } : null;
+  })();
+
   /** One of three states per verse, told by a mark and a word, never only by colour. */
   function verseState(v: AlignmentVerse): { id: string; mark: string; label: string } {
     if (openFor(v).length) return { id: "discussion", mark: "…", label: t("al.listTalk") };
@@ -2474,6 +2731,28 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           onClose={() => setFixing(false)}
           onWithdraw={fixHere && fixHere.by.trim().toLowerCase() === me ? () => setWithdrawAsk(true) : undefined}
           cite={{ session, ctx, chapter: data.chapter, verse: verse.verse }}
+        />
+      ) : null}
+      {shared && data ? (
+        <PeopleSheet
+          open={hereOpen && herePeople.length > 0}
+          onOpenChange={setHereOpen}
+          title={t("al.liveSheetTitle").replace("{ref}", `${data.book} ${data.chapter}`)}
+          rows={hereRows}
+          backLabel={backLabel}
+          onlyLook={myRef ? t("al.liveOnlyLook").replace("{ref}", myRef) : t("al.liveOnlyLookNone")}
+          onWatch={(login, n) => void startWatching(login, n)}
+        />
+      ) : null}
+      {shared && data && watching ? (
+        <SaySheet
+          open={sayOpen}
+          onOpenChange={setSayOpen}
+          title={t("al.liveSayTitle").replace("{who}", watchedName).replace("{ref}", refOf(watching.verse))}
+          hint={t("al.liveSayHint").replace("{who}", watchedName)}
+          busy={saving}
+          error={sayError}
+          onSend={sendSay}
         />
       ) : null}
       {shared && data ? (
@@ -2771,10 +3050,42 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       ) : null}
 
       {data?.titleLeftOut && pane === "align" ? <p className="af-hint al-joined">{t("al.titleLeftOut")}</p> : null}
-      {data && pane === "align" && shared && ended ? (
+      {data && pane === "align" && shared && ended && !watching && arrival ? (
+        // Boceto v2, screen 15: it arrived while waiting, without reloading.
+        <section className="al-end" role="status" aria-live="polite">
+          <PeopleLine people={herePeople} refLabel={`${data.book} ${data.chapter}`} onOpen={() => setHereOpen(true)} />
+          {arrival.kind === "review" ? (
+            <span className="al-end__check" aria-hidden>
+              ✓
+            </span>
+          ) : null}
+          <h2 className="al-end__title">
+            {t(arrival.kind === "talk" ? "al.liveArrivedTalk" : arrival.kind === "review" ? (arrivedHere(arrival.v) ? "al.liveArrivedCheck" : "al.liveArrivedReview") : "al.liveArrivedAlign").replace("{ref}", refOf(arrival.v.verse))}
+          </h2>
+          {arrival.kind === "talk" ? null : (
+            <p className="al-end__text">
+              {arrival.kind === "review"
+                ? arrivedHere(arrival.v) || !authorsOf(arrival.v).length
+                  ? t("al.liveArrivedCheckText")
+                  : t("al.liveArrivedReviewBy").replace("{who}", authorsOf(arrival.v).map(nameOf).join(", "))
+                : t("al.liveArrivedAlignText")}
+            </p>
+          )}
+          <div className="al-end__ways">
+            <Button type="button" size="lg" onClick={() => void askNext()} disabled={dealing}>
+              {t(arrival.kind === "talk" ? "al.liveGoTalk" : arrival.kind === "review" ? (arrivedHere(arrival.v) ? "al.liveGoCheck" : "al.liveGoReview") : "al.liveGoAlign").replace("{ref}", refOf(arrival.v.verse))}
+            </Button>
+            <button type="button" className="af-link" onClick={onClose}>
+              {t("al.endLeave")}
+            </button>
+          </div>
+        </section>
+      ) : null}
+      {data && pane === "align" && shared && ended && !watching && !arrival ? (
         // Nothing was dealt. Never an empty verse: why, and the way out (Abel: «nada por ahora» and «capítulo listo» are
         // two different screens).
         <section className="al-end" role="status" aria-live="polite">
+          <PeopleLine people={herePeople} refLabel={`${data.book} ${data.chapter}`} onOpen={() => setHereOpen(true)} />
           <h2 className="al-end__title">{ended === "away" ? t("al.endAwayTitle") : ended === "chapterDone" ? t("al.endChapterTitle").replace("{ref}", `${data.book} ${data.chapter}`) : t("al.endNothingTitle")}</h2>
           <p className="al-end__text">
             {ended === "away"
@@ -2806,8 +3117,36 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           </div>
         </section>
       ) : null}
-      {data && verse && pane === "align" && !(shared && ended) ? (
+      {data && pane === "align" && watching && watchedVerse ? (
+        // Boceto v2, screen 14: watching somebody align, read only. Their own verse waits as it was.
+        <WatchView
+          title={t("al.liveWatchTitle").replace("{who}", watchedName).replace("{ref}", refOf(watching.verse))}
+          refLabel={refOf(watching.verse)}
+          state={watchState}
+          said={t(
+            watchState === "done" ? "al.liveWatchDone" : watchState === "left" ? "al.liveWatchLeft" : watchState === "other" ? "al.liveWatchOther" : watchState === "saved" ? "al.liveWatchSaved" : "al.liveWatchLead",
+          )
+            .replace("{who}", watchedName)
+            .replace("{ref}", refOf(watching.verse))}
+          original={watchedVerse.original}
+          draft={watchedVerse.draft}
+          groups={watchGroups}
+          rtl={data.originalRtl}
+          fresh={watchFresh}
+          freshSaid={t("al.liveWatchFresh").replace("{who}", watchedName)}
+          origLabel={`${origLabel} · ${refOf(watching.verse)}`}
+          backLabel={backLabel}
+          writeLabel={t("al.talkWriteTo").replace("{who}", watchedName)}
+          onBack={stopWatching}
+          onWrite={() => {
+            setSayError("");
+            setSayOpen(true);
+          }}
+        />
+      ) : null}
+      {data && verse && pane === "align" && !(shared && ended) && !watching ? (
         <>
+          {shared ? <PeopleLine people={herePeople} refLabel={`${data.book} ${data.chapter}`} onOpen={() => setHereOpen(true)} /> : null}
           {shared ? (
             // Where the verse is, and what there is to do in it: one line each. The sixteen tabs invited to choose, and
             // choosing is not the way here (it still is, from the list, for whoever needs it).
@@ -2865,6 +3204,17 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               {t("al.openPoint").replace("{task}", localizeName(openAhead.task, language))}
             </p>
           ) : null}
+
+          {saysHere.map((d) => (
+            // «Escribirle a …» from watching: one line over the boxes, no window over them and no sound.
+            <div key={`${d.reviewer}|${d.timestamp}`} className="al-said" role="status">
+              <p className="al-said__who">{t("al.liveSaid").replace("{who}", nameOf(d.reviewer)).replace("{ref}", refOf(verse.verse))}</p>
+              <p className="al-said__text">«{d.note}»</p>
+              <button type="button" className="af-link" onClick={() => sawSaid(`${d.reviewer}|${d.timestamp}`)}>
+                {t("al.liveSaidOk")}
+              </button>
+            </div>
+          ))}
 
           {talkElsewhere >= 0 && data.verses[talkElsewhere] ? (
             // Boceto v2, screen 16: one line over what the person is doing, no window over it and no sound.

@@ -3,7 +3,11 @@
  * a person who stops giving signs is gone after a while, and nobody holds a help by being on it.
  */
 
-export type PresenceFocus = { item: string; doing: "viewing" | "writing" };
+/**
+ * `watching`: looking live at somebody else's work on `item` (alinear entrega 6). A client that does not know it takes
+ * the person as on no item.
+ */
+export type PresenceFocus = { item: string; doing: "viewing" | "writing" | "watching" };
 export type Peer = { login: string; name: string; focus?: PresenceFocus; lastSeen: number };
 
 /**
@@ -24,7 +28,7 @@ export function presenceRoom(p: { host: string; owner: string; repo: string; key
 }
 
 const isFocus = (value: unknown): value is PresenceFocus =>
-  Boolean(value) && typeof (value as PresenceFocus).item === "string" && ((value as PresenceFocus).doing === "viewing" || (value as PresenceFocus).doing === "writing");
+  Boolean(value) && typeof (value as PresenceFocus).item === "string" && ((value as PresenceFocus).doing === "viewing" || (value as PresenceFocus).doing === "writing" || (value as PresenceFocus).doing === "watching");
 
 /**
  * The peers after a message of the server. When a person was last seen is the time it came here, not the server's,

@@ -6,7 +6,8 @@ import { computeAlignedSourceIndices, deriveAlignmentBoxes, transIndexForAligned
 import { shortGloss } from "../domain/alignmentGloss";
 import { boxKey } from "../domain/verseEditView";
 
-export type BoxTone = "changed" | "objected";
+/** `fresh`: what whoever aligns just did, seen live (alinear entrega 6). */
+export type BoxTone = "changed" | "objected" | "fresh";
 
 type Props = {
   original: OriginalWordToken[];
