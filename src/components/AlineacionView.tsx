@@ -641,7 +641,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
    * said «Lo está alineando Ana» and the question went away as soon as one word moved).
    */
   const linksOf = (v: AlignmentVerse): AlignmentGroup[] => (proposing && baseVerse?.verse === v.verse ? proposing.base : groups[v.verse] ?? []);
-  const hashOf = (v: AlignmentVerse) => alignmentFingerprint(v.draft, linksOf(v));
+  /** The words a verse stands on: the stored text, also while a proposal edits it (`verse.draft` has the new words). */
+  const draftOf = (v: AlignmentVerse): WordToken[] => (proposing && baseVerse?.verse === v.verse ? baseVerse.draft : v.draft);
+  const hashOf = (v: AlignmentVerse) => alignmentFingerprint(draftOf(v), linksOf(v));
   // When the team decides not to change the alignment, the open answer that came with the
   // proposal or objection stops blocking the verse.
   const settled = useMemo(() => settledProposalIds(proposals.results), [proposals]);
@@ -722,7 +724,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     Boolean(data) &&
     arrivedAligned({
       // While a proposal moves words, what came aligned is what is stored, not the words being moved.
-      complete: verseComplete(v, linksOf(v)),
+      complete: verseComplete(proposing && baseVerse?.verse === v.verse ? baseVerse : v, linksOf(v)),
       everDone: decisions.some((d) => d.itemId === doneId(data!.chapter, v.verse)),
       worked: decisions.some((d) => d.itemId === workId(data!.chapter, v.verse)),
       accepted: acceptedFor(v).length > 0,
@@ -1674,13 +1676,6 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   });
   const allAligned = Boolean(data?.verses.length) && doneCount === data!.verses.length && mode === "alinear";
   const readyToReview = verse ? ready(verse) : false;
-  /**
-   * Shared step: the question is the title of a verse to review or check that is not this person's and not settled
-   * yet. Settled, or theirs, there is nothing to ask.
-   */
-  const asking = Boolean(shared && verse && data && readyToReview && !authoredByMe(verse) && !agreedIds.has(itemId(data.chapter, verse.verse)));
-  const question =
-    verse && data ? t("al.questionArrived").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(verse)}`).replace("{orig}", data.originalLabel.replace(/\s*\(.*\)\s*$/, "").toLocaleLowerCase(language)) : "";
   const complete = verse ? verseComplete(verse, current) : false;
   const pendingWords = aligned.filter((a) => !a).length;
   const oneBox = selectedBoxes.length === 1 ? boxes.find((b) => b.id === selectedBoxes[0]) : undefined;
@@ -1750,6 +1745,24 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     fixHere && verse && fixLive ? tallyVerseCorrection({ correction: fixHere, decisions, aligners: authorsAt(verse, hashOf(verse)), levels: teamLevels, thresholds, now: new Date() }) : null;
   /** E5: asked of whoever reviews and has not answered this wording, or opened with «Verla». */
   const askingFix = Boolean(fixHere && fixLive && !mineFix && (seeingFix || (mode === "revisar" && asksMe(fixHere, decisions, me))));
+  /**
+   * Shared step: the question is the title of a verse to review or check that is not this person's and not settled
+   * yet. Settled, or theirs, there is nothing to ask.
+   */
+  const asking = Boolean(
+    shared &&
+      verse &&
+      data &&
+      readyToReview &&
+      !stepDone &&
+      !authoredByMe(verse) &&
+      !agreedIds.has(itemId(data.chapter, verse.verse)) &&
+      !askingFix &&
+      // Answered, it is asked no more (the bar says «Siguiente»), unless they are changing the answer or saying more.
+      (!mine || tally?.stale.some((a) => a.reviewer.trim().toLowerCase() === me) || changing || Boolean(proposing) || objecting),
+  );
+  const question =
+    verse && data ? t("al.questionArrived").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(verse)}`).replace("{orig}", data.originalLabel.replace(/\s*\(.*\)\s*$/, "").toLocaleLowerCase(language)) : "";
   const myFixAnswer = fixHere && fixVersion ? correctionAnswers(decisions, fixHere).find((d) => d.reviewer.trim().toLowerCase() === me) : undefined;
   const myFixStance =
     myFixAnswer && fixVersion && (myFixAnswer.status === "rejected" || myFixAnswer.textHash === correctionVersionHash(fixVersion.newText)) ? (myFixAnswer.status as "approved" | "rejected") : undefined;
