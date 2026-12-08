@@ -3155,7 +3155,11 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                     className="al-actionbar__main"
                     disabled={saving || (!dirty[verse.verse] && !(baseVerse && proposing && !sameText(proposing.text, baseVerse.text)))}
                     aria-describedby={!dirty[verse.verse] && !(baseVerse && !sameText(proposing.text, baseVerse.text)) ? "al-send-why" : undefined}
-                    onClick={() => setWhyOpen(true)}
+                    onClick={() => {
+                      // The sheet speaks only of this send: an older message stays out of it.
+                      setError("");
+                      setWhyOpen(true);
+                    }}
                   >
                     {t("al.sendShort")}
                   </Button>
