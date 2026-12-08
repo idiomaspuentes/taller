@@ -10,8 +10,12 @@ import { applyServerMessage, livePeers, PRESENCE_BEAT_MS, PRESENCE_PRUNE_MS, typ
  * the person comes back to the page (`refresh`). Taller works the same without it.
  */
 
-/** What one person tells the others: they answered something, so the others read the answers again. */
-export type PresenceEvent = { type: "taller:answered"; item: string };
+/**
+ * What one person tells the others, so they read the answers again: they answered something (`taller:answered`), or
+ * said something in the conversation of a verse (`taller:talk`, alinear entrega 4).
+ */
+export type PresenceEvent = { type: "taller:answered" | "taller:talk"; item: string };
+const EVENT_TYPES: ReadonlySet<string> = new Set(["taller:answered", "taller:talk"]);
 export type PresenceConnection = {
   setFocus(focus: PresenceFocus | null): void;
   announce(event: PresenceEvent): void;
@@ -170,7 +174,8 @@ export function connectPresence(p: {
       }
       if (msg.type === "relay") {
         const payload = msg.message?.payload as Partial<PresenceEvent> | undefined;
-        if (msg.message?.type === "taller:answered" && typeof payload?.item === "string") p.onEvent({ type: "taller:answered", item: payload.item, by: String(msg.message.senderId ?? "").toLowerCase() });
+        const type = String(msg.message?.type ?? "");
+        if (EVENT_TYPES.has(type) && typeof payload?.item === "string") p.onEvent({ type: type as PresenceEvent["type"], item: payload.item, by: String(msg.message?.senderId ?? "").toLowerCase() });
         return;
       }
       peers = applyServerMessage(peers, msg, now());

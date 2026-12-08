@@ -86,6 +86,7 @@
     "verify:source-package": "tsx --tsconfig tsconfig.scripts.json scripts/verify-source-package.mts",
     "verify:alignment-gloss": "tsx --tsconfig tsconfig.scripts.json scripts/verify-alignment-gloss.mts",
     "verify:alignment-decision": "tsx --tsconfig tsconfig.scripts.json scripts/verify-alignment-decision.mts",
+    "verify:alignment-talk": "tsx --tsconfig tsconfig.scripts.json scripts/verify-alignment-talk.mts",
     "verify:alignment-decision-store": "tsx --tsconfig tsconfig.scripts.json scripts/verify-alignment-decision-store.mts",
     "verify:verse-correction": "tsx --tsconfig tsconfig.scripts.json scripts/verify-verse-correction.mts",
     "verify:verse-edit-view": "tsx --tsconfig tsconfig.scripts.json scripts/verify-verse-edit-view.mts",

@@ -7,6 +7,9 @@ const aheadMs = (() => {
   return Number.isFinite(hours) ? hours * 3_600_000 : 0;
 })();
 
+/** The development clock's lead (0 when published): for screens that keep their own `now` and test a deadline. */
+export const clockAheadMs = aheadMs;
+
 const MAX_DELAY = 2 ** 31 - 1;
 
 /**

@@ -3,7 +3,7 @@ import { backWord } from "./backWord";
 import { draftTaskId } from "../dcs/afinacionLoad";
 import { commentOnIssue, listProjectOpenIssues } from "../dcs/issues";
 import { openVersesAhead } from "../domain/waits";
-import { refComment } from "../domain/commentPlace";
+import { namedLast, refComment } from "../domain/commentPlace";
 import { ChapterReader } from "./ChapterReader";
 import { Check, ChevronLeft, Eraser, Redo2, Undo2 } from "lucide-react";
 import { ToolHeader } from "./ToolHeader";
@@ -13,7 +13,7 @@ import { alignedAlready } from "../domain/alignGuide";
 import { PassageIntroText, StepAsk, useItemHints } from "./StepAsk";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { canConfirmForTeam, levelsForTeam } from "../domain/levels";
+import { canConfirmForTeam, confirmersOf, coordinatorsOf, levelsForTeam } from "../domain/levels";
 import { closesInItsTool } from "../domain/stepClaim";
 import { approveStepFromTool, completeStepFromTool, stepIsDone, stepSeated } from "../dcs/roundClose";
 import { useOpenWindow } from "../useOpenWindow";
@@ -47,7 +47,7 @@ import {
   type AlignmentBoxModel,
 } from "@usfm-ast/alignment-box-model";
 import { loadSession, type GtSession } from "../dcs/auth";
-import { appendMyDecision, appendMyDecisions, loadDecisionFiles } from "../dcs/afinacionStore";
+import { appendMyDecision, appendMyDecisions, isWriteRace, loadDecisionFiles } from "../dcs/afinacionStore";
 import { loadAlineacion, type AlineacionData, type AlignmentVerse } from "../dcs/alignmentLoad";
 import { AlignmentClash, lastAlignerOf, linksFingerprint, saveVerseAlignment, storedVerseLinks } from "../dcs/alignmentStore";
 import { RELEASED, lastTaker, takeNote, verseOwner, verseTake } from "../domain/verseTake";
@@ -89,6 +89,12 @@ import { answerVerseCorrection, closeVerseCorrection, saveCorrectionLinks, saveV
 import { askRedoAfterCorrection, redoSaid } from "../dcs/redoAfterCorrection";
 import type { CorrectionReason } from "../domain/correctionLog";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { TalkInVerse } from "./TalkInVerse";
+import { dealsTo, agreementsOf, alignmentChanges, firstOpenTalk, isTalk, openTalks, tallyTalk, talkItemId, talkLateId, talkMessages, waitingOf, waitsOn, type TalkTally } from "../domain/alignmentTalk";
+import { answerVerseTalk, closeVerseTalk, openVerseTalk } from "../dcs/alignmentTalkStore";
+import { clockAheadMs } from "../useNow";
+import { usePresence } from "./usePresence";
+import { presenceRoom } from "../domain/presence";
 import { spanLabel } from "../domain/joinedVerses";
 import { LoadingState } from "./LoadingState";
 import { useDoor43Names } from "../useDoor43Names";
@@ -118,6 +124,21 @@ const boxDropId = (id: string) => `box-${id}`;
 const itemId = (chapter: number, verse: number) => `al:${chapter}:${verse}`;
 /** «Terminé»: whoever aligned a verse says it is ready to be reviewed. */
 const doneId = (chapter: number, verse: number) => `al-done:${chapter}:${verse}`;
+/**
+ * What Door43 returned, plus what this person wrote a moment ago: a listing read right after a write may not show it
+ * yet, and the screen must not lose it (a conversation just opened, an answer just given).
+ */
+function withRecent<T>(fresh: T[], prev: T[], key: (x: T) => string, at: (x: T) => string, mine: (x: T) => boolean): T[] {
+  const have = new Set(fresh.map(key));
+  const now = Date.now();
+  return [...fresh, ...prev.filter((x) => mine(x) && !have.has(key(x)) && now - Date.parse(at(x)) < 120_000)];
+}
+/** Two letters for a person in the conversation: of their first two names, or the first two of one. */
+function initialsOf(name: string, language: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? [words[0]!, words[1]!].map((w) => Array.from(w)[0] ?? "") : Array.from(words[0] ?? "").slice(0, 2);
+  return letters.join("").toLocaleUpperCase(language);
+}
 /** «Lo tomo»: who is aligning a verse, so two people do not work the same one. A note `released` gives it back. */
 const takeId = (chapter: number, verse: number) => `al-take:${chapter}:${verse}`;
 /**
@@ -462,7 +483,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   /** Who is seated on the step: Taller deals only to them, and counts what each one has for their card. */
   const [seated, setSeated] = useState<string[] | null>(null);
   /** Just said «Terminé» or answered this verse: it says so, and «Siguiente» asks for the next. */
-  const [finished, setFinished] = useState<{ verse: number; kind: "aligned" | "answered" | "sent" } | null>(null);
+  const [finished, setFinished] = useState<{ verse: number; kind: "aligned" | "answered" | "sent" | "talked"; talk?: string } | null>(null);
   /** Nothing was dealt: why (away, nothing for now, the chapter is done). */
   const [ended, setEnded] = useState<NotDealt["reason"] | null>(null);
   /** «Siguiente» asked: dealt on the next paint, with what was just read (`skip`: verses lost to somebody else). */
@@ -518,10 +539,12 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const decisions = useMemo(() => carriedOver(decisionsRead, proposals), [decisionsRead, proposals]);
   /** A proposal being written: the alignment as it was, to put back if it is cancelled or sent. */
   /** `fromClash`: proposed after somebody else saved another alignment of the verse while this one was being done. */
-  const [proposing, setProposing] = useState<{ base: AlignmentGroup[]; text: string; tokens: WordToken[] | null; fromClash?: boolean; whyOptional?: boolean; inReview?: boolean } | null>(null);
+  const [proposing, setProposing] = useState<{ base: AlignmentGroup[]; text: string; tokens: WordToken[] | null; fromClash?: boolean; clashWho?: string; whyOptional?: boolean; inReview?: boolean } | null>(null);
   /** «No del todo…» over a verse that came aligned: the two ways to say why, and the way back to the question. */
   const [noSheet, setNoSheet] = useState(false);
   const [objecting, setObjecting] = useState(false);
+  /** What went wrong answering in the conversation of the verse, said under its answers. */
+  const [talkError, setTalkError] = useState("");
   const [objectWords, setObjectWords] = useState<string[]>([]);
   const [sentIssue, setSentIssue] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -661,6 +684,31 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   /** Decisions about this verse that nobody has closed yet. */
   const openFor = (v: AlignmentVerse) =>
     data ? proposals.proposals.filter((p) => !isVerseCorrection(p) && p.chapter === data.chapter && p.verse === v.verse && !proposals.results.some((r) => r.id === p.id)) : [];
+  /**
+   * The conversation open in a verse (entrega 4; Abel, 3–4 December 2026): a «No del todo…» talked over in the verse,
+   * with no subtarea. One per verse; another saved at the same moment waits for it to close.
+   */
+  const talkList = useMemo(() => openTalks(proposals.proposals, proposals.results), [proposals]);
+  // The first one still on the verse as it is: one whose verse changed is closed apart, and never hides the next.
+  const talkOf = (v: AlignmentVerse): ProposalFile | undefined => {
+    if (!data || !shared) return undefined;
+    const here = talkList.filter((p) => p.chapter === data.chapter && p.verse === v.verse);
+    return firstOpenTalk(here.filter((p) => !talkStale(p, v)), data.chapter, v.verse) ?? firstOpenTalk(here, data.chapter, v.verse);
+  };
+  /** Whoever coordinates the team: past its time a conversation goes to them first. Without any, who may close. */
+  const coordinators = useMemo(() => {
+    const named = coordinatorsOf(data?.levelBook, task?.orgTeamName);
+    return (named.length ? named : confirmersOf(data?.levelBook, task?.orgTeamName)).map((login) => login.trim().toLowerCase());
+  }, [data?.levelBook, task?.orgTeamName]);
+  const coordinates = (login: string) => coordinators.includes(login.trim().toLowerCase());
+  const talkTallyOf = (p: ProposalFile): TalkTally => tallyTalk({ talk: p, decisions, levels: teamLevels, now: new Date(now + clockAheadMs) });
+  /** The conversation of the verse waits on this person now. */
+  const talkWaits = (v: AlignmentVerse, login: string): boolean => {
+    const p = talkOf(v);
+    return Boolean(p && !talkStale(p, v) && waitsOn(talkTallyOf(p), p, login, { coordinates }));
+  };
+  /** The verse changed outside the conversation since it was suggested: nobody is asked; it is closed as `caducada`. */
+  const talkStale = (p: ProposalFile, v: AlignmentVerse) => p.baseHash !== hashOf(v);
   /** The correction of the draft open in a verse, if any: one per verse. */
   const fixOf = (v: AlignmentVerse): ProposalFile | undefined =>
     data ? firstOpenCorrection(openCorrections(proposals.proposals, proposals.results), data.chapter, v.verse) : undefined;
@@ -685,8 +733,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         ]
       : [];
   const authorsOf = (v: AlignmentVerse): string[] => authorsAt(v, hashOf(v));
+  // Over `counted` (below): what a conversation of the verse settled is this person's answer too, and it is never
+  // dealt or asked again.
   const answeredByMe = (v: AlignmentVerse) =>
-    Boolean(data) && effective.some((d) => d.itemId === itemId(data!.chapter, v.verse) && d.reviewer.trim().toLowerCase() === me && d.textHash === hashOf(v));
+    Boolean(data) && counted.some((d) => d.itemId === itemId(data!.chapter, v.verse) && d.reviewer.trim().toLowerCase() === me && d.textHash === hashOf(v));
   const authoredByMe = (v: AlignmentVerse) => authorsOf(v).some((a) => a.trim().toLowerCase() === me);
   /** Who finished the verse before it changed: the one to tell when a review finds it unfinished. */
   const finishedBefore = (v: AlignmentVerse): string => {
@@ -746,6 +796,69 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   // A proposal made from the review stays in the review while words are moved: the moved links change the verse's
   // fingerprint (and may leave words out), and the screen turned to aligning, with its guide, under the proposal.
   const mode: AlineacionMode = shared && verse && data ? (proposing?.inReview || ready(verse) ? "revisar" : "alinear") : modeChosen;
+
+  // ---------------------------------------------------------------- Presence: the notice at once (entrega 4)
+  // Whoever else is in this step of this chapter hears, in seconds, that something was said or answered, and reads
+  // the answers again. Without the relay server nothing is heard, and everything is read as before: on opening and
+  // with «Siguiente».
+  const room = shared && data && session && ctx ? presenceRoom({ host: session.host, owner: data.draft.owner, repo: data.draft.repo, key: `al:${ctx.stepId ?? ""}:${data.book}.${data.chapter}` }) : null;
+  const focusHere = data && verse ? { item: itemId(data.chapter, verse.verse), doing: mode === "alinear" || proposing ? ("writing" as const) : ("viewing" as const) } : null;
+  const { announce: tellOthers } = usePresence({ room, session: session ?? null, focus: focusHere, onEvent: () => readSoon(), onRejoin: () => readSoon() });
+  // A burst of events (an answer, its close, a mark) is one reading, and one reading at a time.
+  const readTimer = useRef<number | undefined>(undefined);
+  const reading = useRef({ busy: false, again: false });
+  /** A conversation changed the draft while this person had work in hand: the verses are read again at the next chance. */
+  const staleDraft = useRef(false);
+  // Read after an await: whether this person has work in hand now, not when the reading started.
+  const workInHand = useRef(false);
+  workInHand.current = hasUnsaved || Boolean(proposing) || Boolean(objecting);
+  // A draft changed while this person had work in hand: read again as soon as the work is saved or left.
+  const handsFree = !hasUnsaved && !proposing && !objecting;
+  useEffect(() => {
+    if (handsFree && staleDraft.current) {
+      staleDraft.current = false;
+      void load();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handsFree]);
+  function readSoon() {
+    window.clearTimeout(readTimer.current);
+    readTimer.current = window.setTimeout(() => void readAgain(), 400);
+  }
+  /** Takes what Door43 has just said, keeping a new result in mind until the verses are read again. */
+  async function takeFresh(files: Awaited<ReturnType<typeof loadDecisionFiles>> | null, fresh: Awaited<ReturnType<typeof loadProposalFiles>> | null, canReload: boolean) {
+    if (files) setDecisions((prev) => withRecent(mergeDecisionFiles(files), prev, (d) => `${d.itemId}|${d.reviewer}|${d.timestamp}`, (d) => d.timestamp, (d) => d.reviewer.trim().toLowerCase() === me));
+    setNow(Date.now());
+    if (!fresh) return;
+    const knew = new Set(proposals.results.map((r) => r.id));
+    if (fresh.results.some((r) => !knew.has(r.id) && r.outcome === "aceptada")) staleDraft.current = true;
+    if (staleDraft.current && canReload && !workInHand.current) {
+      staleDraft.current = false;
+      await load();
+      return;
+    }
+    setProposals((prev) => ({ ...fresh, proposals: withRecent(fresh.proposals, prev.proposals, (p) => p.id, (p) => p.createdAt, (p) => p.by.trim().toLowerCase() === me) }));
+  }
+  /** Reads the answers and the conversations again; a conversation that changed the draft reloads the verses. */
+  async function readAgain() {
+    if (!session || !data) return;
+    if (reading.current.busy) {
+      reading.current.again = true;
+      return;
+    }
+    reading.current.busy = true;
+    try {
+      const target = repoOf(data);
+      const [files, fresh] = await Promise.all([loadDecisionFiles(session, target, data.book).catch(() => null), loadProposalFiles(session, target, data.book).catch(() => null)]);
+      await takeFresh(files, fresh, true);
+    } finally {
+      reading.current.busy = false;
+      if (reading.current.again) {
+        reading.current.again = false;
+        readSoon();
+      }
+    }
+  }
   /** In a shared step a verse is aligned only by whoever took it; otherwise by whoever has the step. */
   const mineToAlign = (v: AlignmentVerse) => !shared || ownerOf(v) === me;
   const needsWork = (v: AlignmentVerse) => (mode === "alinear" ? !ready(v) && (mineToAlign(v) || !ownerOf(v)) : pendingForMe(v));
@@ -763,10 +876,17 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         if (d.itemId !== doneId(data.chapter, v.verse) || d.textHash !== hash) continue;
         own.push({ ...d, itemId: id, status: "approved" });
       }
+      // What was said in a conversation of the verse that settled it counts for the verse that stayed: nobody is
+      // asked to say it again (`agreementsOf`).
+      for (const r of proposals.results) {
+        if (r.how !== "conversacion" || r.chapter !== data.chapter || r.verse !== v.verse) continue;
+        const stayed = r.outcome === "aceptada" ? r.newHash : r.outcome === "mantenida" ? r.baseHash : undefined;
+        if (stayed && stayed === hash) own.push(...agreementsOf(r, hash, id));
+      }
     }
     return [...own, ...effective];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shared, data, effective, groups, proposing, baseVerse]);
+  }, [shared, data, effective, groups, proposing, baseVerse, proposals]);
   // An agreed verse stays open for those seated on the step.
   const { open, wakeAt } = useOpenWindow({ session, pmOrg: ctx?.pmOrg, issueNumber: ctx?.issueNumber, step: taskStep, closed: stepDone });
   const tally =
@@ -866,7 +986,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
   const agreedIds = useMemo(() => new Set((summary?.items ?? []).filter((item) => item.state === "agreed").map((item) => item.itemId)), [summary]);
   const answeredBy = (v: AlignmentVerse, login: string) =>
-    Boolean(data) && effective.some((d) => d.itemId === itemId(data!.chapter, v.verse) && d.reviewer.trim().toLowerCase() === login && d.textHash === hashOf(v));
+    Boolean(data) && counted.some((d) => d.itemId === itemId(data!.chapter, v.verse) && d.reviewer.trim().toLowerCase() === login && d.textHash === hashOf(v));
   const dealOf = (v: AlignmentVerse): DealVerse => ({
     done: ready(v),
     arrived: arrivedHere(v),
@@ -877,6 +997,11 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     answeredBy: (login) => answeredBy(v, login),
     asks: (login) => fixShown(v) && asksMe(fixOf(v)!, decisions, login),
     inTalk: openFor(v).length > 0,
+    // Given first to whoever it waits on, unless they said the last thing and wait for an answer.
+    talk: (login) => {
+      const p = talkOf(v);
+      return Boolean(p && !talkStale(p, v) && dealsTo(talkTallyOf(p), p, login, { coordinates }));
+    },
   });
   const iAmSeated = !seated || seated.includes(me);
 
@@ -984,9 +1109,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       setDealing(false);
       return;
     }
-    const files = await loadDecisionFiles(session, repoOf(data), data.book).catch(() => null);
-    if (files) setDecisions(mergeDecisionFiles(files));
-    setNow(Date.now());
+    // The conversations too: one opened where no presence server reaches is dealt first on this tap, as its mention
+    // says. A conversation that changed the draft since reloads the verses before dealing.
+    const [files, fresh] = await Promise.all([loadDecisionFiles(session, repoOf(data), data.book).catch(() => null), loadProposalFiles(session, repoOf(data), data.book).catch(() => null)]);
+    await takeFresh(files, fresh, true);
     setDealAsk({ skip: [] });
   }
 
@@ -1313,7 +1439,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     const base = data.verses.find((v) => v.verse === at);
     if (!base) return;
     setOpened((prev) => ({ ...prev, [at]: linksFingerprint(theirs) }));
-    setProposing({ base: theirs, text: base.text, tokens: null, fromClash: true });
+    setProposing({ base: theirs, text: base.text, tokens: null, fromClash: true, clashWho: clash.who });
     setObjecting(false);
     setNote("");
     setSentIssue(null);
@@ -1537,6 +1663,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         const said = `${waiting.map((login) => `@${login}`).join(" ")} ${tNow("al.doneAgainSaid")}`;
         await commentOnIssue(session, ctx.pmOrg, ctx.issueNumber, refComment(data.book, `${data.chapter}:${verse.verse}`, said)).catch(() => undefined);
       }
+      tellOthers({ type: "taller:answered", item: itemId(data.chapter, verse.verse) });
       announce(n("al.verseDone", verse.verse));
       guideDid("al:verse-done");
       moveOnAfterAction("aligned");
@@ -1567,6 +1694,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       };
       await appendMyDecision(session, { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, data.book, decision);
       setDecisions((prev) => [...prev, decision]);
+      tellOthers({ type: "taller:answered", item: itemId(data.chapter, verse.verse) });
       announce(t("af.savedAnswer").replace("{stance}", stanceLabel(status)));
       guideDid("al:answered");
       setChanging(false);
@@ -1618,6 +1746,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     // What the verse was when the proposal was made: the hash, the card and "who aligned it" use this version.
     const was = baseVerse ?? verse;
     const textChanged = kind === "proposal" && Boolean(proposing) && !sameText(proposing!.text, was.text);
+    if (shared) return sendTalk(kind, base, was);
     setSaving(true);
     setError("");
     try {
@@ -1654,6 +1783,114 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       guideDid("al:answered");
     } catch (err) {
       setError(explainError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /**
+   * The shared step: «No del todo…» (and «Proponer la mía») opens a conversation in the verse, with no subtarea
+   * (entrega 4). Whoever aligned the verse is told, and decides first.
+   */
+  async function sendTalk(kind: "proposal" | "objection", base: AlignmentGroup[], was: AlignmentVerse) {
+    if (!session || !data || !verse || !ctx) return;
+    setSaving(true);
+    setError("");
+    try {
+      const baseHash = alignmentFingerprint(was.draft, base);
+      // Whoever saved the links this one clashed with decides first, when nobody marked them finished.
+      const aligners = authorsAt(was, baseHash);
+      const first = aligners.length ? aligners : proposing?.clashWho ? [proposing.clashWho] : [];
+      // Never two conversations on one verse: one of this person's own, cut off before its answer, is used again.
+      const open = talkOf(verse);
+      const already = open && !talkStale(open, verse) ? open : undefined;
+      const same = (p: ProposalFile) => p.by.trim().toLowerCase() === me && p.kind === kind && p.baseHash === baseHash && (kind !== "proposal" || JSON.stringify(p.proposed ?? []) === JSON.stringify(current));
+      if (already && !same(already)) {
+        setError(t("al.talkAlready"));
+        return;
+      }
+      const { talk, answer: mineNow } = await openVerseTalk({
+        ...(already ? { reuse: already } : {}),
+        session,
+        target: repoOf(data),
+        book: data.book,
+        chapter: data.chapter,
+        verse: verse.verse,
+        kind,
+        note,
+        baseHash,
+        ...(kind === "proposal" ? { proposed: current } : {}),
+        aligners: first,
+        sessionId: String(ctx.issueNumber || ctx.taskId),
+      });
+      if (kind === "proposal") cancelProposal();
+      else cancelObjection();
+      setDecisions((prev) => [...prev, mineNow]);
+      setProposals((prev) => ({ ...prev, proposals: [...prev.proposals.filter((x) => x.id !== talk.id), talk] }));
+      setFinished({ verse: verse.verse, kind: "sent", talk: talk.id });
+      tellOthers({ type: "taller:talk", item: talkItemId(data.chapter, verse.verse) });
+      // Said where Door43 tells them: whoever decides first, or, with nobody, the others seated in the step.
+      const told = talk.aligners?.length ? talk.aligners : (seated ?? []).filter((login) => login !== me);
+      void sayInStep(verse, t(kind === "proposal" ? "al.talkSaidOpen" : "al.talkSaidDoubt"), told);
+      announce(t("al.talkSent"));
+      guideDid("al:answered");
+    } catch (err) {
+      setError(explainError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** A notice in the subtarea of the step, naming who it tells: Door43 tells them wherever they are. */
+  async function sayInStep(v: AlignmentVerse, said: string, logins: string[]) {
+    if (!session || !data || !ctx?.pmOrg || !ctx.issueNumber) return;
+    const who = logins.filter((login) => login && login.trim().toLowerCase() !== me);
+    if (!who.length) return;
+    await commentOnIssue(session, ctx.pmOrg, ctx.issueNumber, namedLast(refComment(data.book, `${data.chapter}:${spanLabel(v)}`, said), who)).catch(() => undefined);
+  }
+
+  /** An answer in the conversation of the verse: a side, or only words. Closing it, when settled, is done below. */
+  async function answerTalk(status: "approved" | "rejected" | "revise", text?: string): Promise<boolean> {
+    if (!session || !data || !verse || !ctx) return false;
+    const p = talkOf(verse);
+    if (!p) return false;
+    setSaving(true);
+    setTalkError("");
+    try {
+      const before = talkTallyOf(p);
+      const decision = await answerVerseTalk({ session, target: repoOf(data), talk: p, status, note: text, sessionId: String(ctx.issueNumber || ctx.taskId) });
+      const after = tallyTalk({ talk: p, decisions: [...decisions, decision], levels: teamLevels, now: new Date(Date.now() + clockAheadMs) });
+      setDecisions((prev) => [...prev, decision]);
+      setNow(Date.now());
+      tellOthers({ type: "taller:talk", item: talkItemId(data.chapter, verse.verse) });
+      const proposer = p.by;
+      if (status === "revise") {
+        // Words only, to whom they were written («Escribirle a …»): whoever suggested it, or, for them, whoever
+        // aligned it (with nobody, those who already spoke).
+        const to =
+          proposer.trim().toLowerCase() !== me
+            ? [proposer]
+            : p.aligners?.length
+              ? p.aligners
+              : [...before.withTheirs, ...before.withCurrent, ...talkMessages(p, decisions).map((m) => m.by)].filter((login) => login.trim().toLowerCase() !== me).length
+                ? [...before.withTheirs, ...before.withCurrent, ...talkMessages(p, decisions).map((m) => m.by)]
+                : (seated ?? []);
+        void sayInStep(verse, t("al.talkSaidReply").replace("{note}", text ?? ""), to);
+        announce(t("al.talkWritten"));
+        return true;
+      }
+      setFinished({ verse: verse.verse, kind: "talked", talk: p.id });
+      // Not settled yet: whoever it waits on now is told (the next person of the team, or whoever coordinates).
+      if (!after.decided) {
+        const next = waitingOf(after, p, [...(seated ?? []), ...coordinators], { coordinates });
+        void sayInStep(verse, t("al.talkSaidNext"), next);
+      }
+      announce(t("af.savedAnswer").replace("{stance}", status === "approved" ? t("al.talkSideTheirs") : t("al.talkSideCurrent")));
+      guideDid("al:answered");
+      return true;
+    } catch (err) {
+      setTalkError(explainError(err));
+      return false;
     } finally {
       setSaving(false);
     }
@@ -1709,7 +1946,34 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const hintedWords = boxes.filter((box) => hinted.has(box.id)).map((box) => box.targetTokens.map((token) => token.surface).join(" "));
   const canSeparate = Boolean(oneBox && oneBox.groupIndex !== null && (oneBox.targetTokens.length > 1 || oneBox.alignedSourceWords.length > 1));
   const title = mode === "alinear" ? t("al.titleAlign") : t("al.titleReview");
-  const openHere = verse ? openFor(verse) : [];
+  // Decisions of a subtarea (opened before this delivery) are still said here, with the way to them.
+  const openHere = verse ? openFor(verse).filter((p) => !isTalk(p)) : [];
+  const talkHere = verse ? talkOf(verse) : undefined;
+  const talkTally = talkHere ? talkTallyOf(talkHere) : null;
+  const sameLogin = (a: string) => a.trim().toLowerCase() === me;
+  const talkRole = talkHere ? (sameLogin(talkHere.by) ? "proposer" : (talkHere.aligners ?? []).some(sameLogin) ? "aligner" : "other") : "other";
+  const talkMine = talkTally ? (talkTally.withTheirs.some(sameLogin) ? "theirs" : talkTally.withCurrent.some(sameLogin) ? "current" : undefined) : undefined;
+  /** Another verse whose conversation waits on this person: said in one line, never over what they are doing. */
+  const talkElsewhere = data && verse && shared && !stepDone ? data.verses.findIndex((v) => v.verse !== verse.verse && talkWaits(v, me)) : -1;
+  /** What was said after an answer in a conversation, or after opening one. */
+  const talkDoneSaid = (f: { verse: number; kind: string; talk?: string }): string => {
+    const at = data?.verses.find((v) => v.verse === f.verse);
+    const ref = data && at ? `${data.book} ${data.chapter}:${spanLabel(at)}` : "";
+    const p = proposals.proposals.find((x) => x.id === f.talk);
+    const r = proposals.results.find((x) => x.id === f.talk);
+    if (!p) return t("al.doneSent");
+    if (r) {
+      if (r.outcome === "aceptada") {
+        const left = at ? leftToAgree(at) : 0;
+        return (left === 0 ? t("al.talkAppliedReady") : t(left === 1 ? "al.talkAppliedOne" : "al.talkApplied")).replace("{who}", nameOf(p.by)).replace("{ref}", ref).replace("{n}", String(left));
+      }
+      if (r.outcome === "realinear") return t("al.talkRealign").replace("{ref}", ref);
+      if (r.outcome === "caducada") return t("al.talkExpired");
+      return t("al.talkKept").replace("{ref}", ref);
+    }
+    if (f.kind === "sent") return (p.aligners?.length ? t(p.kind === "proposal" ? "al.talkSentDone" : "al.talkSentDoubt") : t(p.kind === "proposal" ? "al.talkSentDoneAnon" : "al.talkSentDoubtAnon")).replace("{ref}", ref).replace("{who}", (p.aligners ?? []).map(nameOf).join(", "));
+    return t("al.talkAnswered");
+  };
   const realignHere = verse ? realignFor(verse) : [];
   /** The tools card has something to show: a proposal being written, or notes of decisions taken. */
   const hasTools = Boolean(sentIssue) || (mode === "alinear" && realignHere.length > 0);
@@ -1758,6 +2022,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       !authoredByMe(verse) &&
       !agreedIds.has(itemId(data.chapter, verse.verse)) &&
       !askingFix &&
+      // Talked over in the verse: the conversation asks, not the question.
+      !talkOf(verse) &&
       // Just answered or sent: the bar says what happened and «Siguiente».
       finished?.verse !== verse.verse &&
       // Answered, it is asked no more (the bar says «Siguiente»), unless they are changing the answer or saying more.
@@ -1843,6 +2109,82 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, decisions, busy, hasUnsaved]);
+
+  // A conversation of the verse that two people settled is closed by the first one here after: what was suggested goes
+  // into the draft (if the verse is still as it was), and how it ended is written once. A conversation whose verse
+  // changed outside it is closed the same way, as `caducada`. Each is tried a few times here, never in a loop.
+  const talkTried = useRef(new Map<string, number>());
+  useEffect(() => {
+    if (!session || !data || !ctx || !shared || busy || hasUnsaved || proposing || objecting) return;
+    const settled = talkList.flatMap((p) => {
+      if (p.chapter !== data.chapter || (talkTried.current.get(p.id) ?? 0) >= 3) return [];
+      if (talkTried.current.get(p.id) === -1) return [];
+      const v = data.verses.find((x) => x.verse === p.verse);
+      const tally = talkTallyOf(p);
+      const stale = Boolean(v) && !tally.decided && talkStale(p, v!);
+      return tally.decided || stale ? [{ p, tally, stale }] : [];
+    });
+    if (!settled.length) return;
+    // -1 while it is being tried: the next render does not start it again.
+    const tries = new Map(settled.map((each) => [each.p.id, talkTried.current.get(each.p.id) ?? 0]));
+    for (const each of settled) talkTried.current.set(each.p.id, -1);
+    void (async () => {
+      let changed = false;
+      for (const { p, tally, stale } of settled) {
+        try {
+          const out = await closeVerseTalk({ session, target: repoOf(data), draftFilepath: data.draft.filepath, source: data.source, talk: p, tally, stale });
+          talkTried.current.set(p.id, 3);
+          if (out.outcome === "sigue") {
+            // This screen had an older draft: it is read again, and the conversation goes on.
+            // Counted like a failed try: if the screen still sees it stale after reading, it stops at three.
+            talkTried.current.set(p.id, (tries.get(p.id) ?? 0) + 1);
+            changed = true;
+            continue;
+          }
+          changed = true;
+          if (out.outcome === "ya-cerrada") continue;
+          tellOthers({ type: "taller:talk", item: talkItemId(p.chapter, p.verse) });
+          const v = data.verses.find((x) => x.verse === p.verse);
+          const said = out.outcome === "aceptada" ? "al.talkSaidApplied" : out.outcome === "realinear" ? "al.talkSaidRealign" : out.outcome === "caducada" ? "al.talkSaidExpired" : "al.talkSaidKept";
+          if (v) void sayInStep(v, t(said).replace("{who}", nameOf(p.by)), [p.by, ...(p.aligners ?? []), ...tally.withTheirs, ...tally.withCurrent]);
+        } catch (err) {
+          // Tried again when something changes here (an answer, a reload), three times at most. Two people closing
+          // it at the same moment is not an error to show: the other one's close is read next.
+          talkTried.current.set(p.id, (tries.get(p.id) ?? 0) + 1);
+          if (!isWriteRace(err)) setError(explainError(err));
+        }
+      }
+      if (changed) await load();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, decisions, busy, hasUnsaved, talkList, proposing, objecting]);
+
+  // Past its time, whoever coordinates is told once, by the first app of the step that sees it, which keeps a mark.
+  const lateTold = useRef(new Set<string>());
+  useEffect(() => {
+    if (!session || !data || !ctx || !shared || busy || !iAmSeated || !coordinators.length) return;
+    for (const p of talkList) {
+      if (p.chapter !== data.chapter || lateTold.current.has(p.id)) continue;
+      const tally = talkTallyOf(p);
+      const lateVerse = data.verses.find((x) => x.verse === p.verse);
+      if (!tally.late || tally.decided || (lateVerse && talkStale(p, lateVerse))) continue;
+      lateTold.current.add(p.id);
+      const id = talkLateId(p.chapter, p.verse);
+      if (decisions.some((d) => d.itemId === id && d.proposalId === p.id)) continue;
+      const v = data.verses.find((x) => x.verse === p.verse);
+      if (!v) continue;
+      const mark: ReviewDecision = { itemId: id, ref: { start: { chapter: p.chapter, verse: p.verse } }, sessionId: String(ctx.issueNumber || ctx.taskId), stageId: "afinacion", status: "approved", reviewer: session.username, timestamp: new Date().toISOString(), proposalId: p.id };
+      void appendMyDecision(session, repoOf(data), data.book, mark)
+        .then(async () => {
+          setDecisions((prev) => [...prev, mark]);
+          // Never to whoever opened it or already took a side: it no longer waits on them.
+          const spoke = new Set([p.by, ...tally.withTheirs, ...tally.withCurrent].map((login) => login.trim().toLowerCase()));
+          await sayInStep(v, t("al.talkSaidLate"), coordinators.filter((login) => !spoke.has(login.trim().toLowerCase())));
+        })
+        .catch(() => lateTold.current.delete(p.id));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, decisions, busy, talkList, now, seated, coordinators]);
 
   /** One of three states per verse, told by a mark and a word, never only by colour. */
   function verseState(v: AlignmentVerse): { id: string; mark: string; label: string } {
@@ -2443,6 +2785,45 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             </p>
           ) : null}
 
+          {talkElsewhere >= 0 && data.verses[talkElsewhere] ? (
+            // Boceto v2, screen 16: one line over what the person is doing, no window over it and no sound.
+            (() => {
+              const v = data.verses[talkElsewhere]!;
+              const p = talkOf(v)!;
+              return (
+                <p className="af-hint al-tv-notice" role="status">
+                  {t(p.kind === "proposal" ? "al.talkNotice" : "al.talkNoticeDoubt").replace("{who}", nameOf(p.by)).replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(v)}`)}{" "}
+                  <button type="button" className="af-link" onClick={() => void goTo(talkElsewhere)}>
+                    {t("al.talkNoticeSee")}
+                  </button>
+                </p>
+              );
+            })()
+          ) : null}
+
+          {talkHere && talkTally ? (
+            <TalkInVerse
+              key={talkHere.id}
+              refLabel={`${data.book} ${data.chapter}:${spanLabel(verse)}`}
+              kind={talkHere.kind}
+              who={nameOf(talkHere.by)}
+              aligner={(talkHere.aligners ?? []).map(nameOf).join(", ")}
+              role={talkRole}
+              waitsOnMe={!stepDone && waitsOn(talkTally, talkHere, me, { coordinates })}
+              changes={talkHere.kind === "proposal" ? alignmentChanges(linksOf(verse), talkHere.proposed ?? [], draftOf(verse)) : []}
+              messages={talkMessages(talkHere, decisions).map((m) => {
+                const side = m.stance ? t(m.stance === "theirs" ? "al.talkStanceTheirs" : "al.talkStanceCurrent").replace("{who}", nameOf(talkHere.by)) : "";
+                return { who: nameOf(m.by), initials: initialsOf(nameOf(m.by), language), note: [side, m.note].filter(Boolean).join(" "), key: `${m.by}-${m.at}` };
+              })}
+              firstName={talkTally.alignersSpoke ? undefined : talkTally.aligners.map(nameOf).join(", ")}
+              late={talkTally.late}
+              mine={talkMine}
+              busy={saving}
+              error={talkError}
+              onAnswer={(status, text) => answerTalk(status, text)}
+            />
+          ) : null}
+
           {openHere.length ? (
             <section className="al-talk" role="status" aria-label={t("al.talkTitle")}>
               <p className="al-talk__title">{t("al.talkTitle")}</p>
@@ -2678,11 +3059,20 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                               : t(left === 1 ? "al.doneCheckedOne" : "al.doneChecked").replace("{n}", String(left));
                           })()
                         : t("al.doneAnswered")
-                      : t("al.doneSent")}
+                      : talkDoneSaid(finished)}
                 </p>
                 <Button type="button" size="lg" variant="secondary" className="al-actionbar__main" onClick={() => void askNext()} disabled={dealing} data-guide="al-next">
                   {dealing ? t("al.dealing") : t("al.next")}
                 </Button>
+              </div>
+            ) : shared && talkHere ? (
+              // Talked over in the verse: its answers are there; the bar only offers the way on.
+              <div className="al-actionbar__row">
+                <div className="al-next-stack">
+                  <Button type="button" variant="secondary" className="al-actionbar__main" onClick={() => void askNext()} disabled={dealing}>
+                    {dealing ? t("al.dealing") : t("al.next")}
+                  </Button>
+                </div>
               </div>
             ) : shared && mode === "alinear" && !mineToAlign(verse) ? (
               // Away from the dealt path (chosen from the list): the way on stays «Siguiente».
