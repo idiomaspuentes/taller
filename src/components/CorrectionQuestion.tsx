@@ -47,6 +47,7 @@ export function CorrectionQuestion({
   busy,
   error,
   step,
+  late,
   onAgree,
   onOtherWay,
   onPrefer,
@@ -73,6 +74,8 @@ export function CorrectionQuestion({
   error: string;
   /** «1 de 2 · El borrador» when the alignment is asked next. */
   step?: string;
+  /** Said to whoever coordinates once its time is over: their answer counts as one more. */
+  late?: string;
   onAgree: () => void;
   onOtherWay: () => void;
   onPrefer: (why: string) => void;
@@ -91,6 +94,7 @@ export function CorrectionQuestion({
     <section className="de-question" aria-label={ask}>
       {step ? <p className="af-lbl de-step">{step}</p> : null}
       <p className="de-ask">{ask}</p>
+      {late ? <p className="ws-meta de-late">{late}</p> : null}
 
       <div className="de-compare">
         <div className="de-compare__row">

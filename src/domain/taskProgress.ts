@@ -71,20 +71,21 @@ export type Brought = { from: string; at: string };
  * `free`, the verses nobody has to align yet, and `turns`, what each person seated has (verses to review, their own
  * half aligned, and, apart, the verses that came aligned to check), for their card to say what is theirs.
  */
-export type StepWork = { done: number; total: number; open?: number; short?: number; openVerses?: number[]; free?: number; turns?: Record<string, { review: number; own: number; check?: number; talk?: number }> };
+export type StepWork = { done: number; total: number; open?: number; short?: number; openVerses?: number[]; free?: number; turns?: Record<string, { review: number; own: number; check?: number; talk?: number; fix?: number }> };
 
 function normalizeTurns(raw: unknown): StepWork["turns"] {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const out: NonNullable<StepWork["turns"]> = {};
   for (const [login, row] of Object.entries(raw as Record<string, unknown>)) {
     const who = login.trim().toLowerCase();
-    const r = row as { review?: unknown; own?: unknown; check?: unknown; talk?: unknown } | null;
+    const r = row as { review?: unknown; own?: unknown; check?: unknown; talk?: unknown; fix?: unknown } | null;
     if (!who || !r || typeof r !== "object") continue;
     const review = Math.max(0, Math.floor(Number(r.review)) || 0);
     const own = Math.max(0, Math.floor(Number(r.own)) || 0);
     const check = Math.max(0, Math.floor(Number(r.check)) || 0);
     const talk = Math.max(0, Math.floor(Number(r.talk)) || 0);
-    out[who] = { review, own, ...(check ? { check } : {}), ...(talk ? { talk } : {}) };
+    const fix = Math.max(0, Math.floor(Number(r.fix)) || 0);
+    out[who] = { review, own, ...(check ? { check } : {}), ...(talk ? { talk } : {}), ...(fix ? { fix } : {}) };
   }
   return Object.keys(out).length ? out : undefined;
 }

@@ -13113,6 +13113,28 @@ html[data-text] .de-source__text, html[data-text] .de-diff, html[data-text] .vf-
 html[data-text] .vf-note { font-size: calc(0.875rem * var(--ts)); }
 html[data-text] .de-ask { font-size: calc(1.0625rem * var(--ts)); }
 html[data-text] .de-because { font-size: calc(0.9375rem * var(--ts)); }
+/* E8: the corrections of the chapter that wait for this person, one quiet line above the verse. */
+.de-top { margin: 0 0 1.5rem; font-size: 0.9375rem; line-height: 1.5; }
+.de-top .af-link { padding-block: 0.75rem; margin-block: -0.75rem; }
+/* E7: why somebody prefers the text as it was, or their doubt, read under the correction. */
+.de-against { margin: 0.5rem 0 0; padding: 0; list-style: none; display: grid; gap: 0.5rem; font-size: 0.9375rem; line-height: 1.5; }
+.de-against li { padding-inline-start: 0.75rem; border-inline-start: 3px solid var(--border-strong); }
+/* E6: the second of the two questions, over the question of the alignment. */
+.al-ask-step { margin: 0 0 0.5rem; }
+/* Moving boxes cannot change the text: the way to the door, under «Cancelar». */
+.al-text-door { margin: 0.5rem 0 0; }
+.al-text-door .af-link { min-height: 2.75rem; }
+.de-late { margin: 0; }
+/* E9: the correction accepted, as whoever made it sees it once. */
+.de-closed__title { display: flex; align-items: center; gap: 0.5rem; }
+.de-closed__tick { color: var(--success-700); flex: none; }
+.de-closed__body { display: grid; gap: 1.5rem; }
+.de-closed__who { display: grid; gap: 0.5rem; }
+.de-closed__who ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.5rem; font-size: 1rem; }
+.de-closed__for { margin: 0; font-size: 0.9375rem; line-height: 1.5; }
+.de-closed__body .btn { width: 100%; }
+html[data-text] .de-top, html[data-text] .de-against, html[data-text] .de-closed__for { font-size: calc(0.9375rem * var(--ts)); }
+html[data-text] .de-closed__who ul { font-size: calc(1rem * var(--ts)); }
 
 /* «Taller le da el siguiente» (alinear, entrega 2): where the verse is and what there is to do in it, one line each;
    «Siguiente» after an answer; the end when nothing is dealt; the list and «fuera por unos días» as sheets. */

@@ -256,4 +256,18 @@ test("la tarjeta cuenta las conversaciones que esperan a cada quien, y no las cu
   assert.deepEqual(turnsOf(verses, ["ana", "bea"]), { free: 0, turns: { ana: { review: 0, own: 0, talk: 1 }, bea: { review: 0, own: 0 } } });
 });
 
+// ---------------------------------------------------------------- a correction past its time (#260)
+
+test("una corrección vencida sin 3 de acuerdo se le da a quien coordina después de una conversación, antes que lo suyo", () => {
+  const verses = [verse({ owner: "ana" }), verse({ done: true, authors: ["bea"], fix: (l) => l === "ana" }), verse({ done: true, authors: ["bea"], inTalk: true, talk: (l) => l === "ana" })];
+  assert.deepEqual(dealNext({ verses, me: "ana" }), { index: 2, kind: "talk" });
+  assert.deepEqual(dealNext({ verses: verses.slice(0, 2), me: "ana" }), { index: 1, kind: "fix" });
+});
+
+test("la tarjeta cuenta las correcciones vencidas de quien coordina, aunque no esté sentada", () => {
+  const verses = [verse({ done: true, authors: ["bea"], fix: (l) => l === "dani" })];
+  assert.deepEqual(turnsOf(verses, ["bea"], ["dani"]).turns, { bea: { review: 0, own: 0 }, dani: { review: 0, own: 0, fix: 1 } });
+  assert.deepEqual(turnsOf(verses, ["bea"], ["eli"]).turns, { bea: { review: 0, own: 0 } }, "sin nada que le espere, no tiene fila");
+});
+
 console.log(`\n${passed} pruebas pasaron`);

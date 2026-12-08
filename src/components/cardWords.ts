@@ -177,12 +177,18 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
     }
     case "group": {
       // A step whose verses Taller deals: what is there for this person, said as theirs (Abel, 3 December 2026).
-      const turn = step && opts.login ? dealtTurn(parseTaskProgressMarker(card.issue.body ?? ""), step, opts.login) : undefined;
+      const progress = parseTaskProgressMarker(card.issue.body ?? "");
+      // Whoever coordinates and is not seated has no step of their own here: what waits on them is in any of them.
+      const fixStep = opts.login ? (card.task?.steps ?? []).find((s) => (dealtTurn(progress, s, opts.login!)?.fix ?? 0) > 0) : undefined;
+      const turnStep = step ?? fixStep;
+      const turn = turnStep && opts.login ? dealtTurn(progress, turnStep, opts.login) : undefined;
       if (turn && !approve) {
         // What is there for this person is said only here, not by the button: the panel opens with it.
         const told = (said: CardWords): CardWords => ({ ...said, told: true });
         // A conversation that waits on them comes first, as Taller gives it first (Abel, 4 December 2026).
         if (turn.talk) return told(say(fill(t(turn.talk === 1 ? "tc.line.dealtTalkOne" : "tc.line.dealtTalk"), { n: turn.talk }), t("tc.btn.dealtTalk")));
+        // A correction of the draft past its time, to whoever coordinates (Abel, 8 December).
+        if (turn.fix) return told(say(fill(t(turn.fix === 1 ? "tc.line.dealtFixOne" : "tc.line.dealtFix"), { n: turn.fix }), t("tc.btn.dealtTalk")));
         if (turn.own) return told(say(t("tc.line.dealtOwn"), t("tc.btn.dealtOwn")));
         // Verses aligned here and verses that came aligned are said apart; both, as verses to review.
         if (turn.review && turn.check) return told(say(fill(t("tc.line.dealtReviewMixed"), { n: turn.review + turn.check }), t("tc.btn.dealtReview")));

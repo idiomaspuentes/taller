@@ -83,6 +83,7 @@ import { WordSheet } from "./WordSheet";
 import { referentKey } from "../domain/referents";
 import { DraftErrorSheet, type DraftErrorSource } from "./DraftErrorSheet";
 import { CorrectionQuestion } from "./CorrectionQuestion";
+import { CorrectionClosed } from "./CorrectionClosed";
 import { asksMe, carriedOver, correctionAnswers, correctionStanding, correctionSummary, correctionVersionHash, currentVersion, firstOpenCorrection, flatText, isVerseCorrection, newWordIndices, openCorrections, tallyVerseCorrection } from "../domain/verseCorrection";
 import { answerVerseCorrection, closeVerseCorrection, saveCorrectionLinks, saveVerseCorrection, withdrawVerseCorrection } from "../dcs/verseCorrectionStore";
 import { askRedoAfterCorrection, redoSaid } from "../dcs/redoAfterCorrection";
@@ -549,6 +550,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const [pane, setPane] = useState<"align" | "chapter">("align");
   /** Correcting the text of the verse in view, with why. */
   const [fixing, setFixing] = useState(false);
+  /** E9 seen: read again from this device whenever one is closed here. */
+  const [closedSeenTick, setClosedSeenTick] = useState(0);
   /** What went wrong inside the correction sheet: shown there, not behind it. */
   const [fixError, setFixError] = useState("");
   /** «Verla»: the question about the correction of the verse in view, opened by whoever is not asked it now. */
@@ -1129,8 +1132,15 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       const p = talkOf(v);
       return Boolean(p && !talkStale(p, v) && dealsTo(talkTallyOf(p), p, login, { coordinates }));
     },
+    fix: (login) => fixLateFor(v, login),
   });
   const iAmSeated = !seated || seated.includes(me);
+  /** The correction of the verse is past its time without enough agreeing, and asks this person, who coordinates. */
+  function fixLateFor(v: AlignmentVerse, login: string): boolean {
+    const p = fixShown(v) ? fixOf(v) : undefined;
+    if (!p || !coordinates(login) || !asksMe(p, decisions, login)) return false;
+    return tallyVerseCorrection({ correction: p, decisions, aligners: authorsAt(v, hashOf(v)), levels: teamLevels, thresholds, now: new Date() }).state === "plazo";
+  }
 
   /**
    * Writes the reservation of `target` for this person, giving back the verse they had reserved and not finished
@@ -2103,7 +2113,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     // Of its review, the verses still without agreement, which the card names once everybody has answered.
     open: initialMode === "alinear" || !summary || !data ? undefined : Math.max(0, data.verses.length - summary.agreed),
     // What each person seated has, for their card to say what is theirs; counted here, where all of it changes.
-    turns: shared && data && seated && !busy ? turnsOf(data.verses.map(dealOf), seated) : undefined,
+    turns: shared && data && seated && !busy ? turnsOf(data.verses.map(dealOf), seated, coordinators) : undefined,
   });
   const allAligned = Boolean(data?.verses.length) && doneCount === data!.verses.length && mode === "alinear";
   const readyToReview = verse ? ready(verse) : false;
@@ -2208,8 +2218,20 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const reviewingHere = Boolean(
     verse && (mode === "revisar" || (shared && readyToReview && !stepDone && !authoredByMe(verse) && !(data && agreedIds.has(itemId(data.chapter, verse.verse))))),
   );
-  /** E5: asked of whoever reviews and has not answered this wording, or opened with «Verla». */
-  const askingFix = Boolean(fixHere && fixLive && !mineFix && (seeingFix || (reviewingHere && asksMe(fixHere, decisions, me))));
+  /** Past its time without enough agreeing, it waits on whoever coordinates too: they count as one more (decision 2). */
+  const fixLateForMe = Boolean(fixTally?.state === "plazo" && coordinates(me));
+  /**
+   * E5: asked of whoever has not answered this wording and reviews the verse, or, in the shared step, came to it and
+   * is not aligning it (Taller gives the verse to whoever its correction asks, ready or not), or coordinates it past
+   * its time; and of anybody who opens it with «Verla».
+   */
+  const askingFix = Boolean(
+    fixHere &&
+      fixLive &&
+      !mineFix &&
+      (seeingFix ||
+        (asksMe(fixHere, decisions, me) && (reviewingHere || (shared && verse && ownerOf(verse).trim().toLowerCase() !== me) || fixLateForMe))),
+  );
   /**
    * Shared step: the question is the title of a verse to review or check that is not this person's and not settled
    * yet. Settled, or theirs, there is nothing to ask.
@@ -2243,6 +2265,37 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const emptyBox = boxes.find((box) => box.alignedSourceWords.length === 0);
   const missingSignal = mode === "alinear" && editable && !proposing && Boolean(verse?.draft.length) && pendingWords === 0 && emptyBox ? t("de.signal").replace("{word}", emptyBox.targetTokens.map((token) => token.surface).join(" ")) : "";
   const hintsFor = useItemHints(session, ctx);
+  /**
+   * E9: a correction this person made that the team accepted, not seen yet on this device. One at a time, the first
+   * accepted first, and never over a sheet already open.
+   */
+  const closedSeenKey = session ? `taller-fix-closed-seen:${session.host}:${me}` : "";
+  const closedSeen = (() => {
+    void closedSeenTick;
+    try {
+      return closedSeenKey ? (JSON.parse(localStorage.getItem(closedSeenKey) ?? "[]") as string[]) : [];
+    } catch {
+      return [];
+    }
+  })();
+  function markClosedSeen(id: string) {
+    if (!closedSeenKey) return;
+    try {
+      localStorage.setItem(closedSeenKey, JSON.stringify([...closedSeen, id].slice(-200)));
+    } catch {
+      // Without storage it shows again next time: nothing is lost.
+    }
+  }
+  const closedShown =
+    data && !fixing && !noSheet && !proposing && !objecting
+      ? proposals.results
+          .filter((r) => r.outcome === "aceptada" && r.chapter === data.chapter && !closedSeen.includes(r.id))
+          .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+          .flatMap((r) => {
+            const p = proposals.proposals.find((x) => x.id === r.id);
+            return p && isVerseCorrection(p) && p.by.trim().toLowerCase() === me ? [{ r, p }] : [];
+          })[0]
+      : undefined;
   /**
    * E8: the corrections of the chapter that wait for this person, in other verses, said once above the verse. Nobody
    * is dealt a correction: whoever enters sees that there is one, and «Verla» opens it as a question (E5).
@@ -2447,6 +2500,32 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, decisions, busy, talkList, now, seated, coordinators]);
+
+  // A correction of the draft past its time without enough agreeing: whoever coordinates is told once, in the
+  // subtarea, by the one app that takes the notice (the same file as a conversation's, `claimLateNotice`). Their card
+  // says it too (`fix` in the turns), and «Siguiente» gives it to them first. They count as one more; never alone.
+  const fixLateTold = useRef(new Set<string>());
+  useEffect(() => {
+    if (!session || !data || !ctx?.issueNumber || busy || !coordinators.length) return;
+    for (const v of data.verses) {
+      const p = fixShown(v) ? fixOf(v) : undefined;
+      if (!p || fixLateTold.current.has(p.id)) continue;
+      const tally = tallyVerseCorrection({ correction: p, decisions, aligners: authorsAt(v, hashOf(v)), levels: teamLevels, thresholds, now: new Date() });
+      if (tally.state !== "plazo") continue;
+      fixLateTold.current.add(p.id);
+      const spoke = new Set([...tally.agree, ...tally.against.map((a) => a.by), ...tally.doubts.map((a) => a.by)].map((login) => login.trim().toLowerCase()));
+      const told = coordinators.filter((login) => !spoke.has(login));
+      if (!told.length) continue;
+      void noticeLateOnce({
+        // The file only one app can create is the mark: a screen that finds it taken stops there.
+        marked: false,
+        claim: () => claimLateNotice({ session, target: repoOf(data), talk: p }),
+        mark: async () => undefined,
+        say: () => sayInStep(v, t("de.saidLate").replace("{n}", String(thresholds.minAgree)), told),
+      }).catch(() => fixLateTold.current.delete(p.id));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, decisions, busy, coordinators]);
 
   // ---------------------------------------------------------------- Who else is here (entrega 6)
   const refOf = (n: number) => {
@@ -2887,6 +2966,19 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           </DialogContent>
         </Dialog>
       ) : null}
+      {closedShown && data ? (
+        <CorrectionClosed
+          key={closedShown.p.id}
+          refLabel={`${data.book} ${closedShown.p.chapter}:${closedShown.p.verse}`}
+          before={currentVersion(closedShown.p).oldText}
+          now={currentVersion(closedShown.p).newText}
+          agreed={(closedShown.r.agreed?.length ? closedShown.r.agreed : [closedShown.p.by]).map((login) => ({ name: nameOf(login), author: login.trim().toLowerCase() === me }))}
+          onDone={() => {
+            markClosedSeen(closedShown.p.id);
+            setClosedSeenTick((n) => n + 1);
+          }}
+        />
+      ) : null}
       {/* «No del todo…» keeps nothing: it opens the two ways to say why, and the way back to the question. */}
       <Dialog open={noSheet} onOpenChange={setNoSheet}>
         <DialogContent className="fix-sheet hint-sheet af-no-sheet" aria-describedby={undefined}>
@@ -2915,7 +3007,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               }}
             >
               <b>{t("de.door")}</b>
-              <span>{t("de.doorHint")}</span>
+              <span>{t("de.doorHint").replace("{n}", String(thresholds.minAgree))}</span>
             </button>
             <button
               type="button"
@@ -3170,7 +3262,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             </span>
           ) : null}
           <h2 className="al-end__title">
-            {t(arrival.kind === "talk" ? "al.liveArrivedTalk" : arrival.kind === "review" ? (arrivedHere(arrival.v) ? "al.liveArrivedCheck" : "al.liveArrivedReview") : "al.liveArrivedAlign").replace("{ref}", refOf(arrival.v.verse))}
+            {t(arrival.kind === "talk" ? "al.liveArrivedTalk" : (arrival.kind === "review" || arrival.kind === "fix") ? (arrivedHere(arrival.v) ? "al.liveArrivedCheck" : "al.liveArrivedReview") : "al.liveArrivedAlign").replace("{ref}", refOf(arrival.v.verse))}
           </h2>
           {arrival.kind === "talk" ? null : (
             <p className="al-end__text">
@@ -3183,7 +3275,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           )}
           <div className="al-end__ways">
             <Button type="button" size="lg" onClick={() => void askNext()} disabled={dealing}>
-              {t(arrival.kind === "talk" ? "al.liveGoTalk" : arrival.kind === "review" ? (arrivedHere(arrival.v) ? "al.liveGoCheck" : "al.liveGoReview") : "al.liveGoAlign").replace("{ref}", refOf(arrival.v.verse))}
+              {t(arrival.kind === "talk" ? "al.liveGoTalk" : (arrival.kind === "review" || arrival.kind === "fix") ? (arrivedHere(arrival.v) ? "al.liveGoCheck" : "al.liveGoReview") : "al.liveGoAlign").replace("{ref}", refOf(arrival.v.verse))}
             </Button>
             <button type="button" className="af-link" onClick={onClose}>
               {t("al.endLeave")}
@@ -3434,6 +3526,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 busy={saving}
                 error={fixAnswerError}
                 step={reviewingHere ? t("de.step1") : undefined}
+                late={fixLateForMe ? t("de.lateForYou").replace("{n}", String(thresholds.minAgree)) : undefined}
                 onAgree={() => void answerFix("approved")}
                 onOtherWay={openFix}
                 onPrefer={(why) => void answerFix("rejected", why)}
