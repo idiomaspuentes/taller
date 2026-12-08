@@ -97,6 +97,19 @@ test("una segunda corrección del mismo versículo no pide lo mismo dos veces; l
   assert.equal(workStateOf("afinar", [issues[0]!, { ...again, state: "closed" } as DcsIssue], withPlan.settings, corrected, "JON-02-03"), "closed");
 });
 
+test("pedir dos veces por la misma corrección (un cierre cortado que se termina) no añade nada dos veces", () => {
+  const fix = { ...corrected, fixId: "ana-1" };
+  const first = redoRows(board, ["afinar", "armonizar"], fix, "JON-02-03", () => "closed");
+  assert.deepEqual(first.added.map((row) => [row.taskId, row.fixOf]), [["afinar", "ana-1"], ["armonizar", "ana-1"]]);
+  // The plan was saved, and the device dropped before the subtareas: the next visit asks again with the same correction.
+  const again = redoRows({ ...board, settings: first.settings }, ["afinar", "armonizar"], fix, "JON-02-03", () => "closed");
+  assert.deepEqual(again.added, [], "las filas ya están: no se repiten");
+  assert.equal(again.settings.extraWork?.length, 2);
+  // Another correction of the same verse is asked as before.
+  assert.equal(redoRows({ ...board, settings: first.settings }, ["afinar"], { ...corrected, fixId: "bea-2" }, "JON-02-03", () => "closed").added.length, 1);
+  assert.deepEqual(normalizeExtraWork(JSON.parse(JSON.stringify(first.settings.extraWork))), first.settings.extraWork, "fixOf se guarda y se vuelve a leer");
+});
+
 test("lo que se pide de nuevo espera su turno como cualquier subtarea de su tarea: afinar, luego armonizar, luego avalar", () => {
   const plan = redoRows(board, ["afinar", "armonizar", "avalar"], corrected, "JON-02-03", () => "closed");
   const withPlan = { ...board, settings: plan.settings } as AssignmentsDoc;

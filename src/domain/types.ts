@@ -721,6 +721,11 @@ export type ExtraWork = {
    */
   redoOf?: number;
   /**
+   * The correction in the verse (its id) this review again comes from: asking again after a close cut off finds the
+   * rows already added and adds none twice (idiomaspuentes/taller#261).
+   */
+  fixOf?: string;
+  /**
    * Of such a review: the task the text was changed in, and who proposed the change. Its card says where it comes
    * from: «Revisar de nuevo 1:7» read as a task that had been there before (Abel, 4 December).
    */

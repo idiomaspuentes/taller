@@ -33,6 +33,8 @@ export type TextCorrected = {
   changedBy?: string;
   /** The team decided it: a proposal accepted, not a correction made in a tool. */
   decided?: true;
+  /** The correction in the verse it comes from: asked twice, the rows are added once. */
+  fixId?: string;
 };
 
 /** «2:3», or «2:4-5» for verses written as one. */
@@ -97,8 +99,10 @@ export function redoRows(
   const wanted = new Set(taskIds);
   const open: string[] = [];
   const ref = correctedRef(corrected);
+  // Rows this same correction already added (a close cut off after asking, and finished later): not added again.
+  const asked = new Set(corrected.fixId ? (settings.extraWork ?? []).filter((row) => row.fixOf === corrected.fixId).map((row) => row.taskId) : []);
   for (const task of board.teams) {
-    if (!wanted.has(task.id)) continue;
+    if (!wanted.has(task.id) || asked.has(task.id)) continue;
     const state = stateOf(task.id);
     if (state === "open") open.push(task.id);
     if (state !== "closed") continue;
@@ -112,6 +116,7 @@ export function redoRows(
       ...(corrected.changedIn ? { changedIn: corrected.changedIn } : {}),
       ...(corrected.changedBy ? { changedBy: corrected.changedBy } : {}),
       ...(corrected.decided ? { decided: true as const } : {}),
+      ...(corrected.fixId ? { fixOf: corrected.fixId } : {}),
     });
   }
   return { settings, added: (settings.extraWork ?? []).filter((row) => !had.has(row.id)), open };

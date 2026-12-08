@@ -50,12 +50,17 @@ export async function askRedoAfterCorrection(params: { session: GtSession; pmOrg
   const plan = redoRows(current, taskIds, corrected, portionId, (taskId) => workStateOf(taskId, listed.issues, current.settings, corrected, portionId));
   const named = (taskId: string) => current.teams.find((task) => task.id === taskId)?.name ?? taskId;
   const open = plan.open.map(named);
-  if (!plan.added.length) return { issues: [], asked: [], open, askedIds: [], openIds: plan.open };
+  // Asked a second time for the same correction, what the first time added is published again (publishing finds its
+  // subtareas and leaves them as they are): a first time cut off between the plan and the subtareas is finished.
+  const rows = [...plan.added, ...(corrected.fixId ? (current.settings?.extraWork ?? []).filter((row) => row.fixOf === corrected.fixId) : [])];
+  if (!rows.length) return { issues: [], asked: [], open, askedIds: [], openIds: plan.open };
   const board: AssignmentsDoc = { ...current, settings: plan.settings };
-  await saveProjectToDcs({ session, org: pmOrg, lang: board.lang, book: projectId, assignments: board, inventory: null });
-  const wanted = new Set(plan.added.map((row) => extraItemId(row.id)));
+  if (plan.added.length) await saveProjectToDcs({ session, org: pmOrg, lang: board.lang, book: projectId, assignments: board, inventory: null });
+  const wanted = new Set(rows.map((row) => extraItemId(row.id)));
   const orders = extraWorkOrders(board, inventory).filter((order) => order.itemIds.some((id) => wanted.has(id)));
   const result = await publishWorkOrders({ session, org: pmOrg, board, inventory, orders, retireOrphans: false, keepAssignees: true });
+  // What is said where the correction was decided is said by the first time only: asked again, nothing is new.
+  if (!plan.added.length) return { issues: [], asked: [], open: [], askedIds: [], openIds: [] };
   return { issues: result.issues, asked: plan.added.map((row) => named(row.taskId)), open, askedIds: plan.added.map((row) => row.taskId), openIds: plan.open };
 }
 

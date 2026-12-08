@@ -102,6 +102,21 @@ export type ResultFile = {
   /** Hash of the verse after an accepted proposal; it is what the new «terminado» is worth. */
   newHash?: string;
   note?: string;
+  /**
+   * A correction in the verse whose close is under way: the result is written first, so that a withdrawal and a
+   * close cannot both act, and this goes once the text is in the draft and what depended on it was asked again. A
+   * result that keeps it for a while was cut off, and whoever comes next finishes it (idiomaspuentes/taller#261).
+   */
+  applying?: true;
+  /** Of such a close: the wording agreed to (`correctionVersionHash`), which is what is applied. */
+  version?: string;
+  /** And that wording itself: the proposal keeps only the one in force, and an adjustment may come after the result. */
+  wording?: CorrectionVersion & { oldText: string };
+  /** Who holds the close under way: whoever takes over a close cut off writes their own, and the other stops. */
+  lease?: string;
+  /** How many have tried it; after a few the redo is given up (`redoFailed`), and the close ends without it. */
+  tries?: number;
+  redoFailed?: true;
 };
 
 export function newDecisionId(login: string, now: Date = new Date()): string {

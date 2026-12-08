@@ -85,7 +85,7 @@ import { DraftErrorSheet, type DraftErrorSource } from "./DraftErrorSheet";
 import { CorrectionQuestion } from "./CorrectionQuestion";
 import { CorrectionClosed } from "./CorrectionClosed";
 import { asksMe, carriedOver, correctionAnswers, correctionStanding, correctionSummary, correctionVersionHash, currentVersion, firstOpenCorrection, flatText, isVerseCorrection, newWordIndices, openCorrections, tallyVerseCorrection } from "../domain/verseCorrection";
-import { answerVerseCorrection, closeVerseCorrection, saveCorrectionLinks, saveVerseCorrection, withdrawVerseCorrection } from "../dcs/verseCorrectionStore";
+import { answerVerseCorrection, closeCutOff, closeVerseCorrection, saveCorrectionLinks, saveVerseCorrection, withdrawVerseCorrection } from "../dcs/verseCorrectionStore";
 import { askRedoAfterCorrection, redoSaid } from "../dcs/redoAfterCorrection";
 import type { CorrectionReason } from "../domain/correctionLog";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -2369,13 +2369,22 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       const p = standing === "vigente" || standing === "aplicada" ? fixOf(v) : undefined;
       if (!p || tried.current.has(triedKey(p))) return [];
       const tally = tallyVerseCorrection({ correction: p, decisions, aligners: authorsAt(v, hashOf(v)), levels: teamLevels, thresholds, now });
-      return tally.state === "aceptada" && tally.how ? [{ v, p, how: tally.how, agreed: tally.agree }] : [];
+      return tally.state === "aceptada" && tally.how ? [{ v, p, how: tally.how, agreed: tally.agree, version: correctionVersionHash(currentVersion(p).newText) as string | undefined }] : [];
     });
+    // A close cut off after its result was written (the device dropped) is finished here: its text, its links and
+    // what depended on it (#261). The result says how it was decided; what was accepted is the correction as saved.
+    for (const r of proposals.results) {
+      if (r.chapter !== data.chapter || !closeCutOff(r, now)) continue;
+      const p = proposals.proposals.find((x) => x.id === r.id);
+      const v = data.verses.find((x) => x.verse === r.verse);
+      if (!p || !v || tried.current.has(triedKey(p))) continue;
+      ready.push({ v, p, how: r.how === "plazo" ? "plazo" : "consenso", agreed: r.agreed ?? [], version: undefined });
+    }
     if (!ready.length) return;
     for (const each of ready) tried.current.add(triedKey(each.p));
     void (async () => {
       let changed = false;
-      for (const { v, p, how, agreed } of ready) {
+      for (const { v, p, how, agreed, version } of ready) {
         const ref = `${data.book} ${data.chapter}:${spanLabel(v)}`;
         try {
           const out = await closeVerseCorrection({
@@ -2387,7 +2396,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             how,
             agreed,
             // What was agreed to: an adjustment made meanwhile is not applied with this agreement.
-            version: correctionVersionHash(currentVersion(p).newText),
+            ...(version ? { version } : {}),
             // What depended on the text is asked again only now that the text is in the draft (Abel, 7 December).
             redo: async (file) => {
               try {
@@ -2397,18 +2406,26 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                   lang: ctx.lang,
                   projectId: ctx.projectId,
                   contentOrg: ctx.contentOrg,
-                  corrected: { resource: file.resource ?? data.resource, chapter: data.chapter, from: v.verse, to: v.to ?? v.verse, by: session.username, changedBy: currentVersion(file).by, ...(ctx.taskId ? { changedIn: ctx.taskId } : {}) },
+                  corrected: { resource: file.resource ?? data.resource, chapter: data.chapter, from: v.verse, to: v.to ?? v.verse, by: session.username, changedBy: currentVersion(file).by, fixId: file.id, ...(ctx.taskId ? { changedIn: ctx.taskId } : {}) },
                 });
                 const said = redoSaid(ref, asked, tNow);
                 if (said && ctx.issueNumber) await commentOnIssue(session, ctx.pmOrg, ctx.issueNumber, refComment(data.book, `${data.chapter}:${spanLabel(v)}`, said)).catch(() => undefined);
-              } catch {
+              } catch (err) {
                 announce(t("de.redoFailed"));
+                // The close stays marked as not finished, and whoever comes next asks again. The text is in the draft:
+                // said once, as before, not as an error of this screen.
+                throw Object.assign(err instanceof Error ? err : new Error(String(err)), { redoOnly: true });
               }
             },
           });
           if (out.outcome === "aceptada") announce(t("de.accepted").replace("{ref}", ref));
-          if (out.outcome === "aceptada" || out.outcome === "ya-cerrada") changed = true;
+          if (out.outcome === "aceptada" || out.outcome === "ya-cerrada" || out.outcome === "terminada") changed = true;
         } catch (err) {
+          if ((err as { redoOnly?: boolean }).redoOnly) {
+            // Applied, with what depended on it still to ask: the next visit after a while asks again.
+            changed = true;
+            continue;
+          }
           // Tried again when something changes here (an answer, a reload), not in a loop.
           tried.current.delete(triedKey(p));
           setError(explainError(err));
