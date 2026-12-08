@@ -73,7 +73,7 @@ guía») y el boceto v2, pantallas 12 a 16.
      recargar la página. No se tocan los versículos con trabajo sin guardar aquí, el de una propuesta o una objeción
      abierta, ni el que muestra su corrección.
 7. **Pantalla 16** ya está desde la entrega 4 (la sugerencia como una línea que no interrumpe).
-8. **«Escribirle a Ana» desde mirar** (pregunta abierta, ver abajo). Propuesta: una hoja con un campo, «Enviar».
+8. **«Escribirle a Ana» desde mirar** (decidido, ver abajo). Propuesta: una hoja con un campo, «Enviar».
    - Se guarda en Door43, en el archivo de decisiones de quien escribe (`al-say:<c>:<v>`, con el texto en `note`).
    - Se avisa por la sala (`taller:talk`), y a Ana le llega en segundos como una línea sobre sus cajas, como la de la
      pantalla 16: «Bea le escribe sobre Tito 1:3: «…»», con «Entendido» para quitarla de su vista.
@@ -83,11 +83,10 @@ guía») y el boceto v2, pantallas 12 a 16.
      guardado), y uno que Ana sigue moviendo la dejaría caducada al primer cambio. Si, ya terminado, Bea sigue viendo
      algo, lo revisa y toca «No del todo…», que sí abre la conversación.
 
-## Pregunta para Abel (con las capturas 12–14)
+## Decidido con Abel (8-12, tras ver las capturas 12–14)
 
-- **«Escribirle a Ana»:** ¿un mensaje que le llega al momento sobre sus cajas (lo propuesto arriba), o esperar a que
-  termine y abrir ahí la conversación de la entrega 4? Recomendación: el mensaje. La conversación ya llega por
-  «No del todo…» al revisar.
+- **«Escribirle a Ana»:** se queda como el mensaje que le llega al momento sobre sus cajas (punto 8), no como la
+  conversación de la entrega 4. La conversación sigue llegando por «No del todo…» al revisar. Abel: «Sí, déjalo».
 
 ## Archivos
 
