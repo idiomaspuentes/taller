@@ -270,7 +270,7 @@ export async function closeVerseCorrection(params: {
       throw err;
     }
     const usfm = await applyAccepted(params, book, taken);
-    return { outcome: "terminada", ...(usfm ? { usfm } : {}) };
+    return usfm ? { outcome: "terminada", usfm } : { outcome: "ya-cerrada" };
   }
   const draft = await readRepoFile(session, target, params.draftFilepath);
   if (!draft) throw new Error("No se encontró el borrador grupal de este libro.");
@@ -299,19 +299,27 @@ export async function closeVerseCorrection(params: {
     baseHash: p.baseHash,
     applying: true,
     version,
+    wording: currentVersion(file),
     lease: newLease(),
     tries: 1,
   };
   if (!(await writeNewFile(session, target, where, json(claim), `TAS: corrección aceptada ${book} ${p.chapter}:${p.verse} · ${p.id}`))) return { outcome: "ya-cerrada" };
   const usfm = await applyAccepted(params, book, claim);
-  return { outcome: "aceptada", ...(usfm ? { usfm } : {}) };
+  // Nothing applied by this close (the verse changed after the result, or it was taken over): not said as accepted.
+  return usfm ? { outcome: "aceptada", usfm } : { outcome: "ya-cerrada" };
 }
 
 const newLease = () => Math.random().toString(36).slice(2, 10);
 
-/** The correction as it stood at one of its wordings (`correctionVersionHash`); `undefined` if it never said that. */
-function atVersion(file: ProposalFile, version: string | undefined): ProposalFile | undefined {
+/**
+ * The correction as it stood at the wording agreed to: as saved when that is still the one in force; otherwise from
+ * the wording the result kept (its links were made for another wording, and are left out); `undefined` if neither.
+ */
+function atVersion(file: ProposalFile, version: string | undefined, wording?: ResultFile["wording"]): ProposalFile | undefined {
   if (!version) return file;
+  if (correctionVersionHash(currentVersion(file).newText) === version) return file;
+  if (wording && correctionVersionHash(wording.newText) === version)
+    return { ...file, by: wording.by, createdAt: wording.at, newText: wording.newText, oldText: wording.oldText, reasons: wording.reasons, note: wording.note ?? "", versions: [], proposed: [] };
   const versions = file.versions ?? [];
   if (correctionVersionHash(currentVersion(file).newText) === version) return file;
   for (let i = versions.length - 2; i >= 0; i--) if (correctionVersionHash(versions[i]!.newText) === version) return { ...file, versions: versions.slice(0, i + 1), proposed: [] };
@@ -333,19 +341,20 @@ async function applyAccepted(params: Parameters<typeof closeVerseCorrection>[0],
     const now = read ? (JSON.parse(read.text) as ResultFile) : undefined;
     return read && now && now.lease === mine.lease && now.applying ? { read, now } : undefined;
   };
-  /** The result written once more, over the version read: without its mark, or with what is said. */
-  const settle = async (change: (result: ResultFile) => ResultFile, message: string) => {
+  /** The result written once more, over the version read: without its mark, or with what is said. `false` if lost. */
+  const settle = async (change: (result: ResultFile) => ResultFile, message: string): Promise<boolean> => {
     for (let attempt = 1; attempt <= 3; attempt++) {
       const hold = await held();
-      if (!hold) return;
+      if (!hold) return false;
       try {
         await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, where, { content: json(change(hold.now)), message, sha: hold.read.sha, branch: target.branch, token: session.token });
-        return;
+        return true;
       } catch (err) {
         if (!isWriteRace(err) || attempt === 3) throw err;
         await raceDelay(attempt);
       }
     }
+    return false;
   };
   const done = ({ applying: _a, lease: _l, ...result }: ResultFile): ResultFile => result;
 
@@ -353,7 +362,7 @@ async function applyAccepted(params: Parameters<typeof closeVerseCorrection>[0],
   if (!draft) throw new Error("No se encontró el borrador grupal de este libro.");
   const saved = await readRepoFile(session, target, proposalPath(book, p.chapter, p.verse, p.id));
   // What was agreed to, even if an adjustment slipped in after the result was written.
-  const file = atVersion(saved ? (JSON.parse(saved.text) as ProposalFile) : p, mine.version);
+  const file = atVersion(saved ? (JSON.parse(saved.text) as ProposalFile) : p, mine.version, mine.wording);
   const standing = file ? correctionStanding(file, draftVerseLines(draft.text, p.chapter, p.verse)) : "cambio";
   if (!file || standing === "cambio") {
     await settle((result) => ({ ...done(result), outcome: "caducada", note: "El versículo cambió por otro lado antes de aplicarse la corrección." }), `TAS: corrección sin aplicar ${book} ${p.chapter}:${p.verse} · ${p.id}`);
@@ -363,6 +372,8 @@ async function applyAccepted(params: Parameters<typeof closeVerseCorrection>[0],
 
   let usfm = draft.text;
   if (standing === "vigente") {
+    // Between this look and the write below is the one gap the lease does not cover: a close stalled more than ten
+    // minutes right here could write over a later edit. The text is the agreed one, and the gap is a few requests.
     if (!(await held())) return undefined;
     const written = await saveCorrection({
       session,
@@ -400,7 +411,8 @@ async function applyAccepted(params: Parameters<typeof closeVerseCorrection>[0],
       throw err;
     }
   }
-  await settle((result) => ({ ...done(result), newHash }), `TAS: corrección aplicada ${book} ${p.chapter}:${p.verse} · ${p.id}`);
+  // Taken over meanwhile: whoever holds it now says how it ended, not this close.
+  if (!(await settle((result) => ({ ...done(result), newHash }), `TAS: corrección aplicada ${book} ${p.chapter}:${p.verse} · ${p.id}`))) return undefined;
   return usfm;
 }
 

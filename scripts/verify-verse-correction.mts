@@ -528,7 +528,7 @@ await test("un cierre en curso no se pisa; uno cortado lo retoma quien llega des
   assert.equal(asked, 1);
 });
 
-await test("quien cerraba y vuelve tras ser relevado se detiene: el texto y el rehacer van una sola vez", async () => {
+await test("quien cerraba y vuelve tras ser relevado se detiene sin escribir; el rehacer pedido dos veces no añade nada dos veces", async () => {
   const start = draftVerseLines(draft(), 2, 3);
   const p = await saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 3, resource: "tpl", newText: start.replace(" Selah.", ""), reasons, note: "" });
   // Carla's close stalls in its redo (a phone asleep); Bea, much later, takes it over and finishes it.
@@ -579,13 +579,23 @@ await test("un ajuste que llega tras el resultado no es lo que se aplica: se apl
   assert.equal(draftVerseLines(draft(), 2, 3), currentVersion(adjusted).newText, "lo que el equipo aceptó");
 });
 
+await test("una primera redacción ajustada tras el resultado: se aplica la acordada, que el resultado guarda", async () => {
+  const start = draftVerseLines(draft(), 2, 3);
+  const p = await saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 3, resource: "tpl", newText: `${start} Primera.`, reasons, note: "" });
+  const adjusted = await saveVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 3, resource: "tpl", newText: `${start} Segunda.`, reasons, note: "", adjusting: p });
+  cutOffClaim(adjusted, { version: correctionVersionHash(currentVersion(p).newText), wording: currentVersion(p) });
+  assert.equal((await closeVerseCorrection({ session: session("dani"), target, draftFilepath: draftPath, source, correction: adjusted, how: "consenso", agreed: [], now: later(15) })).outcome, "terminada");
+  assert.equal(draftVerseLines(draft(), 2, 3), `${start} Primera.`, "la de Ana, que es la que se acordó");
+  assert.equal(resultOf(adjusted)!.outcome, "aceptada");
+});
+
 await test("si el versículo cambió por otro lado tras el resultado, la corrección se cierra como caducada, sin texto", async () => {
   const start = draftVerseLines(draft(), 2, 3);
   const p = await saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 3, resource: "tpl", newText: `${start} Fin.`, reasons, note: "" });
   cutOffClaim(p);
   await saveCorrection({ session: session("dani"), target, filepath: draftPath, book: "JON", chapter: 2, verse: 3, text: `${start} Otro.`, reason: "otra herramienta", lines: true });
   const changed = draft();
-  assert.equal((await closeVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [], now: later(15) })).outcome, "terminada");
+  assert.equal((await closeVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [], now: later(15) })).outcome, "ya-cerrada", "no se dice aceptada");
   assert.equal(draft(), changed, "no se escribe sobre lo otro");
   const result = resultOf(p)!;
   assert.equal(result.outcome, "caducada", "ni queda aceptada con su texto en ninguna parte");
