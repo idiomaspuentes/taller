@@ -437,7 +437,8 @@ export function ProposalListView({ session, pmOrg, lang, contentOrg, issueNumber
                         {t("pl.whyTitle")}
                       </h3>
                       <p className="pl-meta">{(deadline ? t("pl.byDeadline").replace("{date}", deadline) : t("pl.by")).replace("{who}", nameOf(decision.data.by))}</p>
-                      <ChangeReasons note={decision.data.note} links={links} />
+                      {/* A proposal may come without a why (#268): the words it moves say it. */}
+                      {decision.data.note ? <ChangeReasons note={decision.data.note} links={links} /> : null}
                     </section>
                     <DecisionCard
                       key={decision.item.key}

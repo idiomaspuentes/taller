@@ -239,11 +239,11 @@ await test("una objeción no lleva alineación; si prospera se le pide a quien a
   assert.ok(last.body.includes("@bea @ana"), "y se les nombra donde Door43 lo lee");
 });
 
-await test("sin nota no se abre nada", async () => {
+await test("una objeción sin nota no abre nada: una duda sin escribir no dice nada", async () => {
   actor = "bea";
   const h = currentVerseHash(draftNow(), "NEH", 1, 1, source);
   const before = issues.length;
-  await assert.rejects(() => openAlignmentDecision({ ...common, session: session("bea"), kind: "proposal", note: "  ", baseHash: h, before: anas, proposed: beas }), /qué quieres cambiar/);
+  await assert.rejects(() => openAlignmentDecision({ ...common, session: session("bea"), kind: "objection", note: "  ", baseHash: h, before: anas, words: ["נְחֶמְיָה#1"] }), /qué quieres cambiar/);
   assert.equal(issues.length, before);
 });
 
@@ -629,6 +629,21 @@ await test("una habilitada retira el voto en contra de quien no está para retir
   const tally = tallyOf(alineacionDecisionData(event)!, { ...(prepared as never), now: new Date().toISOString() });
   assert.equal(tally.counts.rechazar.people.length, 0, "el voto en contra ya no cuenta");
   await assert.rejects(() => cardType().run!("retirar:carla", event, { ...envFor("ana", n), input: "otra vez" }), /ya no tiene un voto en contra/);
+});
+
+await test("«Creo que va de otra manera» sin porqué (#268): la propuesta se abre con las palabras que mueve, sin cita vacía", async () => {
+  actor = "bea";
+  const h = currentVerseHash(draftNow(), "NEH", 1, 1, source);
+  const opened = await openAlignmentDecision({ ...common, session: session("bea"), kind: "proposal", note: "  ", baseHash: h, before: anas, proposed: beas, now: new Date("2026-10-13T12:00:00Z") });
+  assert.doesNotMatch(opened.issue.body ?? "", /^> /m, "la subtarea no cita un porqué que no hay");
+  const file = JSON.parse(files.get(fkey(REPO, "neh", `checkings/proposals/NEH.1-1.${opened.id}.proposal.json`))!.text);
+  assert.equal(file.note, "", "el archivo de la propuesta guarda el porqué vacío");
+  assert.ok(file.proposed?.length, "y la alineación propuesta");
+  const answer = mergeDecisionFiles(await loadDecisionFiles(session("bea"), target, "NEH")).find((d) => d.proposalId === opened.id)!;
+  assert.equal(answer.status, "revise", "la respuesta de quien propone sigue abierta mientras el equipo decide");
+  assert.equal(answer.note, undefined, "sin nota");
+  const card = parseChatEvent((comments.get(opened.issue.number) ?? [])[0]!.body)!;
+  assert.doesNotMatch(card.summary + ((comments.get(opened.issue.number) ?? [])[0]!.body ?? ""), /\n> /, "la tarjeta tampoco");
 });
 
 console.log(`\nverify-alignment-decision-store: ${passed} checks passed.`);

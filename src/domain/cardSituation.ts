@@ -103,18 +103,19 @@ export function pointsWithoutAgreement(progress: TaskProgressMarker, step: Pick<
 
 /**
  * In a step whose verses Taller deals one at a time, what is there for this person, as its tool last counted it:
- * verses to review, their own half aligned, and those nobody has to align yet. Nothing when the tool has not said.
+ * verses somebody aligned here to review, those that came aligned to check, their own half aligned, and those nobody
+ * has to align yet. Nothing when the tool has not said.
  */
-export function dealtTurn(progress: TaskProgressMarker, step: Pick<TaskStep, "id">, login: string): { review: number; own: number; free: number } | undefined {
+export function dealtTurn(progress: TaskProgressMarker, step: Pick<TaskStep, "id">, login: string): { review: number; check: number; own: number; free: number } | undefined {
   const work = getStepRuntime(progress, step.id).work;
   if (!work || work.free === undefined) return undefined;
   const mine = work.turns?.[login.trim().toLowerCase()];
-  return { review: mine?.review ?? 0, own: mine?.own ?? 0, free: work.free };
+  return { review: mine?.review ?? 0, check: mine?.check ?? 0, own: mine?.own ?? 0, free: work.free };
 }
 
 const nothingDealt = (progress: TaskProgressMarker, step: TaskStep, login: string) => {
   const turn = dealtTurn(progress, step, login);
-  return Boolean(turn && !turn.review && !turn.own && !turn.free);
+  return Boolean(turn && !turn.review && !turn.check && !turn.own && !turn.free);
 };
 
 const same = (a: string | undefined, b: string | undefined) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());

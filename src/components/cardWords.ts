@@ -182,7 +182,10 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
         // What is there for this person is said only here, not by the button: the panel opens with it.
         const told = (said: CardWords): CardWords => ({ ...said, told: true });
         if (turn.own) return told(say(t("tc.line.dealtOwn"), t("tc.btn.dealtOwn")));
+        // Verses aligned here and verses that came aligned are said apart; both, as verses to review.
+        if (turn.review && turn.check) return told(say(fill(t("tc.line.dealtReviewMixed"), { n: turn.review + turn.check }), t("tc.btn.dealtReview")));
         if (turn.review) return told(say(fill(t(turn.review === 1 ? "tc.line.dealtReviewOne" : "tc.line.dealtReview"), { n: turn.review }), t("tc.btn.dealtReview")));
+        if (turn.check) return told(say(fill(t(turn.check === 1 ? "tc.line.dealtCheckOne" : "tc.line.dealtCheck"), { n: turn.check }), t("tc.btn.dealtCheck")));
         if (turn.free) return told(say(fill(t(turn.free === 1 ? "tc.line.dealtFreeOne" : "tc.line.dealtFree"), { n: turn.free }), words.continue || stepButton(step, language) || t("tc.btn.continue")));
       }
       const line = card.arrivals ? arrivedLine(card.arrivals, t) : words.line || fill(t("tc.line.group"), { step: name });

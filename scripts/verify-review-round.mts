@@ -489,4 +489,41 @@ test("un cambio que solo toca espacios o saltos de línea se dice, y no queda en
   assert.equal(changesSaid("a b", "a b"), "", "lo que no cambió no dice nada");
 });
 
+// A verse that came aligned (#268; Abel, 7 December 2026): nobody is its author; each «Sí» is a review, the same
+// answer as any other (`al:c:v`, approved, over the fingerprint of its links), and `minAgree` of them close it.
+{
+  const yes = (reviewer: string, minute: number, textHash = "h1"): ReviewDecision =>
+    ({ itemId: "al:1:4", ref: { start: { chapter: 1, verse: 4 } }, sessionId: "1", stageId: "afinacion", status: "approved", reviewer, timestamp: `2026-12-07T10:0${minute}:00Z`, textHash }) as ReviewDecision;
+  const tally = (decisions: ReviewDecision[]) => tallyItem({ itemId: "al:1:4", decisions, currentHash: "h1", levels, authors: [], thresholds });
+
+  test("ya viene alineado: tres «Sí» de personas distintas, sin autora, lo dejan acordado", () => {
+    const t = tally([yes("ana", 1), yes("bea", 2), yes("carla", 3)]);
+    assert.equal(t.state, "agreed");
+    assert.equal(t.agree, 3);
+    assert.equal(t.agreeIndependent, 3, "sin autora, cada «Sí» es independiente");
+  });
+
+  test("ya viene alineado: con dos «Sí» todavía falta uno", () => {
+    const t = tally([yes("ana", 1), yes("bea", 2)]);
+    assert.equal(t.state, "pending");
+    assert.equal(thresholds.minAgree - t.agree, 1);
+  });
+
+  test("ya viene alineado: el «Sí» de quien no suma al mínimo se guarda pero no cuenta", () => {
+    const t = tally([yes("ana", 1), yes("bea", 2), yes("eva", 3)]);
+    assert.equal(t.state, "pending");
+    assert.equal(t.agree, 2);
+  });
+
+  test("ya viene alineado: dos «Sí» de la misma persona cuentan una vez", () => {
+    assert.equal(tally([yes("ana", 1), yes("ana", 2), yes("bea", 3)]).agree, 2);
+  });
+
+  test("ya viene alineado: un «Sí» sobre otra alineación (la cambió una propuesta aceptada) ya no cuenta", () => {
+    const t = tally([yes("ana", 1, "h0"), yes("bea", 2), yes("carla", 3)]);
+    assert.equal(t.state, "pending");
+    assert.equal(t.agree, 2);
+  });
+}
+
 console.log(`\nverify-review-round: ${passed} checks passed.`);
