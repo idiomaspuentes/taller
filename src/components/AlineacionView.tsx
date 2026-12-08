@@ -2598,6 +2598,12 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 <span>{t(proposing.whyOptional ? "al.whyLabel" : "al.whatChange")}</span>
                 <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} />
               </label>
+              {/* Sending failed: said here, where the person is, not behind the sheet. */}
+              {error ? (
+                <p className="ws-error" role="alert">
+                  {error}
+                </p>
+              ) : null}
               <Button type="button" size="lg" disabled={saving || (!note.trim() && !proposing.whyOptional)} onClick={() => void sendDecision("proposal")}>
                 {saving ? t("al.sending") : t("al.sendProposal")}
               </Button>
