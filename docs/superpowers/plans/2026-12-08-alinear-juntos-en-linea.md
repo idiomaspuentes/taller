@@ -97,6 +97,9 @@ guía») y el boceto v2, pantallas 12 a 16.
   quién está y qué hace (texto de la línea y de la hoja), y la regla de «Siguiente» con quien está alineando.
 - `src/components/AlignTogether.tsx` (nuevo): la línea (12), la hoja (13), la vista de mirar (14), la hoja de escribir.
 - `src/components/AlineacionView.tsx`: el foco, mandar las cajas, el estado `watching`, la pantalla 15, el mensaje.
+- `src/components/AlignmentBoxes.tsx`: el tono `fresh` (verde) y `quietLoose` (lo que falta, en una línea tranquila).
+- `src/dcs/alignmentStore.ts`: `storedChapterLinks`, las alineaciones guardadas del capítulo, sin volver a analizar
+  el archivo si su sha no cambió.
 - `src/i18n/locales/es.json` y `pt.json`: claves `al.live*`.
 - `src/styles/…`: estilos con `html[data-text]` para cada texto nuevo.
 - `scripts/verify-align-live.mts` (nuevo, `verify:align-live`) y casos nuevos en `verify-presence.mts`.
