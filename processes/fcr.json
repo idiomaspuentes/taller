@@ -2149,9 +2149,9 @@
               "howTos": {
                 "pt": "Toque em uma palavra do TPL e depois na caixa da palavra do original que ela traduz.\nQuando todas estiverem na sua caixa, toque em «Terminei».\nToque em «Próximo»: o Taller lhe dá outro versículo."
               },
-              "purpose": "Una cada palabra del TPL con la palabra del original que traduce, y compruebe que en los versículos de los demás cada palabra esté en la caja que de verdad traduce.",
+              "purpose": "Alinee cada palabra del TPL con la palabra del original que traduce, y compruebe que en los versículos de los demás cada palabra esté en la caja que de verdad traduce.",
               "purposes": {
-                "pt": "Una cada palavra do TPL com a palavra do original que ela traduz, e verifique se nos versículos dos demais cada palavra está na caixa que realmente traduz."
+                "pt": "Alinhe cada palavra do TPL com a palavra do original que ela traduz, e verifique se nos versículos dos demais cada palavra está na caixa que realmente traduz."
               },
               "solverAppId": "afinar-alineacion",
               "closing": "consensus",
@@ -2376,9 +2376,9 @@
               "howTos": {
                 "pt": "Toque em uma palavra do TPS e depois na caixa da palavra do original que ela traduz.\nQuando todas estiverem na sua caixa, toque em «Terminei».\nToque em «Próximo»: o Taller lhe dá outro versículo."
               },
-              "purpose": "Una cada palabra del TPS con la palabra del original que traduce, y compruebe que en los versículos de los demás cada palabra esté en la caja que de verdad traduce.",
+              "purpose": "Alinee cada palabra del TPS con la palabra del original que traduce, y compruebe que en los versículos de los demás cada palabra esté en la caja que de verdad traduce.",
               "purposes": {
-                "pt": "Una cada palavra do TPS com a palavra do original que ela traduz, e verifique se nos versículos dos demais cada palavra está na caixa que realmente traduz."
+                "pt": "Alinhe cada palavra do TPS com a palavra do original que ela traduz, e verifique se nos versículos dos demais cada palavra está na caixa que realmente traduz."
               },
               "solverAppId": "afinar-alineacion",
               "closing": "consensus",
@@ -3236,7 +3236,7 @@
     {
       "id": "afinar-alineacion",
       "name": "Alinear",
-      "description": "Afinación: une cada palabra del original con lo que la traduce en el borrador.",
+      "description": "Afinación: alinea cada palabra del original con lo que la traduce en el borrador.",
       "launchUrl": "/#/solver/afinar?step=alineacion&ctx={context}",
       "resources": [
         "tpl",

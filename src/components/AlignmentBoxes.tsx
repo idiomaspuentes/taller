@@ -23,6 +23,8 @@ type Props = {
   onPick?: (box: AlignmentBoxModel) => void;
   picked?: Set<string>;
   label?: string;
+  /** A word of the original is touched: what it means (the lexicon). Not while boxes are being picked. */
+  onWord?: (boxId: string, refIndex: number) => void;
 };
 
 /**
@@ -30,7 +32,7 @@ type Props = {
  * compact: each box holds the word of the original (with its English gloss) and the words of the
  * draft linked to it. Used in the review and in the cards of the team decisions.
  */
-export function AlignmentBoxes({ original, gloss, draft, groups, rtl, highlight, foldEmpty = true, onPick, picked, label }: Props) {
+export function AlignmentBoxes({ original, gloss, draft, groups, rtl, highlight, foldEmpty = true, onPick, picked, label, onWord }: Props) {
   const t = useT();
   const boxes = useMemo(() => deriveAlignmentBoxes(original, groups, draft), [original, groups, draft]);
   const aligned = useMemo(() => computeAlignedSourceIndices(draft, boxes), [draft, boxes]);
@@ -48,7 +50,11 @@ export function AlignmentBoxes({ original, gloss, draft, groups, rtl, highlight,
           <div className="al-box__refs" dir={rtl ? "rtl" : undefined}>
             {box.targetTokens.map((tok, i) => {
               const at = box.targetTokenIndices[i] ?? 0;
-              return (
+              return onWord && !onPick ? (
+                <button key={at} type="button" className="al-ref al-ref--open" aria-label={t("lx.wordAria").replace("{word}", tok.surface)} onClick={() => onWord(box.id, at)}>
+                  <span className="al-ref__word">{tok.surface}</span>
+                </button>
+              ) : (
                 <span key={at} className="al-ref">
                   <span className="al-ref__word">{tok.surface}</span>
                   {gloss[at] ? (

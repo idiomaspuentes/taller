@@ -192,7 +192,7 @@ async function play(root: HTMLDivElement, guide: DemoGuide, script: AlignScript,
   const filled = new Set(guide.boxes.filter((one) => one.filled).map((one) => one.id));
   const esc = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
   const chip = (word: { id: string; text: string }) =>
-    `<span class="al-chip" data-c="${word.id}"><span class="al-chip__word">${esc(word.text)}</span><span class="al-chip__x">×</span></span>`;
+    `<span class="al-chip" data-c="${word.id}"><span class="al-chip__word">${esc(word.text)}</span></span>`;
   const refs = (src: string[]) => src.map((word) => `<span class="al-ref"><span class="al-ref__word" lang="${lang}">${esc(word)}</span></span>`).join("");
   const boxHtml = (one: { id: string; src: string[] }) => {
     const inside = filled.has(one.id) ? wordsOf(one.id) : [];
@@ -337,8 +337,12 @@ async function play(root: HTMLDivElement, guide: DemoGuide, script: AlignScript,
   };
   const remove = async (word: { id: string; text: string }, boxId: string) => {
     const placed = B(boxId).querySelector<HTMLElement>(`[data-c="${word.id}"]`)!;
-    await move(placed.querySelector(".al-chip__x")!);
+    await move(placed);
     await press();
+    placed.setAttribute("data-held", "true");
+    const back = t("al.giveBack");
+    await tools([back]);
+    await tapTool(back);
     const ghost = still ? null : ghostFrom(placed, placed);
     const a = placed.getBoundingClientRect();
     const b = W(word.id).getBoundingClientRect();
