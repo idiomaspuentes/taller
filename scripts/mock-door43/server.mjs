@@ -223,7 +223,7 @@ let seeded = [];
  */
 async function seedFromReal(book) {
   const code = book.toUpperCase();
-  const numbers = { TIT: "57", NEH: "16", RUT: "08", JON: "32", EST: "17", "3JN": "65" };
+  const numbers = { TIT: "57", EZR: "15", NEH: "16", RUT: "08", JON: "32", EST: "17", "3JN": "65" };
   const usfm = `${numbers[code] || "00"}-${code}.usfm`;
   const wanted = [
     ["es-419_glt", usfm, ["master", `${code.toLowerCase()}/tpl`]],
@@ -233,7 +233,10 @@ async function seedFromReal(book) {
   ];
   for (const [repo, path, branches] of wanted) {
     try {
-      const r = await fetch(`${SEED_HOST}/${CONTENT_ORG}/${repo}/raw/branch/master/${path}`, { headers: { "user-agent": "GatewayTasks-mock/0.1" } });
+      let r = await fetch(`${SEED_HOST}/${CONTENT_ORG}/${repo}/raw/branch/master/${path}`, { headers: { "user-agent": "GatewayTasks-mock/0.1" } });
+      // A book still in translation (Ezra) is not published yet: take the team's group draft instead.
+      const draft = branches.find((b) => b !== "master");
+      if (!r.ok && draft) r = await fetch(`${SEED_HOST}/${CONTENT_ORG}/${repo}/raw/branch/borrador/${draft}/${path}`, { headers: { "user-agent": "GatewayTasks-mock/0.1" } });
       if (!r.ok) {
         console.log(`seed: ${repo}/${path} → ${r.status} (se deja vacío)`);
         continue;

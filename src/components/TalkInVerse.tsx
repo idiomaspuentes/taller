@@ -11,6 +11,9 @@ import type { LinkChange } from "../domain/alignmentTalk";
  */
 export type TalkRole = "aligner" | "proposer" | "other";
 
+/** How many changes are listed before the rest is folded: a whole verse moved listed every word twice. */
+const FOLD_AFTER = 5;
+
 export function TalkInVerse({
   refLabel,
   kind,
@@ -52,6 +55,8 @@ export function TalkInVerse({
   const t = useT();
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState("");
+  /** A suggestion that changes the whole verse is folded after a few changes (#282). */
+  const [allChanges, setAllChanges] = useState(false);
   const titleId = useId();
   const writeGo = useRef<HTMLButtonElement>(null);
   const wasWriting = useRef(false);
@@ -88,6 +93,7 @@ export function TalkInVerse({
   const side = mine ? (mine === "theirs" ? (role === "proposer" ? "" : fill(doubt ? "al.talkYouSame" : "al.talkYouTheirs")) : t("al.talkYouKeep")) : "";
   const turn =
     firstName && role === "aligner" ? t("al.talkFirstYou") : waitsOnMe ? t("al.talkYourTurn") : firstName && !late ? fill("al.talkFirst", { first: firstName }) : t("al.talkNext");
+  const shown = allChanges ? changes : changes.slice(0, FOLD_AFTER);
   const writeTo = role === "proposer" ? (aligner ? fill("al.talkWriteTo", { who: aligner }) : t("al.talkWrite")) : fill("al.talkWriteTo");
 
   return (
@@ -99,21 +105,26 @@ export function TalkInVerse({
       {!doubt && changes.length ? (
         <div className="al-tv__compare">
           <div className="al-tv__row">
-            <p className="af-lbl">{t("al.talkNow")}</p>
-            {changes.map((c, i) => (
+            <p className="al-tv__lbl">{t("al.talkNow")}</p>
+            {shown.map((c, i) => (
               <p key={`n${i}`} className="al-tv__link">
                 {link(c.word, c.was)}
               </p>
             ))}
           </div>
           <div className="al-tv__row al-tv__row--theirs">
-            <p className="af-lbl">{role === "proposer" ? t("al.talkMineSuggest") : fill("al.talkTheirs")}</p>
-            {changes.map((c, i) => (
+            <p className="al-tv__lbl">{role === "proposer" ? t("al.talkMineSuggest") : fill("al.talkTheirs")}</p>
+            {shown.map((c, i) => (
               <p key={`t${i}`} className="al-tv__link">
                 <ins>{link(c.word, c.now)}</ins>
               </p>
             ))}
           </div>
+          {changes.length > FOLD_AFTER ? (
+            <button type="button" className="af-link al-tv__more" aria-expanded={allChanges} onClick={() => setAllChanges(!allChanges)}>
+              {allChanges ? t("al.talkFewer") : t("al.talkAllChanges").replace("{n}", String(changes.length))}
+            </button>
+          ) : null}
         </div>
       ) : null}
 
