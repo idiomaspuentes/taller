@@ -26,6 +26,8 @@ type Props = {
   label?: string;
   /** A word of the original is touched: what it means (the lexicon). Not while boxes are being picked. */
   onWord?: (boxId: string, refIndex: number) => void;
+  /** Watching somebody align (entrega 6): the words still to place are what is left, said quietly, not a warning. */
+  quietLoose?: boolean;
 };
 
 /**
@@ -33,7 +35,7 @@ type Props = {
  * compact: each box holds the word of the original (with its English gloss) and the words of the
  * draft linked to it. Used in the review and in the cards of the team decisions.
  */
-export function AlignmentBoxes({ original, gloss, draft, groups, rtl, highlight, foldEmpty = true, onPick, picked, label, onWord }: Props) {
+export function AlignmentBoxes({ original, gloss, draft, groups, rtl, highlight, foldEmpty = true, onPick, picked, label, onWord, quietLoose = false }: Props) {
   const t = useT();
   const boxes = useMemo(() => deriveAlignmentBoxes(original, groups, draft), [original, groups, draft]);
   const aligned = useMemo(() => computeAlignedSourceIndices(draft, boxes), [draft, boxes]);
@@ -107,8 +109,8 @@ export function AlignmentBoxes({ original, gloss, draft, groups, rtl, highlight,
   return (
     <div className="al-read" aria-label={label}>
       {loose.length ? (
-        <p className="af-stale" role="status">
-          {t("ab.looseWords").replace("{list}", loose.map((w) => w.surface).join(" · "))}
+        <p className={quietLoose ? "al-read__left" : "af-stale"} role="status">
+          {t(quietLoose ? "al.liveWatchLeftWords" : "ab.looseWords").replace("{list}", loose.map((w) => w.surface).join(quietLoose ? " " : " · "))}
         </p>
       ) : null}
       <div className="al-grid al-grid--dense" dir={rtl ? "rtl" : undefined}>

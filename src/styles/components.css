@@ -13270,12 +13270,14 @@ html[data-text] .al-tv__av { font-size: calc(0.875rem * var(--ts)); }
    what each one does; watching shows the boxes of whoever aligns, read only, the latest in green. */
 .al-here { display: flex; align-items: center; gap: 0.625rem; width: 100%; min-height: 3rem; margin: 0 0 1rem; padding: 0.5rem 0.75rem; border: 1px solid var(--gray-200, #e5e7eb); border-radius: 0.75rem; background: var(--gray-50, #f9fafb); color: inherit; text-align: start; font: inherit; cursor: pointer; }
 .al-here__faces { display: inline-flex; flex: none; }
-.al-here__faces .al-here__av + .al-here__av { margin-inline-start: -0.5rem; }
+.al-here__faces .al-here__av + .al-here__av { margin-inline-start: -0.125rem; }
 .al-here__av { display: inline-grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 999px; background: var(--accent-100, #e0e7ff); color: var(--accent-700); font-weight: 700; font-size: 0.875rem; box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--success-500); }
 .al-here__said { flex: 1; min-width: 0; line-height: 1.35; font-size: 0.9375rem; }
 .al-here__go { flex: none; color: var(--accent-700); font-weight: 700; font-size: 0.9375rem; text-decoration: underline; text-underline-offset: 3px; }
 html[data-text] .al-here__said, html[data-text] .al-here__go { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] .al-here__av { font-size: calc(0.875rem * var(--ts)); }
+.fix-sheet.al-here-sheet, .fix-sheet.al-say-sheet { max-width: 36rem; }
+.al-here-sheet .fx-body, .al-say-sheet .fx-body { grid-template-columns: minmax(0, 1fr); }
 .al-here-sheet__body { display: grid; gap: 1.5rem; padding-bottom: 1.25rem; }
 .al-people { display: grid; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
 .al-person { display: flex; align-items: center; gap: 0.75rem; min-height: 3rem; }
@@ -13316,3 +13318,5 @@ html[data-text] .al-say-sheet__label, html[data-text] .al-say-sheet__text { font
 html[data-text] .al-said__who { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] .al-said__text { font-size: calc(1rem * var(--ts)); }
 .al-end__check { display: inline-grid; place-items: center; width: 3rem; height: 3rem; border-radius: 999px; background: var(--success-100); color: var(--success-700); font-weight: 700; font-size: 1.5rem; }
+.al-read__left { margin: 0 0 0.75rem; color: var(--gray-700, #374151); font-size: 0.9375rem; line-height: 1.45; }
+html[data-text] .al-read__left { font-size: calc(0.9375rem * var(--ts)); }

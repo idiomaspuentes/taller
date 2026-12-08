@@ -141,7 +141,7 @@ export function WatchView({
       {over ? null : (
         <>
           <p className="af-lbl">{origLabel}</p>
-          <AlignmentBoxes original={original} gloss={[]} draft={draft} groups={groups} rtl={rtl} highlight={fresh.size ? { keys: fresh, tone: "fresh" } : undefined} onWord={onWord} />
+          <AlignmentBoxes original={original} gloss={[]} draft={draft} groups={groups} rtl={rtl} highlight={fresh.size ? { keys: fresh, tone: "fresh" } : undefined} onWord={onWord} quietLoose />
           {fresh.size ? <p className="al-watch__fresh">{freshSaid}</p> : null}
         </>
       )}

@@ -920,9 +920,6 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   /** What `refreshLinks` must not touch, as it is now: verses edited here, their links as read, the verse a proposal is on. */
   const handsOn = useRef<{ dirty: Record<number, boolean>; opened: Record<number, string>; busyVerse: number | null }>({ dirty: {}, opened: {}, busyVerse: null });
   handsOn.current = { dirty, opened, busyVerse: proposing || objecting ? (baseVerse?.verse ?? null) : null };
-  /** Waiting for a verse or watching one: an event reads the links again too. */
-  const waitingOrWatching = useRef(false);
-  waitingOrWatching.current = (shared && Boolean(ended)) || Boolean(watching);
   workInHand.current = hasUnsaved || Boolean(proposing) || Boolean(objecting);
   // A draft changed while this person had work in hand: read again as soon as the work is saved or left.
   const handsFree = !hasUnsaved && !proposing && !objecting;
@@ -963,8 +960,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       const target = repoOf(data);
       const [files, fresh] = await Promise.all([loadDecisionFiles(session, target, data.book).catch(() => null), loadProposalFiles(session, target, data.book).catch(() => null)]);
       await takeFresh(files, fresh, true);
-      // Waiting for a verse, or watching one: what was saved since is read too, so the next one shows up by itself.
-      if (waitingOrWatching.current) await refreshLinks();
+      // What was saved since is read too: a verse finished elsewhere shows as finished, and the next one shows up by
+      // itself to whoever is waiting. Verses with work in hand here keep what they have.
+      await refreshLinks();
     } finally {
       reading.current.busy = false;
       if (reading.current.again) {
@@ -3209,7 +3207,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             // «Escribirle a …» from watching: one line over the boxes, no window over them and no sound.
             <div key={`${d.reviewer}|${d.timestamp}`} className="al-said" role="status">
               <p className="al-said__who">{t("al.liveSaid").replace("{who}", nameOf(d.reviewer)).replace("{ref}", refOf(verse.verse))}</p>
-              <p className="al-said__text">«{d.note}»</p>
+              <p className="al-said__text">{d.note}</p>
               <button type="button" className="af-link" onClick={() => sawSaid(`${d.reviewer}|${d.timestamp}`)}>
                 {t("al.liveSaidOk")}
               </button>
