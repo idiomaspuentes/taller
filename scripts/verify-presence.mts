@@ -190,6 +190,34 @@ await test("algo dicho en la conversación de un versículo llega a los demás; 
   conn.close();
 });
 
+await test("las cajas de quien alinea llegan a quien mira tal como se mandaron; un mensaje de cajas mal formado no llega", () => {
+  const h = harness();
+  const events: unknown[] = [];
+  const conn = connectPresence({ url: "ws://relay.test", room: "r|o/x|k", session, onPeers: () => undefined, onEvent: (e) => events.push(e), socket: h.socket, now: h.now, timers: h.fakeTimers });
+  h.sockets[0]!.open();
+  conn.announce({ type: "taller:boxes", item: "al:1:3", sig: "0a1b2c3d", seq: 7, links: "0-1;2-3.4" });
+  assert.deepEqual(JSON.parse(h.sockets[0]!.sent.at(-1)!), {
+    type: "relay",
+    message: { type: "taller:boxes", senderId: "ana", payload: { type: "taller:boxes", item: "al:1:3", sig: "0a1b2c3d", seq: 7, links: "0-1;2-3.4" } },
+  });
+  h.sockets[0]!.receive({ type: "relay", message: { type: "taller:boxes", senderId: "Bea", payload: { type: "taller:boxes", item: "al:1:4", sig: "ff", seq: 9, links: "1-0" } } });
+  h.sockets[0]!.receive({ type: "relay", message: { type: "taller:boxes", senderId: "bea", payload: { item: "al:1:4", sig: "ff", seq: 10, big: true } } });
+  h.sockets[0]!.receive({ type: "relay", message: { type: "taller:boxes", senderId: "bea", payload: { item: "al:1:4", sig: "ff", seq: "11", links: "1-0" } } });
+  h.sockets[0]!.receive({ type: "relay", message: { type: "taller:boxes", senderId: "bea", payload: { item: "al:1:4", sig: "ff", seq: 12 } } });
+  assert.deepEqual(events, [
+    { type: "taller:boxes", item: "al:1:4", sig: "ff", seq: 9, links: "1-0", by: "bea" },
+    { type: "taller:boxes", item: "al:1:4", sig: "ff", seq: 10, big: true, by: "bea" },
+  ]);
+  conn.close();
+});
+
+await test("«mirando» es un foco que se reconoce; uno desconocido se toma como sin foco", () => {
+  let peers = applyServerMessage(new Map(), join("bea", "Bea", { item: "al:1:3", doing: "watching" }), 1);
+  assert.deepEqual(peers.get("bea")?.focus, { item: "al:1:3", doing: "watching" });
+  peers = applyServerMessage(peers, { type: "peer-join", peer: { userId: "carla", displayName: "Carla", color: "", lastSeen: 1, focus: { item: "al:1:3", doing: "dancing" } } }, 1);
+  assert.equal(peers.get("carla")?.focus, undefined);
+});
+
 await test("quien pierde la señal desaparece a los 55 s como mucho de su última señal", () => {
   const h = harness();
   let last: Peer[] = [];

@@ -1,6 +1,7 @@
 import type { GtSession } from "./auth";
 import type { JoinToken } from "./door43Tokens";
 import { applyServerMessage, livePeers, PRESENCE_BEAT_MS, PRESENCE_PRUNE_MS, type Peer, type PresenceFocus } from "../domain/presence";
+import { readLiveBoxes, type LiveBoxes } from "../domain/alignLive";
 
 /**
  * The connection to the relay server that says who is in a subtask (see `usfm-relay-server`): joined with the
@@ -12,9 +13,10 @@ import { applyServerMessage, livePeers, PRESENCE_BEAT_MS, PRESENCE_PRUNE_MS, typ
 
 /**
  * What one person tells the others, so they read the answers again: they answered something (`taller:answered`), or
- * said something in the conversation of a verse (`taller:talk`, alinear entrega 4).
+ * said something in the conversation of a verse (`taller:talk`, alinear entrega 4). Or, to whoever watches, the boxes
+ * of the verse they align as they are now (`taller:boxes`, alinear entrega 6): drawn, never read from Door43 again.
  */
-export type PresenceEvent = { type: "taller:answered" | "taller:talk"; item: string };
+export type PresenceEvent = { type: "taller:answered" | "taller:talk"; item: string } | LiveBoxes;
 const EVENT_TYPES: ReadonlySet<string> = new Set(["taller:answered", "taller:talk"]);
 export type PresenceConnection = {
   setFocus(focus: PresenceFocus | null): void;
@@ -175,7 +177,12 @@ export function connectPresence(p: {
       if (msg.type === "relay") {
         const payload = msg.message?.payload as Partial<PresenceEvent> | undefined;
         const type = String(msg.message?.type ?? "");
-        if (EVENT_TYPES.has(type) && typeof payload?.item === "string") p.onEvent({ type: type as PresenceEvent["type"], item: payload.item, by: String(msg.message?.senderId ?? "").toLowerCase() });
+        const by = String(msg.message?.senderId ?? "").toLowerCase();
+        if (EVENT_TYPES.has(type) && typeof payload?.item === "string") p.onEvent({ type: type as "taller:answered" | "taller:talk", item: payload.item, by });
+        else if (type === "taller:boxes") {
+          const boxes = readLiveBoxes(payload);
+          if (boxes) p.onEvent({ ...boxes, by });
+        }
         return;
       }
       peers = applyServerMessage(peers, msg, now());
