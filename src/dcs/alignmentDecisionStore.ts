@@ -57,6 +57,7 @@ import {
   rewordedData,
 } from "../domain/chatEvents/alineacionDecision";
 import { groupsAfterTextEdit, sameText, tokensFromText, viewFromTokens, type DecisionView } from "../domain/verseEditView";
+import { flatText, normLines } from "../domain/verseCorrection";
 import { originalTextRef } from "../domain/sourcePackage";
 import { commentToItem, type ThreadItem } from "../domain/conversation";
 import { PM_REPO_NAME } from "../domain/types";
@@ -137,6 +138,12 @@ export type OpenDecisionParams = {
   /** The text of the verse now, and the text proposed (omit it to leave the text as it is). */
   oldText: string;
   newText?: string;
+  /**
+   * A text proposal written in the verse field, in its lines (#259): applied on those lines, not spread over the ones
+   * the verse had; `leads` are the marks of the source for a line added.
+   */
+  lines?: boolean;
+  leads?: string[];
   /** Objections: the words of the original it is about. */
   words?: string[];
   /** Who aligned the verse (they are told, and do not count as independent). */
@@ -229,6 +236,7 @@ export async function openAlignmentDecision(params: OpenDecisionParams): Promise
     issue: issue.number,
     ...(params.kind === "proposal" ? { proposed: params.proposed } : { words: params.words ?? [] }),
     ...(params.kind === "proposal" && params.newText ? { oldText: params.oldText, newText: params.newText } : {}),
+    ...(params.kind === "proposal" && params.lines ? { lines: true, ...(params.leads?.length ? { leads: params.leads } : {}) } : {}),
   };
   await writeNewFile(session, target, path, `${JSON.stringify(file, null, 2)}\n`, `TAS: ${params.kind === "proposal" ? "propuesta" : "objeción"} ${book} ${params.chapter}:${params.verse} · ${id}`);
 
@@ -383,7 +391,9 @@ export async function editProposal(params: { session: GtSession; pmOrg: string; 
     const target: RepoTarget = { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch };
     const saved = await readRepoFile(session, target, data.path);
     if (saved) {
-      const file = { ...(JSON.parse(saved.text) as ProposalFile), proposed: groups, newText: text, note };
+      // Edited in one line, the wording no longer has the lines it was written in: it is applied as one text.
+      const { lines: _lines, leads: _leads, ...kept } = JSON.parse(saved.text) as ProposalFile;
+      const file = { ...kept, proposed: groups, newText: text, note };
       await createOrUpdateContents(config, target.owner, target.repo, data.path, { content: `${JSON.stringify(file, null, 2)}\n`, message: `TAS: propuesta editada ${data.book} ${data.chapter}:${data.verse} · ${data.id}`, branch: target.branch, sha: saved.sha, token: session.token });
     }
   }
@@ -414,6 +424,9 @@ export async function openTextProposal(params: {
   verse: number;
   oldText: string;
   newText: string;
+  /** Written in the verse field: the texts are in their lines, and are applied so. */
+  lines?: boolean;
+  leads?: string[];
   note: string;
   tell?: string[];
   thresholds: DecisionThresholds;
@@ -443,11 +456,12 @@ export async function openTextProposal(params: {
     note: params.note,
     baseHash: currentVerseHash(current.text, params.book, params.chapter, params.verse, source),
     before,
-    proposed: groupsAfterTextEdit(before, params.oldText, params.newText),
+    proposed: groupsAfterTextEdit(before, flatText(params.oldText), flatText(params.newText)),
     // The card shows the two wordings; the boxes of the original are drawn only where somebody was aligning.
     view: viewFromTokens({ rtl: ref.repo === "hbo_uhb", original: [], gloss: [], draftBefore: tokensFromText(params.oldText, sid), draftAfter: tokensFromText(params.newText, sid) }),
     oldText: params.oldText,
     newText: params.newText,
+    ...(params.lines ? { lines: true, ...(params.leads?.length ? { leads: params.leads } : {}) } : {}),
     aligners: [],
     tell: params.tell,
     thresholds: params.thresholds,
@@ -491,7 +505,11 @@ export async function closeAlignmentDecision(params: {
       // A proposal that edits the text writes the text first (the links of the words that did not
       // change are kept), and then the alignment the proposer wants over the new words.
       const newText = reworded ? data.newText : (saved0?.newText ?? data.newText);
-      if (editsText({ kind: data.kind, oldText: saved0?.oldText ?? data.oldText, newText })) {
+      // Written in the verse field, it is applied on its lines, and a line moved is a change too (#259). Worded
+      // again in the conversation it is one line: it is spread over the verse's lines as before.
+      const inLines = saved0?.lines === true && !reworded;
+      const oldText = saved0?.oldText ?? data.oldText;
+      if (editsText({ kind: data.kind, oldText, newText }) || (inLines && normLines(oldText) !== normLines(newText))) {
         await saveCorrection({
           session,
           target,
@@ -501,7 +519,8 @@ export async function closeAlignmentDecision(params: {
           verse: data.verse,
           text: newText,
           reason: `propuesta de @${data.by} aceptada por el equipo`,
-          before: saved0?.oldText ?? data.oldText,
+          before: oldText,
+          ...(inLines ? { lines: true, ...(saved0?.leads?.length ? { leads: saved0.leads } : {}) } : {}),
         });
       }
       if (proposed.length || data.groupsBefore.length) {

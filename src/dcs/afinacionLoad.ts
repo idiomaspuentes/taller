@@ -26,7 +26,8 @@ import { tryParseUsj, tryParseUsjWithAlignments, verseTextsFromUsj, type VerseTe
 import type { UsjDocument } from "@usfm-tools/usj-core";
 import type { LevelBook, PersonLevel } from "../domain/levels";
 import type { AssignmentsDoc } from "../domain/types";
-import { parseRefRange } from "../domain/usfmEdit";
+import { parseRefRange, verseLeads } from "../domain/usfmEdit";
+import { chapterForms, type VerseForm } from "../domain/verseCorrection";
 
 export type AfinacionStep = "notas" | "palabras";
 
@@ -60,6 +61,12 @@ export type AfinacionNotesData = {
   /** Where the group draft lives: corrections and checkings are written here. */
   draft: { owner: string; repo: string; branch: string; filepath: string };
   draftVerses: VerseTextMap;
+  /**
+   * Each verse of the chapter as the verse field writes it (#259): its lines, its shape and its notes; and the marks
+   * of the lines of the English text, so that a line added to a poem is set in as its source has it.
+   */
+  forms: Record<number, VerseForm>;
+  patterns: Record<number, string[]>;
   /** The aligned English text beside the draft (ULT for the TPL, UST for the TPS). */
   gatewayLabel: string;
   gatewayVerses: VerseTextMap;
@@ -363,6 +370,8 @@ export async function loadAfinacionNotes(params: {
     resource,
     draft: { owner: target.owner, repo: target.repo, branch: found.branch, filepath: target.filepath },
     draftVerses,
+    forms: chapterForms(found.text, chapter),
+    patterns: gatewayUsfm ? verseLeads(gatewayUsfm, chapter) : {},
     gatewayLabel: gatewayKind,
     gatewayVerses,
     gatewayAlignments: gateway?.alignments,
