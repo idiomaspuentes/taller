@@ -87,17 +87,17 @@ test("Ana lo deja como está: ahora espera a cualquiera del equipo, que ve las d
   assert.deepEqual(waitingOf(t, talk(), ["ana", "bea", "carla"]), ["carla"]);
 });
 
-test("Carla coincide con Ana: queda como está, y dicen que sí Ana y Carla", () => {
+test("Carla coincide con Ana: queda como está; cuentan como acuerdo Ana, Carla y también Bea (dos de tres lo deciden)", () => {
   const t = tally([say("ana", "rejected", 1), say("carla", "rejected", 2)]);
   assert.equal(t.decided, "current");
-  assert.deepEqual(t.agreed, ["ana", "carla"]);
+  assert.deepEqual(t.agreed, ["ana", "carla", "bea"]);
   assert.equal(talkOutcome(talk(), "current"), "mantenida");
 });
 
 test("Carla coincide con Bea: queda la de Bea", () => {
   const t = tally([say("ana", "rejected", 1), say("carla", "approved", 2)]);
   assert.equal(t.decided, "theirs");
-  assert.deepEqual(t.agreed, ["bea", "carla"]);
+  assert.deepEqual(t.agreed, ["bea", "carla", "ana"], "Ana no vuelve a revisar lo que la conversación decidió");
 });
 
 test("un mensaje solo («Escribirle a Bea») no es una postura: sigue esperando a Ana", () => {
@@ -108,6 +108,11 @@ test("un mensaje solo («Escribirle a Bea») no es una postura: sigue esperando 
     talkMessages(talk(), [say("ana", "revise", 1, "¿Por qué κατά?")]).map((m) => `${m.by}: ${m.note}`),
     ["bea: «a» va con κατά, como en 1:4.", "ana: ¿Por qué κατά?"],
   );
+});
+
+test("una postura sin palabras también se dice: quien responde después ve los dos lados", () => {
+  const said = talkMessages(talk(), [say("ana", "rejected", 1)]);
+  assert.deepEqual(said.map((m) => [m.by, m.stance ?? "", m.note]), [["bea", "", "«a» va con κατά, como en 1:4."], ["ana", "current", ""]]);
 });
 
 test("Bea la retira (elige dejarlo como está): queda como está, aunque nadie más haya hablado", () => {
@@ -168,6 +173,13 @@ test("lo que cambia se dice por palabra del borrador, en su orden; lo que no cam
   const before = [g(["κατὰ"], ["conforme"]), g(["πίστιν"], ["a", "la", "fe"])];
   const proposed = [g(["κατὰ"], ["conforme", "a"]), g(["πίστιν"], ["la", "fe"])];
   assert.deepEqual(alignmentChanges(before, proposed, draft), [{ word: "a", was: "πίστιν", now: "κατὰ" }]);
+});
+
+test("palabras vecinas con el mismo cambio se dicen juntas: «de la vida» con ζωῆς, no tres líneas", () => {
+  const draft = [{ surface: "de" }, { surface: "la" }, { surface: "vida" }, { surface: "eterna," }];
+  const before = [g(["ζωῆς"], ["de", "la", "vida"]), g(["αἰωνίου"], ["eterna"])];
+  const proposed = [g(["αἰωνίου"], ["eterna"])];
+  assert.deepEqual(alignmentChanges(before, proposed, draft), [{ word: "de la vida", was: "ζωῆς", now: "" }]);
 });
 
 test("una palabra que queda sin alinear se dice así", () => {

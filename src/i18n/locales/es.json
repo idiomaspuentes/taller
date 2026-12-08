@@ -1070,9 +1070,9 @@
   "al.sendProposal": "Enviar propuesta al equipo",
   "al.cancel": "Cancelar",
   "al.changeToSend": "Cambie la alineación o el texto para poder enviar la propuesta.",
-  "al.objectHint": "Toque las cajas a las que se refiere su objeción: se marcan en amarillo (opcional).",
-  "al.whatObjection": "¿Cuál es su objeción? (obligatorio)",
-  "al.sendObjection": "Enviar objeción al equipo",
+  "al.objectHint": "Toque las cajas a las que se refiere su duda: se marcan en amarillo (opcional).",
+  "al.whatObjection": "¿Cuál es su duda? (obligatorio)",
+  "al.sendObjection": "Enviar su duda al equipo",
   "ab.looseWords": "Palabras del borrador sin colocar: {list}",
   "ab.untranslatedOne": "{n} palabra del original sin traducción",
   "ab.untranslatedMany": "{n} palabras del original sin traducción",
@@ -4890,5 +4890,8 @@
   "al.talkSaidLate": "Pasó el plazo de la conversación de este versículo. Lo verán primero al tocar «Siguiente» en Alinear; su respuesta cuenta como la de una persona más.",
   "tc.line.dealtTalkOne": "Le espera una conversación en 1 versículo.",
   "tc.line.dealtTalk": "Le esperan conversaciones en {n} versículos.",
-  "tc.btn.dealtTalk": "Verla"
+  "tc.btn.dealtTalk": "Verla",
+  "al.talkStanceTheirs": "Está de acuerdo con {who}.",
+  "al.talkStanceCurrent": "Prefiere dejarlo como está.",
+  "al.talkFirstYou": "Usted decide primero."
 }

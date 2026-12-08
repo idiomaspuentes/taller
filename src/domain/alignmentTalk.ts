@@ -44,17 +44,19 @@ function answersTo(decisions: ReviewDecision[], talk: Pick<ProposalFile, "id" | 
   return decisions.filter((d) => d.itemId === item && d.proposalId === talk.id).sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
 }
 
-/** One thing said in the conversation: why it was opened, and each message or answer with words. */
+/** One thing said in the conversation: why it was opened, each message, and each side taken (with words or without). */
 export type TalkMessage = { by: string; at: string; note: string; stance?: "theirs" | "current" };
 
-/** What was said, oldest first: the note it was opened with, then every answer that has words. */
+/** What was said, oldest first: the note it was opened with, then every message and every side taken. A side with no
+ * words is still said: whoever answers next has to see both sides to weigh them. */
 export function talkMessages(talk: ProposalFile, decisions: ReviewDecision[]): TalkMessage[] {
   const out: TalkMessage[] = [];
   if (talk.note.trim()) out.push({ by: talk.by, at: talk.createdAt, note: talk.note.trim() });
   for (const d of answersTo(decisions, talk)) {
-    const note = d.note?.trim();
-    if (!note) continue;
-    out.push({ by: d.reviewer, at: d.timestamp, note, ...(d.status === "approved" ? { stance: "theirs" as const } : d.status === "rejected" ? { stance: "current" as const } : {}) });
+    const note = d.note?.trim() ?? "";
+    const stance = d.status === "approved" ? ("theirs" as const) : d.status === "rejected" ? ("current" as const) : undefined;
+    if (!note && !stance) continue;
+    out.push({ by: d.reviewer, at: d.timestamp, note, ...(stance ? { stance } : {}) });
   }
   return out;
 }
@@ -65,7 +67,12 @@ export type TalkTally = {
   withCurrent: string[];
   /** The side that stays: two people who count stood on it first, or whoever suggested it took it back. */
   decided?: "theirs" | "current";
-  /** Of those who stood on the side that stays, everybody, in order: who agreed. */
+  /**
+   * Who the verse counts as agreeing with what stays: those on that side, in order, then whoever stood on the other
+   * side when two settled it (Abel, 4 December: «cuando dos de las tres coinciden, queda esa»). Nobody is asked again
+   * over what the conversation settled, so it is never reopened by whoever it went against. Taken back by whoever
+   * suggested it, only those with the verse as it is.
+   */
   agreed: string[];
   /** Whoever suggested it now stands with the verse as it is. */
   withdrawn: boolean;
@@ -118,7 +125,7 @@ export function tallyTalk(params: { talk: ProposalFile; decisions: ReviewDecisio
     for (const which of ["theirs", "current"] as const) {
       if (side(which).filter(counts).length >= TALK_SIDE) {
         decided = which;
-        agreedAt = side(which);
+        agreedAt = [...side(which), ...side(which === "theirs" ? "current" : "theirs")];
         break;
       }
     }
@@ -186,7 +193,9 @@ export function alignmentChanges(before: AlignmentGroup[], proposed: AlignmentGr
   const now = linksOf(proposed);
   const seen = new Map<string, number>();
   const changes: LinkChange[] = [];
-  for (const token of draft) {
+  // Words next to each other that changed the same way are said together: «de la vida» con ζωῆς, not three lines.
+  let last: { at: number; change: LinkChange } | null = null;
+  for (const [index, token] of draft.entries()) {
     const word = plain(token.surface);
     if (!word) continue;
     const occurrence = token.occurrence ?? (seen.get(word) ?? 0) + 1;
@@ -194,7 +203,16 @@ export function alignmentChanges(before: AlignmentGroup[], proposed: AlignmentGr
     const at = `${word}#${occurrence}`;
     const a = was.get(at) ?? "";
     const b = now.get(at) ?? "";
-    if (a !== b) changes.push({ word: token.surface.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "") || token.surface, was: a, now: b });
+    if (a === b) continue;
+    const shown = token.surface.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "") || token.surface;
+    if (last && last.at === index - 1 && last.change.was === a && last.change.now === b) {
+      last.change.word = `${last.change.word} ${shown}`;
+      last.at = index;
+      continue;
+    }
+    const change: LinkChange = { word: shown, was: a, now: b };
+    changes.push(change);
+    last = { at: index, change };
   }
   return changes;
 }

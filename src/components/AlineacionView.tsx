@@ -92,6 +92,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { TalkInVerse } from "./TalkInVerse";
 import { agreementsOf, alignmentChanges, firstOpenTalk, isTalk, openTalks, tallyTalk, talkItemId, talkLateId, talkMessages, waitingOf, waitsOn, type TalkTally } from "../domain/alignmentTalk";
 import { answerVerseTalk, closeVerseTalk, openVerseTalk } from "../dcs/alignmentTalkStore";
+import { clockAheadMs } from "../useNow";
 import { usePresence } from "./usePresence";
 import { presenceRoom } from "../domain/presence";
 import { spanLabel } from "../domain/joinedVerses";
@@ -680,7 +681,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     return (named.length ? named : confirmersOf(data?.levelBook, task?.orgTeamName)).map((login) => login.trim().toLowerCase());
   }, [data?.levelBook, task?.orgTeamName]);
   const coordinates = (login: string) => coordinators.includes(login.trim().toLowerCase());
-  const talkTallyOf = (p: ProposalFile): TalkTally => tallyTalk({ talk: p, decisions, levels: teamLevels, now: new Date(now) });
+  const talkTallyOf = (p: ProposalFile): TalkTally => tallyTalk({ talk: p, decisions, levels: teamLevels, now: new Date(now + clockAheadMs) });
   /** The conversation of the verse waits on this person now. */
   const talkWaits = (v: AlignmentVerse, login: string): boolean => {
     const p = talkOf(v);
@@ -710,8 +711,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         ]
       : [];
   const authorsOf = (v: AlignmentVerse): string[] => authorsAt(v, hashOf(v));
+  // Over `counted` (below): what a conversation of the verse settled is this person's answer too, and it is never
+  // dealt or asked again.
   const answeredByMe = (v: AlignmentVerse) =>
-    Boolean(data) && effective.some((d) => d.itemId === itemId(data!.chapter, v.verse) && d.reviewer.trim().toLowerCase() === me && d.textHash === hashOf(v));
+    Boolean(data) && counted.some((d) => d.itemId === itemId(data!.chapter, v.verse) && d.reviewer.trim().toLowerCase() === me && d.textHash === hashOf(v));
   const authoredByMe = (v: AlignmentVerse) => authorsOf(v).some((a) => a.trim().toLowerCase() === me);
   /** Who finished the verse before it changed: the one to tell when a review finds it unfinished. */
   const finishedBefore = (v: AlignmentVerse): string => {
@@ -919,7 +922,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
   const agreedIds = useMemo(() => new Set((summary?.items ?? []).filter((item) => item.state === "agreed").map((item) => item.itemId)), [summary]);
   const answeredBy = (v: AlignmentVerse, login: string) =>
-    Boolean(data) && effective.some((d) => d.itemId === itemId(data!.chapter, v.verse) && d.reviewer.trim().toLowerCase() === login && d.textHash === hashOf(v));
+    Boolean(data) && counted.some((d) => d.itemId === itemId(data!.chapter, v.verse) && d.reviewer.trim().toLowerCase() === login && d.textHash === hashOf(v));
   const dealOf = (v: AlignmentVerse): DealVerse => ({
     done: ready(v),
     arrived: arrivedHere(v),
@@ -1038,8 +1041,15 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       setDealing(false);
       return;
     }
-    const files = await loadDecisionFiles(session, repoOf(data), data.book).catch(() => null);
+    // The conversations too: one opened where no presence server reaches is dealt first on this tap, as its mention
+    // says. A conversation that changed the draft since reloads the verses before dealing.
+    const [files, fresh] = await Promise.all([loadDecisionFiles(session, repoOf(data), data.book).catch(() => null), loadProposalFiles(session, repoOf(data), data.book).catch(() => null)]);
     if (files) setDecisions(mergeDecisionFiles(files));
+    if (fresh) {
+      const knew = new Set(proposals.results.map((r) => r.id));
+      if (fresh.results.some((r) => !knew.has(r.id) && r.outcome === "aceptada")) await load();
+      else setProposals(fresh);
+    }
     setNow(Date.now());
     setDealAsk({ skip: [] });
   }
@@ -1778,7 +1788,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     try {
       const before = talkTallyOf(p);
       const decision = await answerVerseTalk({ session, target: repoOf(data), talk: p, status, note: text, sessionId: String(ctx.issueNumber || ctx.taskId) });
-      const after = tallyTalk({ talk: p, decisions: [...decisions, decision], levels: teamLevels, now: new Date() });
+      const after = tallyTalk({ talk: p, decisions: [...decisions, decision], levels: teamLevels, now: new Date(Date.now() + clockAheadMs) });
       setDecisions((prev) => [...prev, decision]);
       setNow(Date.now());
       tellOthers({ type: "taller:talk", item: talkItemId(data.chapter, verse.verse) });
@@ -2070,7 +2080,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       void appendMyDecision(session, repoOf(data), data.book, mark)
         .then(async () => {
           setDecisions((prev) => [...prev, mark]);
-          await sayInStep(v, t("al.talkSaidLate"), coordinators);
+          // Never to whoever opened it or already took a side: it no longer waits on them.
+          const spoke = new Set([p.by, ...tally.withTheirs, ...tally.withCurrent].map((login) => login.trim().toLowerCase()));
+          await sayInStep(v, t("al.talkSaidLate"), coordinators.filter((login) => !spoke.has(login.trim().toLowerCase())));
         })
         .catch(() => lateTold.current.delete(p.id));
     }
@@ -2702,7 +2714,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               role={talkRole}
               waitsOnMe={!stepDone && waitsOn(talkTally, talkHere, me, { coordinates })}
               changes={talkHere.kind === "proposal" ? alignmentChanges(linksOf(verse), talkHere.proposed ?? [], draftOf(verse)) : []}
-              messages={talkMessages(talkHere, decisions).map((m) => ({ who: nameOf(m.by), initials: nameOf(m.by).slice(0, 2).toLocaleUpperCase(language), note: m.note, key: `${m.by}-${m.at}` }))}
+              messages={talkMessages(talkHere, decisions).map((m) => {
+                const side = m.stance ? t(m.stance === "theirs" ? "al.talkStanceTheirs" : "al.talkStanceCurrent").replace("{who}", nameOf(talkHere.by)) : "";
+                return { who: nameOf(m.by), initials: nameOf(m.by).slice(0, 2).toLocaleUpperCase(language), note: [side, m.note].filter(Boolean).join(" "), key: `${m.by}-${m.at}` };
+              })}
               firstName={talkTally.alignersSpoke ? undefined : talkTally.aligners.map(nameOf).join(", ")}
               late={talkTally.late}
               mine={talkMine}

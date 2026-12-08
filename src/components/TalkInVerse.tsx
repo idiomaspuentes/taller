@@ -112,7 +112,7 @@ export function TalkInVerse({
 
       <p className="al-tv__state" role="status">
         {mine ? (mine === "theirs" && role !== "proposer" ? fill(doubt ? "al.talkYouSame" : "al.talkYouTheirs") : role === "proposer" && mine === "theirs" ? null : t("al.talkYouKeep")) : null}{" "}
-        {firstName ? fill("al.talkFirst", { first: firstName }) : t("al.talkNext")}
+        {firstName ? (role === "aligner" ? t("al.talkFirstYou") : fill("al.talkFirst", { first: firstName })) : t("al.talkNext")}
         {late ? ` ${t("al.talkLate")}` : ""}
       </p>
 
