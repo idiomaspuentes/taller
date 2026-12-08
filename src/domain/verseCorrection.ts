@@ -85,6 +85,12 @@ export type CorrectionTally = {
   agree: string[];
   /** Who prefers the text as it was, with why. */
   against: { by: string; note: string }[];
+  /**
+   * Who has a doubt about the wording in view, with what it is (Abel, 8 December: «Tengo una duda» is an answer with
+   * its text that the team reads, like «Prefiero el texto de antes»). Before its time it holds the close, as somebody
+   * against does; at the end of it, it is one more who did not agree. Given to a wording: an adjustment asks again.
+   */
+  doubts: { by: string; note: string }[];
   /** Of those who agree, the ones that count for the minimum, and the independent ones among them. */
   counted: number;
   independent: number;
@@ -122,17 +128,19 @@ export function tallyVerseCorrection(params: {
 
   const agree = [version.by];
   const against: CorrectionTally["against"] = [];
+  const doubts: CorrectionTally["doubts"] = [];
   const toSeeAgain: string[] = [];
   for (const a of answers) {
     if (key(a.reviewer) === author) continue;
     if (a.status === "rejected") against.push({ by: a.reviewer, note: a.note ?? "" });
     else if (a.status === "approved" && a.textHash === hash) agree.push(a.reviewer);
-    else if (a.status === "approved") toSeeAgain.push(a.reviewer);
+    else if (a.status === "revise" && a.textHash === hash) doubts.push({ by: a.reviewer, note: a.note ?? "" });
+    else toSeeAgain.push(a.reviewer);
   }
   // Whoever made an earlier wording agreed with it: when somebody else adjusts it, they see it again.
   for (const v of [{ by: correction.by }, ...(correction.versions ?? [])]) {
     const who = key(v.by);
-    if (who !== author && !agree.some((p) => key(p) === who) && !against.some((p) => key(p.by) === who) && !toSeeAgain.some((p) => key(p) === who)) toSeeAgain.push(v.by);
+    if (who !== author && !agree.some((p) => key(p) === who) && !against.some((p) => key(p.by) === who) && !doubts.some((p) => key(p.by) === who) && !toSeeAgain.some((p) => key(p) === who)) toSeeAgain.push(v.by);
   }
 
   const counting = agree.filter((login) => countsForMinimum(params.levels[key(login)]));
@@ -142,8 +150,8 @@ export function tallyVerseCorrection(params: {
   const enough = counted >= minAgree && independent >= minIndependent;
   const deadline = Date.parse(correctionDeadline(correction));
   const late = Number.isFinite(deadline) && params.now.getTime() >= deadline;
-  const how = enough && !against.length ? "consenso" : enough && late ? "plazo" : undefined;
-  return { agree, against, counted, independent, state: how ? "aceptada" : late ? "plazo" : "abierta", ...(how ? { how } : {}), toSeeAgain };
+  const how = enough && !against.length && !doubts.length ? "consenso" : enough && late ? "plazo" : undefined;
+  return { agree, against, doubts, counted, independent, state: how ? "aceptada" : late ? "plazo" : "abierta", ...(how ? { how } : {}), toSeeAgain };
 }
 
 /**
@@ -165,6 +173,7 @@ export function asksMe(p: ProposalFile, decisions: ReviewDecision[], me: string)
   const mine = correctionAnswers(decisions, p).find((d) => d.reviewer.trim().toLowerCase() === login);
   if (!mine) return true;
   if (mine.status === "rejected") return false;
+  // A doubt, like an agreement, was given to a wording: once it is adjusted, it is asked again.
   return mine.textHash !== correctionVersionHash(version.newText);
 }
 

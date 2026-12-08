@@ -178,10 +178,10 @@ export async function saveCorrectionLinks(params: { session: GtSession; target: 
 }
 
 /**
- * «Estoy de acuerdo» (`approved`) or «Prefiero el texto de antes» (`rejected`, with why): in this person's decisions
- * file, given to the wording in view.
+ * «Estoy de acuerdo» (`approved`), «Prefiero el texto de antes» (`rejected`, with why) or «Tengo una duda» (`revise`,
+ * with the doubt): in this person's decisions file, given to the wording in view.
  */
-export async function answerVerseCorrection(params: { session: GtSession; target: RepoTarget; correction: ProposalFile; status: "approved" | "rejected"; note?: string; sessionId: string; now?: Date }): Promise<ReviewDecision> {
+export async function answerVerseCorrection(params: { session: GtSession; target: RepoTarget; correction: ProposalFile; status: "approved" | "rejected" | "revise"; note?: string; sessionId: string; now?: Date }): Promise<ReviewDecision> {
   const { correction } = params;
   const decision: ReviewDecision = {
     itemId: correctionItemId(correction.chapter, correction.verse),

@@ -1718,7 +1718,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   }
 
   /** The answer to the correction of the verse in view (E5): agreeing, or preferring the text as it was, with why. */
-  async function answerFix(status: "approved" | "rejected", why?: string) {
+  async function answerFix(status: "approved" | "rejected" | "revise", why?: string) {
     if (!session || !data || !verse || !ctx) return;
     const fix = fixOf(verse);
     if (!fix) return;
@@ -1728,7 +1728,12 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       const decision = await answerVerseCorrection({ session, target: repoOf(data), correction: fix, status, ...(why ? { note: why } : {}), sessionId: String(ctx.issueNumber || ctx.taskId) });
       setDecisions((prev) => [...prev, decision]);
       setSeeingFix(false);
-      announce(t(status === "approved" ? "de.agreed" : "de.preferred"));
+      announce(t(status === "approved" ? "de.agreed" : status === "revise" ? "de.doubted" : "de.preferred"));
+      // Whoever wrote the wording is told what the team does not see the same way: they answer it by adjusting it.
+      if (status !== "approved" && why) {
+        const author = currentVersion(fix).by;
+        void sayInStep(verse, t(status === "revise" ? "de.saidDoubt" : "de.saidPrefer").replace("{note}", why), [author]);
+      }
     } catch (err) {
       setFixAnswerError(explainError(err));
     } finally {
@@ -2231,7 +2236,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const question = verse && data ? t("al.questionArrived").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(verse)}`).replace("{orig}", origName) : "";
   const myFixAnswer = fixHere && fixVersion ? correctionAnswers(decisions, fixHere).find((d) => d.reviewer.trim().toLowerCase() === me) : undefined;
   const myFixStance =
-    myFixAnswer && fixVersion && (myFixAnswer.status === "rejected" || myFixAnswer.textHash === correctionVersionHash(fixVersion.newText)) ? (myFixAnswer.status as "approved" | "rejected") : undefined;
+    myFixAnswer && fixVersion && (myFixAnswer.status === "rejected" || myFixAnswer.textHash === correctionVersionHash(fixVersion.newText)) ? (myFixAnswer.status as "approved" | "rejected" | "revise") : undefined;
   /** The words the correction added, which the bank marks as new. */
   const freshWords = fixLive && fixVersion ? newWordIndices(fixVersion.oldText, fixVersion.newText) : null;
   /** E1: every word of the draft is placed and a box of the original is still empty; something may be missing. */
@@ -2900,6 +2905,18 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               <b>{t("al.notQuiteMove")}</b>
               <span>{t("al.notQuiteMoveHint")}</span>
             </button>
+            {/* What is wrong may be the text, not the boxes: the same door as aligning (design, decision 4). */}
+            <button
+              type="button"
+              className="af-opt"
+              onClick={() => {
+                setNoSheet(false);
+                openFix();
+              }}
+            >
+              <b>{t("de.door")}</b>
+              <span>{t("de.doorHint")}</span>
+            </button>
             <button
               type="button"
               className="af-opt"
@@ -3386,12 +3403,15 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               ) : null}
             </p>
           ) : null}
-          {fixHere && fixLive && !askingFix && fixTally?.against.length ? (
+          {fixHere && fixLive && !askingFix && fixTally && fixTally.against.length + fixTally.doubts.length ? (
             // Why somebody prefers the text as it was is read here, by whoever made it and the team (E7). Not before
             // answering: what the others said waits for one's own answer, as in the review of the alignment.
             <ul className="de-against">
               {fixTally.against.map((a) => (
                 <li key={a.by}>{(a.note ? t("de.againstSaid").replace("{note}", a.note) : t("de.againstBare")).replace("{who}", nameOf(a.by))}</li>
+              ))}
+              {fixTally.doubts.map((a) => (
+                <li key={a.by}>{t("de.doubtSaid").replace("{note}", a.note).replace("{who}", nameOf(a.by))}</li>
               ))}
             </ul>
           ) : null}
@@ -3417,6 +3437,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 onAgree={() => void answerFix("approved")}
                 onOtherWay={openFix}
                 onPrefer={(why) => void answerFix("rejected", why)}
+                onDoubt={(doubt) => void answerFix("revise", doubt)}
                 cite={{ session, ctx, chapter: data.chapter, verse: verse.verse }}
               />
               {seeingFix ? (
