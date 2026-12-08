@@ -1193,6 +1193,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   useEffect(() => {
     setSelectedWords([]);
     setSelectedBoxes([]);
+    // A word taken from a box of another verse is not in hand here.
+    setHeldFrom(null);
     setNote("");
     setObjecting(false);
     setObjectWords([]);
@@ -2304,6 +2306,11 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     </details>
   ) : null;
 
+  // The why sheet belongs to a proposal being made: sent or cancelled, it closes.
+  useEffect(() => {
+    if (!proposing) setWhyOpen(false);
+  }, [proposing]);
+
   const guideLine =
     mode === "alinear" && realignHere.length
       ? // What the team asked for, over the boxes it is about: it was told under them, behind the bar.
@@ -2591,7 +2598,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 <span>{t(proposing.whyOptional ? "al.whyLabel" : "al.whatChange")}</span>
                 <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} />
               </label>
-              <Button type="button" size="lg" disabled={saving || (!note.trim() && !proposing.whyOptional)} onClick={() => void sendDecision("proposal").then(() => setWhyOpen(false))}>
+              <Button type="button" size="lg" disabled={saving || (!note.trim() && !proposing.whyOptional)} onClick={() => void sendDecision("proposal")}>
                 {saving ? t("al.sending") : t("al.sendProposal")}
               </Button>
               <button type="button" className="af-back" onClick={() => setWhyOpen(false)}>
@@ -3137,10 +3144,21 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                   <Button type="button" variant="ghost" className="al-tool" disabled={!canRedo} onClick={redo}>
                     <Redo2 size={18} aria-hidden /> <span className="al-tool__label">{t("al.redo")}</span>
                   </Button>
-                  <Button type="button" className="al-actionbar__main" disabled={saving || (!dirty[verse.verse] && !(baseVerse && proposing && !sameText(proposing.text, baseVerse.text)))} onClick={() => setWhyOpen(true)}>
+                  <Button
+                    type="button"
+                    className="al-actionbar__main"
+                    disabled={saving || (!dirty[verse.verse] && !(baseVerse && proposing && !sameText(proposing.text, baseVerse.text)))}
+                    aria-describedby={!dirty[verse.verse] && !(baseVerse && !sameText(proposing.text, baseVerse.text)) ? "al-send-why" : undefined}
+                    onClick={() => setWhyOpen(true)}
+                  >
                     {t("al.sendShort")}
                   </Button>
                 </div>
+                {!dirty[verse.verse] && !(baseVerse && !sameText(proposing.text, baseVerse.text)) ? (
+                  <p className="af-hint al-cancel-why" id="al-send-why">
+                    {t("al.changeToSend")}
+                  </p>
+                ) : null}
                 <button type="button" className="af-link al-cancel" onClick={cancelProposal}>
                   {t("al.cancelProposal")}
                 </button>
