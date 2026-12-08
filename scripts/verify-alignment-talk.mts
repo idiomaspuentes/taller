@@ -4,8 +4,8 @@
  */
 import assert from "node:assert/strict";
 import type { AlignmentGroup } from "@usfm-tools/types";
-import { agreementsOf, alignmentChanges, dealsTo, firstOpenTalk, isTalk, noticeLateOnce, openTalks, tallyTalk, talkItemId, talkMessages, talkOutcome, toldOnClose, waitingOf, waitsOn } from "../src/domain/alignmentTalk";
-import { PROPOSAL_SCHEMA, RESULT_SCHEMA, type ProposalFile, type ResultFile } from "../src/domain/alignmentDecision";
+import { agreementsOf, alignmentChanges, dealsTo, firstOpenTalk, isTalk, noticeLateOnce, openTalks, tallyTalk, talkItemId, talkLatePath, talkMessages, talkOutcome, toldOnClose, waitingOf, waitsOn } from "../src/domain/alignmentTalk";
+import { PROPOSAL_SCHEMA, RESULT_SCHEMA, parseProposalFilename, type ProposalFile, type ResultFile } from "../src/domain/alignmentDecision";
 import { isVerseCorrection, openCorrections } from "../src/domain/verseCorrection";
 import type { ReviewDecision } from "../src/domain/reviewRound";
 import type { PersonLevel } from "../src/domain/levels";
@@ -311,6 +311,18 @@ test("se vuelve a alinear o terminó caducada: todavía no hay nada que revisar"
     const told = toldOnClose({ talk: talk({ kind: "objection" }), tally: tally(decisions, { kind: "objection" }), outcome, seated, decisions });
     assert.deepEqual(told.review, [], outcome);
   }
+});
+
+test("queda como está y Carla dijo «Sí» a otra forma del versículo: sí se le menciona", () => {
+  const decisions = [verseYes("carla", "h-antes"), say("bea", "rejected", 1)];
+  const told = toldOnClose({ talk: talk(), tally: tally(decisions), outcome: "mantenida", seated, decisions });
+  assert.deepEqual(told.review, ["carla"]);
+});
+
+test("el archivo del aviso de plazo no se lee como una propuesta ni como un resultado", () => {
+  const name = talkLatePath("tit", 1, 2, "bea-1").split("/").pop()!;
+  assert.equal(name, "TIT.1-2.bea-1.late.json");
+  assert.equal(parseProposalFilename(name), null);
 });
 
 await Promise.all(pending);

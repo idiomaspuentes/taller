@@ -2115,7 +2115,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   // changed outside it is closed the same way, as `caducada`. Each is tried a few times here, never in a loop.
   const talkTried = useRef(new Map<string, number>());
   useEffect(() => {
-    if (!session || !data || !ctx || !shared || busy || hasUnsaved || proposing || objecting) return;
+    // Waits for who is seated: the close tells those it leaves the verse to review, once (#280).
+    if (!session || !data || !ctx || !shared || busy || hasUnsaved || proposing || objecting || seated === null) return;
     const settled = talkList.flatMap((p) => {
       if (p.chapter !== data.chapter || (talkTried.current.get(p.id) ?? 0) >= 3) return [];
       if (talkTried.current.get(p.id) === -1) return [];
@@ -2149,8 +2150,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           if (!v) continue;
           // Those who took part are told how it ended; whoever seated it now leaves the verse to review, apart (#280).
           const told = toldOnClose({ talk: p, tally, outcome: out.outcome, seated: seated ?? [], decisions });
-          void sayInStep(v, t(said).replace("{who}", nameOf(p.by)), told.took);
-          if (told.review.length) void sayInStep(v, t(out.outcome === "aceptada" ? "al.talkSaidAppliedReview" : "al.talkSaidKeptReview").replace("{who}", nameOf(p.by)), told.review);
+          // In this order: how it ended, then whose turn it is now.
+          const review = told.review.length ? t(out.outcome === "aceptada" ? "al.talkSaidAppliedReview" : "al.talkSaidKeptReview").replace("{who}", nameOf(p.by)) : "";
+          void sayInStep(v, t(said).replace("{who}", nameOf(p.by)), told.took).then(() => (review ? sayInStep(v, review, told.review) : undefined));
         } catch (err) {
           // Tried again when something changes here (an answer, a reload), three times at most. Two people closing
           // it at the same moment is not an error to show: the other one's close is read next.
@@ -2161,7 +2163,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       if (changed) await load();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, decisions, busy, hasUnsaved, talkList, proposing, objecting]);
+  }, [data, decisions, busy, hasUnsaved, talkList, proposing, objecting, seated]);
 
   // Past its time, whoever coordinates is told once, by the one app of the step that takes it (#280), which keeps a mark.
   const lateTold = useRef(new Set<string>());
@@ -2185,6 +2187,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           await appendMyDecision(session, repoOf(data), data.book, mark);
           setDecisions((prev) => [...prev, mark]);
         },
+        // Never fails (a comment that cannot be sent is let go): once the file is taken, this is the one try.
         say: async () => {
           // Never to whoever opened it or already took a side: it no longer waits on them.
           const spoke = new Set([p.by, ...tally.withTheirs, ...tally.withCurrent].map((login) => login.trim().toLowerCase()));
