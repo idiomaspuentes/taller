@@ -90,7 +90,7 @@ import { askRedoAfterCorrection, redoSaid } from "../dcs/redoAfterCorrection";
 import type { CorrectionReason } from "../domain/correctionLog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { TalkInVerse } from "./TalkInVerse";
-import { agreementsOf, alignmentChanges, firstOpenTalk, isTalk, openTalks, tallyTalk, talkItemId, talkLateId, talkMessages, waitingOf, waitsOn, type TalkTally } from "../domain/alignmentTalk";
+import { dealsTo, agreementsOf, alignmentChanges, firstOpenTalk, isTalk, openTalks, tallyTalk, talkItemId, talkLateId, talkMessages, waitingOf, waitsOn, type TalkTally } from "../domain/alignmentTalk";
 import { answerVerseTalk, closeVerseTalk, openVerseTalk } from "../dcs/alignmentTalkStore";
 import { clockAheadMs } from "../useNow";
 import { usePresence } from "./usePresence";
@@ -980,7 +980,11 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     answeredBy: (login) => answeredBy(v, login),
     asks: (login) => fixShown(v) && asksMe(fixOf(v)!, decisions, login),
     inTalk: openFor(v).length > 0,
-    talk: (login) => talkWaits(v, login),
+    // Given first to whoever it waits on, unless they said the last thing and wait for an answer.
+    talk: (login) => {
+      const p = talkOf(v);
+      return Boolean(p && !talkStale(p, v) && dealsTo(talkTallyOf(p), p, login, { coordinates }));
+    },
   });
   const iAmSeated = !seated || seated.includes(me);
 

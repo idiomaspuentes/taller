@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import type { AlignmentGroup } from "@usfm-tools/types";
-import { agreementsOf, alignmentChanges, firstOpenTalk, isTalk, openTalks, tallyTalk, talkItemId, talkMessages, talkOutcome, waitingOf, waitsOn } from "../src/domain/alignmentTalk";
+import { agreementsOf, alignmentChanges, dealsTo, firstOpenTalk, isTalk, openTalks, tallyTalk, talkItemId, talkMessages, talkOutcome, waitingOf, waitsOn } from "../src/domain/alignmentTalk";
 import { PROPOSAL_SCHEMA, RESULT_SCHEMA, type ProposalFile, type ResultFile } from "../src/domain/alignmentDecision";
 import { isVerseCorrection, openCorrections } from "../src/domain/verseCorrection";
 import type { ReviewDecision } from "../src/domain/reviewRound";
@@ -113,6 +113,14 @@ test("un mensaje solo («Escribirle a Bea») no es una postura: sigue esperando 
 test("una postura sin palabras también se dice: quien responde después ve los dos lados", () => {
   const said = talkMessages(talk(), [say("ana", "rejected", 1)]);
   assert.deepEqual(said.map((m) => [m.by, m.stance ?? "", m.note]), [["bea", "", "«a» va con κατά, como en 1:4."], ["ana", "current", ""]]);
+});
+
+test("quien escribió lo último, solo con palabras, espera respuesta: no se le vuelve a repartir hasta que otra persona hable", () => {
+  const t = tally([say("ana", "revise", 1, "¿Por qué κατά?")]);
+  assert.equal(dealsTo(t, talk(), "ana"), false);
+  assert.ok(waitsOn(t, talk(), "ana"), "pero puede abrirla y decidir");
+  const answered = tally([say("ana", "revise", 1, "¿Por qué κατά?"), say("bea", "revise", 2, "Por 1:4.")]);
+  assert.ok(dealsTo(answered, talk(), "ana"), "Bea respondió: se le da a Ana otra vez");
 });
 
 test("Bea la retira (elige dejarlo como está): queda como está, aunque nadie más haya hablado", () => {

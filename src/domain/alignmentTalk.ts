@@ -80,6 +80,8 @@ export type TalkTally = {
   aligners: string[];
   /** Somebody who aligned it has answered, or nobody aligned it: the others may answer. */
   alignersSpoke: boolean;
+  /** Who said the last thing (a side or only words); whoever suggested it, before anybody answered. */
+  lastBy: string;
   /** Its time is over: whoever coordinates is asked too. */
   late: boolean;
   deadline: string;
@@ -104,7 +106,9 @@ export function tallyTalk(params: { talk: ProposalFile; decisions: ReviewDecisio
   let agreedAt: string[] = [];
 
   const side = (which: "theirs" | "current") => [...stance.entries()].filter(([, s]) => s === which).map(([login]) => names.get(login)!);
+  let lastBy = talk.by;
   for (const d of answersTo(params.decisions, talk)) {
+    lastBy = d.reviewer;
     if (d.status !== "approved" && d.status !== "rejected") continue;
     const who = key(d.reviewer);
     names.set(who, d.reviewer);
@@ -140,6 +144,7 @@ export function tallyTalk(params: { talk: ProposalFile; decisions: ReviewDecisio
     agreed: decided ? agreedAt : [],
     withdrawn: stance.get(proposer) === "current",
     aligners,
+    lastBy,
     alignersSpoke: !aligners.length || aligners.some((a) => spoke.has(key(a))),
     late: Number.isFinite(end) && params.now.getTime() >= end,
     deadline,
@@ -160,6 +165,14 @@ export function waitsOn(tally: TalkTally, talk: Pick<ProposalFile, "by">, login:
   if (tally.late) return true;
   if (!tally.alignersSpoke) return tally.aligners.some((a) => key(a) === me);
   return true;
+}
+
+/**
+ * Whether «Siguiente» gives this person the conversation first: it waits on them, and they did not say the last thing.
+ * Whoever wrote last, with words only, waits for an answer; they may still open it and decide.
+ */
+export function dealsTo(tally: TalkTally, talk: Pick<ProposalFile, "by">, login: string, opts: { coordinates?: (login: string) => boolean } = {}): boolean {
+  return waitsOn(tally, talk, login, opts) && key(tally.lastBy) !== key(login);
 }
 
 /** Who the conversation waits on of these people (to name in a notice). */
