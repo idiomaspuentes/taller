@@ -4760,7 +4760,7 @@
   "de.againstBare": "{who} prefiere el texto de antes.",
   "de.textInstead": "¿Lo que está mal es el texto?",
   "de.doubt": "Tengo una duda",
-  "de.doubtHint": "Escríbala. El equipo la leerá aquí, y la corrección espera a que quien la hizo la vea.",
+  "de.doubtHint": "Escríbala. Quien la hizo y el equipo la leerán aquí.",
   "de.doubtLabel": "¿Cuál es su duda?",
   "de.doubtSaid": "{who} tiene una duda: «{note}»",
   "de.doubted": "Gracias. El equipo leerá su duda aquí.",

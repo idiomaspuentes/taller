@@ -25,7 +25,25 @@ export function CorrectionClosed({
   onDone: () => void;
 }) {
   const t = useT();
-  const lines = wordDiffInLines(before, now).now;
+  // The verse as it reads now, with what was taken out crossed where it was: a correction that only removes a word
+  // would show nothing otherwise.
+  const diff = wordDiffInLines(before, now);
+  const lines = diff.now.map((pieces, l) => {
+    const gone = diff.before[l]?.filter((p) => p.kind === "del") ?? [];
+    if (!gone.length) return pieces;
+    // Each removed piece goes before the first piece that followed it in the text before.
+    const out: typeof pieces = [];
+    let at = 0;
+    for (const piece of diff.before[l]!) {
+      if (piece.kind === "del") out.push(piece);
+      else {
+        while (at < pieces.length && pieces[at]!.kind === "ins") out.push(pieces[at++]!);
+        if (at < pieces.length) out.push(pieces[at++]!);
+      }
+    }
+    while (at < pieces.length) out.push(pieces[at++]!);
+    return out;
+  });
   const said = correctionSummary(before, now);
   const added = said.to ?? "";
   return (
@@ -43,7 +61,7 @@ export function CorrectionClosed({
                 {pieces.map((piece, i) => (
                   <span key={i}>
                     {i ? " " : ""}
-                    {piece.kind === "ins" ? <ins>{piece.text}</ins> : piece.text}
+                    {piece.kind === "ins" ? <ins>{piece.text}</ins> : piece.kind === "del" ? <del>{piece.text}</del> : piece.text}
                   </span>
                 ))}
               </span>

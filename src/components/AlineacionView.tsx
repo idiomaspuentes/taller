@@ -2216,7 +2216,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
    * finished by somebody else that is not settled yet. Its correction is asked first (E5), then its alignment (E6).
    */
   const reviewingHere = Boolean(
-    verse && (mode === "revisar" || (shared && readyToReview && !stepDone && !authoredByMe(verse) && !(data && agreedIds.has(itemId(data.chapter, verse.verse))))),
+    // In the shared step the mode is «revisar» for every finished verse, the person's own too: who reviews is said here.
+    verse && ((mode === "revisar" && !shared) || (shared && readyToReview && !stepDone && !authoredByMe(verse) && !(data && agreedIds.has(itemId(data.chapter, verse.verse))))),
   );
   /** Past its time without enough agreeing, it waits on whoever coordinates too: they count as one more (decision 2). */
   const fixLateForMe = Boolean(fixTally?.state === "plazo" && coordinates(me));
