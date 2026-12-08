@@ -132,7 +132,27 @@ await test("un ajuste deja viejos los acuerdos: quien estaba de acuerdo y quien 
   assert.equal(asksMe(p, [agreed], "bea"), false, "a su autora no se le pregunta");
   assert.equal(asksMe(p, [agreed], "ana"), true);
   // The time is still the first one: an adjustment does not start it again.
-  assert.equal(tally(p, [agreed, answer("ana", "approved", p), answer("dani", "approved", p)], after, []).how, "consenso");
+  assert.equal(tally(p, [agreed, answer("ana", "approved", p), answer("dani", "approved", p), answer("carla", "approved", p)], after, []).how, "consenso");
+});
+
+await test("quien corrigió primero no es independiente de un ajuste de su corrección (#261)", () => {
+  const p = correction({ newText: "la fe de los elegidos de Dios y el conocimiento", versions: [{ by: "bea", at: "2026-12-01T12:00:00.000Z", newText: "la fe de los elegidos de Dios y el conocimiento" }] });
+  const t = tally(p, [answer("ana", "approved", p), answer("dani", "approved", p)], before, []);
+  assert.equal(t.counted, 3, "Bea, Ana y Dani cuentan");
+  assert.equal(t.independent, 1, "solo Dani: Ana escribió la primera redacción");
+  assert.equal(t.state, "abierta");
+  assert.equal(tally(p, [answer("ana", "approved", p), answer("dani", "approved", p), answer("carla", "approved", p)], before, []).how, "consenso");
+});
+
+await test("un «no» o una duda frenan el cierre según el nivel de quien lo dice, como los acuerdos (#261)", () => {
+  const p = correction();
+  const yes = [answer("bea", "approved", p), answer("carla", "approved", p)];
+  // Eli is an apprentice: her «no» is read under the correction, but does not hold what the team agreed.
+  const t = tally(p, [...yes, answer("eli", "rejected", p, "prefiero el de antes")]);
+  assert.equal(t.how, "consenso");
+  assert.deepEqual(t.against.map((a) => a.by), ["eli"], "y se sigue leyendo");
+  assert.equal(tally(p, [...yes, answer("eli", "revise", p, "¿y el griego?")]).how, "consenso", "una duda, igual");
+  assert.equal(tally(p, [...yes, answer("dani", "rejected", p)]).state, "abierta", "el de alguien que cuenta, sí frena");
 });
 
 await test("«Prefiero el texto de antes» cuenta aunque la corrección se ajuste, hasta que su autora lo cambie", () => {
@@ -189,6 +209,7 @@ await test("una propuesta vieja, con subtarea y sin «via», no es una correcci�
 const files = new Map<string, { text: string; sha: string }>();
 let counter = 0;
 let writes = 0;
+let refuseNext = 0;
 const key = (branch: string, path: string) => `${branch}::${path}`;
 const put = (branch: string, path: string, text: string) => files.set(key(branch, path), { text, sha: `sha${++counter}` });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -206,6 +227,12 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const inDir = [...files.entries()].filter(([k]) => k.startsWith(prefix));
     if (inDir.length) return json(inDir.map(([k, v]) => ({ name: k.slice(prefix.length), path: k.slice(`${branch}::`.length), sha: v.sha, size: v.text.length, type: "file" })));
     return json({ message: "not found" }, 404);
+  }
+  // A write Door43 refuses for its own reasons (a 422 that is not a file already there).
+  if (refuseNext) {
+    const status = refuseNext;
+    refuseNext = 0;
+    return json({ message: "refused" }, status);
   }
   const body = JSON.parse(String(init?.body ?? "{}")) as { content: string; sha?: string; branch?: string };
   const target = key(body.branch ?? "main", path);
@@ -433,6 +460,89 @@ await test("retirar lo que ya está en el borrador no se puede: un cierre cortad
     "ni se ajusta: lo acordado se termina",
   );
   assert.equal((await closeVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [] })).outcome, "aceptada");
+});
+
+// ---------------------------------------------------------------- races and cut-off closes (#261)
+
+const resultOf = (p: ProposalFile) => {
+  const hit = files.get(key(target.branch, `checkings/proposals/JON.${p.chapter}-${p.verse}.${p.id}.result.json`));
+  return hit ? (JSON.parse(hit.text) as { outcome: string; applying?: true; newHash?: string; how: string }) : undefined;
+};
+const later = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+
+await test("retirar y cerrar a la vez: gana quien escribe el resultado, y el borrador dice lo que el resultado dice", async () => {
+  for (let round = 0; round < 6; round++) {
+    const start = draftVerseLines(draft(), 2, 3);
+    const p = await saveVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 3, resource: "tpl", newText: `${start.replace(/\.$/, "")} ${round}.`, reasons, note: "" });
+    // Each starts at its own moment, so that both orders happen.
+    const close = closeVerseCorrection({ session: session("carla"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [] });
+    if (round % 2) await new Promise((resolve) => setTimeout(resolve, 0));
+    const withdraw = withdrawVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, correction: p });
+    const [closed, withdrawn] = await Promise.allSettled([close, withdraw]);
+    const result = resultOf(p)!;
+    const now = draftVerseLines(draft(), 2, 3);
+    if (result.outcome === "aceptada") {
+      assert.equal(now, currentVersion(p).newText, "aceptada: el texto nuevo está en el borrador");
+      assert.equal(withdrawn.status === "fulfilled" ? withdrawn.value : "falló", "ya-cerrada", "y la retirada lo dice, sin tocar nada");
+    } else {
+      assert.equal(result.how, "retirada");
+      assert.equal(now, start, "retirada: el borrador no cambió");
+      assert.equal(closed.status === "fulfilled" ? closed.value.outcome : "falló", "ya-cerrada");
+    }
+    assert.equal(result.applying, undefined, "nada queda a medias");
+  }
+});
+
+await test("un cierre en curso no se pisa; uno cortado lo termina quien llega después, con su texto y su rehacer", async () => {
+  const start = draftVerseLines(draft(), 2, 3);
+  const p = await saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 3, resource: "tpl", newText: `${start} Selah.`, reasons, note: "" });
+  // Carla's close wrote its result and the device dropped: no text, no redo.
+  put(target.branch, `checkings/proposals/JON.2-3.${p.id}.result.json`, JSON.stringify({ schema: "gateway-alignment-result-1", id: p.id, kind: "proposal", book: "JON", chapter: 2, verse: 3, outcome: "aceptada", by: "carla", how: "consenso", at: new Date().toISOString(), agreed: ["ana", "bea", "carla"], proposer: "ana", baseHash: p.baseHash, applying: true }));
+  let asked = 0;
+  const redo = async () => void asked++;
+  assert.equal(await withdrawVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, correction: p }), "ya-cerrada", "ya no se retira");
+  const soon = await closeVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [], redo });
+  assert.equal(soon.outcome, "ya-cerrada", "recién empezado: puede seguir en curso, no se toca");
+  assert.equal(draftVerseLines(draft(), 2, 3), start);
+  const done = await closeVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [], redo, now: later(3) });
+  assert.equal(done.outcome, "terminada");
+  assert.equal(draftVerseLines(draft(), 2, 3), currentVersion(p).newText, "el texto se escribe");
+  assert.equal(asked, 1, "se pide rehacer");
+  const result = resultOf(p)!;
+  assert.equal(result.applying, undefined, "ya no está a medias");
+  assert.equal(result.newHash, currentVerseHash(draft(), "JON", 2, 3, source));
+  const count = writes;
+  assert.equal((await closeVerseCorrection({ session: session("dani"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [], redo, now: later(10) })).outcome, "ya-cerrada");
+  assert.equal(writes, count, "terminado, nadie vuelve a escribir");
+  assert.equal(asked, 1);
+});
+
+await test("si rehacer falla, el texto queda y el cierre sigue a medias hasta que alguien lo vuelve a pedir", async () => {
+  const start = draftVerseLines(draft(), 2, 3);
+  const p = await saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 3, resource: "tpl", newText: start.replace(" Selah.", ""), reasons, note: "" });
+  await assert.rejects(() => closeVerseCorrection({ session: session("carla"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [], redo: async () => { throw new Error("sin red"); } }), /sin red/);
+  assert.equal(draftVerseLines(draft(), 2, 3), currentVersion(p).newText, "el texto ya está en el borrador");
+  assert.equal(resultOf(p)!.applying, true, "y el resultado dice que falta algo");
+  let asked = 0;
+  const done = await closeVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [], redo: async () => void asked++, now: later(3) });
+  assert.equal(done.outcome, "terminada");
+  assert.equal(draftVerseLines(draft(), 2, 3), currentVersion(p).newText, "sin escribir el texto dos veces");
+  assert.equal(asked, 1);
+  assert.equal(resultOf(p)!.applying, undefined);
+});
+
+await test("un 422 que no es un archivo ya escrito es un error, y no se toma por otra persona que cerró antes", async () => {
+  const start = draftVerseLines(draft(), 2, 3);
+  const p = await saveVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 3, resource: "tpl", newText: `${start} Amén.`, reasons, note: "" });
+  refuseNext = 422;
+  await assert.rejects(() => closeVerseCorrection({ session: session("carla"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [] }));
+  assert.equal(resultOf(p), undefined, "no hay resultado");
+  assert.equal(draftVerseLines(draft(), 2, 3), start, "ni texto");
+  assert.ok(await openOf(3), "sigue abierta");
+  refuseNext = 422;
+  await assert.rejects(() => withdrawVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, correction: p }));
+  assert.ok(await openOf(3), "retirarla tampoco se da por hecho");
+  assert.equal(await withdrawVerseCorrection({ session: session("ana"), target, draftFilepath: draftPath, source, correction: p }), "retirada");
 });
 
 await test("la pregunta muestra cada lado en sus renglones: un renglón movido se ve", () => {

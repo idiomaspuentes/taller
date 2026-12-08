@@ -102,6 +102,12 @@ export type ResultFile = {
   /** Hash of the verse after an accepted proposal; it is what the new «terminado» is worth. */
   newHash?: string;
   note?: string;
+  /**
+   * A correction in the verse whose close is under way: the result is written first, so that a withdrawal and a
+   * close cannot both act, and this goes once the text is in the draft and what depended on it was asked again. A
+   * result that keeps it for a while was cut off, and whoever comes next finishes it (idiomaspuentes/taller#261).
+   */
+  applying?: true;
 };
 
 export function newDecisionId(login: string, now: Date = new Date()): string {

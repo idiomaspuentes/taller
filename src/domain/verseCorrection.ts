@@ -145,12 +145,18 @@ export function tallyVerseCorrection(params: {
 
   const counting = agree.filter((login) => countsForMinimum(params.levels[key(login)]));
   const counted = counting.length;
-  const independent = counting.filter((login) => key(login) !== author && !aligners.has(key(login))).length;
+  // Whoever wrote any wording of it is not independent of the one in force: agreeing with an adjustment of one's own
+  // correction is still agreeing with oneself (#261).
+  const wrote = new Set([correction.by, ...(correction.versions ?? []).map((v) => v.by)].map(key));
+  const independent = counting.filter((login) => !wrote.has(key(login)) && !aligners.has(key(login))).length;
   const { minAgree, minIndependent } = params.thresholds;
   const enough = counted >= minAgree && independent >= minIndependent;
   const deadline = Date.parse(correctionDeadline(correction));
   const late = Number.isFinite(deadline) && params.now.getTime() >= deadline;
-  const how = enough && !against.length && !doubts.length ? "consenso" : enough && late ? "plazo" : undefined;
+  // A «no» or a doubt holds the close as an agreement counts it: by the level of whoever gave it (#261). Everyone's is
+  // still read under the correction.
+  const holds = [...against, ...doubts].some((a) => countsForMinimum(params.levels[key(a.by)]));
+  const how = enough && !holds ? "consenso" : enough && late ? "plazo" : undefined;
   return { agree, against, doubts, counted, independent, state: how ? "aceptada" : late ? "plazo" : "abierta", ...(how ? { how } : {}), toSeeAgain };
 }
 
