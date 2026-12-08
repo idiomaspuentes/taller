@@ -391,7 +391,9 @@ export async function editProposal(params: { session: GtSession; pmOrg: string; 
     const target: RepoTarget = { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch };
     const saved = await readRepoFile(session, target, data.path);
     if (saved) {
-      const file = { ...(JSON.parse(saved.text) as ProposalFile), proposed: groups, newText: text, note };
+      // Edited in one line, the wording no longer has the lines it was written in: it is applied as one text.
+      const { lines: _lines, leads: _leads, ...kept } = JSON.parse(saved.text) as ProposalFile;
+      const file = { ...kept, proposed: groups, newText: text, note };
       await createOrUpdateContents(config, target.owner, target.repo, data.path, { content: `${JSON.stringify(file, null, 2)}\n`, message: `TAS: propuesta editada ${data.book} ${data.chapter}:${data.verse} · ${data.id}`, branch: target.branch, sha: saved.sha, token: session.token });
     }
   }
@@ -503,8 +505,9 @@ export async function closeAlignmentDecision(params: {
       // A proposal that edits the text writes the text first (the links of the words that did not
       // change are kept), and then the alignment the proposer wants over the new words.
       const newText = reworded ? data.newText : (saved0?.newText ?? data.newText);
-      // Written in the verse field, it is applied on its lines, and a line moved is a change too (#259).
-      const inLines = saved0?.lines === true;
+      // Written in the verse field, it is applied on its lines, and a line moved is a change too (#259). Worded
+      // again in the conversation it is one line: it is spread over the verse's lines as before.
+      const inLines = saved0?.lines === true && !reworded;
       const oldText = saved0?.oldText ?? data.oldText;
       if (editsText({ kind: data.kind, oldText, newText }) || (inLines && normLines(oldText) !== normLines(newText))) {
         await saveCorrection({
