@@ -158,9 +158,12 @@ Se sigue el modelo de «El borrador tiene un error» (`verseCorrection.ts`).
   - **al abrir:** a quien alineó (o, si no hay nadie, a quienes están en el paso, menos quien sugirió);
   - **al dejarlo como está:** a quienes están en el paso y no han tomado postura;
   - **con un mensaje:** a quienes ya tomaron parte;
-  - **al cerrarse:** a quienes tomaron parte;
-  - **al vencer el plazo:** una vez, a la coordinación. Lo manda la primera app que lo ve, y deja la marca
-    `al-talk-late:c:v` en su archivo.
+  - **al cerrarse:** a quienes tomaron parte. Si queda aceptada o como está, también, en otro comentario, a quienes
+    están en el paso y ahora tienen que revisar el versículo: no tomaron parte ni cuentan como acuerdo, y, si quedó
+    como está, no le habían dicho «Sí» a esa forma (#280);
+  - **al vencer el plazo:** una vez, a la coordinación. Lo manda solo la app que crea el archivo
+    `checkings/proposals/<LIBRO>.<c>-<v>.<id>.late.json`, que nadie más puede crear (#280). Esa app deja también la
+    marca `al-talk-late:c:v` en su archivo.
 
 ## Textos
 

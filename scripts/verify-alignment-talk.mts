@@ -4,17 +4,24 @@
  */
 import assert from "node:assert/strict";
 import type { AlignmentGroup } from "@usfm-tools/types";
-import { agreementsOf, alignmentChanges, dealsTo, firstOpenTalk, isTalk, openTalks, tallyTalk, talkItemId, talkMessages, talkOutcome, waitingOf, waitsOn } from "../src/domain/alignmentTalk";
+import { agreementsOf, alignmentChanges, dealsTo, firstOpenTalk, isTalk, noticeLateOnce, openTalks, tallyTalk, talkItemId, talkMessages, talkOutcome, toldOnClose, waitingOf, waitsOn } from "../src/domain/alignmentTalk";
 import { PROPOSAL_SCHEMA, RESULT_SCHEMA, type ProposalFile, type ResultFile } from "../src/domain/alignmentDecision";
 import { isVerseCorrection, openCorrections } from "../src/domain/verseCorrection";
 import type { ReviewDecision } from "../src/domain/reviewRound";
 import type { PersonLevel } from "../src/domain/levels";
 
 let passed = 0;
-function test(name: string, fn: () => void) {
-  fn();
-  passed++;
-  console.log(`ok  ${name}`);
+const pending: Promise<void>[] = [];
+function test(name: string, fn: () => void | Promise<void>) {
+  // In order: an async test runs after the one before it has finished.
+  const before = pending[pending.length - 1] ?? Promise.resolve();
+  pending.push(
+    before.then(async () => {
+      await fn();
+      passed++;
+      console.log(`ok  ${name}`);
+    }),
+  );
 }
 
 const HOUR = 3_600_000;
@@ -211,4 +218,100 @@ test("lo acordado en la conversación cuenta como «Sí» del versículo que que
   assert.deepEqual(yes.map((d) => [d.reviewer, d.status, d.textHash, d.itemId]), [["bea", "approved", "h1", "al:1:1"], ["ana", "approved", "h1", "al:1:1"]]);
 });
 
+// ---------------------------------------------------------------- notices (#280)
+
+/** A moment for another app to run: what Door43 takes to answer. */
+const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
+
+/** Apps that see the conversation past its time at once, each with the marks it read, over one shared repository. */
+async function appsAtOnce(people: string[], opts: { readMarks?: string[] } = {}) {
+  const marks = [...(opts.readMarks ?? [])];
+  const files = new Set<string>();
+  const notices: string[] = [];
+  // Each app read the marks before any of them wrote one.
+  const read = [...marks];
+  const app = (who: string) =>
+    noticeLateOnce({
+      marked: read.length > 0,
+      // Creating a file that must not exist is one step in Door43: the second one is refused.
+      claim: async () => {
+        await tick();
+        if (files.has("late")) return false;
+        files.add("late");
+        return true;
+      },
+      mark: async () => {
+        await tick();
+        marks.push(who);
+      },
+      say: async () => {
+        notices.push(who);
+      },
+    });
+  await Promise.all(people.map(app));
+  return { notices, marks: marks.slice(opts.readMarks?.length ?? 0) };
+}
+
+test("plazo vencido con dos Taller abiertos a la vez: la coordinación recibe un solo aviso (#280)", async () => {
+  const { notices } = await appsAtOnce(["ana", "carla"]);
+  assert.equal(notices.length, 1);
+});
+
+test("plazo vencido con tres Taller abiertos a la vez: también un solo aviso, y una sola marca", async () => {
+  const { notices, marks } = await appsAtOnce(["ana", "bea", "carla"]);
+  assert.equal(notices.length, 1);
+  assert.deepEqual(marks, notices);
+});
+
+test("un Taller que ya leyó la marca del aviso no intenta avisar otra vez", async () => {
+  const { notices, marks } = await appsAtOnce(["carla"], { readMarks: ["ana"] });
+  assert.deepEqual(notices, []);
+  assert.deepEqual(marks, []);
+});
+
+const seated = ["ana", "bea", "carla"];
+const verseYes = (reviewer: string, hash: string): ReviewDecision =>
+  ({ itemId: "al:1:1", ref: { start: { chapter: 1, verse: 1 } }, sessionId: "1", stageId: "afinacion", status: "approved", reviewer, timestamp: at(-1), textHash: hash }) as ReviewDecision;
+
+test("Ana acepta la sugerencia de Bea: el cierre también menciona a Carla, que ahora revisa el versículo (#280)", () => {
+  const decisions = [say("ana", "approved", 1)];
+  const told = toldOnClose({ talk: talk(), tally: tally(decisions), outcome: "aceptada", seated, decisions });
+  assert.deepEqual(told.took, ["bea", "ana"]);
+  assert.deepEqual(told.review, ["carla"]);
+});
+
+test("aceptada: aunque Carla ya hubiera dicho «Sí» antes, se le menciona, porque el versículo cambió", () => {
+  const decisions = [verseYes("carla", "h0"), say("ana", "approved", 1)];
+  const told = toldOnClose({ talk: talk(), tally: tally(decisions), outcome: "aceptada", seated, decisions });
+  assert.deepEqual(told.review, ["carla"]);
+});
+
+test("Bea la retira: queda como está, y Carla, que aún no lo revisó, recibe la mención", () => {
+  const decisions = [say("bea", "rejected", 1)];
+  const told = toldOnClose({ talk: talk(), tally: tally(decisions), outcome: "mantenida", seated, decisions });
+  assert.deepEqual(told.review, ["carla"]);
+});
+
+test("queda como está y Carla ya dijo «Sí» a esa forma: no se le menciona otra vez", () => {
+  const decisions = [verseYes("carla", "h0"), say("bea", "rejected", 1)];
+  const told = toldOnClose({ talk: talk(), tally: tally(decisions), outcome: "mantenida", seated, decisions });
+  assert.deepEqual(told.review, []);
+});
+
+test("las tres personas hablaron: nadie más que mencionar para revisar; tampoco la coordinación, que no está en el paso", () => {
+  const decisions = [say("ana", "rejected", 1), say("carla", "rejected", 2)];
+  const told = toldOnClose({ talk: talk(), tally: tally(decisions), outcome: "mantenida", seated, decisions });
+  assert.deepEqual(told.review, []);
+  assert.ok(!told.took.includes("dora"));
+});
+
+test("se vuelve a alinear o terminó caducada: todavía no hay nada que revisar", () => {
+  const decisions = [say("ana", "approved", 1)];
+  for (const outcome of ["realinear", "caducada"] as const) {
+    const told = toldOnClose({ talk: talk({ kind: "objection" }), tally: tally(decisions, { kind: "objection" }), outcome, seated, decisions });
+    assert.deepEqual(told.review, [], outcome);
+  }
+});
+
+await Promise.all(pending);
 console.log(`\n${passed} pruebas pasaron`);

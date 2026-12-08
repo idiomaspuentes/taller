@@ -90,8 +90,8 @@ import { askRedoAfterCorrection, redoSaid } from "../dcs/redoAfterCorrection";
 import type { CorrectionReason } from "../domain/correctionLog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { TalkInVerse } from "./TalkInVerse";
-import { dealsTo, agreementsOf, alignmentChanges, firstOpenTalk, isTalk, openTalks, tallyTalk, talkItemId, talkLateId, talkMessages, waitingOf, waitsOn, type TalkTally } from "../domain/alignmentTalk";
-import { answerVerseTalk, closeVerseTalk, openVerseTalk } from "../dcs/alignmentTalkStore";
+import { dealsTo, agreementsOf, alignmentChanges, firstOpenTalk, isTalk, noticeLateOnce, openTalks, tallyTalk, talkItemId, talkLateId, talkMessages, toldOnClose, waitingOf, waitsOn, type TalkTally } from "../domain/alignmentTalk";
+import { answerVerseTalk, claimLateNotice, closeVerseTalk, openVerseTalk } from "../dcs/alignmentTalkStore";
 import { clockAheadMs } from "../useNow";
 import { usePresence } from "./usePresence";
 import { presenceRoom } from "../domain/presence";
@@ -2146,7 +2146,11 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           tellOthers({ type: "taller:talk", item: talkItemId(p.chapter, p.verse) });
           const v = data.verses.find((x) => x.verse === p.verse);
           const said = out.outcome === "aceptada" ? "al.talkSaidApplied" : out.outcome === "realinear" ? "al.talkSaidRealign" : out.outcome === "caducada" ? "al.talkSaidExpired" : "al.talkSaidKept";
-          if (v) void sayInStep(v, t(said).replace("{who}", nameOf(p.by)), [p.by, ...(p.aligners ?? []), ...tally.withTheirs, ...tally.withCurrent]);
+          if (!v) continue;
+          // Those who took part are told how it ended; whoever seated it now leaves the verse to review, apart (#280).
+          const told = toldOnClose({ talk: p, tally, outcome: out.outcome, seated: seated ?? [], decisions });
+          void sayInStep(v, t(said).replace("{who}", nameOf(p.by)), told.took);
+          if (told.review.length) void sayInStep(v, t(out.outcome === "aceptada" ? "al.talkSaidAppliedReview" : "al.talkSaidKeptReview").replace("{who}", nameOf(p.by)), told.review);
         } catch (err) {
           // Tried again when something changes here (an answer, a reload), three times at most. Two people closing
           // it at the same moment is not an error to show: the other one's close is read next.
@@ -2159,7 +2163,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, decisions, busy, hasUnsaved, talkList, proposing, objecting]);
 
-  // Past its time, whoever coordinates is told once, by the first app of the step that sees it, which keeps a mark.
+  // Past its time, whoever coordinates is told once, by the one app of the step that takes it (#280), which keeps a mark.
   const lateTold = useRef(new Set<string>());
   useEffect(() => {
     if (!session || !data || !ctx || !shared || busy || !iAmSeated || !coordinators.length) return;
@@ -2170,18 +2174,23 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       if (!tally.late || tally.decided || (lateVerse && talkStale(p, lateVerse))) continue;
       lateTold.current.add(p.id);
       const id = talkLateId(p.chapter, p.verse);
-      if (decisions.some((d) => d.itemId === id && d.proposalId === p.id)) continue;
       const v = data.verses.find((x) => x.verse === p.verse);
       if (!v) continue;
       const mark: ReviewDecision = { itemId: id, ref: { start: { chapter: p.chapter, verse: p.verse } }, sessionId: String(ctx.issueNumber || ctx.taskId), stageId: "afinacion", status: "approved", reviewer: session.username, timestamp: new Date().toISOString(), proposalId: p.id };
-      void appendMyDecision(session, repoOf(data), data.book, mark)
-        .then(async () => {
+      // Two apps open at that moment both see it late: only the one that takes it sends the notice (#280).
+      void noticeLateOnce({
+        marked: decisions.some((d) => d.itemId === id && d.proposalId === p.id),
+        claim: () => claimLateNotice({ session, target: repoOf(data), talk: p }),
+        mark: async () => {
+          await appendMyDecision(session, repoOf(data), data.book, mark);
           setDecisions((prev) => [...prev, mark]);
+        },
+        say: async () => {
           // Never to whoever opened it or already took a side: it no longer waits on them.
           const spoke = new Set([p.by, ...tally.withTheirs, ...tally.withCurrent].map((login) => login.trim().toLowerCase()));
           await sayInStep(v, t("al.talkSaidLate"), coordinators.filter((login) => !spoke.has(login.trim().toLowerCase())));
-        })
-        .catch(() => lateTold.current.delete(p.id));
+        },
+      }).catch(() => lateTold.current.delete(p.id));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, decisions, busy, talkList, now, seated, coordinators]);

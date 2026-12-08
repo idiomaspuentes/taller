@@ -7,7 +7,7 @@ import { saveVerseAlignment, type AlignmentSourceRef } from "./alignmentStore";
 import { currentVerseHash, draftWordsOf } from "./alignmentDecisionStore";
 import { alignmentHash } from "../domain/alignmentHash";
 import { PROPOSAL_SCHEMA, RESULT_SCHEMA, newDecisionId, proposalPath, resultPath, type DecisionKind, type ProposalFile, type ResultFile } from "../domain/alignmentDecision";
-import { talkItemId, talkOutcome, type TalkTally } from "../domain/alignmentTalk";
+import { talkItemId, talkLatePath, talkOutcome, type TalkTally } from "../domain/alignmentTalk";
 import type { ReviewDecision } from "../domain/reviewRound";
 
 /**
@@ -123,6 +123,16 @@ export async function answerVerseTalk(params: { session: GtSession; target: Repo
   };
   await appendMyDecision(params.session, params.target, talk.book, decision);
   return decision;
+}
+
+/**
+ * Takes the notice past its time for this app: `true` only for the one app that created the file (`talkLatePath`).
+ * `false` when another app took it first.
+ */
+export async function claimLateNotice(params: { session: GtSession; target: RepoTarget; talk: ProposalFile; now?: Date }): Promise<boolean> {
+  const { session, target, talk } = params;
+  const body = { id: talk.id, by: session.username, at: (params.now ?? new Date()).toISOString() };
+  return writeNewFile(session, target, talkLatePath(talk.book, talk.chapter, talk.verse, talk.id), json(body), `TAS: plazo vencido ${talk.book} ${talk.chapter}:${talk.verse} · ${talk.id}`);
 }
 
 /** `sigue`: it looked stale here, but the draft is as it was suggested on: this screen read an older draft. */
