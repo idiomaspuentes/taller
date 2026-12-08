@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useT } from "../i18n/messages";
@@ -46,11 +46,20 @@ export function TalkInVerse({
   mine?: "theirs" | "current";
   busy: boolean;
   error: string;
-  onAnswer: (status: "approved" | "rejected" | "revise", note?: string) => void;
+  /** Resolves true once saved: a message is cleared only then, so a bad connection never loses what was written. */
+  onAnswer: (status: "approved" | "rejected" | "revise", note?: string) => Promise<boolean>;
 }) {
   const t = useT();
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState("");
+  const titleId = useId();
+  const writeGo = useRef<HTMLButtonElement>(null);
+  const wasWriting = useRef(false);
+  // Back from writing (sent or cancelled), the focus returns to where it was, not to the top of the page.
+  useEffect(() => {
+    if (wasWriting.current && !writing) writeGo.current?.focus();
+    wasWriting.current = writing;
+  }, [writing]);
   const fill = (key: Parameters<typeof t>[0], values: Record<string, string> = {}) => Object.entries({ ref: refLabel, who, aligner, ...values }).reduce((s, [k, v]) => s.split(`{${k}}`).join(v), t(key));
 
   const doubt = kind === "objection";
@@ -68,11 +77,17 @@ export function TalkInVerse({
   const yes =
     role === "aligner" ? (doubt ? fill("al.talkChangeIt") : fill("al.talkAgreeWith")) : doubt ? fill("al.talkSameAs") : fill("al.talkAgreeWithPlain");
   const keep = role === "other" && aligner ? fill("al.talkAgreeWithPlain", { who: aligner }) : t("al.talkKeep");
+  // Whose turn it is, said to this person: their own side first, then who decides (themselves, when it waits on them).
+  const side = mine ? (mine === "theirs" ? (role === "proposer" ? "" : fill(doubt ? "al.talkYouSame" : "al.talkYouTheirs")) : t("al.talkYouKeep")) : "";
+  const turn = firstName ? (role === "aligner" ? t("al.talkFirstYou") : fill("al.talkFirst", { first: firstName })) : waitsOnMe ? t("al.talkYourTurn") : t("al.talkNext");
+  const state = [side, turn, late ? t("al.talkLate") : ""].filter(Boolean).join(" ");
   const writeTo = role === "proposer" ? (aligner ? fill("al.talkWriteTo", { who: aligner }) : t("al.talkWrite")) : fill("al.talkWriteTo");
 
   return (
-    <section className="al-tv" aria-label={title}>
-      <h2 className="al-ask al-tv__title">{title}</h2>
+    <section className="al-tv" aria-labelledby={titleId}>
+      <h2 id={titleId} className="al-ask al-tv__title">
+        {title}
+      </h2>
 
       {!doubt && changes.length ? (
         <div className="al-tv__compare">
@@ -111,9 +126,7 @@ export function TalkInVerse({
       ) : null}
 
       <p className="al-tv__state" role="status">
-        {mine ? (mine === "theirs" && role !== "proposer" ? fill(doubt ? "al.talkYouSame" : "al.talkYouTheirs") : role === "proposer" && mine === "theirs" ? null : t("al.talkYouKeep")) : null}{" "}
-        {firstName ? (role === "aligner" ? t("al.talkFirstYou") : fill("al.talkFirst", { first: firstName })) : t("al.talkNext")}
-        {late ? ` ${t("al.talkLate")}` : ""}
+        {state}
       </p>
 
       {writing ? (
@@ -127,9 +140,11 @@ export function TalkInVerse({
             size="lg"
             disabled={busy || !text.trim()}
             onClick={() => {
-              onAnswer("revise", text.trim());
-              setText("");
-              setWriting(false);
+              void onAnswer("revise", text.trim()).then((saved) => {
+                if (!saved) return;
+                setText("");
+                setWriting(false);
+              });
             }}
           >
             {busy ? t("af.saving") : t("al.talkSend")}
@@ -142,20 +157,20 @@ export function TalkInVerse({
         <div className="al-tv__answers">
           {waitsOnMe ? (
             <>
-              <Button type="button" size="lg" data-kind="save" disabled={busy} onClick={() => onAnswer("approved")}>
+              <Button type="button" size="lg" data-kind="save" disabled={busy} onClick={() => void onAnswer("approved")}>
                 {role === "aligner" && !doubt ? <Check size={16} aria-hidden /> : null} {yes}
               </Button>
-              <Button type="button" size="lg" variant="outline" disabled={busy} onClick={() => onAnswer("rejected")}>
+              <Button type="button" size="lg" variant="outline" disabled={busy} onClick={() => void onAnswer("rejected")}>
                 {keep}
               </Button>
             </>
           ) : role === "proposer" && mine !== "current" ? (
             // Whoever suggested it may take it back: it stays as it is.
-            <Button type="button" size="lg" variant="outline" disabled={busy} onClick={() => onAnswer("rejected")}>
+            <Button type="button" size="lg" variant="outline" disabled={busy} onClick={() => void onAnswer("rejected")}>
               {t("al.talkKeep")}
             </Button>
           ) : null}
-          <button type="button" className="af-link al-tv__write-go" disabled={busy} onClick={() => setWriting(true)}>
+          <button ref={writeGo} type="button" className="af-link al-tv__write-go" disabled={busy} onClick={() => setWriting(true)}>
             {writeTo}
           </button>
         </div>

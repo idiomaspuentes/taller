@@ -4857,7 +4857,7 @@
   "al.talkSend": "Enviar",
   "al.talkFirst": "{first} decide primeiro.",
   "al.talkNext": "Agora quem decide é a próxima pessoa da equipe que abrir.",
-  "al.talkLate": "O prazo já passou: a coordenação também vê, e a resposta dela conta como a de mais uma pessoa.",
+  "al.talkLate": "O prazo já passou: a coordenação também vê, e a resposta da coordenação conta como a de mais uma pessoa.",
   "al.talkYouTheirs": "Você concorda com {who}.",
   "al.talkYouSame": "Você pensa o mesmo que {who}.",
   "al.talkYouKeep": "Você prefere deixar como está.",
@@ -4887,11 +4887,13 @@
   "al.talkSaidKept": "A conversa terminou: o versículo fica como está.",
   "al.talkSaidRealign": "A conversa terminou: o versículo será alinhado de novo.",
   "al.talkSaidExpired": "A conversa terminou sem mudanças: o versículo mudou durante a conversa.",
-  "al.talkSaidLate": "O prazo da conversa deste versículo passou. Vocês vão vê-lo primeiro ao tocar «Próximo» em Alinhar; a resposta conta como a de mais uma pessoa.",
+  "al.talkSaidLate": "O prazo da conversa deste versículo passou. Vocês vão vê-lo primeiro ao tocar «Próximo» em Alinhar; a resposta da coordenação conta como a de mais uma pessoa.",
   "tc.line.dealtTalkOne": "Uma conversa espera por você em 1 versículo.",
   "tc.line.dealtTalk": "Conversas esperam por você em {n} versículos.",
   "tc.btn.dealtTalk": "Ver",
   "al.talkStanceTheirs": "Concorda com {who}.",
   "al.talkStanceCurrent": "Prefere deixar como está.",
-  "al.talkFirstYou": "Você decide primeiro."
+  "al.talkFirstYou": "Você decide primeiro.",
+  "al.talkYourTurn": "Agora é a sua vez.",
+  "al.talkAlready": "Já há uma conversa aberta neste versículo: responda nela."
 }

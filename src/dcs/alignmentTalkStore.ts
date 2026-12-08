@@ -2,7 +2,7 @@ import { createOrUpdateContents } from "@ip-lms/dcs-client";
 import type { AlignmentGroup } from "@usfm-tools/types";
 import type { GtSession } from "./auth";
 import { dcsConfig } from "./config";
-import { appendMyDecision, isShaConflict, readRepoFile, type RepoTarget } from "./afinacionStore";
+import { appendMyDecision, isWriteRace, raceDelay, readRepoFile, type RepoTarget } from "./afinacionStore";
 import { saveVerseAlignment, type AlignmentSourceRef } from "./alignmentStore";
 import { currentVerseHash, draftWordsOf } from "./alignmentDecisionStore";
 import { alignmentHash } from "../domain/alignmentHash";
@@ -18,14 +18,22 @@ import type { ReviewDecision } from "../domain/reviewRound";
 
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
-/** Writes a file that must not exist yet. `false` when somebody wrote it first: theirs stays. */
+/**
+ * Writes a file that must not exist yet. `false` when somebody wrote it first: theirs stays. Door43 refuses two writes
+ * to one branch at the same moment (409, 422 or 403): then it looks whether the file is there, and tries again a
+ * moment later if it is not.
+ */
 async function writeNewFile(session: GtSession, target: RepoTarget, path: string, content: string, message: string): Promise<boolean> {
-  try {
-    await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, path, { content, message, branch: target.branch, token: session.token });
-    return true;
-  } catch (err) {
-    if (isShaConflict(err)) return false;
-    throw err;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, path, { content, message, branch: target.branch, token: session.token });
+      return true;
+    } catch (err) {
+      if (!isWriteRace(err)) throw err;
+      if (await readRepoFile(session, target, path)) return false;
+      if (attempt >= 3) throw err;
+      await raceDelay(attempt);
+    }
   }
 }
 
@@ -48,6 +56,11 @@ export async function openVerseTalk(params: {
   aligners: string[];
   sessionId: string;
   now?: Date;
+  /**
+   * This person's own conversation on the verse, already written, whose answer was not (a write cut off): it is
+   * used again, never a second conversation on one verse.
+   */
+  reuse?: ProposalFile;
 }): Promise<{ talk: ProposalFile; answer: ReviewDecision }> {
   const { session, target } = params;
   const note = params.note.trim();
@@ -55,8 +68,8 @@ export async function openVerseTalk(params: {
   if (params.kind === "proposal" && !params.proposed) throw new Error("Falta la alineación propuesta.");
   const now = params.now ?? new Date();
   const book = params.book.toUpperCase();
-  const id = newDecisionId(session.username, now);
-  const talk: ProposalFile = {
+  const id = params.reuse?.id ?? newDecisionId(session.username, now);
+  const talk: ProposalFile = params.reuse ?? {
     schema: PROPOSAL_SCHEMA,
     id,
     kind: params.kind,
@@ -71,7 +84,7 @@ export async function openVerseTalk(params: {
     aligners: [...new Set(params.aligners.filter((a) => a.trim() && a.trim().toLowerCase() !== session.username.toLowerCase()))],
     ...(params.kind === "proposal" ? { proposed: params.proposed } : {}),
   };
-  await writeNewFile(session, target, proposalPath(book, params.chapter, params.verse, id), json(talk), `TAS: ${params.kind === "proposal" ? "sugerencia" : "duda"} ${book} ${params.chapter}:${params.verse} · ${id}`);
+  if (!params.reuse) await writeNewFile(session, target, proposalPath(book, params.chapter, params.verse, id), json(talk), `TAS: ${params.kind === "proposal" ? "sugerencia" : "duda"} ${book} ${params.chapter}:${params.verse} · ${id}`);
   const answer: ReviewDecision = {
     itemId: `al:${params.chapter}:${params.verse}`,
     ref: { start: { chapter: params.chapter, verse: params.verse } },
@@ -81,7 +94,7 @@ export async function openVerseTalk(params: {
     reviewer: session.username,
     timestamp: now.toISOString(),
     ...(note ? { note } : {}),
-    textHash: params.baseHash,
+    textHash: talk.baseHash,
     proposalId: id,
   };
   await appendMyDecision(session, target, book, answer);
@@ -126,14 +139,16 @@ export async function closeVerseTalk(params: {
   source: AlignmentSourceRef;
   talk: ProposalFile;
   tally: TalkTally;
+  /** The verse changed since it was suggested, outside the conversation: it ends `caducada`, settled or not. */
+  stale?: boolean;
   now?: Date;
 }): Promise<TalkClose> {
   const { session, target, talk, tally } = params;
-  if (!tally.decided) throw new Error("La conversación todavía no se decidió.");
+  if (!tally.decided && !params.stale) throw new Error("La conversación todavía no se decidió.");
   const path = resultPath(talk.book, talk.chapter, talk.verse, talk.id);
   const there = await readRepoFile(session, target, path);
   if (there) return { outcome: "ya-cerrada", result: JSON.parse(there.text) as ResultFile };
-  let outcome: ResultFile["outcome"] = talkOutcome(talk, tally.decided);
+  let outcome: ResultFile["outcome"] = !tally.decided ? "caducada" : talkOutcome(talk, tally.decided);
   let newHash: string | undefined;
   if (outcome === "aceptada") {
     const current = await readRepoFile(session, target, params.draftFilepath);
@@ -146,8 +161,16 @@ export async function closeVerseTalk(params: {
     } else if (hashNow !== talk.baseHash) {
       outcome = "caducada";
     } else {
-      const saved = await saveVerseAlignment({ session, target, filepath: params.draftFilepath, book: talk.book, chapter: talk.chapter, verse: talk.verse, groups: proposed, source: params.source });
-      newHash = currentVerseHash(saved.usfm, talk.book, talk.chapter, talk.verse, params.source);
+      try {
+        const saved = await saveVerseAlignment({ session, target, filepath: params.draftFilepath, book: talk.book, chapter: talk.chapter, verse: talk.verse, groups: proposed, source: params.source });
+        newHash = currentVerseHash(saved.usfm, talk.book, talk.chapter, talk.verse, params.source);
+      } catch (err) {
+        // Two people closing it at once: whoever wrote first also writes the result, which the next reading finds.
+        if (!isWriteRace(err)) throw err;
+        const after = await readRepoFile(session, target, path);
+        if (after) return { outcome: "ya-cerrada", result: JSON.parse(after.text) as ResultFile };
+        throw err;
+      }
     }
   }
   const result: ResultFile = {

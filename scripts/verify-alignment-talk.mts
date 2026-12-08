@@ -154,6 +154,14 @@ test("al vencer el plazo, la coordinación también la recibe, y su respuesta cu
   assert.equal(answered.decided, "theirs", "la coordinación coincide con Bea: dos del mismo lado");
 });
 
+test("pasado el plazo, nadie ausente la detiene: si Ana no responde y la coordinación deja el versículo, Carla puede responder", () => {
+  const t = tally([say("dora", "rejected", 73)], {}, 74);
+  assert.equal(t.decided, undefined, "uno de cada lado");
+  assert.ok(waitsOn(t, talk(), "carla", { coordinates }));
+  assert.equal(waitsOn(t, talk(), "dora", { coordinates }), false, "la coordinación ya respondió");
+  assert.equal(tally([say("dora", "rejected", 73), say("carla", "rejected", 75)], {}, 76).decided, "current");
+});
+
 // ---------------------------------------------------------------- a doubt
 
 test("una duda que Ana acepta («Lo cambio yo») vuelve a alinearse", () => {
