@@ -1758,6 +1758,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       !authoredByMe(verse) &&
       !agreedIds.has(itemId(data.chapter, verse.verse)) &&
       !askingFix &&
+      // Just answered or sent: the bar says what happened and «Siguiente».
+      finished?.verse !== verse.verse &&
       // Answered, it is asked no more (the bar says «Siguiente»), unless they are changing the answer or saying more.
       (!mine || tally?.stale.some((a) => a.reviewer.trim().toLowerCase() === me) || changing || Boolean(proposing) || objecting),
   );
