@@ -846,7 +846,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     return Math.max(0, thresholds.minAgree - (point?.agree ?? 0));
   };
   // Everybody a verse may be said to be with, by the name they go by.
-  const nameOf = useDoor43Names([...decisions.map((d) => d.reviewer), ...proposals.proposals.map((p) => p.by)]);
+  const nameOf = useDoor43Names([...decisions.map((d) => d.reviewer), ...proposals.proposals.flatMap((p) => [p.by, ...(p.versions ?? []).map((v) => v.by)])]);
   // In a shared step there is no «Alinear / Revisar» to choose (Abel, 3 December 2026): a verse nobody finished is
   // aligned, one somebody finished is reviewed. The two tabs were one more thing to learn before the first word.
   // A proposal made from the review stays in the review while words are moved: the moved links change the verse's
