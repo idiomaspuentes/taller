@@ -2115,8 +2115,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   // changed outside it is closed the same way, as `caducada`. Each is tried a few times here, never in a loop.
   const talkTried = useRef(new Map<string, number>());
   useEffect(() => {
-    // Waits for who is seated: the close tells those it leaves the verse to review, once (#280).
-    if (!session || !data || !ctx || !shared || busy || hasUnsaved || proposing || objecting || seated === null) return;
+    // Waits for who is seated, when it can be read: the close tells those it leaves the verse to review, once (#280).
+    // Without a subtarea nobody can be told anyway, and it closes all the same.
+    const seatedComing = seated === null && Boolean(ctx?.pmOrg && ctx.issueNumber && taskStep);
+    if (!session || !data || !ctx || !shared || busy || hasUnsaved || proposing || objecting || seatedComing) return;
     const settled = talkList.flatMap((p) => {
       if (p.chapter !== data.chapter || (talkTried.current.get(p.id) ?? 0) >= 3) return [];
       if (talkTried.current.get(p.id) === -1) return [];
@@ -2163,7 +2165,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       if (changed) await load();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, decisions, busy, hasUnsaved, talkList, proposing, objecting, seated]);
+  }, [data, decisions, busy, hasUnsaved, talkList, proposing, objecting, seated, taskStep]);
 
   // Past its time, whoever coordinates is told once, by the one app of the step that takes it (#280), which keeps a mark.
   const lateTold = useRef(new Set<string>());
