@@ -2,7 +2,7 @@ import { createOrUpdateContents } from "@ip-lms/dcs-client";
 import type { AlignmentGroup } from "@usfm-tools/types";
 import type { GtSession } from "./auth";
 import { dcsConfig } from "./config";
-import { appendMyDecision, isShaConflict, isWriteRace, raceDelay, readRepoFile, saveCorrection, type RepoTarget } from "./afinacionStore";
+import { appendMyDecision, isWriteRace, raceDelay, readRepoFile, saveCorrection, type RepoTarget } from "./afinacionStore";
 import { AlignmentClash, alignmentOfDraft, draftVerseKey, linksFingerprint, saveVerseAlignment, type AlignmentSourceRef } from "./alignmentStore";
 import { currentVerseHash, loadProposalFiles } from "./alignmentDecisionStore";
 import {
@@ -49,16 +49,21 @@ async function writeNewFile(session: GtSession, target: RepoTarget, path: string
     await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, path, { content, message, branch: target.branch, token: session.token });
     return true;
   } catch (err) {
-    if (isShaConflict(err) && (await readRepoFile(session, target, path).catch(() => null))) return false;
+    // 403 too: Door43 answers it to one of two people writing to the same branch at the same moment.
+    if (isWriteRace(err) && (await readRepoFile(session, target, path).catch(() => null))) return false;
     throw err;
   }
 }
 
 /**
- * How long a close may take before whoever comes next finishes it: long enough that two people closing at once do
- * not both write the text, short enough that a close cut off is finished the same day.
+ * How long a close may take before whoever comes next takes it over: long enough for a slow close (the redo
+ * publishes subtareas) and for clocks a few minutes apart, short enough that a close cut off is finished the same day.
+ * A close taken over that comes back finds another lease and stops (`applyAccepted`).
  */
-export const FINISH_AFTER_MS = 2 * 60_000;
+export const FINISH_AFTER_MS = 10 * 60_000;
+
+/** How many times a close asks again for what depended on the text before it gives up and says so. */
+export const REDO_TRIES = 3;
 
 /** A close that was cut off after its result was written: its text, its links or the redo may be missing. */
 export function closeCutOff(result: Pick<ResultFile, "outcome" | "applying" | "at">, now: Date): boolean {
@@ -217,15 +222,21 @@ export async function answerVerseCorrection(params: { session: GtSession; target
 export type CloseOutcome = "aceptada" | "retirada" | "ya-cerrada" | "cambio" | "ajustada" | "terminada";
 
 /**
- * Applies an accepted correction, and says so once. The result is written first, marked `applying`: whoever writes
- * it is the only one who applies the text, so a withdrawal at the same moment, or a second close, finds it and stops
- * (`ya-cerrada`). Then the text and its links go into the draft, what depended on the text is asked again, and the
- * mark goes. A close cut off on the way (the device dropped) is finished by whoever comes after `FINISH_AFTER_MS`
- * (`terminada`): each step looks first at whether it is done. A verse that changed some other way before the close
- * began is not written (`cambio`).
+ * Applies an accepted correction, and says so once (idiomaspuentes/taller#261).
  *
- * `redo` asks again for what depended on the text; it is called only once the text is in the draft. It must be safe
- * to call twice (`askRedoAfterCorrection` is): if it throws, the mark stays and the next visit asks again.
+ * The result is written first, marked `applying` with a lease of its own: whoever writes it is the only one who
+ * applies the text, so a withdrawal at the same moment, or a second close, finds it and stops (`ya-cerrada`). The
+ * result keeps the wording agreed to (`version`): an adjustment that slips in after it is not what is applied. Then
+ * the text and its links go into the draft, what depended on the text is asked again, and the mark goes.
+ *
+ * A close cut off on the way (the device dropped) is taken over after `FINISH_AFTER_MS` by whoever comes next, who
+ * writes their own lease over the result first (`terminada`); the one cut off, if it comes back, finds another lease
+ * and stops. Each step looks first at whether it is done. A redo that keeps failing is given up after `REDO_TRIES`.
+ * A verse that changed some other way is not written: before the result, nothing is (`cambio`); after it, the result
+ * is closed as `caducada`, so the correction is not left accepted with its text nowhere.
+ *
+ * `redo` asks again for what depended on the text; it is called only once the text is in the draft, and must be safe
+ * to call twice (`askRedoAfterCorrection` is).
  */
 export async function closeVerseCorrection(params: {
   session: GtSession;
@@ -248,7 +259,17 @@ export async function closeVerseCorrection(params: {
   if (closed) {
     const result = JSON.parse(closed.text) as ResultFile;
     if (!closeCutOff(result, now)) return { outcome: "ya-cerrada" };
-    const usfm = await applyAccepted(params, book);
+    // Taken over: a lease of one's own, written over the very result read. Somebody else taking it at the same
+    // moment wins the write, and this one stops.
+    const lease = newLease();
+    const taken: ResultFile = { ...result, by: session.username, at: now.toISOString(), lease, tries: (result.tries ?? 1) + 1 };
+    try {
+      await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, where, { content: json(taken), message: `TAS: corrección retomada ${book} ${p.chapter}:${p.verse} · ${p.id}`, sha: closed.sha, branch: target.branch, token: session.token });
+    } catch (err) {
+      if (isWriteRace(err)) return { outcome: "ya-cerrada" };
+      throw err;
+    }
+    const usfm = await applyAccepted(params, book, taken);
     return { outcome: "terminada", ...(usfm ? { usfm } : {}) };
   }
   const draft = await readRepoFile(session, target, params.draftFilepath);
@@ -256,12 +277,12 @@ export async function closeVerseCorrection(params: {
   // The correction as it is saved, not as this screen read it: somebody may have adjusted it since.
   const saved = await readRepoFile(session, target, proposalPath(book, p.chapter, p.verse, p.id));
   const file = saved ? (JSON.parse(saved.text) as ProposalFile) : p;
-  const version = currentVersion(file);
-  if (params.version && correctionVersionHash(version.newText) !== params.version) return { outcome: "ajustada" };
+  const version = correctionVersionHash(currentVersion(file).newText);
+  if (params.version && version !== params.version) return { outcome: "ajustada" };
   const standing = correctionStanding(file, draftVerseLines(draft.text, p.chapter, p.verse));
   if (standing === "cambio") return { outcome: "cambio" };
 
-  // The result first: from here on the correction can no longer be adjusted or withdrawn, and only this close applies it.
+  // The result first: from here on the correction can no longer be withdrawn, and only this close applies it.
   const claim: ResultFile = {
     schema: RESULT_SCHEMA,
     id: p.id,
@@ -277,30 +298,72 @@ export async function closeVerseCorrection(params: {
     proposer: p.by,
     baseHash: p.baseHash,
     applying: true,
+    version,
+    lease: newLease(),
+    tries: 1,
   };
   if (!(await writeNewFile(session, target, where, json(claim), `TAS: corrección aceptada ${book} ${p.chapter}:${p.verse} · ${p.id}`))) return { outcome: "ya-cerrada" };
-  const usfm = await applyAccepted(params, book);
+  const usfm = await applyAccepted(params, book, claim);
   return { outcome: "aceptada", ...(usfm ? { usfm } : {}) };
 }
 
+const newLease = () => Math.random().toString(36).slice(2, 10);
+
+/** The correction as it stood at one of its wordings (`correctionVersionHash`); `undefined` if it never said that. */
+function atVersion(file: ProposalFile, version: string | undefined): ProposalFile | undefined {
+  if (!version) return file;
+  const versions = file.versions ?? [];
+  if (correctionVersionHash(currentVersion(file).newText) === version) return file;
+  for (let i = versions.length - 2; i >= 0; i--) if (correctionVersionHash(versions[i]!.newText) === version) return { ...file, versions: versions.slice(0, i + 1), proposed: [] };
+  // The first wording is not kept once adjusted (`newText` repeats the one in force): it cannot be applied.
+  return undefined;
+}
+
 /**
- * What follows the result of an accepted correction, each step only if it is not done: the text, its links, the
- * redo, and the result without its mark and with the hash of the verse. `undefined` when the verse changed some other
- * way meanwhile: nothing is written over it, and the result keeps its mark for whoever looks.
+ * What follows the result of an accepted correction, each step only if it is not done and only while the result
+ * still holds this lease: the text, its links, the redo, and the result without its mark and with the hash of the
+ * verse. `undefined` when the verse changed some other way, or the lease went to somebody else.
  */
-async function applyAccepted(params: Parameters<typeof closeVerseCorrection>[0], book: string): Promise<string | undefined> {
+async function applyAccepted(params: Parameters<typeof closeVerseCorrection>[0], book: string, mine: ResultFile): Promise<string | undefined> {
   const { session, target, correction: p } = params;
+  const where = resultPath(book, p.chapter, p.verse, p.id);
+  /** The result as it is now, if this close still holds it. */
+  const held = async () => {
+    const read = await readRepoFile(session, target, where);
+    const now = read ? (JSON.parse(read.text) as ResultFile) : undefined;
+    return read && now && now.lease === mine.lease && now.applying ? { read, now } : undefined;
+  };
+  /** The result written once more, over the version read: without its mark, or with what is said. */
+  const settle = async (change: (result: ResultFile) => ResultFile, message: string) => {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      const hold = await held();
+      if (!hold) return;
+      try {
+        await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, where, { content: json(change(hold.now)), message, sha: hold.read.sha, branch: target.branch, token: session.token });
+        return;
+      } catch (err) {
+        if (!isWriteRace(err) || attempt === 3) throw err;
+        await raceDelay(attempt);
+      }
+    }
+  };
+  const done = ({ applying: _a, lease: _l, ...result }: ResultFile): ResultFile => result;
+
   const draft = await readRepoFile(session, target, params.draftFilepath);
   if (!draft) throw new Error("No se encontró el borrador grupal de este libro.");
-  // Once the result is written the correction cannot change: what is saved is what was accepted.
   const saved = await readRepoFile(session, target, proposalPath(book, p.chapter, p.verse, p.id));
-  const file = saved ? (JSON.parse(saved.text) as ProposalFile) : p;
+  // What was agreed to, even if an adjustment slipped in after the result was written.
+  const file = atVersion(saved ? (JSON.parse(saved.text) as ProposalFile) : p, mine.version);
+  const standing = file ? correctionStanding(file, draftVerseLines(draft.text, p.chapter, p.verse)) : "cambio";
+  if (!file || standing === "cambio") {
+    await settle((result) => ({ ...done(result), outcome: "caducada", note: "El versículo cambió por otro lado antes de aplicarse la corrección." }), `TAS: corrección sin aplicar ${book} ${p.chapter}:${p.verse} · ${p.id}`);
+    return undefined;
+  }
   const version = currentVersion(file);
-  const standing = correctionStanding(file, draftVerseLines(draft.text, p.chapter, p.verse));
-  if (standing === "cambio") return undefined;
 
   let usfm = draft.text;
   if (standing === "vigente") {
+    if (!(await held())) return undefined;
     const written = await saveCorrection({
       session,
       target,
@@ -320,27 +383,24 @@ async function applyAccepted(params: Parameters<typeof closeVerseCorrection>[0],
   }
   const proposed = file.proposed ?? [];
   const key = draftVerseKey(usfm, book, p.chapter, p.verse);
-  const now = alignmentOfDraft(usfm, book, params.source).verses[key] ?? [];
-  if (proposed.length && linksFingerprint(now) !== linksFingerprint(proposed)) {
+  const linked = alignmentOfDraft(usfm, book, params.source).verses[key] ?? [];
+  if (proposed.length && linksFingerprint(linked) !== linksFingerprint(proposed)) {
+    if (!(await held())) return undefined;
     usfm = (await saveVerseAlignment({ session, target, filepath: params.draftFilepath, book, chapter: p.chapter, verse: p.verse, groups: proposed, source: params.source })).usfm;
   }
-  // Asked again only now that the text is in the draft. If it fails the mark stays, and the next visit asks again.
-  if (params.redo) await params.redo(file);
-  const where = resultPath(book, p.chapter, p.verse, p.id);
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    const read = await readRepoFile(session, target, where);
-    if (!read) break;
-    const { applying: _done, ...result } = JSON.parse(read.text) as ResultFile;
-    const finished: ResultFile = { ...result, newHash: currentVerseHash(usfm, book, p.chapter, p.verse, params.source) };
+  const newHash = currentVerseHash(usfm, book, p.chapter, p.verse, params.source);
+  if (params.redo) {
+    if (!(await held())) return undefined;
     try {
-      await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, where, { content: json(finished), message: `TAS: corrección aplicada ${book} ${p.chapter}:${p.verse} · ${p.id}`, sha: read.sha, branch: target.branch, token: session.token });
-      break;
+      await params.redo(file);
     } catch (err) {
-      // Somebody finishing it at the same moment wrote the same: one more read settles it.
-      if (!isWriteRace(err) || attempt === 3) throw err;
-      await raceDelay(attempt);
+      // Asked again by whoever comes next, a few times; then given up, and the result says so.
+      if ((mine.tries ?? 1) < REDO_TRIES) throw err;
+      await settle((result) => ({ ...done(result), newHash, redoFailed: true }), `TAS: corrección aplicada ${book} ${p.chapter}:${p.verse} · ${p.id}`);
+      throw err;
     }
   }
+  await settle((result) => ({ ...done(result), newHash }), `TAS: corrección aplicada ${book} ${p.chapter}:${p.verse} · ${p.id}`);
   return usfm;
 }
 
@@ -379,11 +439,13 @@ export async function withdrawVerseCorrection(params: { session: GtSession; targ
     baseHash: p.baseHash,
   };
   if (!(await writeNewFile(session, target, where, json(result), `TAS: corrección retirada ${book} ${p.chapter}:${p.verse} · ${p.id}`))) return "ya-cerrada";
-  // What was aligned on the correction is kept on the words that stay. If this is cut off, those links are lost;
-  // the text, which is what matters, never changed.
-  if (standing === "vigente" && file.proposed?.length) {
-    const key = draftVerseKey(draft.text, book, p.chapter, p.verse);
-    const now = alignmentOfDraft(draft.text, book, params.source).verses[key] ?? [];
+  // What was aligned on the correction is kept on the words that stay, over the draft as it is now: somebody may have
+  // aligned the verse meanwhile. If this is cut off, those links are lost; the text, which is what matters, never
+  // changed.
+  const fresh = standing === "vigente" && file.proposed?.length ? await readRepoFile(session, target, params.draftFilepath) : null;
+  if (fresh && file.proposed?.length && correctionStanding(file, draftVerseLines(fresh.text, p.chapter, p.verse)) === "vigente") {
+    const key = draftVerseKey(fresh.text, book, p.chapter, p.verse);
+    const now = alignmentOfDraft(fresh.text, book, params.source).verses[key] ?? [];
     // What the draft had stays (a word the correction changed keeps its link there); what was aligned on the
     // correction is added where it touches nothing of that.
     const back = linksAdded(now, withoutPunctuation(groupsAfterTextEdit(file.proposed, flatText(version.newText), flatText(version.oldText))));

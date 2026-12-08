@@ -108,6 +108,13 @@ export type ResultFile = {
    * result that keeps it for a while was cut off, and whoever comes next finishes it (idiomaspuentes/taller#261).
    */
   applying?: true;
+  /** Of such a close: the wording agreed to (`correctionVersionHash`), which is what is applied. */
+  version?: string;
+  /** Who holds the close under way: whoever takes over a close cut off writes their own, and the other stops. */
+  lease?: string;
+  /** How many have tried it; after a few the redo is given up (`redoFailed`), and the close ends without it. */
+  tries?: number;
+  redoFailed?: true;
 };
 
 export function newDecisionId(login: string, now: Date = new Date()): string {
