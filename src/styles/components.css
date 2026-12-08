@@ -13175,7 +13175,8 @@ html[data-text] .al-away__state { font-size: calc(0.9375rem * var(--ts)); }
 .al-tv__msg p { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 .al-tv__av { flex: none; display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: 999px; background: var(--accent-100, #e0e7ff); color: var(--accent-700); font-weight: 700; font-size: 0.8125rem; }
 /* Whose turn it is: the sentence of the screen, by weight, never by a lighter grey. */
-.al-tv__state { margin: 0; color: inherit; font-weight: 600; line-height: 1.45; }
+.al-tv__state { margin: 0; color: inherit; line-height: 1.45; }
+.al-tv__state strong { font-weight: 700; }
 .al-tv__answers, .al-tv__write { display: grid; gap: 0.5rem; }
 .al-tv__answers .btn, .al-tv__write .btn { width: 100%; min-height: 3rem; }
 .al-tv__write-go, .al-tv__back { justify-self: center; min-height: 2.75rem; padding: 0 0.75rem; }

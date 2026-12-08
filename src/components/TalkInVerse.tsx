@@ -56,10 +56,17 @@ export function TalkInVerse({
   const writeGo = useRef<HTMLButtonElement>(null);
   const wasWriting = useRef(false);
   // Back from writing (sent or cancelled), the focus returns to where it was, not to the top of the page.
+  // Waits for the save to end too: a disabled button does not take the focus.
   useEffect(() => {
-    if (wasWriting.current && !writing) writeGo.current?.focus();
-    wasWriting.current = writing;
-  }, [writing]);
+    if (writing) {
+      wasWriting.current = true;
+      return;
+    }
+    if (wasWriting.current && !busy) {
+      wasWriting.current = false;
+      writeGo.current?.focus();
+    }
+  }, [writing, busy]);
   const fill = (key: Parameters<typeof t>[0], values: Record<string, string> = {}) => Object.entries({ ref: refLabel, who, aligner, ...values }).reduce((s, [k, v]) => s.split(`{${k}}`).join(v), t(key));
 
   const doubt = kind === "objection";
@@ -79,8 +86,8 @@ export function TalkInVerse({
   const keep = role === "other" && aligner ? fill("al.talkAgreeWithPlain", { who: aligner }) : t("al.talkKeep");
   // Whose turn it is, said to this person: their own side first, then who decides (themselves, when it waits on them).
   const side = mine ? (mine === "theirs" ? (role === "proposer" ? "" : fill(doubt ? "al.talkYouSame" : "al.talkYouTheirs")) : t("al.talkYouKeep")) : "";
-  const turn = firstName ? (role === "aligner" ? t("al.talkFirstYou") : fill("al.talkFirst", { first: firstName })) : waitsOnMe ? t("al.talkYourTurn") : t("al.talkNext");
-  const state = [side, turn, late ? t("al.talkLate") : ""].filter(Boolean).join(" ");
+  const turn =
+    firstName && role === "aligner" ? t("al.talkFirstYou") : waitsOnMe ? t("al.talkYourTurn") : firstName ? fill("al.talkFirst", { first: firstName }) : t("al.talkNext");
   const writeTo = role === "proposer" ? (aligner ? fill("al.talkWriteTo", { who: aligner }) : t("al.talkWrite")) : fill("al.talkWriteTo");
 
   return (
@@ -126,7 +133,7 @@ export function TalkInVerse({
       ) : null}
 
       <p className="al-tv__state" role="status">
-        {state}
+        {[side, <strong key="turn">{turn}</strong>, late ? t("al.talkLate") : ""].filter(Boolean).flatMap((part, i) => (i ? [" ", part] : [part]))}
       </p>
 
       {writing ? (

@@ -804,6 +804,18 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const reading = useRef({ busy: false, again: false });
   /** A conversation changed the draft while this person had work in hand: the verses are read again at the next chance. */
   const staleDraft = useRef(false);
+  // Read after an await: whether this person has work in hand now, not when the reading started.
+  const workInHand = useRef(false);
+  workInHand.current = hasUnsaved || Boolean(proposing) || Boolean(objecting);
+  // A draft changed while this person had work in hand: read again as soon as the work is saved or left.
+  const handsFree = !hasUnsaved && !proposing && !objecting;
+  useEffect(() => {
+    if (handsFree && staleDraft.current) {
+      staleDraft.current = false;
+      void load();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handsFree]);
   function readSoon() {
     window.clearTimeout(readTimer.current);
     readTimer.current = window.setTimeout(() => void readAgain(), 400);
@@ -815,7 +827,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     if (!fresh) return;
     const knew = new Set(proposals.results.map((r) => r.id));
     if (fresh.results.some((r) => !knew.has(r.id) && r.outcome === "aceptada")) staleDraft.current = true;
-    if (staleDraft.current && canReload) {
+    if (staleDraft.current && canReload && !workInHand.current) {
       staleDraft.current = false;
       await load();
       return;
@@ -833,7 +845,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     try {
       const target = repoOf(data);
       const [files, fresh] = await Promise.all([loadDecisionFiles(session, target, data.book).catch(() => null), loadProposalFiles(session, target, data.book).catch(() => null)]);
-      await takeFresh(files, fresh, !hasUnsaved && !proposing && !objecting);
+      await takeFresh(files, fresh, true);
     } finally {
       reading.current.busy = false;
       if (reading.current.again) {
@@ -1785,8 +1797,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       const aligners = authorsAt(was, baseHash);
       const first = aligners.length ? aligners : proposing?.clashWho ? [proposing.clashWho] : [];
       // Never two conversations on one verse: one of this person's own, cut off before its answer, is used again.
-      const already = talkOf(verse);
-      if (already && already.by.trim().toLowerCase() !== me) {
+      const open = talkOf(verse);
+      const already = open && !talkStale(open, verse) ? open : undefined;
+      const same = (p: ProposalFile) => p.by.trim().toLowerCase() === me && p.kind === kind && p.baseHash === baseHash && (kind !== "proposal" || JSON.stringify(p.proposed ?? []) === JSON.stringify(current));
+      if (already && !same(already)) {
         setError(t("al.talkAlready"));
         return;
       }
@@ -1853,7 +1867,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             ? [proposer]
             : p.aligners?.length
               ? p.aligners
-              : [...before.withTheirs, ...before.withCurrent, ...talkMessages(p, decisions).map((m) => m.by)];
+              : [...before.withTheirs, ...before.withCurrent, ...talkMessages(p, decisions).map((m) => m.by)].filter((login) => login.trim().toLowerCase() !== me).length
+                ? [...before.withTheirs, ...before.withCurrent, ...talkMessages(p, decisions).map((m) => m.by)]
+                : (seated ?? []);
         void sayInStep(verse, t("al.talkSaidReply").replace("{note}", text ?? ""), to);
         announce(t("al.talkWritten"));
         return true;
@@ -2113,6 +2129,13 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         try {
           const out = await closeVerseTalk({ session, target: repoOf(data), draftFilepath: data.draft.filepath, source: data.source, talk: p, tally, stale });
           talkTried.current.set(p.id, 3);
+          if (out.outcome === "sigue") {
+            // This screen had an older draft: it is read again, and the conversation goes on.
+            // Counted like a failed try: if the screen still sees it stale after reading, it stops at three.
+            talkTried.current.set(p.id, (tries.get(p.id) ?? 0) + 1);
+            changed = true;
+            continue;
+          }
           changed = true;
           if (out.outcome === "ya-cerrada") continue;
           tellOthers({ type: "taller:talk", item: talkItemId(p.chapter, p.verse) });
@@ -2138,7 +2161,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     for (const p of talkList) {
       if (p.chapter !== data.chapter || lateTold.current.has(p.id)) continue;
       const tally = talkTallyOf(p);
-      if (!tally.late || tally.decided) continue;
+      const lateVerse = data.verses.find((x) => x.verse === p.verse);
+      if (!tally.late || tally.decided || (lateVerse && talkStale(p, lateVerse))) continue;
       lateTold.current.add(p.id);
       const id = talkLateId(p.chapter, p.verse);
       if (decisions.some((d) => d.itemId === id && d.proposalId === p.id)) continue;

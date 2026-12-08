@@ -125,7 +125,8 @@ export async function answerVerseTalk(params: { session: GtSession; target: Repo
   return decision;
 }
 
-export type TalkClose = { outcome: ResultFile["outcome"] | "ya-cerrada"; result?: ResultFile };
+/** `sigue`: it looked stale here, but the draft is as it was suggested on: this screen read an older draft. */
+export type TalkClose = { outcome: ResultFile["outcome"] | "ya-cerrada" | "sigue"; result?: ResultFile };
 
 /**
  * Ends a settled conversation, once. What was suggested is written into the draft only if the verse is still as it
@@ -149,6 +150,12 @@ export async function closeVerseTalk(params: {
   const there = await readRepoFile(session, target, path);
   if (there) return { outcome: "ya-cerrada", result: JSON.parse(there.text) as ResultFile };
   let outcome: ResultFile["outcome"] = !tally.decided ? "caducada" : talkOutcome(talk, tally.decided);
+  if (!tally.decided) {
+    // Seen stale by a screen that may have read the draft before it changed: only the draft itself says so.
+    const current = await readRepoFile(session, target, params.draftFilepath);
+    if (!current) throw new Error("No se encontró el borrador grupal de este libro.");
+    if (currentVerseHash(current.text, talk.book, talk.chapter, talk.verse, params.source) === talk.baseHash) return { outcome: "sigue" };
+  }
   let newHash: string | undefined;
   if (outcome === "aceptada") {
     const current = await readRepoFile(session, target, params.draftFilepath);

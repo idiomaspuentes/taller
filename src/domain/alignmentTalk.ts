@@ -155,9 +155,9 @@ export function tallyTalk(params: { talk: ProposalFile; decisions: ReviewDecisio
  * Whether the conversation waits on this person now: never on whoever suggested it or on somebody who already took a
  * side. While whoever aligned the verse has not answered, it waits on them alone; then on anybody of the team (the
  * screen deals it only to those seated in the step). Past its time it waits on everybody not yet heard: whoever
- coordinates is told first (by mention), and nobody absent, the aligner included, can hold it any longer.
+ * coordinates is told first (by mention), and nobody absent, the aligner included, can hold it any longer.
+ * `_opts.coordinates` is kept for callers; past its time it includes whoever coordinates like everybody else.
  */
-// `coordinates` is kept for callers: past its time everybody not heard is waited on, whoever coordinates included.
 export function waitsOn(tally: TalkTally, talk: Pick<ProposalFile, "by">, login: string, _opts: { coordinates?: (login: string) => boolean } = {}): boolean {
   const me = key(login);
   if (!me || tally.decided || me === key(talk.by)) return false;
