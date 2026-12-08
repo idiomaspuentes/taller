@@ -4489,6 +4489,7 @@
   "guide.alQuestion": "Revise caixa por caixa com esta pergunta.",
   "guide.alAgree": "Se tudo está bem alinhado, toque em «{yes}».",
   "guide.alAgreeSub": "Se não, «{revise}» ou «{object}».",
+  "guide.alAgreeTwoSub": "Se algo não estiver certo, toque em «{no}»: poderá mover as palavras como acha que devem ficar.",
   "guide.alPropose": "Mova as palavras como deveriam ficar, diga por quê e toque em «{button}».",
   "guide.alObject": "Toque nas caixas que parecem erradas, escreva por quê e toque em «{button}».",
   "guide.alAnswered": "Salvo. Com {n} pessoas de acordo, um versículo fica revisado. O app leva você ao seguinte.",
