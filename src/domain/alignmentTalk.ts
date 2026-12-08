@@ -18,6 +18,11 @@ import type { ReviewDecision } from "./reviewRound";
 export const talkItemId = (chapter: number, verse: number) => `al-talk:${chapter}:${verse}`;
 /** The mark of the notice sent to whoever coordinates once the time is over: sent once, by the first app that saw it. */
 export const talkLateId = (chapter: number, verse: number) => `al-talk-late:${chapter}:${verse}`;
+/**
+ * A file only one app can create, written before the notice past its time: of two apps that see it late at once,
+ * only the one that created it sends the notice (#280). Next to the conversation; the list of proposals skips it.
+ */
+export const talkLatePath = (book: string, chapter: number, verse: number, id: string) => `checkings/proposals/${book.trim().toUpperCase()}.${chapter}-${verse}.${id}.late.json`;
 
 export function isTalk(p: Pick<ProposalFile, "via">): boolean {
   return p.via === "talk";
@@ -248,4 +253,43 @@ export function agreementsOf(result: Pick<ResultFile, "agreed" | "at" | "chapter
     timestamp: result.at,
     textHash: hash,
   }));
+}
+
+/**
+ * The notice to whoever coordinates, once a conversation is past its time, sent by one app only. Each app sees only
+ * the marks it already read, so two apps open at that moment would both send it. `marked`: this app already read a
+ * mark. `claim`: writes a file only one app can create (true for the one that created it).
+ */
+export async function noticeLateOnce(ops: { marked: boolean; claim: () => Promise<boolean>; mark: () => Promise<void>; say: () => Promise<void> }): Promise<boolean> {
+  if (ops.marked) return false;
+  // Reading the marks again just before would narrow the window, not close it: only one app can create the file.
+  if (!(await ops.claim())) return false;
+  // Said before the mark: once the file is taken nobody else will say it, so a mark that fails must not stop it.
+  await ops.say();
+  // The mark too, for screens that read it (and for apps from before the file): they stop without trying.
+  await ops.mark().catch(() => undefined);
+  return true;
+}
+
+/** Who a closed conversation tells: those who took part, and, apart, those seated it now leaves the verse to review. */
+export function toldOnClose(params: { talk: ProposalFile; tally: TalkTally; outcome: ResultFile["outcome"]; seated: string[]; decisions: ReviewDecision[] }): { took: string[]; review: string[] } {
+  const { talk, tally } = params;
+  const took = [...new Set([talk.by, ...(talk.aligners ?? []), ...tally.withTheirs, ...tally.withCurrent])];
+  // Realigned or ended stale: there is nothing new to review yet.
+  if (params.outcome !== "aceptada" && params.outcome !== "mantenida") return { took, review: [] };
+  const out = new Set([...took, ...tally.agreed].map(key));
+  // Kept as it is: whoever already said «Sí» to that very version has nothing left to do. Applied, the verse changed,
+  // and every «Sí» said before is for another version.
+  const item = `al:${talk.chapter}:${talk.verse}`;
+  if (params.outcome === "mantenida") {
+    const newest = new Map<string, ReviewDecision>();
+    for (const d of params.decisions) {
+      if (d.itemId !== item) continue;
+      const was = newest.get(key(d.reviewer));
+      if (!was || Date.parse(d.timestamp) >= Date.parse(was.timestamp)) newest.set(key(d.reviewer), d);
+    }
+    for (const [login, d] of newest) if (d.status === "approved" && d.textHash === talk.baseHash) out.add(login);
+  }
+  const review = [...new Set(params.seated.map((p) => p.trim()).filter(Boolean))].filter((p) => !out.has(key(p)));
+  return { took, review };
 }

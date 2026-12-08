@@ -4885,6 +4885,8 @@
   "al.talkSaidReply": "Escribí en la conversación de este versículo: «{note}»",
   "al.talkSaidApplied": "La conversación terminó: quedó la alineación de {who}.",
   "al.talkSaidKept": "La conversación terminó: el versículo queda como está.",
+  "al.talkSaidAppliedReview": "La conversación de este versículo terminó: quedó la alineación de {who}. Ahora le toca revisarla: la verá al tocar «Siguiente» en Alinear.",
+  "al.talkSaidKeptReview": "La conversación de este versículo terminó: queda como está. Ahora le toca revisarlo: lo verá al tocar «Siguiente» en Alinear.",
   "al.talkSaidRealign": "La conversación terminó: el versículo se vuelve a alinear.",
   "al.talkSaidExpired": "La conversación terminó sin cambios: el versículo cambió mientras se conversaba.",
   "al.talkSaidLate": "Pasó el plazo de la conversación de este versículo. Lo verán primero al tocar «Siguiente» en Alinear; la respuesta de la coordinación cuenta como la de una persona más.",
