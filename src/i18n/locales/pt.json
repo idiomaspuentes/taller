@@ -4857,7 +4857,7 @@
   "al.talkSend": "Enviar",
   "al.talkFirst": "{first} decide primeiro.",
   "al.talkNext": "Agora quem decide é a próxima pessoa da equipe que abrir.",
-  "al.talkLate": "O prazo já passou: qualquer pessoa da equipe que ainda não respondeu pode responder, inclusive a coordenação, e cada resposta conta como a de mais uma pessoa.",
+  "al.talkLate": "O prazo já passou: qualquer pessoa da equipe que ainda não tenha respondido pode responder, inclusive a coordenação, e cada resposta conta como a de mais uma pessoa.",
   "al.talkYouTheirs": "Você concorda com {who}.",
   "al.talkYouSame": "Você pensa o mesmo que {who}.",
   "al.talkYouKeep": "Você prefere deixar como está.",

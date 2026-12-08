@@ -87,7 +87,7 @@ export function TalkInVerse({
   // Whose turn it is, said to this person: their own side first, then who decides (themselves, when it waits on them).
   const side = mine ? (mine === "theirs" ? (role === "proposer" ? "" : fill(doubt ? "al.talkYouSame" : "al.talkYouTheirs")) : t("al.talkYouKeep")) : "";
   const turn =
-    firstName && role === "aligner" ? t("al.talkFirstYou") : waitsOnMe ? t("al.talkYourTurn") : firstName ? fill("al.talkFirst", { first: firstName }) : t("al.talkNext");
+    firstName && role === "aligner" ? t("al.talkFirstYou") : waitsOnMe ? t("al.talkYourTurn") : firstName && !late ? fill("al.talkFirst", { first: firstName }) : t("al.talkNext");
   const writeTo = role === "proposer" ? (aligner ? fill("al.talkWriteTo", { who: aligner }) : t("al.talkWrite")) : fill("al.talkWriteTo");
 
   return (

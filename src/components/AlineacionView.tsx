@@ -689,7 +689,12 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
    * with no subtarea. One per verse; another saved at the same moment waits for it to close.
    */
   const talkList = useMemo(() => openTalks(proposals.proposals, proposals.results), [proposals]);
-  const talkOf = (v: AlignmentVerse): ProposalFile | undefined => (data && shared ? firstOpenTalk(talkList, data.chapter, v.verse) : undefined);
+  // The first one still on the verse as it is: one whose verse changed is closed apart, and never hides the next.
+  const talkOf = (v: AlignmentVerse): ProposalFile | undefined => {
+    if (!data || !shared) return undefined;
+    const here = talkList.filter((p) => p.chapter === data.chapter && p.verse === v.verse);
+    return firstOpenTalk(here.filter((p) => !talkStale(p, v)), data.chapter, v.verse) ?? firstOpenTalk(here, data.chapter, v.verse);
+  };
   /** Whoever coordinates the team: past its time a conversation goes to them first. Without any, who may close. */
   const coordinators = useMemo(() => {
     const named = coordinatorsOf(data?.levelBook, task?.orgTeamName);
