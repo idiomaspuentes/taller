@@ -900,7 +900,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     if (!watching || !data || event.by !== watching.login || event.item !== itemId(data.chapter, watching.verse)) return;
     // The relay does not check who sent it: only from whoever is aligning that verse now, and with a `seq` (the
     // sender's clock) at most ten minutes ahead of this one, since one far ahead would silence every later message.
-    if (event.seq > Date.now() + 600_000 ||!peers.some((p) => p.login === event.by && p.focus?.doing === "writing" && p.focus.item === event.item)) return;
+    if (event.seq > Date.now() + 600_000 || !peers.some((p) => p.login === event.by && p.focus?.doing === "writing" && p.focus.item === event.item)) return;
     const v = data.verses.find((x) => x.verse === watching.verse);
     if (!v) return;
     setLive((prev) => {
