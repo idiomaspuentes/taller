@@ -553,6 +553,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const [fixError, setFixError] = useState("");
   /** «Verla»: the question about the correction of the verse in view, opened by whoever is not asked it now. */
   const [seeingFix, setSeeingFix] = useState(false);
+  /** A verse opened from the line of corrections above (E8): its correction is shown as a question when it opens. */
+  const seeFixOn = useRef<number | null>(null);
   const [withdrawAsk, setWithdrawAsk] = useState(false);
   const [fixAnswerError, setFixAnswerError] = useState("");
   const [task, setTask] = useState<ProjectTask | null>(null);
@@ -1343,7 +1345,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     setObjecting(false);
     setObjectWords([]);
     setSentIssue(null);
-    setSeeingFix(false);
+    setSeeingFix(seeFixOn.current !== null && seeFixOn.current === verse?.verse);
+    seeFixOn.current = null;
     setFixAnswerError("");
   }, [verse?.verse]);
 
@@ -2193,8 +2196,15 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const fixLive = Boolean(verse && fixShown(verse));
   const fixTally =
     fixHere && verse && fixLive ? tallyVerseCorrection({ correction: fixHere, decisions, aligners: authorsAt(verse, hashOf(verse)), levels: teamLevels, thresholds, now: new Date() }) : null;
+  /**
+   * Reviewing this verse: the step of one reviewer, or, in the shared step (where everybody enters to align), a verse
+   * finished by somebody else that is not settled yet. Its correction is asked first (E5), then its alignment (E6).
+   */
+  const reviewingHere = Boolean(
+    verse && (mode === "revisar" || (shared && readyToReview && !stepDone && !authoredByMe(verse) && !(data && agreedIds.has(itemId(data.chapter, verse.verse))))),
+  );
   /** E5: asked of whoever reviews and has not answered this wording, or opened with «Verla». */
-  const askingFix = Boolean(fixHere && fixLive && !mineFix && (seeingFix || (mode === "revisar" && asksMe(fixHere, decisions, me))));
+  const askingFix = Boolean(fixHere && fixLive && !mineFix && (seeingFix || (reviewingHere && asksMe(fixHere, decisions, me))));
   /**
    * Shared step: the question is the title of a verse to review or check that is not this person's and not settled
    * yet. Settled, or theirs, there is nothing to ask.
@@ -2228,6 +2238,51 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const emptyBox = boxes.find((box) => box.alignedSourceWords.length === 0);
   const missingSignal = mode === "alinear" && editable && !proposing && Boolean(verse?.draft.length) && pendingWords === 0 && emptyBox ? t("de.signal").replace("{word}", emptyBox.targetTokens.map((token) => token.surface).join(" ")) : "";
   const hintsFor = useItemHints(session, ctx);
+  /**
+   * E8: the corrections of the chapter that wait for this person, in other verses, said once above the verse. Nobody
+   * is dealt a correction: whoever enters sees that there is one, and «Verla» opens it as a question (E5).
+   */
+  const fixesElsewhere = data
+    ? data.verses.filter((v) => v.verse !== verse?.verse && fixShown(v) && asksMe(fixOf(v)!, decisions, me))
+    : [];
+  const seeFixIn = (v: AlignmentVerse) => {
+    if (!data) return;
+    seeFixOn.current = v.verse;
+    void goTo(data.verses.indexOf(v));
+  };
+  const summaryOf = (p: ProposalFile) => {
+    const version = currentVersion(p);
+    const said = correctionSummary(version.oldText, version.newText);
+    return t(`de.${said.kind}` as MessageKey).replace("{from}", said.from ?? "").replace("{to}", said.to ?? "");
+  };
+  const fixesTop =
+    data && fixesElsewhere.length && !proposing && !objecting ? (
+      <p className="af-hint de-top" role="status">
+        {fixesElsewhere.length === 1 ? (
+          <>
+            {t("de.topOne")
+              .replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(fixesElsewhere[0]!)}`)
+              .replace("{who}", nameOf(currentVersion(fixOf(fixesElsewhere[0]!)!).by))
+              .replace("{change}", summaryOf(fixOf(fixesElsewhere[0]!)!))}{" "}
+            <button type="button" className="af-link" onClick={() => seeFixIn(fixesElsewhere[0]!)}>
+              {t("de.seeIt")}
+            </button>
+          </>
+        ) : (
+          <>
+            {t("de.topMany").replace("{n}", String(fixesElsewhere.length)).replace("{chapter}", `${data.book} ${data.chapter}`)}{" "}
+            {fixesElsewhere.map((v, i) => (
+              <span key={v.verse}>
+                {i ? ", " : ""}
+                <button type="button" className="af-link" onClick={() => seeFixIn(v)}>
+                  {`${data.chapter}:${spanLabel(v)}`}
+                </button>
+              </span>
+            ))}
+          </>
+        )}
+      </p>
+    ) : null;
   const fixLine = (() => {
     if (!fixVersion) return "";
     const said = correctionSummary(fixVersion.oldText, fixVersion.newText);
@@ -3184,6 +3239,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       {data && verse && pane === "align" && !(shared && ended) && !watching ? (
         <>
           {shared ? <PeopleLine people={herePeople} refLabel={`${data.book} ${data.chapter}`} onOpen={() => setHereOpen(true)} /> : null}
+          {fixesTop}
           {shared ? (
             // Where the verse is, and what there is to do in it: one line each. The sixteen tabs invited to choose, and
             // choosing is not the way here (it still is, from the list, for whoever needs it).
@@ -3224,10 +3280,14 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
           {asking ? (
             // One question, as the title (boceto v2, screens 3 and 7): whatever the verse, it is asked the same way.
+            <>
+            {/* E6: the correction was answered first; now its alignment, the second of two questions. */}
+            {fixLive && !mineFix && !proposing?.whyOptional ? <p className="af-lbl de-step al-ask-step">{t("de.step2")}</p> : null}
             <h2 className="al-ask" data-guide="al-question">
               {/* Proposing, the title says what to do now: the question waits for the boxes (#278). */}
               {proposing?.whyOptional ? t("al.moveHint") : question}
             </h2>
+            </>
           ) : null}
 
           {mode === "alinear" && textChanged(verse) ? (
@@ -3326,6 +3386,15 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               ) : null}
             </p>
           ) : null}
+          {fixHere && fixLive && !askingFix && fixTally?.against.length ? (
+            // Why somebody prefers the text as it was is read here, by whoever made it and the team (E7). Not before
+            // answering: what the others said waits for one's own answer, as in the review of the alignment.
+            <ul className="de-against">
+              {fixTally.against.map((a) => (
+                <li key={a.by}>{(a.note ? t("de.againstSaid").replace("{note}", a.note) : t("de.againstBare")).replace("{who}", nameOf(a.by))}</li>
+              ))}
+            </ul>
+          ) : null}
 
           {askingFix && fixHere && fixVersion ? (
             <section className="af-card de-card">
@@ -3344,7 +3413,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 mine={myFixStance}
                 busy={saving}
                 error={fixAnswerError}
-                step={mode === "revisar" ? t("de.step1") : undefined}
+                step={reviewingHere ? t("de.step1") : undefined}
                 onAgree={() => void answerFix("approved")}
                 onOtherWay={openFix}
                 onPrefer={(why) => void answerFix("rejected", why)}
@@ -3419,7 +3488,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             </section>
           ) : (
             <section className="af-card" aria-label={t("al.yourAnswerAria")}>
-              {mode === "revisar" && fixLive && !mineFix ? <p className="af-lbl de-step">{t("de.step2")}</p> : null}
+              {mode === "revisar" && !shared && fixLive && !mineFix ? <p className="af-lbl de-step">{t("de.step2")}</p> : null}
               {decisionNotes}
               {/* One reason at a time: a verse nobody marked as finished is not answered yet, whatever else it lacks
                   (the words left to place are listed above the boxes). */}
@@ -3559,6 +3628,22 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 <button type="button" className="af-link al-cancel" onClick={cancelProposal}>
                   {t("al.cancelProposal")}
                 </button>
+                {/* Moving the boxes cannot change the text: whoever came to change a word is shown the way to. */}
+                {!dirty[verse.verse] && !proposing.fromClash ? (
+                  <p className="ws-meta al-text-door">
+                    {t("de.textInstead")}{" "}
+                    <button
+                      type="button"
+                      className="af-link"
+                      onClick={() => {
+                        cancelProposal();
+                        openFix();
+                      }}
+                    >
+                      {t("de.door")}
+                    </button>
+                  </p>
+                ) : null}
               </div>
             ) : shared && finished?.verse === verse.verse && !(finished.kind === "answered" && talkHere) ? (
               // A conversation opened live over an answer given here: the conversation says what is next, not the old line (#282).
