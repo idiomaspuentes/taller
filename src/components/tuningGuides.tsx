@@ -149,6 +149,8 @@ export type AligningState = {
   objecting: boolean;
   /** How many agree make a verse reviewed. */
   minAgree: number;
+  /** The shared step answers with «Sí, está bien» / «No del todo…», not the three answers of a review. */
+  twoAnswers?: boolean;
 };
 
 export function AligningGuide({ ready, state: s }: { ready: boolean; state: AligningState }) {
@@ -160,7 +162,9 @@ export function AligningGuide({ ready, state: s }: { ready: boolean; state: Alig
     ? { kind: "do" as const, target: "al-actionbar", text: fill("guide.alPropose", { button: t("al.sendProposal") }) }
     : s.objecting
       ? { kind: "do" as const, target: "al-actionbar", text: fill("guide.alObject", { button: t("al.sendObjection") }) }
-      : { kind: "tap" as const, target: "al-actionbar", text: fill("guide.alAgree", { yes: t("rv.approved") }), sub: fill("guide.alAgreeSub", { revise: t("rv.revise"), object: t("rv.rejected") }) };
+      : s.twoAnswers
+        ? { kind: "tap" as const, target: "al-actionbar", text: fill("guide.alAgree", { yes: t("af.yesFine") }), sub: fill("guide.alAgreeTwoSub", { no: t("af.notQuite") }) }
+        : { kind: "tap" as const, target: "al-actionbar", text: fill("guide.alAgree", { yes: t("rv.approved") }), sub: fill("guide.alAgreeSub", { revise: t("rv.revise"), object: t("rv.rejected") }) };
   const steps: GuideStep[] = [
     step("read", { target: "al-read", text: fill("guide.alRead", { orig: s.orig, res: s.res }), done: s.answered, hide: ["al-question", "al-actionbar", "al-verses", "al-round"] }),
     step("question", { target: "al-question", text: t("guide.alQuestion"), done: s.answered, hide: ["al-actionbar", "al-verses", "al-round"] }),

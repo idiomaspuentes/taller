@@ -13146,6 +13146,11 @@ html[data-text] .de-because { font-size: calc(0.9375rem * var(--ts)); }
 .al-away__ways > button { flex: 1 1 auto; min-height: 2.75rem; }
 html[data-text] .al-where__list { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] .al-turn { font-size: calc(1.0625rem * var(--ts)); }
+/* Revisar con dos respuestas (entrega 3): the question is the title; the line of whose turn it is says the context. */
+.al-where[data-asking="true"] { margin-bottom: 0.75rem; }
+.al-where[data-asking="true"] .al-turn { font-weight: 500; }
+.al-ask { margin: 0 0 1.5rem; font-weight: 700; line-height: 1.3; color: var(--gray-900, #111827); text-wrap: pretty; }
+html[data-text] .al-ask { font-size: calc(1.25rem * var(--ts)); }
 html[data-text] .al-done__said { font-size: calc(1rem * var(--ts)); }
 html[data-text] .al-end__title { font-size: calc(1.375rem * var(--ts)); }
 html[data-text] .al-end__text { font-size: calc(1.0625rem * var(--ts)); }
