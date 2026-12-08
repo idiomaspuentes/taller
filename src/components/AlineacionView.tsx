@@ -96,7 +96,8 @@ import { usePresence } from "./usePresence";
 import { presenceRoom, type Peer, type PresenceFocus } from "../domain/presence";
 import {
   LIVE_RESEND_MS,
-  LIVE_THROTTLE_MS,
+  LIVE_DEBOUNCE_MS,
+  LIVE_LEFT_GRACE_MS,
   aligningNow,
   changedBoxes,
   decodeLiveLinks,
@@ -885,7 +886,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   };
   useEffect(() => {
     if (!watchedBy) return;
-    const id = window.setTimeout(() => sendBoxes.current(), LIVE_THROTTLE_MS);
+    const id = window.setTimeout(() => sendBoxes.current(), LIVE_DEBOUNCE_MS);
     return () => window.clearTimeout(id);
   }, [watchedBy, current, myAlignItem]);
   useEffect(() => {
@@ -897,11 +898,16 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   /** The boxes of whoever is watched, as they came; only theirs, for the verse watched, and never an older message. */
   function takeLiveBoxes(event: LiveBoxes & { by: string }) {
     if (!watching || !data || event.by !== watching.login || event.item !== itemId(data.chapter, watching.verse)) return;
+    // The relay does not check who sent it: only from whoever is aligning that verse now, and with a `seq` at most a
+    // day ahead, since one far ahead would silence every later message.
+    if (event.seq > Date.now() + 86_400_000 || !peers.some((p) => p.login === event.by && p.focus?.doing === "writing" && p.focus.item === event.item)) return;
     const v = data.verses.find((x) => x.verse === watching.verse);
     if (!v) return;
     setLive((prev) => {
       if (prev && prev.seq >= event.seq) return prev;
-      if (event.big || event.sig !== liveSignature(v.draft, v.original)) return { ...(prev ?? { groups: null, fresh: new Set<number>() }), seq: event.seq, other: true };
+      if (event.sig !== liveSignature(v.draft, v.original)) return { ...(prev ?? { groups: null, fresh: new Set<number>() }), seq: event.seq, other: true };
+      // Too many links to fit through the relay: what is saved is shown, and nothing claims the text changed.
+      if (event.big) return { seq: event.seq, groups: null, fresh: new Set<number>(), other: false };
       const next = decodeLiveLinks(event.links ?? "", v.original, v.draft);
       if (!next) return prev;
       const before = prev?.groups ?? watchBase;
@@ -920,6 +926,11 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   /** What `refreshLinks` must not touch, as it is now: verses edited here, their links as read, the verse a proposal is on. */
   const handsOn = useRef<{ dirty: Record<number, boolean>; opened: Record<number, string>; busyVerse: number | null }>({ dirty: {}, opened: {}, busyVerse: null });
   handsOn.current = { dirty, opened, busyVerse: proposing || objecting ? (baseVerse?.verse ?? null) : null };
+  /** The draft file as `refreshLinks` last took all of it. */
+  const linksSha = useRef<string | undefined>(undefined);
+  /** The newest `refreshLinks`: a timer set in an older render reads with what this screen has now. */
+  const refreshNow = useRef<() => Promise<void>>(async () => {});
+  refreshNow.current = refreshLinks;
   workInHand.current = hasUnsaved || Boolean(proposing) || Boolean(objecting);
   // A draft changed while this person had work in hand: read again as soon as the work is saved or left.
   const handsFree = !hasUnsaved && !proposing && !objecting;
@@ -962,7 +973,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       await takeFresh(files, fresh, true);
       // What was saved since is read too: a verse finished elsewhere shows as finished, and the next one shows up by
       // itself to whoever is waiting. Verses with work in hand here keep what they have.
-      await refreshLinks();
+      await refreshNow.current();
     } finally {
       reading.current.busy = false;
       if (reading.current.again) {
@@ -1231,7 +1242,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     const [files, fresh] = await Promise.all([loadDecisionFiles(session, repoOf(data), data.book).catch(() => null), loadProposalFiles(session, repoOf(data), data.book).catch(() => null)]);
     await takeFresh(files, fresh, true);
     // And the links others saved since: a verse just finished elsewhere is ready to review here only over its links.
-    await refreshLinks();
+    await refreshNow.current();
     setDealAsk({ skip: [] });
   }
 
@@ -1242,12 +1253,18 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
    */
   async function refreshLinks() {
     if (!session || !data || !shared) return;
-    const stored = await storedChapterLinks({ session, target: repoOf(data), filepath: data.draft.filepath, book: data.book, chapter: data.chapter, verses: data.verses.map((v) => v.verse), source: data.source }).catch(() => null);
-    if (!stored) return;
+    // As it was before the read: a save that ends while the file is read must not be undone by the older file.
+    const before = handsOn.current;
+    const read = await storedChapterLinks({ session, target: repoOf(data), filepath: data.draft.filepath, book: data.book, chapter: data.chapter, verses: data.verses.map((v) => v.verse), source: data.source, sinceSha: linksSha.current }).catch(() => null);
+    const stored = read?.links;
+    if (!read || !stored) return;
     const held = handsOn.current;
-    const changed = data.verses
-      .filter((v) => !held.dirty[v.verse] && v.verse !== held.busyVerse && !fixShown(v) && stored[v.verse] && linksFingerprint(stored[v.verse]!) !== held.opened[v.verse])
+    const differs = data.verses.filter((v) => stored[v.verse] && linksFingerprint(stored[v.verse]!) !== held.opened[v.verse]);
+    const changed = differs
+      .filter((v) => !held.dirty[v.verse] && !before.dirty[v.verse] && held.opened[v.verse] === before.opened[v.verse] && v.verse !== held.busyVerse && !fixShown(v))
       .map((v) => v.verse);
+    // The same file is not parsed again only when nothing in it was held back.
+    linksSha.current = changed.length === differs.length ? read.sha : undefined;
     if (!changed.length) return;
     setGroups((prev) => ({ ...prev, ...Object.fromEntries(changed.map((n) => [n, stored[n]!])) }));
     setOpened((prev) => ({ ...prev, ...Object.fromEntries(changed.map((n) => [n, linksFingerprint(stored[n]!)])) }));
@@ -2398,6 +2415,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   /** «Terminé» marks of whoever is watched, of the verse watched: one more than when watching began says they finished. */
   const doneMarksOf = (login: string, n: number) => (data ? decisions.filter((d) => d.itemId === doneId(data.chapter, n) && d.reviewer.trim().toLowerCase() === login).length : 0);
   const watchToken = useRef(0);
+  const sendingSay = useRef(false);
 
   /** «Mirar»: this person's own verse stays as it is, unsaved work included; nothing is saved by watching. */
   async function startWatching(login: string, n: number) {
@@ -2406,7 +2424,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     setHereOpen(false);
     setLive(null);
     setSayError("");
-    setWatchBase(groups[n] ?? null);
+    // What this screen has for the verse, until Door43 answers; not this person's own unsaved or proposed boxes.
+    setWatchBase(dirty[n] || handsOn.current.busyVerse === n ? null : groups[n] ?? null);
     setWatching({ login, verse: n, doneBefore: doneMarksOf(login, n) });
     const stored = await storedVerseLinks({ session, target: repoOf(data), filepath: data.draft.filepath, book: data.book, chapter: data.chapter, verse: n, source: data.source }).catch(() => null);
     if (stored && watchToken.current === token) setWatchBase(stored.groups);
@@ -2419,20 +2438,38 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     setSayOpen(false);
   }
   const watchedVerse = watching && data ? data.verses.find((v) => v.verse === watching.verse) : undefined;
+  // The verse watched is gone after the verses were read again: back to this person's own, not a blank screen.
+  const watchLost = Boolean(watching && data && !watchedVerse);
+  useEffect(() => {
+    if (watchLost) stopWatching();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchLost]);
   const watchedName = watching ? peerName(peers.find((p) => p.login === watching.login) ?? { login: watching.login, name: "", lastSeen: 0 }) : "";
   const watchedHere = Boolean(watching && watchItem && peers.some((p) => p.login === watching.login && p.focus?.doing === "writing" && p.focus.item === watchItem));
+  // «Terminé» moves the focus before its mark is read: a moment passes before «ya no está alineando» is believed,
+  // and the marks are read at once, so a finished verse says so instead.
+  const [goneLong, setGoneLong] = useState(false);
+  const goneNow = Boolean(watching) && !watchedHere;
+  useEffect(() => {
+    setGoneLong(false);
+    if (!goneNow) return;
+    readSoon();
+    const id = window.setTimeout(() => setGoneLong(true), LIVE_LEFT_GRACE_MS);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goneNow]);
   const watchState: WatchState = !watching || !watchedVerse
     ? "left"
     : doneMarksOf(watching.login, watching.verse) > watching.doneBefore
       ? "done"
-      : !watchedHere
+      : goneNow && goneLong
         ? "left"
         : live?.other
           ? "other"
           : live?.groups
             ? "live"
             : "saved";
-  const watchGroups = live && !live.other && live.groups ? live.groups : watchBase ?? (watching ? groups[watching.verse] ?? [] : []);
+  const watchGroups = live && !live.other && live.groups ? live.groups : watchBase ?? [];
   const watchFresh = useMemo(() => {
     if (!watchedVerse || !live?.fresh.size) return new Set<string>();
     return new Set(deriveAlignmentBoxes(watchedVerse.original, watchGroups, watchedVerse.draft).filter((b) => b.targetTokenIndices.some((i) => live.fresh.has(i))).map(boxKey));
@@ -2440,7 +2477,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
   /** «Escribirle a …» from watching: kept in Door43, with the verse, and told to the room at once. */
   async function sendSay(text: string): Promise<boolean> {
-    if (!session || !data || !ctx || !watching) return false;
+    // A second tap before the screen redraws must not send it twice.
+    if (!session || !data || !ctx || !watching || sendingSay.current) return false;
+    sendingSay.current = true;
     setSaving(true);
     setSayError("");
     try {
@@ -2463,6 +2502,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       setSayError(explainError(err));
       return false;
     } finally {
+      sendingSay.current = false;
       setSaving(false);
     }
   }
@@ -3119,7 +3159,6 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         // Boceto v2, screen 14: watching somebody align, read only. Their own verse waits as it was.
         <WatchView
           title={t("al.liveWatchTitle").replace("{who}", watchedName).replace("{ref}", refOf(watching.verse))}
-          refLabel={refOf(watching.verse)}
           state={watchState}
           said={t(
             watchState === "done" ? "al.liveWatchDone" : watchState === "left" ? "al.liveWatchLeft" : watchState === "other" ? "al.liveWatchOther" : watchState === "saved" ? "al.liveWatchSaved" : "al.liveWatchLead",

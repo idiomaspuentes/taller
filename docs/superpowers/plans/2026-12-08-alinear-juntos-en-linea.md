@@ -68,6 +68,10 @@ guía») y el boceto v2, pantallas 12 a 16.
    «Tito 1:5 está libre para alinear», con «Alinear Tito 1:5». No salta sola al versículo (regla de la lista «se
    entiende sin guía»): el botón pide el siguiente como «Siguiente», con lo recién leído. Sin presencia, llega igual
    con «Buscar de nuevo».
+   - Con cada aviso se leen también las alineaciones guardadas por los demás (un archivo del borrador), no solo
+     mientras se espera: antes, un versículo que Ana terminó seguía «Lo está alineando Ana» en la lista de Bea hasta
+     recargar la página. No se tocan los versículos con trabajo sin guardar aquí, el de una propuesta o una objeción
+     abierta, ni el que muestra su corrección.
 7. **Pantalla 16** ya está desde la entrega 4 (la sugerencia como una línea que no interrumpe).
 8. **«Escribirle a Ana» desde mirar** (pregunta abierta, ver abajo). Propuesta: una hoja con un campo, «Enviar».
    - Se guarda en Door43, en el archivo de decisiones de quien escribe (`al-say:<c>:<v>`, con el texto en `note`).

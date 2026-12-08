@@ -87,11 +87,14 @@ export async function storedChapterLinks(params: {
   chapter: number;
   verses: number[];
   source: AlignmentSourceRef;
-}): Promise<Record<number, AlignmentGroup[]> | null> {
+  /** The draft as it was last read here: the same file is not parsed again (`links` null). */
+  sinceSha?: string;
+}): Promise<{ sha: string; links: Record<number, AlignmentGroup[]> | null } | null> {
   const current = await readRepoFile(params.session, params.target, params.filepath);
   if (!current) return null;
+  if (params.sinceSha && current.sha === params.sinceSha) return { sha: current.sha, links: null };
   const doc = alignmentOfDraft(current.text, params.book, params.source);
-  return Object.fromEntries(params.verses.map((v) => [v, doc.verses[draftVerseKey(current.text, params.book, params.chapter, v)] ?? []]));
+  return { sha: current.sha, links: Object.fromEntries(params.verses.map((v) => [v, doc.verses[draftVerseKey(current.text, params.book, params.chapter, v)] ?? []])) };
 }
 
 

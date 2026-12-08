@@ -13291,13 +13291,12 @@ html[data-text] .al-person__doing { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] .al-here-sheet__only { font-size: calc(0.9375rem * var(--ts)); }
 .al-here-sheet__back { justify-self: center; min-height: 2.75rem; }
 .al-watch { display: grid; gap: 0.75rem; margin-bottom: 1.5rem; }
-.al-watch__ref { justify-self: start; color: var(--gray-700, #374151); font-weight: 600; font-size: 0.9375rem; }
 .al-watch__title { margin: 0; font-weight: 700; font-size: 1.375rem; line-height: 1.25; }
 .al-watch__lead { margin: 0 0 0.75rem; color: var(--gray-700, #374151); font-size: 1rem; line-height: 1.45; }
 .al-watch__fresh { margin: 0; color: var(--success-700); font-weight: 600; font-size: 0.9375rem; }
 .al-watch__ways { display: grid; gap: 0.75rem; margin-top: 1.5rem; }
 .al-watch__ways > button { min-height: 3rem; }
-html[data-text] .al-watch__ref, html[data-text] .al-watch__fresh { font-size: calc(0.9375rem * var(--ts)); }
+html[data-text] .al-watch__fresh { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] .al-watch__title { font-size: calc(1.375rem * var(--ts)); }
 html[data-text] .al-watch__lead { font-size: calc(1rem * var(--ts)); }
 @media (min-width: 1024px) { .al-watch__ways { grid-auto-flow: column; justify-content: start; } }
@@ -13318,5 +13317,6 @@ html[data-text] .al-say-sheet__label, html[data-text] .al-say-sheet__text { font
 html[data-text] .al-said__who { font-size: calc(0.9375rem * var(--ts)); }
 html[data-text] .al-said__text { font-size: calc(1rem * var(--ts)); }
 .al-end__check { display: inline-grid; place-items: center; width: 3rem; height: 3rem; border-radius: 999px; background: var(--success-100); color: var(--success-700); font-weight: 700; font-size: 1.5rem; }
+html[data-text] .al-end__check { font-size: calc(1.5rem * var(--ts)); }
 .al-read__left { margin: 0 0 0.75rem; color: var(--gray-700, #374151); font-size: 0.9375rem; line-height: 1.45; }
 html[data-text] .al-read__left { font-size: calc(0.9375rem * var(--ts)); }

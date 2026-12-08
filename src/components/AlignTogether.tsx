@@ -97,7 +97,6 @@ export type WatchState = "live" | "saved" | "other" | "done" | "left";
 /** Screen 14: watching somebody align, read only; the boxes that just changed, in green. */
 export function WatchView({
   title,
-  refLabel,
   state,
   said,
   original,
@@ -114,7 +113,6 @@ export function WatchView({
   onWord,
 }: {
   title: string;
-  refLabel: string;
   state: WatchState;
   said: string;
   original: OriginalWordToken[];
@@ -133,7 +131,6 @@ export function WatchView({
   const over = state === "done" || state === "left";
   return (
     <section className="al-watch" aria-label={title}>
-      <span className="al-watch__ref">{refLabel}</span>
       <h2 className="al-watch__title">{title}</h2>
       <p className="al-watch__lead" role="status" aria-live="polite">
         {said}

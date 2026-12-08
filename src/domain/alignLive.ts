@@ -13,8 +13,10 @@ export type LiveOriginalWord = LiveWord & { strong: string; lemma: string; morph
 
 /** The relay server drops larger messages; whatever does not fit goes without its boxes. */
 export const LIVE_MAX_BYTES = 3800;
-/** Changes in a row are sent together, at most this often. */
-export const LIVE_THROTTLE_MS = 250;
+/** Changes in a row are sent together, once this long has passed without another (each one is a tap). */
+export const LIVE_DEBOUNCE_MS = 250;
+/** How long whoever is watched may be missing from the verse before the watcher is told they left. */
+export const LIVE_LEFT_GRACE_MS = 4000;
 /** While somebody watches, the boxes are sent again this often: a watcher who joined late, or lost a message, catches up. */
 export const LIVE_RESEND_MS = 20_000;
 
