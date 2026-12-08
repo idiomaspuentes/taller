@@ -165,6 +165,8 @@ const takeId = (chapter: number, verse: number) => `al-take:${chapter}:${verse}`
 const workId = (chapter: number, verse: number) => `al-work:${chapter}:${verse}`;
 /** Messages from watching already read here: by whom and when, the newest 200. */
 const SAID_SEEN_KEY = "taller-al-said-seen";
+/** E9 tells of a correction accepted in these last days; an older one is not news on a device that never saw it. */
+const CLOSED_NEWS_DAYS = 7;
 /** «Avisar»: a reviewer told whoever aligned a verse that it changed and has to be finished again. */
 const askId = (chapter: number, verse: number) => `al-ask:${chapter}:${verse}`;
 
@@ -1238,8 +1240,11 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     // on the step are dealt verses: whoever opened it from elsewhere looks, as before.
     if (!session || !data || dealingNow.current) return;
     if (!iAmSeated) {
-      // Not seated on the step: nothing is dealt to them, «Siguiente» only shows the next verse.
-      void goTo(Math.min(position + 1, data.verses.length - 1));
+      // Whoever coordinates without a seat is still given the corrections past their time (Abel, 8 December): their
+      // card sends them here for those. Nothing else is dealt to them: «Siguiente» only shows the next verse.
+      const late = coordinates(me) ? data.verses.find((v) => v.verse !== verse?.verse && fixLateFor(v, me)) : undefined;
+      if (late) seeFixIn(late);
+      else void goTo(Math.min(position + 1, data.verses.length - 1));
       return;
     }
     dealingNow.current = true;
@@ -2287,10 +2292,12 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       // Without storage it shows again next time: nothing is lost.
     }
   }
+  // Only what closed lately: a correction accepted long ago, or seen on another device, is not news any more.
+  const closedSince = now - CLOSED_NEWS_DAYS * 86_400_000;
   const closedShown =
-    data && !fixing && !noSheet && !proposing && !objecting
+    data && !fixing && !noSheet && !proposing && !objecting && !seeingFix && !withdrawAsk && !hereOpen
       ? proposals.results
-          .filter((r) => r.outcome === "aceptada" && r.chapter === data.chapter && !closedSeen.includes(r.id))
+          .filter((r) => r.outcome === "aceptada" && r.chapter === data.chapter && !closedSeen.includes(r.id) && Date.parse(r.at) >= closedSince)
           .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
           .flatMap((r) => {
             const p = proposals.proposals.find((x) => x.id === r.id);
@@ -2511,7 +2518,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     for (const v of data.verses) {
       const p = fixShown(v) ? fixOf(v) : undefined;
       if (!p || fixLateTold.current.has(p.id)) continue;
-      const tally = tallyVerseCorrection({ correction: p, decisions, aligners: authorsAt(v, hashOf(v)), levels: teamLevels, thresholds, now: new Date() });
+      const tally = tallyVerseCorrection({ correction: p, decisions, aligners: authorsAt(v, hashOf(v)), levels: teamLevels, thresholds, now: new Date(now) });
       if (tally.state !== "plazo") continue;
       fixLateTold.current.add(p.id);
       const spoke = new Set([...tally.agree, ...tally.against.map((a) => a.by), ...tally.doubts.map((a) => a.by)].map((login) => login.trim().toLowerCase()));
@@ -2526,7 +2533,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       }).catch(() => fixLateTold.current.delete(p.id));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, decisions, busy, coordinators]);
+  }, [data, decisions, busy, coordinators, now]);
 
   // ---------------------------------------------------------------- Who else is here (entrega 6)
   const refOf = (n: number) => {
@@ -2967,7 +2974,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           </DialogContent>
         </Dialog>
       ) : null}
-      {closedShown && data ? (
+      {closedShown && data && !arrival ? (
         <CorrectionClosed
           key={closedShown.p.id}
           refLabel={`${data.book} ${closedShown.p.chapter}:${closedShown.p.verse}`}
@@ -3257,17 +3264,19 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         // Boceto v2, screen 15: it arrived while waiting, without reloading.
         <section className="al-end" role="status" aria-live="polite">
           <PeopleLine people={herePeople} refLabel={`${data.book} ${data.chapter}`} onOpen={() => setHereOpen(true)} />
-          {arrival.kind === "review" ? (
+          {arrival.kind === "review" || arrival.kind === "fix" ? (
             <span className="al-end__check" aria-hidden>
               ✓
             </span>
           ) : null}
           <h2 className="al-end__title">
-            {t(arrival.kind === "talk" ? "al.liveArrivedTalk" : (arrival.kind === "review" || arrival.kind === "fix") ? (arrivedHere(arrival.v) ? "al.liveArrivedCheck" : "al.liveArrivedReview") : "al.liveArrivedAlign").replace("{ref}", refOf(arrival.v.verse))}
+            {t(arrival.kind === "talk" ? "al.liveArrivedTalk" : arrival.kind === "fix" ? "al.liveArrivedFix" : arrival.kind === "review" ? (arrivedHere(arrival.v) ? "al.liveArrivedCheck" : "al.liveArrivedReview") : "al.liveArrivedAlign").replace("{ref}", refOf(arrival.v.verse))}
           </h2>
           {arrival.kind === "talk" ? null : (
             <p className="al-end__text">
-              {arrival.kind === "review"
+              {arrival.kind === "fix"
+                ? t("al.liveArrivedFixBy").replace("{who}", nameOf(fixOf(arrival.v) ? currentVersion(fixOf(arrival.v)!).by : ""))
+                : arrival.kind === "review"
                 ? arrivedHere(arrival.v) || !authorsOf(arrival.v).length
                   ? t("al.liveArrivedCheckText")
                   : t("al.liveArrivedReviewBy").replace("{who}", authorsOf(arrival.v).map(nameOf).join(", "))
@@ -3392,7 +3401,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             // One question, as the title (boceto v2, screens 3 and 7): whatever the verse, it is asked the same way.
             <>
             {/* E6: the correction was answered first; now its alignment, the second of two questions. */}
-            {fixLive && !mineFix && !proposing?.whyOptional ? <p className="af-lbl de-step al-ask-step">{t("de.step2")}</p> : null}
+            {fixLive && !mineFix && reviewingHere && !proposing?.whyOptional ? <p className="af-lbl de-step al-ask-step">{t("de.step2")}</p> : null}
             <h2 className="al-ask" data-guide="al-question">
               {/* Proposing, the title says what to do now: the question waits for the boxes (#278). */}
               {proposing?.whyOptional ? t("al.moveHint") : question}

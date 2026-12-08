@@ -4938,6 +4938,8 @@
   "al.liveArrivedReviewBy": "{who} acaba de terminarlo.",
   "al.liveArrivedCheck": "{ref} está listo para comprobar",
   "al.liveArrivedCheckText": "Ya trae las alineaciones hechas.",
+  "al.liveArrivedFix": "{ref} tiene una corrección del borrador",
+  "al.liveArrivedFixBy": "{who} corrigió el texto y espera su respuesta.",
   "al.liveArrivedAlign": "{ref} está libre para alinear",
   "al.liveArrivedAlignText": "Nadie lo está alineando.",
   "al.liveArrivedTalk": "Le espera una conversación en {ref}",

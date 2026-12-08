@@ -70,8 +70,8 @@ export function CorrectionClosed({
           <div className="de-closed__who">
             <p className="af-lbl">{t("de.closedAgreed")}</p>
             <ul>
-              {agreed.map((person) => (
-                <li key={person.name}>{person.author ? t("de.closedYou") : person.name}</li>
+              {agreed.map((person, i) => (
+                <li key={i}>{person.author ? t("de.closedYou") : person.name}</li>
               ))}
             </ul>
           </div>
