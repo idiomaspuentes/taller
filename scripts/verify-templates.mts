@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import { tallerConfig } from "../taller.config";
 import type { ProcessPackage } from "../src/config/types";
-import { localized, processGlossary, reviewerHandsIn, shippedWorkflows, stepActionLabel, stepPurpose } from "../src/domain/processes";
+import { localized, processGlossary, reviewerHandsIn, shippedWorkflows, stepActionLabel, stepPurpose, stepTextsNow } from "../src/domain/processes";
 import { DEFAULT_SOLVERS_CATALOG, normalizeSolversCatalog, toolFinishesItsStep, upgradeShippedTools, withShippedTools } from "../src/domain/solvers";
 import { resolveSolverLaunchUrl, type SolverLaunchContext } from "../src/domain/solverLaunch";
 import { normalizeTaskSteps, normalizeWorkflowTemplate } from "../src/domain/store";
@@ -492,8 +492,24 @@ test("lo que el equipo escribió en el editor del plan se queda suyo; lo demás 
   assert.equal(said.description, "Así lo hacemos nosotros.");
   assert.equal(said.purpose, now.purpose, "lo que no tocó sigue al proceso");
   assert.equal(stepActionLabel("alinear-tpl", ours, "es"), "¡A alinear!");
-  // A mark on a text the plan does not have says nothing: the process's is read.
-  assert.equal(stepPurpose("alinear-tpl", { id: "alinear", ownTexts: ["description" as const] }, "es").description, now.description);
+  // A text the team emptied stays empty: a button without words is worded by the engine, as before.
+  assert.equal(stepPurpose("alinear-tpl", { id: "alinear", ownTexts: ["description" as const] }, "es").description, undefined);
+  assert.equal(stepActionLabel("alinear-tpl", { id: "alinear", actionLabel: "", ownTexts: ["actionLabel" as const] }, "es"), "");
+});
+
+test("editar la descripción en portugués no deja el español con la copia vieja (#273)", () => {
+  // What the plan's editor writes: the texts as read now in every language, and the language edited changed.
+  const now = shippedStepOf("alinear-tpl", "alinear");
+  const old = { id: "alinear", description: "Una cada palabra del TPL.", descriptions: { pt: "Una cada palavra do TPL." } };
+  const from = stepTextsNow("alinear-tpl", old, "description");
+  assert.equal(from.text, now.description, "parte del texto del proceso");
+  const edited = { ...old, description: from.text, descriptions: { ...from.many, pt: "Alinhe do nosso jeito." }, ownTexts: ["description" as const] };
+  assert.equal(stepPurpose("alinear-tpl", edited, "pt").description, "Alinhe do nosso jeito.");
+  assert.equal(stepPurpose("alinear-tpl", edited, "es").description, now.description, "el español sigue diciendo lo del proceso");
+  // Once the team's, it goes on from its own text.
+  assert.equal(stepTextsNow("alinear-tpl", edited, "description").many?.pt, "Alinhe do nosso jeito.");
+  // A step the process does not have starts from the plan's copy.
+  assert.equal(stepTextsNow("alinear-tpl", { id: "revisar-alineacion", description: "Lo del plan." }, "description").text, "Lo del plan.");
 });
 
 test("un paso que el proceso ya no tiene, o un proceso que no dice un texto, se leen de la copia del plan (#273)", () => {

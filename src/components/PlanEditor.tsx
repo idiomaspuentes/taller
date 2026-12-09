@@ -28,7 +28,7 @@ import {
   type Plan,
   type PlanTask,
 } from "../domain/plan";
-import { stepActionLabel, stepPurpose } from "../domain/processes";
+import { stepActionLabel, stepPurpose, stepTextsNow } from "../domain/processes";
 import { scopeLabel } from "../domain/resourceNames";
 import { displayOrgTeamName, orgTeamLabel } from "../domain/roles";
 import { localizeScope } from "../domain/scopeNames";
@@ -638,10 +638,12 @@ export function PlanEditor({ plan, onChange, tools, resourceNames, teams, readOn
     const patch = (next: Partial<TaskStep>) => onChange(patchStep(plan, row.id, s.id, next));
     // The step's button and description are read from the process (`stepActionLabel`, `stepPurpose`): shown as the
     // team reads them, and once edited here they are the team's own (`ownTexts`). Emptied, the process's come back.
+    // Written from what the team reads now in every language, so the languages not edited keep the process's words.
+    // Emptied, it stays the team's: a button without words is worded by the engine, as before.
     const ownText = (key: "actionLabel" | "description", many: "actionLabels" | "descriptions", value: string) => {
-      const others = (s.ownTexts ?? []).filter((own) => own !== key);
-      const ownTexts = value.trim() ? [...others, key] : others;
-      patch({ ...(s[many]?.[language] !== undefined ? { [many]: { ...s[many], [language]: value } } : { [key]: value || undefined }), ownTexts: ownTexts.length ? ownTexts : undefined });
+      const now = stepTextsNow(row.id, s, key);
+      const texts = now.many?.[language] !== undefined ? { [key]: now.text, [many]: { ...now.many, [language]: value } } : { [key]: value || undefined, [many]: now.many };
+      patch({ ...texts, ownTexts: [...(s.ownTexts ?? []).filter((own) => own !== key), key] });
     };
     const closing = stepClosing(s);
     const who = stepWho(s);

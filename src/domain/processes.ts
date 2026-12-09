@@ -100,8 +100,27 @@ function stepText(
   own: StepOwnText[] | undefined,
   language: string,
 ): string | undefined {
-  const from = own?.includes(key) && mine.text ? mine : now?.text ? now : mine;
+  // The team's own text is read as it wrote it, emptied too: a button the team emptied is worded by the engine.
+  if (own?.includes(key)) return localized(mine.text ?? "", mine.many, language) || undefined;
+  const from = now?.text ? now : mine;
   return from.text ? localized(from.text, from.many, language) : undefined;
+}
+
+/**
+ * The button or description of a step as the team reads it now, in every language: what the plan's editor starts
+ * from when the team writes its own (`TaskStep.ownTexts`), so that the languages it does not touch keep the
+ * process's words and not an old copy.
+ */
+export function stepTextsNow(
+  taskId: string,
+  step: Pick<TaskStep, "id" | "actionLabel" | "actionLabels" | "description" | "descriptions" | "ownTexts">,
+  key: "actionLabel" | "description",
+  packages: ProcessPackage[] = tallerConfig.processes,
+): { text?: string; many?: Localized } {
+  const many = key === "actionLabel" ? "actionLabels" : "descriptions";
+  const shipped = step.ownTexts?.includes(key) ? undefined : shippedStep(taskId, step.id, packages);
+  const from = shipped?.[key] ? shipped : step;
+  return { text: from[key], many: from[many] };
 }
 
 /**
