@@ -268,8 +268,11 @@ export const LATE_RETAKE_MS = 10 * 60_000;
  */
 export type LateNoticeFile = { id: string; by: string; at: string; telling?: boolean; told?: string };
 
-/** The notice, as one app took it: `took` for the one that holds it; otherwise how long until it may be taken over. */
-export type LateClaim = { took: true } | { took: false; waitMs?: number };
+/**
+ * The notice, as one app took it: `took` for the one that holds it, with the time it wrote in the file (what it
+ * marks as said); otherwise how long until it may be looked at again.
+ */
+export type LateClaim = { took: true; at: string } | { took: false; waitMs?: number };
 
 /** What a notice file already there leaves to this app: nothing (said, or being said), or the notice to take over. */
 export function lateNoticeLeft(file: LateNoticeFile | null, now: Date): { take: true } | { take: false; waitMs?: number } {
@@ -290,7 +293,7 @@ export async function noticeLateOnce(ops: {
   marked: boolean;
   claim: () => Promise<LateClaim>;
   say: () => Promise<boolean>;
-  told: () => Promise<void>;
+  told: (at: string) => Promise<void>;
   mark: () => Promise<void>;
 }): Promise<{ said: boolean; retryInMs?: number }> {
   if (ops.marked) return { said: false };
@@ -299,7 +302,7 @@ export async function noticeLateOnce(ops: {
   if (!claim.took) return claim.waitMs ? { said: false, retryInMs: claim.waitMs } : { said: false };
   // Not said: the file stays unsaid, and is taken over once it is old enough, here or by another app.
   if (!(await ops.say())) return { said: false, retryInMs: LATE_RETAKE_MS };
-  await ops.told().catch(() => undefined);
+  await ops.told(claim.at).catch(() => undefined);
   // The mark too, for screens that read it (and for apps from before the file): they stop without trying.
   await ops.mark().catch(() => undefined);
   return { said: true };

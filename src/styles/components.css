@@ -9200,7 +9200,7 @@ p.af-team { margin: 0; padding: 0.375rem 0.625rem; }
 .st-sheet .dialog-title { font-size: 1.0625em; }
 .st-sheet .af-hint, .st-sheet .af-link, .st-sheet .ws-meta, .st-sheet .pp-credit { font-size: 0.875em; }
 .word-sheet[open] { display: grid; gap: 0.625rem; align-content: start; }
-.ws-head { display: grid; gap: 0.125rem; padding-inline-end: 3rem; }
+.ws-head { display: grid; gap: 0.125rem; padding-inline-end: 3.5rem; }
 /* The three ways out of the sheet answer a finger on 44 px, drawn that size (#285). */
 .word-sheet > .dialog-close { min-width: 2.75rem; min-height: 2.75rem; }
 /* Drawn as links (`.af-link`, 36 px, comes later): in the sheet they reach 44 all the same. */

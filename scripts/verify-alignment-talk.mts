@@ -238,7 +238,7 @@ async function appsAtOnce(people: string[], opts: { readMarks?: string[] } = {})
         await tick();
         if (files.has("late")) return { took: false as const };
         files.add("late");
-        return { took: true as const };
+        return { took: true as const, at: who };
       },
       mark: async () => {
         await tick();
@@ -287,7 +287,7 @@ function lateRepo() {
         await tick();
         if (!file) {
           file = { id: "bea-1", by: who, at: opts.now.toISOString(), telling: true, version: 1 };
-          return { took: true as const };
+          return { took: true as const, at: file.at };
         }
         const read = file.version;
         const left = lateNoticeLeft(file, opts.now);
@@ -296,7 +296,7 @@ function lateRepo() {
         // Written over the version read: somebody else took it over first.
         if (file.version !== read) return { took: false as const };
         file = { id: "bea-1", by: who, at: opts.now.toISOString(), telling: true, version: read + 1 };
-        return { took: true as const };
+        return { took: true as const, at: file.at };
       },
       say: async () => {
         // The app closed right after taking it: nothing after this runs.
@@ -305,8 +305,8 @@ function lateRepo() {
         notices.push(who);
         return true;
       },
-      told: async () => {
-        if (file && file.by === who) file = { ...file, told: opts.now.toISOString(), version: file.version + 1 };
+      told: async (at) => {
+        if (file && file.by === who && file.at === at) file = { ...file, told: opts.now.toISOString(), version: file.version + 1 };
       },
       mark: async () => undefined,
     });

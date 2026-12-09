@@ -2579,7 +2579,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           const spoke = new Set([p.by, ...tally.withTheirs, ...tally.withCurrent].map((login) => login.trim().toLowerCase()));
           return sayInStep(v, t("al.talkSaidLate"), coordinators.filter((login) => !spoke.has(login.trim().toLowerCase())));
         },
-        told: () => markLateNoticeTold({ session, target: repoOf(data), talk: p }),
+        told: (at) => markLateNoticeTold({ session, target: repoOf(data), talk: p, at }),
       })
         .then((out) => (out.retryInMs ? lookAgainLater(lateTold.current, p.id, out.retryInMs) : undefined))
         .catch(() => lateTold.current.delete(p.id));
@@ -2608,7 +2608,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         claim: () => claimLateNotice({ session, target: repoOf(data), talk: p }),
         mark: async () => undefined,
         say: () => sayInStep(v, t("de.saidLate").replace("{n}", String(thresholds.minAgree)), told),
-        told: () => markLateNoticeTold({ session, target: repoOf(data), talk: p }),
+        told: (at) => markLateNoticeTold({ session, target: repoOf(data), talk: p, at }),
       })
         .then((out) => (out.retryInMs ? lookAgainLater(fixLateTold.current, p.id, out.retryInMs) : undefined))
         .catch(() => fixLateTold.current.delete(p.id));
