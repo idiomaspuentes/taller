@@ -13,9 +13,11 @@ import { saveVerseAlignment } from "../src/dcs/alignmentStore";
 import { loadDecisionFiles, saveCorrection } from "../src/dcs/afinacionStore";
 import { currentVerseHash, loadProposalFiles } from "../src/dcs/alignmentDecisionStore";
 import { answerVerseCorrection, closeVerseCorrection, saveCorrectionLinks, saveVerseCorrection, withdrawVerseCorrection } from "../src/dcs/verseCorrectionStore";
+import { claimLateNotice, holdsLateNotice, markLateNoticeTold } from "../src/dcs/alignmentTalkStore";
+import { talkLatePath } from "../src/domain/alignmentTalk";
 import { alignmentHash } from "../src/domain/alignmentHash";
 import { alignerToTell } from "../src/domain/alignerNotice";
-import { PROPOSAL_SCHEMA, type ProposalFile } from "../src/domain/alignmentDecision";
+import { PROPOSAL_SCHEMA, resultPath, type ResultFile, type ProposalFile } from "../src/domain/alignmentDecision";
 import { mergeDecisionFiles, type ReviewDecision } from "../src/domain/reviewRound";
 import { applyVerseEdits, listVerseSpans, skeletonUsfmFromSource, verseLeads, verseParts } from "../src/domain/usfmEdit";
 import { tokensFromText, wordDiffInLines } from "../src/domain/verseEditView";
@@ -276,6 +278,28 @@ const openOf = async (verse: number) => {
   const { proposals, results } = await loadProposalFiles(session("ana"), target, "JON");
   return openCorrections(proposals, results).find((p) => p.chapter === 2 && p.verse === verse);
 };
+
+await test("antes de comentar se comprueba la reserva real: dueño, fecha, vencimiento, aviso y cierre", async () => {
+  const p = correction({ id: "late-ownership" });
+  const start = new Date("2026-12-08T10:00:00Z");
+  const now = (minutes: number) => new Date(start.getTime() + minutes * 60_000);
+  const first = await claimLateNotice({ session: session("ana"), target, talk: p, now: start });
+  assert.ok(first.took);
+  const check = (who: string, at: string, minutes: number) => holdsLateNotice({ session: session(who), target, talk: p, at, now: now(minutes) });
+  assert.equal(await check("ana", first.at, 1), true);
+  assert.equal(await check("bea", first.at, 1), false);
+  assert.equal(await check("ana", first.at, 10), false, "una reserva vencida no permite comentar aunque nadie la haya retomado");
+  const second = await claimLateNotice({ session: session("ana"), target, talk: p, now: now(11) });
+  assert.ok(second.took);
+  assert.equal(await check("ana", first.at, 11), false, "misma cuenta, otra reserva");
+  assert.equal(await check("ana", second.at, 11), true);
+  await markLateNoticeTold({ session: session("ana"), target, talk: p, at: second.at, now: now(11) });
+  assert.equal(await check("ana", second.at, 11), false, "ya avisado");
+  // Even a still-live claim must stop when the conversation has closed.
+  put(target.branch, talkLatePath(p.book, p.chapter, p.verse, p.id), JSON.stringify({ id: p.id, by: "ana", at: second.at, telling: true }));
+  put(target.branch, resultPath(p.book, p.chapter, p.verse, p.id), "{}");
+  assert.equal(await check("ana", second.at, 11), false, "cerrada");
+});
 
 // Jonah 2 as a source has it: 2:2 a psalm in three lines of two depths; the draft has a footnote in 2:1 and 2:2.
 const ult = ["id JON EN_ULT", "usfm 3.0", "c 2", "p", "v 1 And Jonah prayed to Yahweh.", "v 2 And he said,", "q1 “I cried out to Yahweh,", "q2 from the belly of Sheol.", "q1", "v 3 Now you had cast me;", "q2 all your waves.", ""].map(mark).join(NL);
@@ -559,7 +583,12 @@ await test("si rehacer falla, el texto queda y otro lo vuelve a pedir; tras unos
   assert.equal(resultOf(p)!.applying, true, "y el resultado dice que falta algo");
   await assert.rejects(() => closeVerseCorrection({ session: session("bea"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [], redo: fails, now: later(15) }), /sin red/);
   assert.equal(resultOf(p)!.tries, 2);
-  await assert.rejects(() => closeVerseCorrection({ session: session("dani"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [], redo: fails, now: later(30) }), /sin red/);
+  const completed = await closeVerseCorrection({ session: session("dani"), target, draftFilepath: draftPath, source, correction: p, how: "consenso", agreed: [], redo: fails, now: later(30) });
+  assert.equal(completed.outcome, "terminada", "el fallo de rehacer no oculta el cierre que sí aplicó texto");
+  assert.equal(completed.usfm, draft(), "el llamador recibe el texto necesario para avisar al alineador");
+  const previous: ReviewDecision = { itemId: "al-done:2:3", ref: { start: { chapter: 2, verse: 3 } }, sessionId: "41", stageId: "afinacion", status: "approved", reviewer: "bea", timestamp: created, textHash: p.baseHash };
+  const newHash = currentVerseHash(completed.usfm!, "JON", 2, 3, source);
+  assert.deepEqual(alignerToTell({ decisions: carriedOver([previous], { proposals: [p], results: [{ id: p.id, outcome: "aceptada", newHash } as ResultFile] }), chapter: 2, verse: 3, except: ["dani", currentVersion(p).by], newHash }), { login: "bea", issue: 41 });
   const result = resultOf(p)!;
   assert.equal(result.applying, undefined, "al tercer intento se deja");
   assert.equal(result.redoFailed, true, "y se dice que no se pudo pedir");

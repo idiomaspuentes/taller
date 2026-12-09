@@ -283,7 +283,7 @@ export function lateNoticeLeft(file: LateNoticeFile | null, now: Date): { take: 
 }
 
 /**
- * The notice to whoever coordinates, once a conversation is past its time, sent by one app only. Each app sees only
+ * The notice to whoever coordinates, once a conversation is past its time. Each app sees only
  * the marks it already read, so two apps open at that moment would both send it. `marked`: this app already read a
  * mark. `claim`: takes the file only one app can create, or one whose notice was never said (`lateNoticeLeft`).
  * `say`: `false` when the comment did not go. `told`: writes in the file that it was said, so nobody takes it over.
@@ -292,6 +292,7 @@ export function lateNoticeLeft(file: LateNoticeFile | null, now: Date): { take: 
 export async function noticeLateOnce(ops: {
   marked: boolean;
   claim: () => Promise<LateClaim>;
+  holds: (at: string) => Promise<boolean>;
   say: () => Promise<boolean>;
   told: (at: string) => Promise<void>;
   mark: () => Promise<void>;
@@ -300,6 +301,9 @@ export async function noticeLateOnce(ops: {
   // Reading the marks again just before would narrow the window, not close it: only one app can create the file.
   const claim = await ops.claim();
   if (!claim.took) return claim.waitMs ? { said: false, retryInMs: claim.waitMs } : { said: false };
+  // A suspended app may have lost its claim. Check immediately before sending, not only after the comment.
+  // Door43 cannot transact a file read and a comment: a takeover after this check can still duplicate the notice.
+  if (!(await ops.holds(claim.at))) return { said: false, retryInMs: LATE_RETAKE_MS };
   // Not said: the file stays unsaid, and is taken over once it is old enough, here or by another app.
   if (!(await ops.say())) return { said: false, retryInMs: LATE_RETAKE_MS };
   await ops.told(claim.at).catch(() => undefined);

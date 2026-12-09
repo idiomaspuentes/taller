@@ -240,6 +240,7 @@ async function appsAtOnce(people: string[], opts: { readMarks?: string[] } = {})
         files.add("late");
         return { took: true as const, at: who };
       },
+      holds: async () => true,
       mark: async () => {
         await tick();
         marks.push(who);
@@ -280,7 +281,7 @@ test("un Taller que ya leyó la marca del aviso no intenta avisar otra vez", asy
 function lateRepo() {
   let file: (LateNoticeFile & { version: number }) | null = null;
   const notices: string[] = [];
-  const app = (who: string, opts: { now: Date; cutOff?: boolean; sayFails?: boolean }) =>
+  const app = (who: string, opts: { now: Date; cutOff?: boolean; sayFails?: boolean; beforeCheck?: () => Promise<void> }) =>
     noticeLateOnce({
       marked: false,
       claim: async () => {
@@ -297,6 +298,10 @@ function lateRepo() {
         if (file.version !== read) return { took: false as const };
         file = { id: "bea-1", by: who, at: opts.now.toISOString(), telling: true, version: read + 1 };
         return { took: true as const, at: file.at };
+      },
+      holds: async (at) => {
+        await opts.beforeCheck?.();
+        return Boolean(file && file.by === who && file.at === at && !file.told);
       },
       say: async () => {
         // The app closed right after taking it: nothing after this runs.
@@ -333,6 +338,24 @@ test("la app que tomó el aviso se cierra antes de comentar: pasados unos minuto
   assert.equal(after.said, false);
   assert.equal(after.retryInMs, undefined, "ya avisado: nadie vuelve a mirar");
   assert.equal(repo.notices.length, 1);
+});
+
+test("la app suspendida vuelve después del relevo y no comenta ni marca la reserva ajena", async () => {
+  for (const next of ["bea", "ana"]) {
+    const repo = lateRepo();
+    let release!: () => void;
+    let entered!: () => void;
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    const checking = new Promise<void>((resolve) => { entered = resolve; });
+    const old = repo.app("ana", { now: minutes(0), beforeCheck: async () => { entered(); await paused; } });
+    await checking;
+    assert.equal((await repo.app(next, { now: minutes(11) })).said, true);
+    const saved = { ...repo.file()! };
+    release();
+    assert.equal((await old).said, false);
+    assert.deepEqual(repo.notices, [next], "también se distingue a la misma persona en otro dispositivo");
+    assert.deepEqual(repo.file(), saved, "la reserva del relevo no se modifica");
+  }
 });
 
 test("el comentario no sale: el archivo queda sin «avisado» y se vuelve a intentar más tarde", async () => {

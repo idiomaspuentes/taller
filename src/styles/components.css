@@ -9250,7 +9250,7 @@ p.af-team { margin: 0; padding: 0.375rem 0.625rem; }
   .fx-foot { grid-template-columns: 1fr; gap: 0.5rem; }
 }
 .ws-facts { display: grid; gap: 0.125rem; margin: 0; font-size: 1em; line-height: 1.5; }
-.ws-facts > div { display: grid; grid-template-columns: 5.75rem minmax(0, 1fr); gap: 0.5rem; }
+.ws-facts > div { display: grid; grid-template-columns: 5.75em minmax(0, 1fr); gap: 0.5rem; }
 .ws-facts dt { margin: 0; font-weight: 700; color: var(--text-muted); }
 .ws-facts dd { margin: 0; }
 .ws-facts dd[lang] { font-family: var(--font-original); font-size: 1.125em; line-height: 1.3; }

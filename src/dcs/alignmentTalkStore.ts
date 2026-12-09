@@ -184,6 +184,20 @@ export async function claimLateNotice(params: { session: GtSession; target: Repo
 }
 
 /**
+ * Recheck the exact claim before sending, including closure and expiry. This is not a lock across the comment
+ * request: a device can suspend after this read, or a close/takeover can race the subsequent comment in Door43.
+ */
+export async function holdsLateNotice(params: { session: GtSession; target: RepoTarget; talk: ProposalFile; at: string; now?: Date }): Promise<boolean> {
+  const { session, target, talk } = params;
+  if (await readRepoFile(session, target, resultPath(talk.book, talk.chapter, talk.verse, talk.id))) return false;
+  const there = await readLateNotice(session, target, talkLatePath(talk.book, talk.chapter, talk.verse, talk.id));
+  const file = there?.file;
+  if (!file || file.id !== talk.id || file.at !== params.at || file.by.trim().toLowerCase() !== session.username.trim().toLowerCase() || file.telling !== true || file.told) return false;
+  const left = lateNoticeLeft(file, params.now ?? new Date());
+  return !left.take && Boolean(left.waitMs);
+}
+
+/**
  * The notice was said: written in its file, so no app takes it over. Only over the very claim this app made (`at`):
  * the same person on another device may have taken it over meanwhile. Tried again when Door43 refuses a write made
  * at the same moment as another, since a `told` that is lost lets another app say it again.

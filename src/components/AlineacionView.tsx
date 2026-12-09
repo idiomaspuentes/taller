@@ -92,7 +92,7 @@ import type { CorrectionReason } from "../domain/correctionLog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { TalkInVerse } from "./TalkInVerse";
 import { dealsTo, agreementsOf, alignmentChanges, firstOpenTalk, isTalk, noticeLateOnce, openTalks, tallyTalk, talkItemId, talkLateId, talkMessages, toldOnClose, waitingOf, waitsOn, type TalkTally } from "../domain/alignmentTalk";
-import { answerVerseTalk, claimLateNotice, closeVerseTalk, markLateNoticeTold, openVerseTalk } from "../dcs/alignmentTalkStore";
+import { answerVerseTalk, claimLateNotice, closeVerseTalk, holdsLateNotice, markLateNoticeTold, openVerseTalk } from "../dcs/alignmentTalkStore";
 import { clockAheadMs } from "../useNow";
 import { usePresence } from "./usePresence";
 import { presenceRoom, type Peer, type PresenceFocus } from "../domain/presence";
@@ -2462,7 +2462,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             },
           });
           if (out.outcome === "aceptada") announce(t("de.accepted").replace("{ref}", ref));
-          // The text is in the draft now, by this close: whoever aligned the verse before is told (#241).
+          // Also returned after redo exhausts its retries: the text changed even though dependent work could not be reopened.
           if ((out.outcome === "aceptada" || out.outcome === "terminada") && out.usfm) void tellAlignerTextChanged(v, p, out.usfm);
           if (out.outcome === "aceptada" || out.outcome === "ya-cerrada" || out.outcome === "terminada") changed = true;
         } catch (err) {
@@ -2570,6 +2570,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       void noticeLateOnce({
         marked: decisions.some((d) => d.itemId === id && d.proposalId === p.id),
         claim: () => claimLateNotice({ session, target: repoOf(data), talk: p }),
+        holds: (at) => holdsLateNotice({ session, target: repoOf(data), talk: p, at }),
         mark: async () => {
           await appendMyDecision(session, repoOf(data), data.book, mark);
           setDecisions((prev) => [...prev, mark]);
@@ -2606,6 +2607,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         // The file only one app can create is the mark: a screen that finds it taken stops there.
         marked: false,
         claim: () => claimLateNotice({ session, target: repoOf(data), talk: p }),
+        holds: (at) => holdsLateNotice({ session, target: repoOf(data), talk: p, at }),
         mark: async () => undefined,
         say: () => sayInStep(v, t("de.saidLate").replace("{n}", String(thresholds.minAgree)), told),
         told: (at) => markLateNoticeTold({ session, target: repoOf(data), talk: p, at }),
