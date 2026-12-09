@@ -508,6 +508,8 @@ test("editar la descripción en portugués no deja el español con la copia viej
   assert.equal(stepPurpose("alinear-tpl", edited, "es").description, now.description, "el español sigue diciendo lo del proceso");
   // Once the team's, it goes on from its own text.
   assert.equal(stepTextsNow("alinear-tpl", edited, "description").many?.pt, "Alinhe do nosso jeito.");
+  // Emptied in Portuguese while it is edited, it is empty in Portuguese: it does not refill with the Spanish.
+  assert.equal(stepPurpose("alinear-tpl", { ...edited, descriptions: { ...edited.descriptions, pt: "" } }, "pt").description, undefined);
   // A step the process does not have starts from the plan's copy.
   assert.equal(stepTextsNow("alinear-tpl", { id: "revisar-alineacion", description: "Lo del plan." }, "description").text, "Lo del plan.");
 });

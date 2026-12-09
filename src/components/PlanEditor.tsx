@@ -28,6 +28,7 @@ import {
   type Plan,
   type PlanTask,
 } from "../domain/plan";
+import { tallerConfig } from "../../taller.config";
 import { stepActionLabel, stepPurpose, stepTextsNow } from "../domain/processes";
 import { scopeLabel } from "../domain/resourceNames";
 import { displayOrgTeamName, orgTeamLabel } from "../domain/roles";
@@ -637,12 +638,13 @@ export function PlanEditor({ plan, onChange, tools, resourceNames, teams, readOn
     const at = steps.findIndex((item) => item.id === s.id);
     const patch = (next: Partial<TaskStep>) => onChange(patchStep(plan, row.id, s.id, next));
     // The step's button and description are read from the process (`stepActionLabel`, `stepPurpose`): shown as the
-    // team reads them, and once edited here they are the team's own (`ownTexts`). Emptied, the process's come back.
-    // Written from what the team reads now in every language, so the languages not edited keep the process's words.
-    // Emptied, it stays the team's: a button without words is worded by the engine, as before.
+    // team reads them, and once edited here they are the team's own (`ownTexts`).
+    // Written from what the team reads now in every language, so the languages not edited keep the process's words:
+    // the main text in the organization's main language, any other in its own. Emptied, it stays the team's: a
+    // button without words is worded by the engine, as before.
     const ownText = (key: "actionLabel" | "description", many: "actionLabels" | "descriptions", value: string) => {
       const now = stepTextsNow(row.id, s, key);
-      const texts = now.many?.[language] !== undefined ? { [key]: now.text, [many]: { ...now.many, [language]: value } } : { [key]: value || undefined, [many]: now.many };
+      const texts = language === tallerConfig.defaultUiLanguage ? { [key]: value || undefined, [many]: now.many } : { [key]: now.text, [many]: { ...now.many, [language]: value } };
       patch({ ...texts, ownTexts: [...(s.ownTexts ?? []).filter((own) => own !== key), key] });
     };
     const closing = stepClosing(s);

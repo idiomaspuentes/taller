@@ -101,7 +101,11 @@ function stepText(
   language: string,
 ): string | undefined {
   // The team's own text is read as it wrote it, emptied too: a button the team emptied is worded by the engine.
-  if (own?.includes(key)) return localized(mine.text ?? "", mine.many, language) || undefined;
+  if (own?.includes(key)) {
+    // Emptied in a language of its own (while being edited, before it is saved), it is empty in that language.
+    if (mine.many?.[language] !== undefined && !mine.many[language]!.trim()) return undefined;
+    return localized(mine.text ?? "", mine.many, language) || undefined;
+  }
   const from = now?.text ? now : mine;
   return from.text ? localized(from.text, from.many, language) : undefined;
 }
