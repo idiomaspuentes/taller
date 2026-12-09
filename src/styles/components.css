@@ -8922,6 +8922,7 @@ html[data-text] .hl-entry__name { font-size: calc(0.875rem * var(--ts)); }
 .th-name p { margin: 0; font-size: 0.75rem; line-height: 1.3; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .th-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 0.375rem; }
 .th-below { display: grid; gap: 0.375rem; padding: 0 0.25rem 0.125rem; }
+.th-meta { margin: 0; padding: 0 0.25rem 0.125rem; min-width: 0; font-size: calc(0.875rem * var(--ts, 1)); line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
 /* «Más»: the dots with their word, 44 px to touch, and a panel of rows that say what each thing is for. */
 /* The panel hangs from the right end of the row of buttons, not from «Más»: in the editor «Terminé» comes after it,
    and a panel under «Más» ran off the left of a phone. */

@@ -10,7 +10,7 @@ import { useHasGuide } from "../guide";
 type Props = {
   /** What is in hand: the passage, or the name of the step. One line; it is cut short when it does not fit. */
   title: ReactNode;
-  /** The step, the task, how far along: small, under the title. */
+  /** The step, the task, how far along: wraps below the controls so progress is not cut short. */
   meta?: ReactNode;
   onBack: () => void;
   /** What the tool can do besides its work (the glossary, the chapter): rows of «Más», each with what it is for. */
@@ -22,7 +22,7 @@ type Props = {
 };
 
 /**
- * The header of every tool: the way back, what is in hand, and «Más» for everything else, in one short row. All the
+ * The header of every tool: the way back, what is in hand, and «Más» for everything else, with progress below. All the
  * tools share it, so that on a phone none of them spends the top of the screen on its name, and none puts an icon
  * there that says nothing to the team: what is not the work itself is a row of «Más», with a line that says what it
  * does (as in translationCore 4).
@@ -49,7 +49,6 @@ export function ToolHeader({ title, meta, onBack, more = [], children, info: giv
         </button>
         <div className="th-name">
           <h1>{title}</h1>
-          {meta ? <p>{meta}</p> : null}
         </div>
         <div className="th-actions">
           {/* Says to the notes that this tool has a header: they become a row of «Más» instead of a corner button. */}
@@ -63,6 +62,7 @@ export function ToolHeader({ title, meta, onBack, more = [], children, info: giv
           <MoreMenu items={items} hideAbout />
         </div>
       </div>
+      {meta ? <p className="th-meta">{meta}</p> : null}
       {children ? <div className="th-below">{children}</div> : null}
     </header>
   );
