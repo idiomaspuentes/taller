@@ -9,10 +9,10 @@ import assert from "node:assert/strict";
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import { tallerConfig } from "../taller.config";
 import type { ProcessPackage } from "../src/config/types";
-import { localized, processGlossary, reviewerHandsIn, shippedWorkflows, stepPurpose } from "../src/domain/processes";
+import { localized, processGlossary, reviewerHandsIn, shippedWorkflows, stepActionLabel, stepPurpose, stepTextsNow } from "../src/domain/processes";
 import { DEFAULT_SOLVERS_CATALOG, normalizeSolversCatalog, toolFinishesItsStep, upgradeShippedTools, withShippedTools } from "../src/domain/solvers";
 import { resolveSolverLaunchUrl, type SolverLaunchContext } from "../src/domain/solverLaunch";
-import { normalizeWorkflowTemplate } from "../src/domain/store";
+import { normalizeTaskSteps, normalizeWorkflowTemplate } from "../src/domain/store";
 import { localizeName } from "../src/domain/templateNames";
 import type { AssignmentsDoc, ProjectTask, WorkflowTemplate } from "../src/domain/types";
 import { newlyEnabled, waitBlocks } from "../src/domain/waits";
@@ -455,9 +455,112 @@ test("una regla que el proceso da a un paso después de creado el plan llega tam
   // Esther was made with what each step is for and no rule; the harmonization rules came after (16 October).
   const step = { id: "notas-textos", purpose: "Comprueba que cada nota siga diciendo lo correcto." };
   const said = stepPurpose("armonizar-notas", step, "es");
-  assert.equal(said.purpose, step.purpose, "lo que dice el plan sigue siendo suyo");
-  assert.match(said.criterion ?? "", /sin suavizarlo/, "y la regla viene del proceso");
+  assert.match(said.criterion ?? "", /sin suavizarlo/, "la regla viene del proceso");
   assert.match(stepPurpose("armonizar-palabras", { id: "palabras-textos" }, "pt").criterion ?? "", /todos os sentidos/);
+});
+
+/** A step as the process ships it now. */
+function shippedStepOf(taskId: string, stepId: string) {
+  return shippedWorkflows().flatMap((workflow) => workflow.tasks.filter((task) => task.id === taskId))[0]!.steps!.find((step) => step.id === stepId)!;
+}
+
+test("los textos de un paso se leen del proceso, aunque el plan guarde una copia vieja (#273)", () => {
+  // Ezra's alignment step, as its plan has it in Door43: the words of the process of 15 October, in both languages.
+  const now = shippedStepOf("alinear-tpl", "alinear");
+  const old = {
+    id: "alinear",
+    purpose: "Una cada palabra del TPL con la palabra del original que traduce, y compruebe que en los versículos de los demás cada palabra esté en la caja que de verdad traduce.",
+    description: "Tome los versículos que va a alinear: toque «Lo tomo».\nUna cada palabra del TPL con la palabra del original que traduce y toque «Terminé».",
+    descriptions: { pt: "Pegue os versículos que vai alinhar: toque em «Eu pego»." },
+    howTo: "Toque «Lo tomo» en un versículo.",
+    actionLabel: "Unir palabras",
+  };
+  const es = stepPurpose("alinear-tpl", old, "es");
+  assert.equal(es.purpose, now.purpose, "«En esta tarea» dice lo que el proceso dice hoy");
+  assert.equal(es.description, now.description);
+  assert.equal(es.howTo, now.howTo);
+  assert.doesNotMatch(JSON.stringify(es), /Una cada palabra|Lo tomo/, "nada de la copia vieja");
+  assert.equal(stepPurpose("alinear-tpl", old, "pt").description, localized(now.description!, now.descriptions, "pt"), "tampoco en portugués");
+  assert.equal(stepActionLabel("alinear-tpl", old, "es"), now.actionLabel, "ni el botón");
+  assert.equal(stepActionLabel("alinear-tpl", old, "pt"), localized(now.actionLabel!, now.actionLabels, "pt"));
+});
+
+test("lo que el equipo escribió en el editor del plan se queda suyo; lo demás sigue al proceso (#273)", () => {
+  const now = shippedStepOf("alinear-tpl", "alinear");
+  const ours = { id: "alinear", purpose: "Viejo.", description: "Así lo hacemos nosotros.", actionLabel: "¡A alinear!", ownTexts: ["description" as const, "actionLabel" as const] };
+  const said = stepPurpose("alinear-tpl", ours, "es");
+  assert.equal(said.description, "Así lo hacemos nosotros.");
+  assert.equal(said.purpose, now.purpose, "lo que no tocó sigue al proceso");
+  assert.equal(stepActionLabel("alinear-tpl", ours, "es"), "¡A alinear!");
+  // A text the team emptied stays empty: a button without words is worded by the engine, as before.
+  assert.equal(stepPurpose("alinear-tpl", { id: "alinear", ownTexts: ["description" as const] }, "es").description, undefined);
+  assert.equal(stepActionLabel("alinear-tpl", { id: "alinear", actionLabel: "", ownTexts: ["actionLabel" as const] }, "es"), "");
+});
+
+test("editar la descripción en portugués no deja el español con la copia vieja (#273)", () => {
+  // What the plan's editor writes: the texts as read now in every language, and the language edited changed.
+  const now = shippedStepOf("alinear-tpl", "alinear");
+  const old = { id: "alinear", description: "Una cada palabra del TPL.", descriptions: { pt: "Una cada palavra do TPL." } };
+  const from = stepTextsNow("alinear-tpl", old, "description");
+  assert.equal(from.text, now.description, "parte del texto del proceso");
+  const edited = { ...old, description: from.text, descriptions: { ...from.many, pt: "Alinhe do nosso jeito." }, ownTexts: ["description" as const] };
+  assert.equal(stepPurpose("alinear-tpl", edited, "pt").description, "Alinhe do nosso jeito.");
+  assert.equal(stepPurpose("alinear-tpl", edited, "es").description, now.description, "el español sigue diciendo lo del proceso");
+  // Once the team's, it goes on from its own text.
+  assert.equal(stepTextsNow("alinear-tpl", edited, "description").many?.pt, "Alinhe do nosso jeito.");
+  // Emptied in Portuguese while it is edited, it is empty in Portuguese: it does not refill with the Spanish.
+  assert.equal(stepPurpose("alinear-tpl", { ...edited, descriptions: { ...edited.descriptions, pt: "" } }, "pt").description, undefined);
+  // A step the process does not have starts from the plan's copy.
+  assert.equal(stepTextsNow("alinear-tpl", { id: "revisar-alineacion", description: "Lo del plan." }, "description").text, "Lo del plan.");
+});
+
+test("un paso que el proceso ya no tiene, o un proceso que no dice un texto, se leen de la copia del plan (#273)", () => {
+  // Ezra still has the alignment review step the process merged into «alinear».
+  const gone = { id: "revisar-alineacion", description: "Revise lo que alinearon los demás.", actionLabel: "Revisar" };
+  assert.equal(stepPurpose("alinear-tpl", gone, "es").description, gone.description);
+  assert.equal(stepActionLabel("alinear-tpl", gone, "es"), "Revisar");
+  assert.equal(stepActionLabel(undefined, gone, "es"), "Revisar", "sin tarea, la copia del plan");
+  assert.equal(stepPurpose("una-tarea-propia", { id: "x", purpose: "Lo nuestro." }, "es").purpose, "Lo nuestro.");
+});
+
+test("la marca de los textos propios se guarda con el plan, y solo con nombres que conoce (#273)", () => {
+  const [step] = normalizeTaskSteps([{ id: "s", name: "S", ownTexts: ["description", "description", "actionLabel", "otro", 3] }]);
+  assert.deepEqual(step!.ownTexts, ["description", "actionLabel"]);
+  assert.equal("ownTexts" in normalizeTaskSteps([{ id: "s", name: "S" }])[0]!, false, "un paso sin marca no la gana");
+});
+
+test("los vacíos propios en portugués sobreviven al guardado sin recuperar el español", () => {
+  const now = shippedStepOf("alinear-tpl", "alinear");
+  const raw = {
+    ...now,
+    ownTexts: ["description", "actionLabel", "purpose", "criterion", "howTo"],
+    descriptions: { pt: "", fr: null, invalid_language: "" },
+    actionLabels: { pt: "  " },
+    purposes: { pt: "" }, criteria: { pt: "" }, howTos: { pt: "" },
+  };
+  const saved = normalizeTaskSteps(JSON.parse(JSON.stringify(normalizeTaskSteps([raw]))))[0]!;
+  assert.deepEqual(saved.descriptions, { pt: "" });
+  assert.deepEqual(saved.actionLabels, { pt: "" });
+  assert.deepEqual(saved.purposes, { pt: "" });
+  assert.deepEqual(saved.criteria, { pt: "" });
+  assert.deepEqual(saved.howTos, { pt: "" });
+  assert.deepEqual(stepPurpose("alinear-tpl", saved, "pt"), {});
+  assert.equal(stepActionLabel("alinear-tpl", saved, "pt"), "");
+  assert.equal(stepPurpose("alinear-tpl", saved, "es").description, now.description);
+  assert.equal(stepActionLabel("alinear-tpl", saved, "es"), now.actionLabel);
+  const unowned = normalizeTaskSteps([{ ...raw, ownTexts: undefined }])[0]!;
+  for (const key of ["descriptions", "actionLabels", "purposes", "criteria", "howTos"] as const) {
+    assert.equal(unowned[key], undefined, `${key}: los vacíos no propios se siguen descartando`);
+  }
+});
+
+test("los vacíos propios en español sobreviven al guardado y conservan el portugués", () => {
+  const raw = { ...shippedStepOf("alinear-tpl", "alinear"), ownTexts: ["description", "actionLabel"], description: "", actionLabel: "", descriptions: { pt: "Descrição própria." }, actionLabels: { pt: "Continuar" } };
+  const saved = normalizeTaskSteps(JSON.parse(JSON.stringify(normalizeTaskSteps([raw]))))[0]!;
+  assert.equal(stepPurpose("alinear-tpl", saved, "es").description, undefined);
+  assert.equal(stepActionLabel("alinear-tpl", saved, "es"), "");
+  assert.equal(stepPurpose("alinear-tpl", saved, "pt").description, "Descrição própria.");
+  assert.equal(stepActionLabel("alinear-tpl", saved, "pt"), "Continuar");
 });
 
 test("un paso de acuerdo conserva sus horas abiertas, y uno que no es de acuerdo no las tiene", () => {

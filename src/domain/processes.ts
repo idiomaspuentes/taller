@@ -3,7 +3,7 @@ import { DEFAULT_LOAD_LIMITS, type LoadLimits } from "./processLoad";
 import type { ProcessPackage, WritingCheck } from "../config/types";
 import { DEFAULT_SOLVERS_CATALOG } from "./solvers";
 import { emptyAssignments, normalizeWorkflowTemplate } from "./store";
-import type { AssignmentsDoc, Localized, TaskStep, WorkflowTemplate } from "./types";
+import type { AssignmentsDoc, Localized, StepOwnText, TaskStep, WorkflowTemplate } from "./types";
 import { applyWorkflowToBoard } from "./workflows";
 import { processProblems } from "./workflowCheck";
 
@@ -82,59 +82,101 @@ export function reviewerHandsIn(taskId: string, step: Pick<TaskStep, "id" | "rev
   return Boolean(shipped?.reviewerHandsIn);
 }
 
+/** The step as the process is shipped now, where a task of that id has it. */
+function shippedStep(taskId: string, stepId: string, packages: ProcessPackage[]): TaskStep | undefined {
+  return shippedWorkflows(packages).flatMap((workflow) => workflow.tasks.filter((task) => task.id === taskId))[0]?.steps?.find((row) => row.id === stepId);
+}
+
 /**
- * What a step is for and what it is measured against (`purpose`, `criterion`), as the project has them or, for a
- * project made before the process said them, as the process is shipped now: Ezra was created on 15 October and its
- * tuning steps said neither.
+ * One text of a step, in `language`. The process says it: a plan keeps the copy of the step it was made with, and
+ * that copy goes stale as the process is reworded (Ezra's alignment still said «Una cada palabra», 8 December). The
+ * plan's copy is read only where the process has no such step or says nothing of it, or where the team wrote the
+ * text itself in the plan's editor (`TaskStep.ownTexts`).
+ */
+function stepText(
+  key: StepOwnText,
+  mine: { text?: string; many?: Localized },
+  now: { text?: string; many?: Localized } | undefined,
+  own: StepOwnText[] | undefined,
+  language: string,
+): string | undefined {
+  // The team's own text is read as it wrote it, emptied too: a button the team emptied is worded by the engine.
+  if (own?.includes(key)) {
+    // Emptied in a language of its own (while being edited, before it is saved), it is empty in that language.
+    if (mine.many?.[language] !== undefined && !mine.many[language]!.trim()) return undefined;
+    return localized(mine.text ?? "", mine.many, language) || undefined;
+  }
+  const from = now?.text ? now : mine;
+  return from.text ? localized(from.text, from.many, language) : undefined;
+}
+
+/**
+ * The button or description of a step as the team reads it now, in every language: what the plan's editor starts
+ * from when the team writes its own (`TaskStep.ownTexts`), so that the languages it does not touch keep the
+ * process's words and not an old copy.
+ */
+export function stepTextsNow(
+  taskId: string,
+  step: Pick<TaskStep, "id" | "actionLabel" | "actionLabels" | "description" | "descriptions" | "ownTexts">,
+  key: "actionLabel" | "description",
+  packages: ProcessPackage[] = tallerConfig.processes,
+): { text?: string; many?: Localized } {
+  const many = key === "actionLabel" ? "actionLabels" : "descriptions";
+  const shipped = step.ownTexts?.includes(key) ? undefined : shippedStep(taskId, step.id, packages);
+  const from = shipped?.[key] ? shipped : step;
+  return { text: from[key], many: from[many] };
+}
+
+/**
+ * What a step is for, what it is measured against, how it is done and what it asks (`purpose`, `criterion`,
+ * `howTo`, `description`), in `language`, as the process says them now (see `stepText`).
  */
 export function stepPurpose(
   taskId: string,
-  step: Pick<TaskStep, "id" | "purpose" | "purposes" | "criterion" | "criteria" | "description" | "descriptions" | "howTo" | "howTos"> | undefined,
+  step: Pick<TaskStep, "id" | "purpose" | "purposes" | "criterion" | "criteria" | "description" | "descriptions" | "howTo" | "howTos" | "ownTexts"> | undefined,
   language: string,
   packages: ProcessPackage[] = tallerConfig.processes,
 ): { purpose?: string; criterion?: string; description?: string; howTo?: string } {
   if (!step) return {};
-  const shipped = shippedWorkflows(packages).flatMap((workflow) => workflow.tasks.filter((task) => task.id === taskId))[0]?.steps?.find((row) => row.id === step.id);
-  const own = step.purpose || step.criterion ? step : shipped;
-  if (!own) return {};
-  // A rule the process gave a step after a project was made (the harmonization rules, 16 October) reaches it too:
-  // a plan keeps the steps it was made with, and Esther's had what each step is for but no rule.
-  const ruled = own.criterion ? own : shipped?.criterion ? shipped : own;
-  // What the hands do, said later than the rest (9 November): from the process as shipped when the project's copy
-  // has none.
-  const taught = own.howTo ? own : shipped?.howTo ? shipped : undefined;
-  // How the step is done goes with what it is for: the same version of the process says both.
-  return {
-    ...(taught?.howTo ? { howTo: localized(taught.howTo, taught.howTos, language) } : {}),
-    ...(own.purpose ? { purpose: localized(own.purpose, own.purposes, language) } : {}),
-    ...(ruled.criterion ? { criterion: localized(ruled.criterion, ruled.criteria, language) } : {}),
-    ...(own.description ? { description: localized(own.description, own.descriptions, language) } : {}),
+  const shipped = shippedStep(taskId, step.id, packages);
+  const out = {
+    howTo: stepText("howTo", { text: step.howTo, many: step.howTos }, shipped && { text: shipped.howTo, many: shipped.howTos }, step.ownTexts, language),
+    purpose: stepText("purpose", { text: step.purpose, many: step.purposes }, shipped && { text: shipped.purpose, many: shipped.purposes }, step.ownTexts, language),
+    criterion: stepText("criterion", { text: step.criterion, many: step.criteria }, shipped && { text: shipped.criterion, many: shipped.criteria }, step.ownTexts, language),
+    description: stepText("description", { text: step.description, many: step.descriptions }, shipped && { text: shipped.description, many: shipped.descriptions }, step.ownTexts, language),
   };
+  return Object.fromEntries(Object.entries(out).filter(([, value]) => value)) as { purpose?: string; criterion?: string; description?: string; howTo?: string };
+}
+
+/** What the big button of a step says (`actionLabel`), in `language`, as the process says it now (see `stepText`). */
+export function stepActionLabel(
+  taskId: string | undefined,
+  step: Pick<TaskStep, "id" | "actionLabel" | "actionLabels" | "ownTexts"> | undefined,
+  language: string,
+  packages: ProcessPackage[] = tallerConfig.processes,
+): string {
+  if (!step) return "";
+  const shipped = taskId ? shippedStep(taskId, step.id, packages) : undefined;
+  return stepText("actionLabel", { text: step.actionLabel, many: step.actionLabels }, shipped && { text: shipped.actionLabel, many: shipped.actionLabels }, step.ownTexts, language) ?? "";
 }
 
 /**
- * What a card says of a step (`TaskStep.card`), in `language`: as the project has it or, for a project made before
- * the process said it, as the process is shipped now. Ezra and Esther keep the plan they were made with, and would
- * otherwise only ever get the general words.
+ * What a card says of a step (`TaskStep.card`), in `language`, as the process says it now (see `stepText`). Ezra and
+ * Esther keep the plan they were made with, and would otherwise only ever get its words, or the general ones.
  */
 export function stepCardWords(
   taskId: string,
-  step: Pick<TaskStep, "id" | "card"> | undefined,
+  step: Pick<TaskStep, "id" | "card" | "ownTexts"> | undefined,
   language: string,
   packages: ProcessPackage[] = tallerConfig.processes,
 ): { line?: string; continue?: string; join?: string; offer?: string } {
   if (!step) return {};
-  const shipped = shippedWorkflows(packages).flatMap((workflow) => workflow.tasks.filter((task) => task.id === taskId))[0]?.steps?.find((row) => row.id === step.id);
   const own = step.card;
-  const now = shipped?.card;
+  const now = shippedStep(taskId, step.id, packages)?.card;
   if (!own && !now) return {};
-  // Each word as the project has it, unless it is one the process said before and says otherwise now.
-  const pick = (key: "line" | "continue" | "join" | "offer", many: "lines" | "continues" | "joins" | "offers"): string | undefined => {
-    const mine = own?.[key];
-    if (mine && !(now?.[key] && now.former?.includes(mine))) return localized(mine, own?.[many], language);
-    if (!own || mine) return now?.[key] ? localized(now[key]!, now[many], language) : undefined;
-    return undefined;
-  };
+  // The card goes whole: words from two versions of it would not read as one card.
+  const from = step.ownTexts?.includes("card") && own ? own : now ?? own!;
+  const pick = (key: "line" | "continue" | "join" | "offer", many: "lines" | "continues" | "joins" | "offers"): string | undefined => (from[key] ? localized(from[key]!, from[many], language) : undefined);
   const out = { line: pick("line", "lines"), continue: pick("continue", "continues"), join: pick("join", "joins"), offer: pick("offer", "offers") };
   return Object.fromEntries(Object.entries(out).filter(([, value]) => value)) as { line?: string; continue?: string; join?: string; offer?: string };
 }

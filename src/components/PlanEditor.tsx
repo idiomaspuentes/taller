@@ -28,6 +28,8 @@ import {
   type Plan,
   type PlanTask,
 } from "../domain/plan";
+import { tallerConfig } from "../../taller.config";
+import { stepActionLabel, stepPurpose, stepTextsNow } from "../domain/processes";
 import { scopeLabel } from "../domain/resourceNames";
 import { displayOrgTeamName, orgTeamLabel } from "../domain/roles";
 import { localizeScope } from "../domain/scopeNames";
@@ -635,6 +637,16 @@ export function PlanEditor({ plan, onChange, tools, resourceNames, teams, readOn
     const steps = row.steps ?? [];
     const at = steps.findIndex((item) => item.id === s.id);
     const patch = (next: Partial<TaskStep>) => onChange(patchStep(plan, row.id, s.id, next));
+    // The step's button and description are read from the process (`stepActionLabel`, `stepPurpose`): shown as the
+    // team reads them, and once edited here they are the team's own (`ownTexts`).
+    // Written from what the team reads now in every language, so the languages not edited keep the process's words:
+    // the main text in the organization's main language, any other in its own. Emptied, it stays the team's: a
+    // button without words is worded by the engine, as before.
+    const ownText = (key: "actionLabel" | "description", many: "actionLabels" | "descriptions", value: string) => {
+      const now = stepTextsNow(row.id, s, key);
+      const texts = language === tallerConfig.defaultUiLanguage ? { [key]: value || undefined, [many]: now.many } : { [key]: now.text, [many]: { ...now.many, [language]: value } };
+      patch({ ...texts, ownTexts: [...(s.ownTexts ?? []).filter((own) => own !== key), key] });
+    };
     const closing = stepClosing(s);
     const who = stepWho(s);
     const offered: StepClosing[] = who === "owner" ? ["self", "checklist", "automatic"] : ["approval", "consensus", "checklist", "automatic"];
@@ -768,13 +780,13 @@ export function PlanEditor({ plan, onChange, tools, resourceNames, teams, readOn
               <label className="pe-label" htmlFor="pe-button">
                 {t("st.button")}
               </label>
-              <input id="pe-button" className="af-input" value={s.actionLabels?.[language] ?? s.actionLabel ?? ""} placeholder={t("st.buttonHint")} disabled={!canEdit} onChange={(e) => patch(s.actionLabels?.[language] !== undefined ? { actionLabels: { ...s.actionLabels, [language]: e.target.value } } : { actionLabel: e.target.value || undefined })} />
+              <input id="pe-button" className="af-input" value={stepActionLabel(row.id, s, language)} placeholder={t("st.buttonHint")} disabled={!canEdit} onChange={(e) => ownText("actionLabel", "actionLabels", e.target.value)} />
             </div>
             <div className="pe-field">
               <label className="pe-label" htmlFor="pe-step-desc">
                 {t("st.description")}
               </label>
-              <textarea id="pe-step-desc" className="af-textarea" rows={2} value={s.descriptions?.[language] ?? s.description ?? ""} disabled={!canEdit} onChange={(e) => patch(s.descriptions?.[language] !== undefined ? { descriptions: { ...s.descriptions, [language]: e.target.value } } : { description: e.target.value || undefined })} />
+              <textarea id="pe-step-desc" className="af-textarea" rows={2} value={stepPurpose(row.id, s, language).description ?? ""} disabled={!canEdit} onChange={(e) => ownText("description", "descriptions", e.target.value)} />
             </div>
           </div>
         ) : null}

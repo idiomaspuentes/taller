@@ -370,7 +370,16 @@ export type StepCardWords = {
   former?: string[];
 };
 
+/** A text of a step the team can write itself, in place of the process's (see `TaskStep.ownTexts`). */
+export type StepOwnText = "description" | "actionLabel" | "purpose" | "criterion" | "howTo" | "card";
+
 export type TaskStep = {
+  /**
+   * The texts of this step the team wrote itself in the plan's editor. Every other text of a step is read from the
+   * process as it is shipped now (`stepPurpose`, `stepActionLabel`, `stepCardWords`): the plan's copy is only what
+   * the step said when the project was made, or brought up to date, and goes stale.
+   */
+  ownTexts?: StepOwnText[];
   id: string;
   name: string;
   /** The name in other interface languages; `name` is the fallback. */

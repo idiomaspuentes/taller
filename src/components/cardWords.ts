@@ -3,7 +3,7 @@ import { formatRelativeEs } from "../domain/attention";
 import { dealtTurn, pointsWithoutAgreement, type TaskGroup } from "../domain/cardSituation";
 import { parseTaskProgressMarker } from "../domain/taskProgress";
 import type { BoardCard } from "../domain/myTasksBoard";
-import { localized, stepCardWords } from "../domain/processes";
+import { localized, stepActionLabel, stepCardWords } from "../domain/processes";
 import type { ReadingArrivals } from "../domain/readingArrivals";
 import { chapterFromIssue } from "../domain/solverLaunch";
 import { nameMentions } from "../domain/mentionNames";
@@ -38,8 +38,8 @@ export function stepLabel(step: Pick<TaskStep, "name" | "names">, language: UiLa
 }
 
 /** What the process calls the step's button («Traducir», «Revisar»); empty when it says nothing. */
-function stepButton(step: TaskStep | undefined, language: UiLanguage): string {
-  return step?.actionLabel ? localized(step.actionLabel, step.actionLabels, language) : "";
+function stepButton(step: TaskStep | undefined, language: UiLanguage, taskId: string | undefined): string {
+  return stepActionLabel(taskId, step, language);
 }
 
 export function phaseLabel(phase: Pick<Phase, "name" | "names">, language: UiLanguage): string {
@@ -108,7 +108,7 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
   // Opens a tool: what a card waiting on others may still do (look at the review, at one's answers).
   const opensTool = action.kind === "begin" || action.kind === "continue";
   const opensStep = action.kind === "none" && "step" in action && Boolean(action.step?.solverAppId);
-  const start = opts.externalTool ? t("tb.study") : stepButton(step, language) || t("tb.begin");
+  const start = opts.externalTool ? t("tb.study") : stepButton(step, language, card.task?.id) || t("tb.begin");
   // What pressing an «approveStep» card does: it approves, there and then (`approveStepOnIssue`). Its button says so;
   // «Mirar de nuevo el borrador» on it approved without opening anything.
   const approve = action.kind === "approveStep" ? fill(t("tb.approveStep"), { step: name }) : undefined;
@@ -129,7 +129,7 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
       // «Su pasaje» only of a passage: an article, or work added by hand, is not one.
       return say(t(/^\d/.test(card.place.trim()) ? "tc.line.toStart" : "tc.line.toStartItem"), start);
     case "ownStep":
-      return say(words.line || fill(t("tc.line.ownStep"), { step: name }), opts.externalTool ? t("tb.study") : words.continue || stepButton(step, language) || t("tc.btn.continue"));
+      return say(words.line || fill(t("tc.line.ownStep"), { step: name }), opts.externalTool ? t("tb.study") : words.continue || stepButton(step, language, card.task?.id) || t("tc.btn.continue"));
     case "finishStep":
       return say(fill(t("tc.line.finishStep"), { step: name }), fill(t("tb.stepFinishNamed"), { step: name }));
     case "noReviewer":
@@ -152,7 +152,7 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
     case "withdrawn":
       return say(fill(t(situation.state === "done" ? "tb.doneAt" : "tb.withdrawnAt"), { when: formatRelativeEs(card.issue.closed_at ?? card.issue.updated_at ?? "", opts.now, language) }));
     case "reviewOffered":
-      return say(fill(t("tc.line.reviewOffered"), { who }), who ? fill(t("tc.btn.reviewOf"), { who }) : stepButton(step, language) || t("tc.btn.join"));
+      return say(fill(t("tc.line.reviewOffered"), { who }), who ? fill(t("tc.btn.reviewOf"), { who }) : stepButton(step, language, card.task?.id) || t("tc.btn.join"));
     case "reviewing":
       return say(fill(t("tc.line.reviewing"), { who }), approve ?? (action.kind === "begin" ? start : t("tc.btn.keepReviewing")));
     case "askedChanges":
@@ -173,7 +173,7 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
       return say(t("tc.line.groupNotYet"));
     case "groupOffered": {
       const offer = words.offer ? fill(words.offer, { n: chapter }) : chapter ? fill(t("tc.line.groupOffered"), { step: name, n: chapter }) : fill(t("tc.line.groupOfferedNoChapter"), { step: name });
-      return say(offer, words.join || stepButton(step, language) || t("tc.btn.join"));
+      return say(offer, words.join || stepButton(step, language, card.task?.id) || t("tc.btn.join"));
     }
     case "group": {
       // A step whose verses Taller deals: what is there for this person, said as theirs (Abel, 3 December 2026).
@@ -194,10 +194,10 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
         if (turn.review && turn.check) return told(say(fill(t("tc.line.dealtReviewMixed"), { n: turn.review + turn.check }), t("tc.btn.dealtReview")));
         if (turn.review) return told(say(fill(t(turn.review === 1 ? "tc.line.dealtReviewOne" : "tc.line.dealtReview"), { n: turn.review }), t("tc.btn.dealtReview")));
         if (turn.check) return told(say(fill(t(turn.check === 1 ? "tc.line.dealtCheckOne" : "tc.line.dealtCheck"), { n: turn.check }), t("tc.btn.dealtCheck")));
-        if (turn.free) return told(say(fill(t(turn.free === 1 ? "tc.line.dealtFreeOne" : "tc.line.dealtFree"), { n: turn.free }), words.continue || stepButton(step, language) || t("tc.btn.continue")));
+        if (turn.free) return told(say(fill(t(turn.free === 1 ? "tc.line.dealtFreeOne" : "tc.line.dealtFree"), { n: turn.free }), words.continue || stepButton(step, language, card.task?.id) || t("tc.btn.continue")));
       }
       const line = card.arrivals ? arrivedLine(card.arrivals, t) : words.line || fill(t("tc.line.group"), { step: name });
-      const button = approve ?? (words.continue || stepButton(step, language) || t("tc.btn.continue"));
+      const button = approve ?? (words.continue || stepButton(step, language, card.task?.id) || t("tc.btn.continue"));
       return say(line, button);
     }
     case "groupWaits":
@@ -239,9 +239,9 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
 /** A project set aside keeps what its card offered, as a way in. */
 function pausedButton(card: BoardCard, start: string, name: string, t: T, language: UiLanguage): string | undefined {
   const { action } = card;
-  if (action.kind === "begin" || action.kind === "continue") return action.kind === "begin" ? start : stepButton(action.step, language) || t("tc.btn.continue");
+  if (action.kind === "begin" || action.kind === "continue") return action.kind === "begin" ? start : stepButton(action.step, language, card.task?.id) || t("tc.btn.continue");
   if (action.kind === "deliver") return t("tc.btn.deliver");
-  if (action.kind === "claimStep") return stepButton(action.step, language) || t("tc.btn.join");
+  if (action.kind === "claimStep") return stepButton(action.step, language, card.task?.id) || t("tc.btn.join");
   if (action.kind === "approveStep") return fill(t("tb.approveStep"), { step: name });
   if (action.kind === "vote") return t("tb.vote");
   if (action.kind === "proposals") return t("tb.proposals");

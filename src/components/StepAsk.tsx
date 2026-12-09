@@ -132,9 +132,9 @@ export function Hints({ lines, lead, context }: { lines: HintLine[]; lead?: stri
  * The description of a step and what it asks to keep in mind through the whole of it. A description of several lines
  * is a sequence (how a round is answered) and reads as numbered steps. `description` overrides the step's own.
  */
-export function StepAskBody({ step, description: given }: { step: TaskStep; description?: string }) {
+export function StepAskBody({ taskId, step, description: given }: { taskId?: string; step: TaskStep; description?: string }) {
   const language = useUiLanguage();
-  const description = given ?? step.descriptions?.[language] ?? step.description;
+  const description = given ?? stepPurpose(taskId ?? "", step, language).description;
   const lines = (description ?? "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   return (
     <>
@@ -152,8 +152,8 @@ export function StepAskBody({ step, description: given }: { step: TaskStep; desc
   );
 }
 
-export function stepAsks(step: TaskStep | undefined, language: string): boolean {
-  return Boolean(step && ((step.descriptions?.[language] ?? step.description) || stepWideChecks(step.checks ?? []).length));
+export function stepAsks(step: TaskStep | undefined, language: string, taskId?: string): boolean {
+  return Boolean(step && (stepPurpose(taskId ?? "", step, language).description || stepWideChecks(step.checks ?? []).length));
 }
 
 /**
@@ -499,7 +499,7 @@ export function StepAsk({
   // The introductions are there whatever the step asks, and when it asks nothing.
   if (!found) return introductions;
   const { task, step } = found;
-  if (!stepAsks(step, language) && !task.orgTeamName && !found.asked) return introductions;
+  if (!stepAsks(step, language, task.id) && !task.orgTeamName && !found.asked) return introductions;
   if (label) {
     // A tool that says what it is for above (`label` names how it is done) opens the rest over the work, in a sheet:
     // folded open in place it pushed the work down a screen, and scrolled inside its own height (16 October). The
@@ -568,7 +568,7 @@ export function StepAsk({
       ) : null}
       <details className="step-ask">
       <summary>{label ?? t("tb.howStep").replace("{step}", step.names?.[language] ?? localizeName(step.name, language))}</summary>
-      <StepAskBody step={step} />
+      <StepAskBody taskId={task.id} step={step} />
       <TeamRuleChecks team={task.orgTeamName} canAdd={isOfTeam(session, task)} issue={ctx.issueNumber} />
       {ctx.lab ? null : (
         // The glossary beside the rules: both are what the team decided, and on a phone its only way in was a small

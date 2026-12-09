@@ -260,7 +260,7 @@ export function upgradeBoardToWorkflow(board: AssignmentsDoc, template: Workflow
         // What is replaced is what the process itself gave and has changed since, and the project did not choose:
         // the name of the step (one the project wrote itself stays), and the checks that were the process's.
         const renamed = mine.name !== step.name && Boolean(now.formerNames?.includes(mine.name));
-        const redescribed = Boolean(mine.description) && mine.description !== step.description && Boolean(now.formerDescriptions?.includes(mine.description!.trim()));
+        const redescribed = Boolean(mine.description) && !mine.ownTexts?.includes("description") && mine.description !== step.description && Boolean(now.formerDescriptions?.includes(mine.description!.trim()));
         const checks = now.formerChecks?.length ? followChecks(mine.checks, now) : mine.checks;
         const rechecked = JSON.stringify(checks ?? []) !== JSON.stringify(mine.checks ?? []);
         // A question of its list that is the process's gains what the process says of it now and it did not have:
@@ -280,7 +280,14 @@ export function upgradeBoardToWorkflow(board: AssignmentsDoc, template: Workflow
         // And one the process began asking after the version the project was made from, where the process asks it.
         const added = Boolean(kept) && addNewQuestions(kept!, now.checklist ?? [], board.workflowVersion ?? 0);
         const reasked = Boolean(asked?.some((row) => row.filled)) || (kept?.length ?? 0) !== (asked?.length ?? 0) || added;
-        const merged = fillMissing({ ...mine, ...(renamed ? { name: step.name, names: step.names } : {}), ...(redescribed ? { description: step.description, descriptions: step.descriptions } : {}), ...(rechecked ? { checks } : {}), ...(reasked ? { checklist: kept!.map((row) => row.next) } : {}) }, step);
+        // An absent owned text is deliberately empty, including its translations; updates must not refill it.
+        const defaults: Partial<TaskStep> = { ...step };
+        const translations = { description: "descriptions", actionLabel: "actionLabels", purpose: "purposes", criterion: "criteria", howTo: "howTos" } as const;
+        for (const key of mine.ownTexts ?? []) {
+          delete defaults[key];
+          if (key !== "card") delete defaults[translations[key]];
+        }
+        const merged = fillMissing({ ...mine, ...(renamed ? { name: step.name, names: step.names } : {}), ...(redescribed ? { description: step.description, descriptions: step.descriptions } : {}), ...(rechecked ? { checks } : {}), ...(reasked ? { checklist: kept!.map((row) => row.next) } : {}) }, defaults);
         if (merged.filled || renamed || redescribed || rechecked || reasked) {
           steps![have] = merged.next;
           changed = true;
