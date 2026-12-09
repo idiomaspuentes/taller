@@ -709,4 +709,42 @@ await test("una marca sin subtarea no tiene dónde avisarse", () => {
   assert.equal(alignerToTell({ decisions: [mark], chapter: 2, verse: 3, except: [], newHash: "nuevo" }), undefined);
 });
 
+for (const scenario of [
+  { name: "quitar «el» conserva Él/es", oldText: "Él es el", newText: "Él es", groups: [group("הוא", "Él", "es", "el")], expected: [group("הוא", "Él", "es")] },
+  {
+    name: "quitar el primer «el» conserva y renumera el segundo",
+    oldText: "Él es el rey y el juez", newText: "Él es rey y el juez",
+    groups: [
+      { ...group("הוא", "Él", "es", "el"), targets: [{ word: "Él", occurrence: 1, occurrences: 1 }, { word: "es", occurrence: 1, occurrences: 1 }, { word: "el", occurrence: 1, occurrences: 2 }] },
+      { ...group("שפט", "el", "juez"), targets: [{ word: "el", occurrence: 2, occurrences: 2 }, { word: "juez", occurrence: 1, occurrences: 1 }] },
+    ],
+    expected: [group("הוא", "Él", "es"), group("שפט", "el", "juez")],
+  },
+  { name: "quitar el único grupo deja el texto restante sin alinear", oldText: "Él es el rey", newText: "rey", groups: [group("הוא", "Él", "es", "el")], expected: [] },
+  { name: "quitar el grupo completo conserva el vecino", oldText: "Él es el rey", newText: "rey", groups: [group("הוא", "Él", "es", "el"), group("מלך", "rey")], expected: [group("מלך", "rey")] },
+]) {
+  await test(`guardar y aplicar: ${scenario.name}, con fuente hebrea (#289)`, async () => {
+    // Each scenario uses an isolated branch of the in-memory fake, leaving the other fixtures intact.
+    const isolated = { ...target, branch: `regression-289-${counter}` };
+    const readDraft = () => files.get(key(isolated.branch, draftPath))!.text;
+    put(isolated.branch, draftPath, ["id JON", "usfm 3.0", "c 2", "p", `v 1 ${scenario.oldText}`, "v 2 Vecino intacto.", ""].map(mark).join(NL));
+    await saveVerseAlignment({ session: session("ana"), target: isolated, filepath: draftPath, book: "JON", chapter: 2, verse: 1, groups: scenario.groups, source });
+    const start = readDraft();
+    const readGroups = (usfm: string) => extractAlignmentDocumentFromUsfm(usfm, { id: "JON" }, source).verses["JON 2:1"] ?? [];
+    assert.deepEqual(readGroups(start), scenario.groups, "la prueba parte de los grupos completos, con sus fuentes y ocurrencias");
+    const p = await saveVerseCorrection({ session: session("ana"), target: isolated, draftFilepath: draftPath, source, book: "JON", chapter: 2, verse: 1, resource: "tpl", newText: scenario.newText, reasons, note: "" });
+    assert.equal(readDraft(), start, "guardar la propuesta no toca el borrador");
+    assert.deepEqual(p.proposed, scenario.expected, "la propuesta conserva los grupos esperados");
+    const { proposals } = await loadProposalFiles(session("bea"), isolated, "JON");
+    const saved = proposals.find((candidate) => candidate.id === p.id)!;
+    assert.ok(saved, "la propuesta se puede recargar del fake");
+    assert.deepEqual(saved.proposed, scenario.expected, "las fuentes y ocurrencias sobreviven al guardado");
+    const closed = await closeVerseCorrection({ session: session("carla"), target: isolated, draftFilepath: draftPath, source, correction: saved, how: "consenso", agreed: ["ana", "bea", "carla"] });
+    assert.equal(closed.outcome, "aceptada");
+    assert.equal(draftVerseLines(readDraft(), 2, 1), scenario.newText);
+    assert.deepEqual(readGroups(readDraft()), scenario.expected, "el USFM aplicado conserva exactamente las uniones, fuentes y ocurrencias");
+    assert.equal(restOf(readDraft(), 1), restOf(start, 1), "el resto del libro no cambia");
+  });
+}
+
 console.log(`\nverify-verse-correction: ${passed} checks passed.`);
