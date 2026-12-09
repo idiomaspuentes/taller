@@ -52,6 +52,32 @@ test("al cambiar el texto se conservan las uniones de las palabras que siguen y 
   assert.deepEqual(linesOf(removed), ["דִּבְרֵי=Las+palabras", "נְחֶמְיָה=Nehemías", "בֶּן=hijo"]);
 });
 
+test("quitar «el» de «Él es el» conserva Él/es unidos a la misma fuente hebrea (#289)", () => {
+  const words = tokensFromText("Él es el", "NEH 1:1");
+  const groups = addSourcesToBox(original, words, [], "u0", [0, 1, 2]);
+  const snapshot = structuredClone(groups);
+  const after = groupsAfterTextEdit(groups, "Él es el", "Él es");
+  assert.deepEqual(after, [{ ...groups[0]!, targets: groups[0]!.targets.slice(0, 2) }]);
+  assert.deepEqual(groups, snapshot, "la vista anterior no se modifica");
+});
+
+test("quitar el primer «el» conserva el otro en su grupo y renumera su ocurrencia (#289)", () => {
+  const oldText = "Él es el rey y el juez";
+  const words = tokensFromText(oldText, "NEH 1:1");
+  const groups = addSourcesToBox(original, words, addSourcesToBox(original, words, [], "u0", [0, 1, 2]), "u1", [5, 6]);
+  const after = groupsAfterTextEdit(groups, oldText, "Él es rey y el juez");
+  assert.deepEqual(after, [
+    { ...groups[0]!, targets: groups[0]!.targets.slice(0, 2) },
+    { ...groups[1]!, targets: [{ word: "el", occurrence: 1, occurrences: 1 }, { word: "juez", occurrence: 1, occurrences: 1 }] },
+  ]);
+});
+
+test("quitar todas las palabras de un grupo lo elimina y conserva el vecino (#289)", () => {
+  const words = tokensFromText("Él es el rey", "NEH 1:1");
+  const groups = addSourcesToBox(original, words, addSourcesToBox(original, words, [], "u0", [0, 1, 2]), "u1", [3]);
+  assert.deepEqual(groupsAfterTextEdit(groups, "Él es el rey", "rey"), [groups[1]]);
+});
+
 test("una caja cambió si tiene otras palabras o no existía; las demás no", () => {
   const before = boxesOf(viewA, viewA.draftBefore, groupsA, "NEH 1:1");
   const movedDe = addSourcesToBox(original, tokens, addSourcesToBox(original, tokens, addSourcesToBox(original, tokens, [], "u0", [0, 1]), "u1", [2, 3]), "u2", [4]);
