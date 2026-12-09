@@ -4985,5 +4985,6 @@
   "al.cancelProposal": "Cancelar e voltar à pergunta",
   "al.talkAllChanges": "Ver as {n} mudanças",
   "al.talkFewer": "Ver menos",
-  "al.whyLabel": "Por que muda (se quiser)"
+  "al.whyLabel": "Por que muda (se quiser)",
+  "al.conversationReference": "Consultar o alinhamento atual"
 }

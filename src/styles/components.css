@@ -13344,3 +13344,15 @@ html[data-text] .al-said__text { font-size: calc(1rem * var(--ts)); }
 html[data-text] .al-end__check { font-size: calc(1.5rem * var(--ts)); }
 .al-read__left { margin: 0 0 0.75rem; color: var(--gray-700, #374151); font-size: 0.9375rem; line-height: 1.45; }
 html[data-text] .al-read__left { font-size: calc(0.9375rem * var(--ts)); }
+
+/* The conversation keeps priority; its full alignment remains a deliberate reference. */
+.al-conversation-reference > summary {
+  min-height: 44px;
+  padding: 0.5rem 0;
+  cursor: pointer;
+  font-size: calc(1rem * var(--ts, 1));
+  font-weight: 600;
+  color: var(--text);
+}
+.al-conversation-reference[open] > summary { margin-bottom: 1rem; }
+.al-conversation-reference > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }
