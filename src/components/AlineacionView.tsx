@@ -89,6 +89,7 @@ import { answerVerseCorrection, closeCutOff, closeVerseCorrection, saveCorrectio
 import { askRedoAfterCorrection, redoSaid } from "../dcs/redoAfterCorrection";
 import type { CorrectionReason } from "../domain/correctionLog";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { ConversationReference } from "./ConversationReference";
 import { TalkInVerse } from "./TalkInVerse";
 import { dealsTo, agreementsOf, alignmentChanges, firstOpenTalk, isTalk, noticeLateOnce, openTalks, tallyTalk, talkItemId, talkLateId, talkMessages, toldOnClose, waitingOf, waitsOn, type TalkTally } from "../domain/alignmentTalk";
 import { answerVerseTalk, claimLateNotice, closeVerseTalk, openVerseTalk } from "../dcs/alignmentTalkStore";
@@ -3597,7 +3598,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               </p>
             </section>
           ) : (
-            <section className="al-main" aria-label={`${origLabel}, ${data.book} ${data.chapter}:${verse.verse}`} data-guide="al-read">
+            <ConversationReference key={talkHere?.id ?? "reading"} folded={Boolean(talkHere) && !objecting}>
+            <section className="al-main" aria-label={`${origLabel}, ${data.book} ${data.chapter}:${verse.verse}`} data-guide={talkHere && !objecting ? undefined : "al-read"}>
               <p className="af-lbl">
                 {origLabel} · {data.book} {data.chapter}:{spanLabel(verse)}
               </p>
@@ -3621,6 +3623,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 }
               />
             </section>
+            </ConversationReference>
           )}
 
           {editable && !hasTools ? null : editable ? (
