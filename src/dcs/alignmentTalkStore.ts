@@ -2,7 +2,7 @@ import { createOrUpdateContents, deleteContents } from "@ip-lms/dcs-client";
 import type { AlignmentGroup } from "@usfm-tools/types";
 import type { GtSession } from "./auth";
 import { dcsConfig } from "./config";
-import { appendMyDecision, isWriteRace, raceDelay, readRepoFile, type RepoTarget } from "./afinacionStore";
+import { appendMyDecision, isShaConflict, isWriteRace, raceDelay, readRepoFile, type RepoTarget } from "./afinacionStore";
 import { saveVerseAlignment, type AlignmentSourceRef } from "./alignmentStore";
 import { currentVerseHash, draftWordsOf } from "./alignmentDecisionStore";
 import { alignmentHash } from "../domain/alignmentHash";
@@ -146,25 +146,34 @@ async function readLateNotice(session: GtSession, target: RepoTarget, path: stri
 export async function claimLateNotice(params: { session: GtSession; target: RepoTarget; talk: ProposalFile; now?: Date }): Promise<LateClaim> {
   const { session, target, talk } = params;
   const now = params.now ?? new Date();
+  const ended = async () => Boolean(await readRepoFile(session, target, resultPath(talk.book, talk.chapter, talk.verse, talk.id)));
   // Already ended: a screen that has not read it yet says nothing. The notice file goes when it ends, so it no
-  // longer stops such a screen by itself.
-  if (await readRepoFile(session, target, resultPath(talk.book, talk.chapter, talk.verse, talk.id))) return { took: false };
+  // longer stops such a screen by itself. Looked at before and after taking it: a close in between is still
+  // possible, only much less likely.
+  if (await ended()) return { took: false };
   const path = talkLatePath(talk.book, talk.chapter, talk.verse, talk.id);
   const at = now.toISOString();
   const body: LateNoticeFile = { id: talk.id, by: session.username, at, telling: true };
   const where = `${talk.book} ${talk.chapter}:${talk.verse} · ${talk.id}`;
-  if (await writeNewFile(session, target, path, json(body), `TAS: plazo vencido ${where}`)) return { took: true, at };
+  /** Taken: unless it ended meanwhile, and then the file just written goes, as the close would have taken it. */
+  const taken = async (): Promise<LateClaim> => {
+    if (!(await ended())) return { took: true, at };
+    await dropLateNotice(session, target, talk).catch(() => undefined);
+    return { took: false };
+  };
+  if (await writeNewFile(session, target, path, json(body), `TAS: plazo vencido ${where}`)) return taken();
   const there = await readLateNotice(session, target, path);
   if (!there) return { took: false };
   const left = lateNoticeLeft(there.file, now);
   if (!left.take) return left.waitMs ? { took: false, waitMs: left.waitMs } : { took: false };
   try {
     await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, path, { content: json(body), message: `TAS: plazo vencido, retomado ${where}`, sha: there.sha, branch: target.branch, token: session.token });
-    return { took: true, at };
+    return taken();
   } catch (err) {
-    // Another app took it, or somebody saved anything else at that moment: looked at again later, when it is
-    // either said (and nothing is done) or still free to take.
-    if (isWriteRace(err)) return { took: false, waitMs: LATE_RETAKE_MS };
+    // Another app took it first, or saved over it: looked at again later, when it is either said (and nothing is
+    // done) or still free to take. A refusal of another kind (a 403 for somebody who cannot write) is not retried.
+    if (isShaConflict(err)) return { took: false, waitMs: LATE_RETAKE_MS };
+    if (isWriteRace(err)) return { took: false };
     throw err;
   }
 }
@@ -177,16 +186,17 @@ export async function claimLateNotice(params: { session: GtSession; target: Repo
 export async function markLateNoticeTold(params: { session: GtSession; target: RepoTarget; talk: ProposalFile; at: string; now?: Date }): Promise<void> {
   const { session, target, talk } = params;
   const path = talkLatePath(talk.book, talk.chapter, talk.verse, talk.id);
+  // Three tries, the reading included: a network that drops for a moment loses `told` as surely as a race.
   for (let attempt = 1; ; attempt++) {
-    const there = await readLateNotice(session, target, path);
-    const mine = there?.file && there.file.at === params.at && there.file.by.trim().toLowerCase() === session.username.trim().toLowerCase();
-    if (!there || !mine || there.file!.told) return;
-    const told: LateNoticeFile = { ...there.file!, told: (params.now ?? new Date()).toISOString() };
     try {
+      const there = await readLateNotice(session, target, path);
+      const mine = there?.file && there.file.at === params.at && there.file.by.trim().toLowerCase() === session.username.trim().toLowerCase();
+      if (!there || !mine || there.file!.told) return;
+      const told: LateNoticeFile = { ...there.file!, told: (params.now ?? new Date()).toISOString() };
       await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, path, { content: json(told), message: `TAS: plazo vencido, avisado ${talk.book} ${talk.chapter}:${talk.verse} · ${talk.id}`, sha: there.sha, branch: target.branch, token: session.token });
       return;
     } catch (err) {
-      if (!isWriteRace(err) || attempt >= 3) throw err;
+      if (attempt >= 3) throw err;
       await raceDelay(attempt);
     }
   }
