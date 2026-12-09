@@ -14,6 +14,7 @@ import { loadDecisionFiles, saveCorrection } from "../src/dcs/afinacionStore";
 import { currentVerseHash, loadProposalFiles } from "../src/dcs/alignmentDecisionStore";
 import { answerVerseCorrection, closeVerseCorrection, saveCorrectionLinks, saveVerseCorrection, withdrawVerseCorrection } from "../src/dcs/verseCorrectionStore";
 import { alignmentHash } from "../src/domain/alignmentHash";
+import { alignerToTell } from "../src/domain/alignerNotice";
 import { PROPOSAL_SCHEMA, type ProposalFile } from "../src/domain/alignmentDecision";
 import { mergeDecisionFiles, type ReviewDecision } from "../src/domain/reviewRound";
 import { applyVerseEdits, listVerseSpans, skeletonUsfmFromSource, verseLeads, verseParts } from "../src/domain/usfmEdit";
@@ -651,6 +652,32 @@ await test("dos guardadas a la vez: todas las pantallas toman la misma, la prime
   assert.equal(firstOpenCorrection([a, b], a.chapter, a.verse)?.id, "ana-1");
   assert.equal(firstOpenCorrection([b, a], a.chapter, a.verse)?.id, "ana-1");
   assert.deepEqual(correctionSummary("de Jesucristo, conforme", "de Jesús el Cristo, conforme"), { kind: "changed", from: "Jesucristo", to: "Jesús el Cristo" }, "sin la puntuación de los bordes");
+});
+
+// ---------------------------------------------------------------- whoever aligned the verse is told (#241)
+
+const doneMark = (reviewer: string, issue: number, hours: number, textHash: string): ReviewDecision =>
+  ({ itemId: "al-done:2:3", ref: { start: { chapter: 2, verse: 3 } }, sessionId: String(issue), stageId: "afinacion", status: "approved", reviewer, timestamp: new Date(Date.UTC(2026, 11, 8, hours)).toISOString(), textHash }) as ReviewDecision;
+
+await test("una corrección aceptada desde Alinear avisa a quien dio el último «Terminé», en la subtarea donde lo dio (#241)", () => {
+  const decisions = [doneMark("bea", 40, 1, "antes"), doneMark("ana", 41, 2, "antes")];
+  assert.deepEqual(alignerToTell({ decisions, chapter: 2, verse: 3, except: ["carla"], newHash: "nuevo" }), { login: "ana", issue: 41 });
+  assert.equal(alignerToTell({ decisions, chapter: 2, verse: 4, except: [], newHash: "nuevo" }), undefined, "otro versículo: nadie");
+});
+
+await test("no se avisa a quien hizo la corrección ni a quien la cierra, sin importar mayúsculas", () => {
+  const decisions = [doneMark("Ana", 41, 2, "antes")];
+  assert.equal(alignerToTell({ decisions, chapter: 2, verse: 3, except: ["ana"], newHash: "nuevo" }), undefined);
+  assert.equal(alignerToTell({ decisions, chapter: 2, verse: 3, except: [" ANA "], newHash: "nuevo" }), undefined);
+});
+
+await test("quien ya dio «Terminé» sobre el texto corregido no recibe aviso: su trabajo sigue valiendo", () => {
+  assert.equal(alignerToTell({ decisions: [doneMark("bea", 40, 1, "nuevo")], chapter: 2, verse: 3, except: [], newHash: "nuevo" }), undefined);
+});
+
+await test("una marca sin subtarea no tiene dónde avisarse", () => {
+  const mark = { ...doneMark("bea", 40, 1, "antes"), sessionId: "TIT-alinear" } as ReviewDecision;
+  assert.equal(alignerToTell({ decisions: [mark], chapter: 2, verse: 3, except: [], newHash: "nuevo" }), undefined);
 });
 
 console.log(`\nverify-verse-correction: ${passed} checks passed.`);

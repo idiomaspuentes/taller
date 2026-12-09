@@ -32,6 +32,7 @@ import { CorrectionReasons, reasonLine, VerseCorrections } from "./CorrectionRea
 import { strongMismatch } from "../domain/termStrong";
 import { commentOnIssue, listProjectOpenIssues } from "../dcs/issues";
 import { namedLast, refComment, whileOpen } from "../domain/commentPlace";
+import { alignerToTell } from "../domain/alignerNotice";
 import { loadAssignmentsFromDcs } from "../dcs/persist";
 import { articleName, articlePathOf, articleShortName, groupByCategory, sortByVerse, type ArticleInfo, type NoteItem } from "../domain/afinacionNotes";
 import { HelpMarkdownView } from "./HelpMarkdownView";
@@ -1347,13 +1348,11 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
       // verse goes back to «por alinear» by itself (its text no longer matches); whoever marked it is told where they
       // align, not only here.
       // Who marked it last, in the subtarea where they did (the mark records it), while that subtarea is still open.
-      const lastAligned = given
-        .filter((d) => d.itemId === `al-done:${item.chapter}:${item.verse}`)
-        .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0];
-      const aligner = lastAligned?.reviewer.trim() ?? "";
-      const alignedIn = Number(lastAligned?.sessionId);
+      const lastAligned = alignerToTell({ decisions: given, chapter: item.chapter, verse: item.verse, except: [session.username] });
+      const aligner = lastAligned?.login ?? "";
+      const alignedIn = lastAligned?.issue ?? 0;
       let toldAligner = false;
-      if (aligner && aligner.toLowerCase() !== session.username.toLowerCase() && alignedIn && alignedIn !== ctx.issueNumber && plan && ctx.pmOrg && before !== text) {
+      if (aligner && alignedIn && alignedIn !== ctx.issueNumber && plan && ctx.pmOrg && before !== text) {
         const open = await listProjectOpenIssues(session, ctx.pmOrg, plan.projectId).catch(() => []);
         if (open.some((issue) => issue.number === alignedIn)) {
           const ref = `${item.chapter}:${item.verse}`;

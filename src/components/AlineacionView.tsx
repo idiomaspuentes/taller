@@ -52,7 +52,8 @@ import { loadAlineacion, type AlineacionData, type AlignmentVerse } from "../dcs
 import { AlignmentClash, lastAlignerOf, linksFingerprint, saveVerseAlignment, storedChapterLinks, storedVerseLinks } from "../dcs/alignmentStore";
 import { RELEASED, lastTaker, takeNote, verseOwner, verseTake } from "../domain/verseTake";
 import { AWAY_DAYS, BACK, arrivedAligned, awayId, awayNote, awayUntil, dealNext, turnsOf, type DealVerse, type NotDealt } from "../domain/verseDeal";
-import { loadProposalFiles, openAlignmentDecision } from "../dcs/alignmentDecisionStore";
+import { currentVerseHash, loadProposalFiles, openAlignmentDecision } from "../dcs/alignmentDecisionStore";
+import { alignerToTell } from "../domain/alignerNotice";
 import { settledProposalIds, type ProposalFile, type ResultFile } from "../domain/alignmentDecision";
 import { alignmentHash } from "../domain/alignmentHash";
 import { loadAssignmentsFromDcs } from "../dcs/persist";
@@ -91,7 +92,7 @@ import type { CorrectionReason } from "../domain/correctionLog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { TalkInVerse } from "./TalkInVerse";
 import { dealsTo, agreementsOf, alignmentChanges, firstOpenTalk, isTalk, noticeLateOnce, openTalks, tallyTalk, talkItemId, talkLateId, talkMessages, toldOnClose, waitingOf, waitsOn, type TalkTally } from "../domain/alignmentTalk";
-import { answerVerseTalk, claimLateNotice, closeVerseTalk, openVerseTalk } from "../dcs/alignmentTalkStore";
+import { answerVerseTalk, claimLateNotice, closeVerseTalk, markLateNoticeTold, openVerseTalk } from "../dcs/alignmentTalkStore";
 import { clockAheadMs } from "../useNow";
 import { usePresence } from "./usePresence";
 import { presenceRoom, type Peer, type PresenceFocus } from "../domain/presence";
@@ -538,6 +539,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const [dealing, setDealing] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [awayOpen, setAwayOpen] = useState(false);
+  /** The sheet of who is away reads the decisions again as it opens: until then its buttons wait (#270). */
+  const [awayReading, setAwayReading] = useState(false);
   /** Their own answer is in: the answers come back only if they ask to change it. */
   const [changing, setChanging] = useState(false);
   const language = useUiLanguage();
@@ -967,6 +970,22 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     setProposals((prev) => ({ ...fresh, proposals: withRecent(fresh.proposals, prev.proposals, (p) => p.id, (p) => p.createdAt, (p) => p.by.trim().toLowerCase() === me) }));
   }
   /** Reads the answers and the conversations again; a conversation that changed the draft reloads the verses. */
+  /**
+   * «Alguien no está por unos días», with the decisions as Door43 has them now: somebody may have come back, or been
+   * marked away by another coordinator, since this screen read them (#270).
+   */
+  async function openAway() {
+    setAwayOpen(true);
+    if (!session || !data) return;
+    setAwayReading(true);
+    try {
+      await takeFresh(await loadDecisionFiles(session, repoOf(data), data.book), null, false);
+    } catch {
+      // What was read before still holds: marking somebody back who already came back does no harm.
+    } finally {
+      setAwayReading(false);
+    }
+  }
   async function readAgain() {
     if (!session || !data) return;
     if (reading.current.busy) {
@@ -2051,11 +2070,14 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   }
 
   /** A notice in the subtarea of the step, naming who it tells: Door43 tells them wherever they are. */
-  async function sayInStep(v: AlignmentVerse, said: string, logins: string[]) {
-    if (!session || !data || !ctx?.pmOrg || !ctx.issueNumber) return;
+  /** `false` only when the comment did not go: with no subtarea or nobody to tell, there is nothing to say. */
+  async function sayInStep(v: AlignmentVerse, said: string, logins: string[]): Promise<boolean> {
+    if (!session || !data || !ctx?.pmOrg || !ctx.issueNumber) return true;
     const who = logins.filter((login) => login && login.trim().toLowerCase() !== me);
-    if (!who.length) return;
-    await commentOnIssue(session, ctx.pmOrg, ctx.issueNumber, namedLast(refComment(data.book, `${data.chapter}:${spanLabel(v)}`, said), who)).catch(() => undefined);
+    if (!who.length) return true;
+    return commentOnIssue(session, ctx.pmOrg, ctx.issueNumber, namedLast(refComment(data.book, `${data.chapter}:${spanLabel(v)}`, said), who))
+      .then(() => true)
+      .catch(() => false);
   }
 
   /** An answer in the conversation of the verse: a side, or only words. Closing it, when settled, is done below. */
@@ -2355,6 +2377,27 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     return t(`de.${said.kind}` as MessageKey).replace("{from}", said.from ?? "").replace("{to}", said.to ?? "");
   })();
 
+  /**
+   * A correction accepted here changed the text of a verse: whoever aligned it before is told, in the subtarea where
+   * they did while it is open, as a correction made in the tuning tools tells them (#237, #241). Never whoever made
+   * the correction, nor whoever gave «Terminé» over the corrected text (carried to the version written).
+   */
+  async function tellAlignerTextChanged(v: AlignmentVerse, p: ProposalFile, usfm: string) {
+    if (!session || !data || !ctx?.pmOrg) return;
+    const newHash = currentVerseHash(usfm, data.book, data.chapter, v.verse, data.source);
+    const accepted = { id: p.id, outcome: "aceptada", newHash } as ResultFile;
+    const carried = carriedOver(decisions, { proposals: [p], results: [accepted] });
+    const who = alignerToTell({ decisions: carried, chapter: data.chapter, verse: v.verse, except: [session.username, currentVersion(p).by], newHash });
+    if (!who) return;
+    // Here it is open; anywhere else, only while that subtarea still is.
+    if (who.issue !== ctx.issueNumber) {
+      const open = ctx.projectId ? await listProjectOpenIssues(session, ctx.pmOrg, ctx.projectId).catch(() => []) : [];
+      if (!open.some((issue) => issue.number === who.issue)) return;
+    }
+    const ref = `${data.chapter}:${spanLabel(v)}`;
+    await commentOnIssue(session, ctx.pmOrg, who.issue, refComment(data.book, ref, namedLast(t("al.textChangedNotice").replace("{ref}", ref), [who.login]))).catch(() => undefined);
+  }
+
   // A correction the rule accepts is applied by the first one here after: the text goes into the draft, with the links
   // of its verse, and what depended on the text is asked again. Each correction is tried once on this screen.
   const tried = useRef(new Set<string>());
@@ -2419,6 +2462,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             },
           });
           if (out.outcome === "aceptada") announce(t("de.accepted").replace("{ref}", ref));
+          // The text is in the draft now, by this close: whoever aligned the verse before is told (#241).
+          if ((out.outcome === "aceptada" || out.outcome === "terminada") && out.usfm) void tellAlignerTextChanged(v, p, out.usfm);
           if (out.outcome === "aceptada" || out.outcome === "ya-cerrada" || out.outcome === "terminada") changed = true;
         } catch (err) {
           if ((err as { redoOnly?: boolean }).redoOnly) {
@@ -2495,6 +2540,20 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
   // Past its time, whoever coordinates is told once, by the one app of the step that takes it (#280), which keeps a mark.
   const lateTold = useRef(new Set<string>());
+  /**
+   * A notice another app took and may never say (#284), or one this app could not say: looked at again once it may
+   * be taken over. The screen's clock moving runs the look again.
+   */
+  const lateTimers = useRef<number[]>([]);
+  useEffect(() => () => lateTimers.current.forEach((id) => window.clearTimeout(id)), []);
+  function lookAgainLater(told: Set<string>, id: string, ms: number) {
+    lateTimers.current.push(
+      window.setTimeout(() => {
+        told.delete(id);
+        setNow(Date.now());
+      }, ms + 1000),
+    );
+  }
   useEffect(() => {
     if (!session || !data || !ctx || !shared || busy || !iAmSeated || !coordinators.length) return;
     for (const p of talkList) {
@@ -2515,13 +2574,15 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           await appendMyDecision(session, repoOf(data), data.book, mark);
           setDecisions((prev) => [...prev, mark]);
         },
-        // Never fails (a comment that cannot be sent is let go): once the file is taken, this is the one try.
-        say: async () => {
+        say: () => {
           // Never to whoever opened it or already took a side: it no longer waits on them.
           const spoke = new Set([p.by, ...tally.withTheirs, ...tally.withCurrent].map((login) => login.trim().toLowerCase()));
-          await sayInStep(v, t("al.talkSaidLate"), coordinators.filter((login) => !spoke.has(login.trim().toLowerCase())));
+          return sayInStep(v, t("al.talkSaidLate"), coordinators.filter((login) => !spoke.has(login.trim().toLowerCase())));
         },
-      }).catch(() => lateTold.current.delete(p.id));
+        told: () => markLateNoticeTold({ session, target: repoOf(data), talk: p }),
+      })
+        .then((out) => (out.retryInMs ? lookAgainLater(lateTold.current, p.id, out.retryInMs) : undefined))
+        .catch(() => lateTold.current.delete(p.id));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, decisions, busy, talkList, now, seated, coordinators]);
@@ -2547,7 +2608,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         claim: () => claimLateNotice({ session, target: repoOf(data), talk: p }),
         mark: async () => undefined,
         say: () => sayInStep(v, t("de.saidLate").replace("{n}", String(thresholds.minAgree)), told),
-      }).catch(() => fixLateTold.current.delete(p.id));
+        told: () => markLateNoticeTold({ session, target: repoOf(data), talk: p }),
+      })
+        .then((out) => (out.retryInMs ? lookAgainLater(fixLateTold.current, p.id, out.retryInMs) : undefined))
+        .catch(() => fixLateTold.current.delete(p.id));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, decisions, busy, coordinators, now]);
@@ -3072,12 +3136,12 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                       </p>
                       <div className="al-away__ways">
                         {until ? (
-                          <Button type="button" variant="outline" disabled={saving} onClick={() => void markAway(login, 0)}>
+                          <Button type="button" variant="outline" disabled={saving || awayReading} onClick={() => void markAway(login, 0)}>
                             {t("al.awayBack")}
                           </Button>
                         ) : (
                           AWAY_DAYS.map((days) => (
-                            <Button key={days} type="button" variant="outline" disabled={saving} onClick={() => void markAway(login, days)}>
+                            <Button key={days} type="button" variant="outline" disabled={saving || awayReading} onClick={() => void markAway(login, days)}>
                               {t(days === 7 ? "al.awayWeek" : days === 14 ? "al.awayTwoWeeks" : "al.awayDays").replace("{n}", String(days))}
                             </Button>
                           ))
@@ -3188,7 +3252,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 // Beside the chapter, as in the tuning tool (a tab there): it was a fold over the work.
                 { id: "intro", label: t("af.paneIntro"), hint: t("mm.introHint"), onSelect: () => setIntroOpen(true) },
                 // «Fuera por unos días»: only whoever may close the round, so nobody marks a colleague away.
-                ...(shared && canClose ? [{ id: "away", label: t("al.awayMenu"), hint: t("al.awayMenuHint"), onSelect: () => setAwayOpen(true) }] : []),
+                ...(shared && canClose ? [{ id: "away", label: t("al.awayMenu"), hint: t("al.awayMenuHint"), onSelect: () => void openAway() }] : []),
                 // Emptying every box was an eraser icon in the bar, one touch away and without a word (problem 8).
                 ...(editable && current.length ? [{ id: "restart", label: t("al.restart"), hint: t("al.restartHint"), onSelect: () => setRestartOpen(true) }] : []),
               ]
