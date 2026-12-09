@@ -9,7 +9,7 @@ import type { BoardCard } from "../domain/myTasksBoard";
 import { canApproveStep, canClaimStep, closesInItsTool, isStepActor, isStepUnlocked, stepClaimMode } from "../domain/stepClaim";
 import { changedKinds, versionsByKind, type SourceKind } from "../domain/sourceVersions";
 import { getStepRuntime, parseTaskProgressMarker } from "../domain/taskProgress";
-import { localized } from "../domain/processes";
+import { localized, stepActionLabel } from "../domain/processes";
 import { localizeName } from "../domain/templateNames";
 import { localizeThread } from "../domain/threadNames";
 import type { TaskStep } from "../domain/types";
@@ -120,7 +120,7 @@ export function TaskCard(props: Props) {
   }, [menuOpen]);
 
   const stepName = (step: TaskStep) => stepLabel(step, language);
-  const stepButton = (step: TaskStep | undefined) => (step?.actionLabel ? localized(step.actionLabel, step.actionLabels, language) : "");
+  const stepButton = (step: TaskStep | undefined) => stepActionLabel(card.task?.id, step, language);
 
   const what = card.taskName ? localizeName(card.taskName, language) : localizeName(card.issue.title ?? "", language);
   // «Judas 1:5–8» reads as one reference; what is not a passage (an article, work added by hand) is set apart.
@@ -300,10 +300,10 @@ export function TaskCard(props: Props) {
         ))}
         {/* What the next step asks is read where the step is done: its tool says it, under its header. The card says
             it only of a step with no tool of Taller to read it in. */}
-        {card.nextStep && section !== "more" && section !== "waiting" && (!card.nextStep.solverAppId || props.externalTool) && stepAsks(card.nextStep, language) ? (
+        {card.nextStep && section !== "more" && section !== "waiting" && (!card.nextStep.solverAppId || props.externalTool) && stepAsks(card.nextStep, language, card.task?.id) ? (
           <details className="step-ask">
             <summary>{t("tb.howStep").replace("{step}", stepName(card.nextStep))}</summary>
-            <StepAskBody step={card.nextStep} />
+            <StepAskBody taskId={card.task?.id} step={card.nextStep} />
             <TeamRuleChecks team={card.task?.orgTeamName} />
           </details>
         ) : null}

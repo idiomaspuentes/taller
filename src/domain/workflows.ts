@@ -260,7 +260,7 @@ export function upgradeBoardToWorkflow(board: AssignmentsDoc, template: Workflow
         // What is replaced is what the process itself gave and has changed since, and the project did not choose:
         // the name of the step (one the project wrote itself stays), and the checks that were the process's.
         const renamed = mine.name !== step.name && Boolean(now.formerNames?.includes(mine.name));
-        const redescribed = Boolean(mine.description) && mine.description !== step.description && Boolean(now.formerDescriptions?.includes(mine.description!.trim()));
+        const redescribed = Boolean(mine.description) && !mine.ownTexts?.includes("description") && mine.description !== step.description && Boolean(now.formerDescriptions?.includes(mine.description!.trim()));
         const checks = now.formerChecks?.length ? followChecks(mine.checks, now) : mine.checks;
         const rechecked = JSON.stringify(checks ?? []) !== JSON.stringify(mine.checks ?? []);
         // A question of its list that is the process's gains what the process says of it now and it did not have:

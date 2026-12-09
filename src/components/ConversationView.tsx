@@ -89,7 +89,7 @@ import { loadPlaceTexts } from "../dcs/placeTexts";
 import { placedMessage, withoutNamed } from "../domain/commentPlace";
 import { placeName } from "../commentPlaceText";
 import { groupTopics, type TopicRow } from "../domain/conversationTopics";
-import { localized } from "../domain/processes";
+import { stepActionLabel } from "../domain/processes";
 import { PersonPhoto } from "./PersonPhoto";
 import { useDoor43Names, useNamedMentions } from "../useDoor43Names";
 
@@ -735,7 +735,7 @@ function ConversationThread({
   const title = issue ? subtaskName({ ...issue, title: rawTitle }, language) : threadTitle(rawTitle, language);
   // What the button says is the step's own word («Revisar», «Traducir»), as on the task: «Abrir editor» named a
   // review an editor.
-  const stepButton = toolStep?.actionLabel ? localized(toolStep.actionLabel, toolStep.actionLabels, language) : "";
+  const stepButton = stepActionLabel(issue ? issueTaskId(issue) : undefined, toolStep, language);
   const doorUrl = issue?.html_url || door43IssueUrl(session, pmOrg, issueNumber);
   const taskLabel = header?.taskLabel ? localizeName(header.taskLabel, language) : "";
   const subline = [

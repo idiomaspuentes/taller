@@ -32,6 +32,7 @@ import {
   type TeamBundle,
   type TeamPreset,
   type TaskResource,
+  type StepOwnText,
   type TaskStep,
   type TaskTemplate,
   type WorkflowTemplate,
@@ -501,6 +502,8 @@ function normalizeChecklist(raw: unknown): ChecklistQuestion[] | undefined {
   return out.length ? out : undefined;
 }
 
+const OWN_TEXTS: StepOwnText[] = ["description", "actionLabel", "purpose", "criterion", "howTo", "card"];
+
 export function normalizeTaskSteps(raw: unknown): TaskStep[] {
   if (!Array.isArray(raw)) return [];
   const steps: TaskStep[] = [];
@@ -564,6 +567,7 @@ export function normalizeTaskSteps(raw: unknown): TaskStep[] {
     const formerNames = Array.isArray(item.formerNames) ? [...new Set(item.formerNames.map((old) => String(old).trim()).filter((old) => old && old !== name))] : [];
     const formerChecks = Array.isArray(item.formerChecks) ? [...new Set(item.formerChecks.map((old) => String(old).trim()).filter(Boolean))] : [];
     const formerQuestions = Array.isArray(item.formerQuestions) ? [...new Set(item.formerQuestions.map((old) => String(old).trim()).filter(Boolean))] : [];
+    const ownTexts = Array.isArray(item.ownTexts) ? [...new Set(item.ownTexts.filter((key): key is StepOwnText => OWN_TEXTS.includes(key as StepOwnText)))] : [];
     const formerDescriptions = Array.isArray(item.formerDescriptions) ? [...new Set(item.formerDescriptions.map((old) => String(old).trim()).filter(Boolean))] : [];
     const scope = STEP_SCOPES.includes(item.scope as StepScope) && item.scope !== "subtask" ? (item.scope as StepScope) : undefined;
 
@@ -575,6 +579,7 @@ export function normalizeTaskSteps(raw: unknown): TaskStep[] {
       ...(formerChecks.length ? { formerChecks } : {}),
       ...(formerQuestions.length ? { formerQuestions } : {}),
       ...(formerDescriptions.length ? { formerDescriptions } : {}),
+      ...(ownTexts.length ? { ownTexts } : {}),
       actionLabel: String(item.actionLabel ?? "").trim() || undefined,
       actionLabels: normalizeLocalized(item.actionLabels),
       ...(normalizeCardWords(item.card) ? { card: normalizeCardWords(item.card) } : {}),

@@ -96,8 +96,12 @@ await test("la revisión grupal dice «revisar», también en un libro que ya te
   assert.equal(es.offer, "El capítulo {n} se revisa en grupo.");
   assert.equal(es.line, "Lea con su equipo los pasajes que llegaron.", "lo que no cambió sigue como estaba");
   assert.equal(stepCardWords("revision-grupal-tpl", old, "pt").join, "Entrar na revisão");
-  const mine = { id: "lectura", card: { continue: "Seguir con lo nuestro" } };
+  // A card the team wrote itself (#273): read as the plan has it, whole.
+  const mine = { id: "lectura", card: { continue: "Seguir con lo nuestro" }, ownTexts: ["card" as const] };
   assert.equal(stepCardWords("revision-grupal-tpl", mine, "es").continue, "Seguir con lo nuestro", "una palabra propia del proyecto no se toca");
+  assert.equal(stepCardWords("revision-grupal-tpl", mine, "es").join, undefined, "ni se mezcla con las del proceso");
+  // Without the mark, the process's words: a plan's card is only what the process said when it was made.
+  assert.equal(stepCardWords("revision-grupal-tpl", { id: "lectura", card: { continue: "Seguir con lo nuestro" } }, "es").continue, "Seguir revisando");
 });
 
 await test("toda revisión que se retoma dice «Seguir revisando» (#80)", () => {
@@ -107,8 +111,9 @@ await test("toda revisión que se retoma dice «Seguir revisando» (#80)", () =>
   }
 });
 
-await test("lo que el proyecto escribió manda sobre el paquete, y una tarea que el paquete no tiene no da palabras", () => {
-  assert.equal(stepCardWords("tpl", { id: "borrador", card: { line: "Propia" } }, "es").line, "Propia");
+await test("lo que el equipo escribió manda sobre el paquete, y una tarea que el paquete no tiene da las del plan o ninguna", () => {
+  assert.equal(stepCardWords("tpl", { id: "borrador", card: { line: "Propia" }, ownTexts: ["card" as const] }, "es").line, "Propia");
+  assert.equal(stepCardWords("tarea-propia", { id: "borrador", card: { line: "Propia" } }, "es").line, "Propia");
   assert.deepEqual(stepCardWords("tarea-propia", { id: "borrador" }, "es"), {});
   assert.deepEqual(stepCardWords("tpl", undefined, "es"), {});
 });

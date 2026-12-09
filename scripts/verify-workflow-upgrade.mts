@@ -192,6 +192,10 @@ test("una pregunta del proceso gana lo que el proceso dice ahora de ella; la que
   // One the project wrote itself stays.
   const own = { ...mine, teams: mine.teams.map((t) => (t.id === "armonizar-notas" ? { ...t, steps: t.steps!.map((s) => (s.id === "notas-textos" ? { ...s, description: "Nuestra forma." } : s)) } : t)) };
   assert.equal(stepOf(upgradeBoardToWorkflow(own, fcr).board).description, "Nuestra forma.");
+  // And one the team wrote in the plan's editor stays, even in words the process once had (#273).
+  const marked = { ...mine, teams: mine.teams.map((t) => (t.id === "armonizar-notas" ? { ...t, steps: t.steps!.map((s) => (s.id === "notas-textos" ? { ...s, description: old, ownTexts: ["description" as const] } : s)) } : t)) };
+  assert.equal(stepOf(upgradeBoardToWorkflow(marked, fcr).board).description, old);
+  assert.deepEqual(stepOf(upgradeBoardToWorkflow(marked, fcr).board).ownTexts, ["description"], "y la marca se queda con él");
 });
 
 test("una pregunta que el proceso reformuló llega reformulada; la que el equipo reescribió se queda, y lo viejo no se guarda", () => {
