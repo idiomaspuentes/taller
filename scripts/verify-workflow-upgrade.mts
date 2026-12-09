@@ -2,7 +2,8 @@
  * A project is brought up to a newer version of its process without undoing anything the project did.
  */
 import assert from "node:assert/strict";
-import { shippedWorkflow } from "../src/domain/processes";
+import { shippedWorkflow, stepActionLabel, stepPurpose } from "../src/domain/processes";
+import { normalizeTaskSteps } from "../src/domain/store";
 import type { AssignmentsDoc, WorkflowTemplate } from "../src/domain/types";
 import { applyWorkflowToBoard, upgradeBoardToWorkflow, workflowUpdateFor } from "../src/domain/workflows";
 
@@ -196,6 +197,34 @@ test("una pregunta del proceso gana lo que el proceso dice ahora de ella; la que
   const marked = { ...mine, teams: mine.teams.map((t) => (t.id === "armonizar-notas" ? { ...t, steps: t.steps!.map((s) => (s.id === "notas-textos" ? { ...s, description: old, ownTexts: ["description" as const] } : s)) } : t)) };
   assert.equal(stepOf(upgradeBoardToWorkflow(marked, fcr).board).description, old);
   assert.deepEqual(stepOf(upgradeBoardToWorkflow(marked, fcr).board).ownTexts, ["description"], "y la marca se queda con él");
+});
+
+test("actualizar el proceso conserva los vacíos propios en español y portugués", () => {
+  const created = applyWorkflowToBoard(empty, fcr);
+  const stepOf = (doc: AssignmentsDoc) => doc.teams.find((task) => task.id === "alinear-tpl")!.steps!.find((step) => step.id === "alinear")!;
+  const original = stepOf(created);
+  assert.ok(original.description && original.actionLabel);
+  for (const language of ["es", "pt"] as const) {
+    const edited = normalizeTaskSteps([{
+      ...original,
+      ownTexts: ["description", "actionLabel", "purpose", "criterion", "howTo"],
+      purpose: undefined, purposes: undefined, criterion: undefined, criteria: undefined, howTo: undefined, howTos: undefined,
+      ...(language === "es"
+        ? { description: undefined, descriptions: undefined, actionLabel: undefined, actionLabels: undefined }
+        : { descriptions: { pt: "" }, actionLabels: { pt: "" } }),
+    }])[0]!;
+    const mine: AssignmentsDoc = { ...created, teams: created.teams.map((task) => task.id === "alinear-tpl" ? { ...task, steps: task.steps!.map((step) => step.id === "alinear" ? edited : step) } : task) };
+    const upgraded = upgradeBoardToWorkflow(mine, fcr).board;
+    const saved = normalizeTaskSteps(JSON.parse(JSON.stringify([stepOf(upgraded)])))[0]!;
+    assert.deepEqual(saved, edited, `${language}: actualizar y guardar no rellena ningún texto propio`);
+    assert.equal(stepPurpose("alinear-tpl", saved, language).description, undefined);
+    assert.equal(stepActionLabel("alinear-tpl", saved, language), "");
+    assert.deepEqual(stepOf(upgradeBoardToWorkflow(upgraded, fcr).board), edited, "una segunda actualización también los conserva");
+    const unowned = { ...mine, teams: mine.teams.map((task) => task.id === "alinear-tpl" ? { ...task, steps: task.steps!.map((step) => step.id === "alinear" ? { ...step, ownTexts: undefined, description: undefined, actionLabel: undefined } : step) } : task) };
+    const filled = stepOf(upgradeBoardToWorkflow(unowned, fcr).board);
+    assert.equal(filled.description, original.description, "un campo ausente no propio sigue recibiendo el texto del proceso");
+    assert.equal(filled.actionLabel, original.actionLabel);
+  }
 });
 
 test("una pregunta que el proceso reformuló llega reformulada; la que el equipo reescribió se queda, y lo viejo no se guarda", () => {

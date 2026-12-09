@@ -280,7 +280,14 @@ export function upgradeBoardToWorkflow(board: AssignmentsDoc, template: Workflow
         // And one the process began asking after the version the project was made from, where the process asks it.
         const added = Boolean(kept) && addNewQuestions(kept!, now.checklist ?? [], board.workflowVersion ?? 0);
         const reasked = Boolean(asked?.some((row) => row.filled)) || (kept?.length ?? 0) !== (asked?.length ?? 0) || added;
-        const merged = fillMissing({ ...mine, ...(renamed ? { name: step.name, names: step.names } : {}), ...(redescribed ? { description: step.description, descriptions: step.descriptions } : {}), ...(rechecked ? { checks } : {}), ...(reasked ? { checklist: kept!.map((row) => row.next) } : {}) }, step);
+        // An absent owned text is deliberately empty, including its translations; updates must not refill it.
+        const defaults: Partial<TaskStep> = { ...step };
+        const translations = { description: "descriptions", actionLabel: "actionLabels", purpose: "purposes", criterion: "criteria", howTo: "howTos" } as const;
+        for (const key of mine.ownTexts ?? []) {
+          delete defaults[key];
+          if (key !== "card") delete defaults[translations[key]];
+        }
+        const merged = fillMissing({ ...mine, ...(renamed ? { name: step.name, names: step.names } : {}), ...(redescribed ? { description: step.description, descriptions: step.descriptions } : {}), ...(rechecked ? { checks } : {}), ...(reasked ? { checklist: kept!.map((row) => row.next) } : {}) }, defaults);
         if (merged.filled || renamed || redescribed || rechecked || reasked) {
           steps![have] = merged.next;
           changed = true;

@@ -529,6 +529,40 @@ test("la marca de los textos propios se guarda con el plan, y solo con nombres q
   assert.equal("ownTexts" in normalizeTaskSteps([{ id: "s", name: "S" }])[0]!, false, "un paso sin marca no la gana");
 });
 
+test("los vacíos propios en portugués sobreviven al guardado sin recuperar el español", () => {
+  const now = shippedStepOf("alinear-tpl", "alinear");
+  const raw = {
+    ...now,
+    ownTexts: ["description", "actionLabel", "purpose", "criterion", "howTo"],
+    descriptions: { pt: "", fr: null, invalid_language: "" },
+    actionLabels: { pt: "  " },
+    purposes: { pt: "" }, criteria: { pt: "" }, howTos: { pt: "" },
+  };
+  const saved = normalizeTaskSteps(JSON.parse(JSON.stringify(normalizeTaskSteps([raw]))))[0]!;
+  assert.deepEqual(saved.descriptions, { pt: "" });
+  assert.deepEqual(saved.actionLabels, { pt: "" });
+  assert.deepEqual(saved.purposes, { pt: "" });
+  assert.deepEqual(saved.criteria, { pt: "" });
+  assert.deepEqual(saved.howTos, { pt: "" });
+  assert.deepEqual(stepPurpose("alinear-tpl", saved, "pt"), {});
+  assert.equal(stepActionLabel("alinear-tpl", saved, "pt"), "");
+  assert.equal(stepPurpose("alinear-tpl", saved, "es").description, now.description);
+  assert.equal(stepActionLabel("alinear-tpl", saved, "es"), now.actionLabel);
+  const unowned = normalizeTaskSteps([{ ...raw, ownTexts: undefined }])[0]!;
+  for (const key of ["descriptions", "actionLabels", "purposes", "criteria", "howTos"] as const) {
+    assert.equal(unowned[key], undefined, `${key}: los vacíos no propios se siguen descartando`);
+  }
+});
+
+test("los vacíos propios en español sobreviven al guardado y conservan el portugués", () => {
+  const raw = { ...shippedStepOf("alinear-tpl", "alinear"), ownTexts: ["description", "actionLabel"], description: "", actionLabel: "", descriptions: { pt: "Descrição própria." }, actionLabels: { pt: "Continuar" } };
+  const saved = normalizeTaskSteps(JSON.parse(JSON.stringify(normalizeTaskSteps([raw]))))[0]!;
+  assert.equal(stepPurpose("alinear-tpl", saved, "es").description, undefined);
+  assert.equal(stepActionLabel("alinear-tpl", saved, "es"), "");
+  assert.equal(stepPurpose("alinear-tpl", saved, "pt").description, "Descrição própria.");
+  assert.equal(stepActionLabel("alinear-tpl", saved, "pt"), "Continuar");
+});
+
 test("un paso de acuerdo conserva sus horas abiertas, y uno que no es de acuerdo no las tiene", () => {
   const open = (step: object) => normalizeWorkflowTemplate({ id: "x", name: "X", phases: [{ id: "a", name: "A" }], tasks: [{ id: "t", name: "T", phaseId: "a", rules: [{ resource: "tpl" }], steps: [{ id: "s", name: "S", ...step }] }] })!.tasks[0]!.steps![0]!.openHours;
   assert.equal(open({ closing: "consensus", claimMode: "pool", openHours: 72 }), 72);

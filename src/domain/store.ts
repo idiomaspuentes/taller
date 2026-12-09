@@ -446,13 +446,13 @@ export function normalizeCardWords(raw: unknown): StepCardWords | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
-/** `{ pt: "…" }`: only non-empty strings survive; nothing is invented. */
-export function normalizeLocalized(raw: unknown): Localized | undefined {
+/** Explicit empty strings survive only for texts the team owns, where they suppress the fallback. */
+export function normalizeLocalized(raw: unknown, keepEmpty = false): Localized | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const out: Localized = {};
   for (const [lang, text] of Object.entries(raw as Record<string, unknown>)) {
     const value = String(text ?? "").trim();
-    if (/^[a-z]{2,3}(-[A-Za-z0-9]+)*$/.test(lang) && value) out[lang] = value;
+    if (/^[a-z]{2,3}(-[A-Za-z0-9]+)*$/.test(lang) && (value || (keepEmpty && typeof text === "string"))) out[lang] = value;
   }
   return Object.keys(out).length ? out : undefined;
 }
@@ -581,7 +581,7 @@ export function normalizeTaskSteps(raw: unknown): TaskStep[] {
       ...(formerDescriptions.length ? { formerDescriptions } : {}),
       ...(ownTexts.length ? { ownTexts } : {}),
       actionLabel: String(item.actionLabel ?? "").trim() || undefined,
-      actionLabels: normalizeLocalized(item.actionLabels),
+      actionLabels: normalizeLocalized(item.actionLabels, ownTexts.includes("actionLabel")),
       ...(normalizeCardWords(item.card) ? { card: normalizeCardWords(item.card) } : {}),
       closing,
       checklist: normalizeChecklist(item.checklist),
@@ -591,13 +591,13 @@ export function normalizeTaskSteps(raw: unknown): TaskStep[] {
       ...(item.decisionRule === "unanimous" || item.decisionRule === "majority" ? { decisionRule: item.decisionRule } : {}),
       ...(item.decisionsInside === true ? { decisionsInside: true as const } : {}),
       description: String(item.description ?? "").trim() || undefined,
-      descriptions: normalizeLocalized(item.descriptions),
+      descriptions: normalizeLocalized(item.descriptions, ownTexts.includes("description")),
       ...(String(item.purpose ?? "").trim() ? { purpose: String(item.purpose).trim() } : {}),
-      ...(normalizeLocalized(item.purposes) ? { purposes: normalizeLocalized(item.purposes) } : {}),
+      ...(normalizeLocalized(item.purposes, ownTexts.includes("purpose")) ? { purposes: normalizeLocalized(item.purposes, ownTexts.includes("purpose")) } : {}),
       ...(String(item.howTo ?? "").trim() ? { howTo: String(item.howTo).trim() } : {}),
-      ...(normalizeLocalized(item.howTos) ? { howTos: normalizeLocalized(item.howTos) } : {}),
+      ...(normalizeLocalized(item.howTos, ownTexts.includes("howTo")) ? { howTos: normalizeLocalized(item.howTos, ownTexts.includes("howTo")) } : {}),
       ...(String(item.criterion ?? "").trim() ? { criterion: String(item.criterion).trim() } : {}),
-      ...(normalizeLocalized(item.criteria) ? { criteria: normalizeLocalized(item.criteria) } : {}),
+      ...(normalizeLocalized(item.criteria, ownTexts.includes("criterion")) ? { criteria: normalizeLocalized(item.criteria, ownTexts.includes("criterion")) } : {}),
       solverAppId: String(item.solverAppId ?? "").trim() || undefined,
       claimMode: claimMode === "none" ? undefined : claimMode,
       minAssignees,
