@@ -166,15 +166,20 @@ export async function claimLateNotice(params: { session: GtSession; target: Repo
   if (!there) return { took: false };
   const left = lateNoticeLeft(there.file, now);
   if (!left.take) return left.waitMs ? { took: false, waitMs: left.waitMs } : { took: false };
-  try {
-    await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, path, { content: json(body), message: `TAS: plazo vencido, retomado ${where}`, sha: there.sha, branch: target.branch, token: session.token });
-    return taken();
-  } catch (err) {
-    // Another app took it first, or saved over it: looked at again later, when it is either said (and nothing is
-    // done) or still free to take. A refusal of another kind (a 403 for somebody who cannot write) is not retried.
-    if (isShaConflict(err)) return { took: false, waitMs: LATE_RETAKE_MS };
-    if (isWriteRace(err)) return { took: false };
-    throw err;
+  // A 403 may be Door43 refusing one of two writes to the branch at the same moment: tried once more, a moment later.
+  // Twice refused, it is taken as not allowed, and not tried again every ten minutes.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, path, { content: json(body), message: `TAS: plazo vencido, retomado ${where}`, sha: there.sha, branch: target.branch, token: session.token });
+      return taken();
+    } catch (err) {
+      // Another app took it first, or saved over it: looked at again later, when it is either said (and nothing is
+      // done) or still free to take.
+      if (isShaConflict(err)) return { took: false, waitMs: LATE_RETAKE_MS };
+      if (!isWriteRace(err)) throw err;
+      if (attempt >= 2) return { took: false };
+      await raceDelay(attempt);
+    }
   }
 }
 
