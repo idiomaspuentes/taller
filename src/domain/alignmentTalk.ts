@@ -256,19 +256,60 @@ export function agreementsOf(result: Pick<ResultFile, "agreed" | "at" | "chapter
 }
 
 /**
- * The notice to whoever coordinates, once a conversation is past its time, sent by one app only. Each app sees only
- * the marks it already read, so two apps open at that moment would both send it. `marked`: this app already read a
- * mark. `claim`: writes a file only one app can create (true for the one that created it).
+ * A notice past its time taken and still not said after this long: the app that took it closed, or lost the network,
+ * between taking it and saying it. Another app takes it over (#284). Saying it takes a few seconds.
  */
-export async function noticeLateOnce(ops: { marked: boolean; claim: () => Promise<boolean>; mark: () => Promise<void>; say: () => Promise<void> }): Promise<boolean> {
-  if (ops.marked) return false;
+export const LATE_RETAKE_MS = 10 * 60_000;
+
+/**
+ * The file of a notice past its time (`talkLatePath`), which only one app can create. `telling`: written by an app that
+ * says when it has told (`told`, #284). A file without it comes from an app from before, which never says so: it
+ * counts as said, or every notice those apps gave would be given again.
+ */
+export type LateNoticeFile = { id: string; by: string; at: string; telling?: boolean; told?: string };
+
+/**
+ * The notice, as one app took it: `took` for the one that holds it, with the time it wrote in the file (what it
+ * marks as said); otherwise how long until it may be looked at again.
+ */
+export type LateClaim = { took: true; at: string } | { took: false; waitMs?: number };
+
+/** What a notice file already there leaves to this app: nothing (said, or being said), or the notice to take over. */
+export function lateNoticeLeft(file: LateNoticeFile | null, now: Date): { take: true } | { take: false; waitMs?: number } {
+  if (!file || file.telling !== true || file.told) return { take: false };
+  const left = Date.parse(file.at) + LATE_RETAKE_MS - now.getTime();
+  if (!Number.isFinite(left)) return { take: false };
+  return left > 0 ? { take: false, waitMs: left } : { take: true };
+}
+
+/**
+ * The notice to whoever coordinates, once a conversation is past its time. Each app sees only
+ * the marks it already read, so two apps open at that moment would both send it. `marked`: this app already read a
+ * mark. `claim`: takes the file only one app can create, or one whose notice was never said (`lateNoticeLeft`).
+ * `say`: `false` when the comment did not go. `told`: writes in the file that it was said, so nobody takes it over.
+ * `retryInMs`: when this app may look again (the notice may still be unsaid by then).
+ */
+export async function noticeLateOnce(ops: {
+  marked: boolean;
+  claim: () => Promise<LateClaim>;
+  holds: (at: string) => Promise<boolean>;
+  say: () => Promise<boolean>;
+  told: (at: string) => Promise<void>;
+  mark: () => Promise<void>;
+}): Promise<{ said: boolean; retryInMs?: number }> {
+  if (ops.marked) return { said: false };
   // Reading the marks again just before would narrow the window, not close it: only one app can create the file.
-  if (!(await ops.claim())) return false;
-  // Said before the mark: once the file is taken nobody else will say it, so a mark that fails must not stop it.
-  await ops.say();
+  const claim = await ops.claim();
+  if (!claim.took) return claim.waitMs ? { said: false, retryInMs: claim.waitMs } : { said: false };
+  // A suspended app may have lost its claim. Check immediately before sending, not only after the comment.
+  // Door43 cannot transact a file read and a comment: a takeover after this check can still duplicate the notice.
+  if (!(await ops.holds(claim.at))) return { said: false, retryInMs: LATE_RETAKE_MS };
+  // Not said: the file stays unsaid, and is taken over once it is old enough, here or by another app.
+  if (!(await ops.say())) return { said: false, retryInMs: LATE_RETAKE_MS };
+  await ops.told(claim.at).catch(() => undefined);
   // The mark too, for screens that read it (and for apps from before the file): they stop without trying.
   await ops.mark().catch(() => undefined);
-  return true;
+  return { said: true };
 }
 
 /** Who a closed conversation tells: those who took part, and, apart, those seated it now leaves the verse to review. */

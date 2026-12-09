@@ -1,13 +1,13 @@
-import { createOrUpdateContents } from "@ip-lms/dcs-client";
+import { createOrUpdateContents, deleteContents } from "@ip-lms/dcs-client";
 import type { AlignmentGroup } from "@usfm-tools/types";
 import type { GtSession } from "./auth";
 import { dcsConfig } from "./config";
-import { appendMyDecision, isWriteRace, raceDelay, readRepoFile, type RepoTarget } from "./afinacionStore";
+import { appendMyDecision, isShaConflict, isWriteRace, raceDelay, readRepoFile, type RepoTarget } from "./afinacionStore";
 import { saveVerseAlignment, type AlignmentSourceRef } from "./alignmentStore";
 import { currentVerseHash, draftWordsOf } from "./alignmentDecisionStore";
 import { alignmentHash } from "../domain/alignmentHash";
 import { PROPOSAL_SCHEMA, RESULT_SCHEMA, newDecisionId, proposalPath, resultPath, type DecisionKind, type ProposalFile, type ResultFile } from "../domain/alignmentDecision";
-import { talkItemId, talkLatePath, talkOutcome, type TalkTally } from "../domain/alignmentTalk";
+import { LATE_RETAKE_MS, lateNoticeLeft, talkItemId, talkLatePath, talkOutcome, type LateClaim, type LateNoticeFile, type TalkTally } from "../domain/alignmentTalk";
 import type { ReviewDecision } from "../domain/reviewRound";
 
 /**
@@ -125,14 +125,108 @@ export async function answerVerseTalk(params: { session: GtSession; target: Repo
   return decision;
 }
 
+/** The notice file as it is in Door43, with what it says. `null` when there is none. */
+async function readLateNotice(session: GtSession, target: RepoTarget, path: string): Promise<{ file: LateNoticeFile | null; sha: string } | null> {
+  const there = await readRepoFile(session, target, path);
+  if (!there) return null;
+  try {
+    return { file: JSON.parse(there.text) as LateNoticeFile, sha: there.sha };
+  } catch {
+    return { file: null, sha: there.sha };
+  }
+}
+
 /**
- * Takes the notice past its time for this app: `true` only for the one app that created the file (`talkLatePath`).
- * `false` when another app took it first.
+ * Takes the notice past its time for this app (`talkLatePath`): the one app that created the file holds it. A file
+ * whose notice was never said, taken long enough ago (`lateNoticeLeft`), is taken over by writing this app's name
+ * over the very version read: of two apps taking it over at once, one write wins (#284). The times are each
+ * device's own clock: one many minutes off may take a notice over while it is being said, a double mention that is
+ * better than none.
  */
-export async function claimLateNotice(params: { session: GtSession; target: RepoTarget; talk: ProposalFile; now?: Date }): Promise<boolean> {
+export async function claimLateNotice(params: { session: GtSession; target: RepoTarget; talk: ProposalFile; now?: Date }): Promise<LateClaim> {
   const { session, target, talk } = params;
-  const body = { id: talk.id, by: session.username, at: (params.now ?? new Date()).toISOString() };
-  return writeNewFile(session, target, talkLatePath(talk.book, talk.chapter, talk.verse, talk.id), json(body), `TAS: plazo vencido ${talk.book} ${talk.chapter}:${talk.verse} · ${talk.id}`);
+  const now = params.now ?? new Date();
+  const ended = async () => Boolean(await readRepoFile(session, target, resultPath(talk.book, talk.chapter, talk.verse, talk.id)));
+  // Already ended: a screen that has not read it yet says nothing. The notice file goes when it ends, so it no
+  // longer stops such a screen by itself. Looked at before and after taking it: a close in between is still
+  // possible, only much less likely.
+  if (await ended()) return { took: false };
+  const path = talkLatePath(talk.book, talk.chapter, talk.verse, talk.id);
+  const at = now.toISOString();
+  const body: LateNoticeFile = { id: talk.id, by: session.username, at, telling: true };
+  const where = `${talk.book} ${talk.chapter}:${talk.verse} · ${talk.id}`;
+  /** Taken: unless it ended meanwhile, and then the file just written goes, as the close would have taken it. */
+  const taken = async (): Promise<LateClaim> => {
+    if (!(await ended())) return { took: true, at };
+    await dropLateNotice(session, target, talk).catch(() => undefined);
+    return { took: false };
+  };
+  if (await writeNewFile(session, target, path, json(body), `TAS: plazo vencido ${where}`)) return taken();
+  const there = await readLateNotice(session, target, path);
+  if (!there) return { took: false };
+  const left = lateNoticeLeft(there.file, now);
+  if (!left.take) return left.waitMs ? { took: false, waitMs: left.waitMs } : { took: false };
+  // A 403 may be Door43 refusing one of two writes to the branch at the same moment: tried once more, a moment later.
+  // Twice refused, it is taken as not allowed, and not tried again every ten minutes.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, path, { content: json(body), message: `TAS: plazo vencido, retomado ${where}`, sha: there.sha, branch: target.branch, token: session.token });
+      return taken();
+    } catch (err) {
+      // Another app took it first, or saved over it: looked at again later, when it is either said (and nothing is
+      // done) or still free to take.
+      if (isShaConflict(err)) return { took: false, waitMs: LATE_RETAKE_MS };
+      if (!isWriteRace(err)) throw err;
+      if (attempt >= 2) return { took: false };
+      await raceDelay(attempt);
+    }
+  }
+}
+
+/**
+ * Recheck the exact claim before sending, including closure and expiry. This is not a lock across the comment
+ * request: a device can suspend after this read, or a close/takeover can race the subsequent comment in Door43.
+ */
+export async function holdsLateNotice(params: { session: GtSession; target: RepoTarget; talk: ProposalFile; at: string; now?: Date }): Promise<boolean> {
+  const { session, target, talk } = params;
+  if (await readRepoFile(session, target, resultPath(talk.book, talk.chapter, talk.verse, talk.id))) return false;
+  const there = await readLateNotice(session, target, talkLatePath(talk.book, talk.chapter, talk.verse, talk.id));
+  const file = there?.file;
+  if (!file || file.id !== talk.id || file.at !== params.at || file.by.trim().toLowerCase() !== session.username.trim().toLowerCase() || file.telling !== true || file.told) return false;
+  const left = lateNoticeLeft(file, params.now ?? new Date());
+  return !left.take && Boolean(left.waitMs);
+}
+
+/**
+ * The notice was said: written in its file, so no app takes it over. Only over the very claim this app made (`at`):
+ * the same person on another device may have taken it over meanwhile. Tried again when Door43 refuses a write made
+ * at the same moment as another, since a `told` that is lost lets another app say it again.
+ */
+export async function markLateNoticeTold(params: { session: GtSession; target: RepoTarget; talk: ProposalFile; at: string; now?: Date }): Promise<void> {
+  const { session, target, talk } = params;
+  const path = talkLatePath(talk.book, talk.chapter, talk.verse, talk.id);
+  // Three tries, the reading included: a network that drops for a moment loses `told` as surely as a race.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const there = await readLateNotice(session, target, path);
+      const mine = there?.file && there.file.at === params.at && there.file.by.trim().toLowerCase() === session.username.trim().toLowerCase();
+      if (!there || !mine || there.file!.told) return;
+      const told: LateNoticeFile = { ...there.file!, told: (params.now ?? new Date()).toISOString() };
+      await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, path, { content: json(told), message: `TAS: plazo vencido, avisado ${talk.book} ${talk.chapter}:${talk.verse} · ${talk.id}`, sha: there.sha, branch: target.branch, token: session.token });
+      return;
+    } catch (err) {
+      if (attempt >= 3) throw err;
+      await raceDelay(attempt);
+    }
+  }
+}
+
+/** The notice file of a conversation that ended: nothing is left to say, and the files would pile up (#284). */
+async function dropLateNotice(session: GtSession, target: RepoTarget, talk: ProposalFile): Promise<void> {
+  const path = talkLatePath(talk.book, talk.chapter, talk.verse, talk.id);
+  const there = await readRepoFile(session, target, path);
+  if (!there) return;
+  await deleteContents(dcsConfig(session.host), target.owner, target.repo, path, { message: `TAS: conversación cerrada, sin aviso de plazo ${talk.book} ${talk.chapter}:${talk.verse} · ${talk.id}`, sha: there.sha, branch: target.branch, token: session.token });
 }
 
 /** `sigue`: it looked stale here, but the draft is as it was suggested on: this screen read an older draft. */
@@ -211,5 +305,7 @@ export async function closeVerseTalk(params: {
     const after = await readRepoFile(session, target, path);
     return { outcome: "ya-cerrada", ...(after ? { result: JSON.parse(after.text) as ResultFile } : {}) };
   }
+  // Whoever wrote how it ended takes the notice file away; failing that, it stays, as harmless as before.
+  await dropLateNotice(session, target, talk).catch(() => undefined);
   return { outcome, result };
 }

@@ -406,8 +406,10 @@ async function applyAccepted(params: Parameters<typeof closeVerseCorrection>[0],
     } catch (err) {
       // Asked again by whoever comes next, a few times; then given up, and the result says so.
       if ((mine.tries ?? 1) < REDO_TRIES) throw err;
-      await settle((result) => ({ ...done(result), newHash, redoFailed: true }), `TAS: corrección aplicada ${book} ${p.chapter}:${p.verse} · ${p.id}`);
-      throw err;
+      // The text was applied. Once retries are exhausted, return it to the caller so its aligner is still told.
+      // A lost lease must not report completion or send that notice from this device.
+      if (!(await settle((result) => ({ ...done(result), newHash, redoFailed: true }), `TAS: corrección aplicada ${book} ${p.chapter}:${p.verse} · ${p.id}`))) return undefined;
+      return usfm;
     }
   }
   // Taken over meanwhile: whoever holds it now says how it ended, not this close.

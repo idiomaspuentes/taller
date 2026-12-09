@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import type { AlignmentGroup } from "@usfm-tools/types";
-import { agreementsOf, alignmentChanges, dealsTo, firstOpenTalk, isTalk, noticeLateOnce, openTalks, tallyTalk, talkItemId, talkLatePath, talkMessages, talkOutcome, toldOnClose, waitingOf, waitsOn } from "../src/domain/alignmentTalk";
+import { LATE_RETAKE_MS, agreementsOf, alignmentChanges, dealsTo, firstOpenTalk, isTalk, lateNoticeLeft, noticeLateOnce, openTalks, tallyTalk, talkItemId, talkLatePath, talkMessages, talkOutcome, toldOnClose, waitingOf, waitsOn, type LateNoticeFile } from "../src/domain/alignmentTalk";
 import { PROPOSAL_SCHEMA, RESULT_SCHEMA, parseProposalFilename, type ProposalFile, type ResultFile } from "../src/domain/alignmentDecision";
 import { isVerseCorrection, openCorrections } from "../src/domain/verseCorrection";
 import type { ReviewDecision } from "../src/domain/reviewRound";
@@ -236,17 +236,20 @@ async function appsAtOnce(people: string[], opts: { readMarks?: string[] } = {})
       // Creating a file that must not exist is one step in Door43: the second one is refused.
       claim: async () => {
         await tick();
-        if (files.has("late")) return false;
+        if (files.has("late")) return { took: false as const };
         files.add("late");
-        return true;
+        return { took: true as const, at: who };
       },
+      holds: async () => true,
       mark: async () => {
         await tick();
         marks.push(who);
       },
       say: async () => {
         notices.push(who);
+        return true;
       },
+      told: async () => undefined,
     });
   await Promise.all(people.map(app));
   return { notices, marks: marks.slice(opts.readMarks?.length ?? 0) };
@@ -267,6 +270,119 @@ test("un Taller que ya leyó la marca del aviso no intenta avisar otra vez", asy
   const { notices, marks } = await appsAtOnce(["carla"], { readMarks: ["ana"] });
   assert.deepEqual(notices, []);
   assert.deepEqual(marks, []);
+});
+
+// ---------------------------------------------------------------- a notice taken and never said (#284)
+
+/**
+ * One notice file in a repository, as `claimLateNotice` and `markLateNoticeTold` treat it: created by one app only,
+ * taken over over the version read once its notice is old enough and unsaid, and marked said by whoever holds it.
+ */
+function lateRepo() {
+  let file: (LateNoticeFile & { version: number }) | null = null;
+  const notices: string[] = [];
+  const app = (who: string, opts: { now: Date; cutOff?: boolean; sayFails?: boolean; beforeCheck?: () => Promise<void> }) =>
+    noticeLateOnce({
+      marked: false,
+      claim: async () => {
+        await tick();
+        if (!file) {
+          file = { id: "bea-1", by: who, at: opts.now.toISOString(), telling: true, version: 1 };
+          return { took: true as const, at: file.at };
+        }
+        const read = file.version;
+        const left = lateNoticeLeft(file, opts.now);
+        if (!left.take) return left.waitMs ? { took: false as const, waitMs: left.waitMs } : { took: false as const };
+        await tick();
+        // Written over the version read: somebody else took it over first.
+        if (file.version !== read) return { took: false as const };
+        file = { id: "bea-1", by: who, at: opts.now.toISOString(), telling: true, version: read + 1 };
+        return { took: true as const, at: file.at };
+      },
+      holds: async (at) => {
+        await opts.beforeCheck?.();
+        return Boolean(file && file.by === who && file.at === at && !file.told);
+      },
+      say: async () => {
+        // The app closed right after taking it: nothing after this runs.
+        if (opts.cutOff) await new Promise(() => undefined);
+        if (opts.sayFails) return false;
+        notices.push(who);
+        return true;
+      },
+      told: async (at) => {
+        if (file && file.by === who && file.at === at) file = { ...file, told: opts.now.toISOString(), version: file.version + 1 };
+      },
+      mark: async () => undefined,
+    });
+  return { app, notices, file: () => file, put: (f: LateNoticeFile) => (file = { ...f, version: 1 }) };
+}
+
+const minutes = (n: number) => new Date(Date.parse(at(0)) + n * 60_000);
+
+test("la app que tomó el aviso se cierra antes de comentar: pasados unos minutos, otra lo da, una sola vez (#284)", async () => {
+  const repo = lateRepo();
+  void repo.app("ana", { now: minutes(0), cutOff: true });
+  await tick();
+  await tick();
+  assert.equal(repo.file()?.by, "ana", "Ana tomó el archivo");
+  const early = await repo.app("carla", { now: minutes(3) });
+  assert.deepEqual(repo.notices, [], "antes de tiempo nadie lo retoma");
+  assert.equal(early.said, false);
+  assert.ok(early.retryInMs && early.retryInMs > 6 * 60_000 && early.retryInMs <= 7 * 60_000, "dice cuándo volver a mirar");
+  const later = await Promise.all([repo.app("carla", { now: minutes(11) }), repo.app("bea", { now: minutes(11) })]);
+  assert.equal(repo.notices.length, 1, "de dos que lo retoman a la vez, uno solo avisa");
+  assert.equal(later.filter((out) => out.said).length, 1);
+  assert.ok(repo.file()?.told, "el archivo dice que ya se avisó");
+  const after = await repo.app("bea", { now: minutes(30) });
+  assert.equal(after.said, false);
+  assert.equal(after.retryInMs, undefined, "ya avisado: nadie vuelve a mirar");
+  assert.equal(repo.notices.length, 1);
+});
+
+test("la app suspendida vuelve después del relevo y no comenta ni marca la reserva ajena", async () => {
+  for (const next of ["bea", "ana"]) {
+    const repo = lateRepo();
+    let release!: () => void;
+    let entered!: () => void;
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    const checking = new Promise<void>((resolve) => { entered = resolve; });
+    const old = repo.app("ana", { now: minutes(0), beforeCheck: async () => { entered(); await paused; } });
+    await checking;
+    assert.equal((await repo.app(next, { now: minutes(11) })).said, true);
+    const saved = { ...repo.file()! };
+    release();
+    assert.equal((await old).said, false);
+    assert.deepEqual(repo.notices, [next], "también se distingue a la misma persona en otro dispositivo");
+    assert.deepEqual(repo.file(), saved, "la reserva del relevo no se modifica");
+  }
+});
+
+test("el comentario no sale: el archivo queda sin «avisado» y se vuelve a intentar más tarde", async () => {
+  const repo = lateRepo();
+  const out = await repo.app("ana", { now: minutes(0), sayFails: true });
+  assert.deepEqual(out, { said: false, retryInMs: LATE_RETAKE_MS });
+  assert.equal(repo.file()?.told, undefined);
+  const again = await repo.app("ana", { now: minutes(11) });
+  assert.equal(again.said, true, "la misma app lo retoma");
+  assert.deepEqual(repo.notices, ["ana"]);
+});
+
+test("un archivo de un Taller de antes (sin «telling») cuenta como avisado: nadie repite el aviso", async () => {
+  const repo = lateRepo();
+  repo.put({ id: "bea-1", by: "ana", at: minutes(0).toISOString() });
+  const out = await repo.app("carla", { now: minutes(60) });
+  assert.deepEqual(out, { said: false });
+  assert.deepEqual(repo.notices, []);
+});
+
+test("lo que deja un archivo de aviso: nada si ya se dijo, esperar si es reciente, retomarlo si quedó sin decir", () => {
+  const base = { id: "x", by: "ana", at: minutes(0).toISOString(), telling: true };
+  assert.deepEqual(lateNoticeLeft(null, minutes(20)), { take: false });
+  assert.deepEqual(lateNoticeLeft({ ...base, told: minutes(1).toISOString() }, minutes(20)), { take: false });
+  assert.deepEqual(lateNoticeLeft({ ...base, at: "no es una fecha" }, minutes(20)), { take: false });
+  assert.deepEqual(lateNoticeLeft(base, minutes(4)), { take: false, waitMs: 6 * 60_000 });
+  assert.deepEqual(lateNoticeLeft(base, minutes(10)), { take: true });
 });
 
 const seated = ["ana", "bea", "carla"];
