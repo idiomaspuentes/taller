@@ -880,7 +880,7 @@ export function ProposalsView({ ctxEncoded, onClose, announce }: Props) {
             <QuoteVerse text={line} marked={hit?.tokenIndices ?? []} />
             {item?.quote ? (
               <span className="ck-quote" data-found={hit?.gatewayText ? "true" : "false"}>
-                {hit?.gatewayText ? t("ck.quoteIs").replace("{quote}", hit.gatewayText) : t("ck.quoteMissing").replace("{text}", nameOf(shownText!))}
+                {hit?.writtenText ? t("ck.quoteIs").replace("{quote}", hit.writtenText) : t("ck.quoteMissing").replace("{text}", nameOf(shownText!))}
               </span>
             ) : null}
           </div>

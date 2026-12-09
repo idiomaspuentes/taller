@@ -1122,7 +1122,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
     for (const row of data.items) {
       if (kind === "notas") {
         const verse = first?.verses[row.verse] ?? "";
-        out.set(row.id, row.quote && verse ? (alignedGatewayQuoteForHelpQuote({ verseText: verse, quote: row.quote, occurrence: row.occurrence ?? 1, alignments: first?.alignments, book: data.book, chapter: row.chapter, verse: row.verse, ...(data.original ? { original: originalTokens(data.original, row.chapter, row.verse) } : {}) }).gatewayText ?? "") : "");
+        out.set(row.id, row.quote && verse ? (alignedGatewayQuoteForHelpQuote({ verseText: verse, quote: row.quote, occurrence: row.occurrence ?? 1, alignments: first?.alignments, book: data.book, chapter: row.chapter, verse: row.verse, ...(data.original ? { original: originalTokens(data.original, row.chapter, row.verse) } : {}) }).writtenText ?? "") : "");
       } else out.set(row.id, kind === "palabras" ? (titlesRead ? termLabel(row.title, termTitles) : "") : row.title);
     }
     return out;
@@ -1307,13 +1307,13 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [people, item?.id, verseStop, tally, answers, proposals, rowsHere.length, groups.length, language]);
 
-  /** The words of the first text the note in view quotes, when they are found there through the alignment. */
+  /** Show the quoted words as written, including braces the team may copy; matching and saving still use the plain quote. */
   const noteQuote = useMemo(() => {
     if (kind !== "notas" || !item?.quote || verseStop || !data) return "";
     const first = data.texts[texts[0]!];
     const verse = first?.verses[item.verse] ?? "";
     if (!verse) return "";
-    return alignedGatewayQuoteForHelpQuote({ verseText: verse, quote: item.quote, occurrence: item.occurrence ?? 1, alignments: first?.alignments, book: data.book, chapter: item.chapter, verse: item.verse, ...(data.original ? { original: originalTokens(data.original, item.chapter, item.verse) } : {}) }).gatewayText ?? "";
+    return alignedGatewayQuoteForHelpQuote({ verseText: verse, quote: item.quote, occurrence: item.occurrence ?? 1, alignments: first?.alignments, book: data.book, chapter: item.chapter, verse: item.verse, ...(data.original ? { original: originalTokens(data.original, item.chapter, item.verse) } : {}) }).writtenText ?? "";
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, item?.id, item?.quote, item?.occurrence, verseStop, data, textsKey]);
 
@@ -1332,7 +1332,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
       .filter((other) => other.id !== item.id && other.chapter === item.chapter && other.verse === item.verse && other.quote && [...wordsOf(other.quote)].some((word) => mine.has(word)))
       .map((other) => ({
         id: other.id,
-        words: verse ? (alignedGatewayQuoteForHelpQuote({ verseText: verse, quote: other.quote!, occurrence: other.occurrence ?? 1, alignments: first?.alignments, book: data.book, chapter: other.chapter, verse: other.verse, ...(data.original ? { original: originalTokens(data.original, other.chapter, other.verse) } : {}) }).gatewayText ?? "") : "",
+        words: verse ? (alignedGatewayQuoteForHelpQuote({ verseText: verse, quote: other.quote!, occurrence: other.occurrence ?? 1, alignments: first?.alignments, book: data.book, chapter: other.chapter, verse: other.verse, ...(data.original ? { original: originalTokens(data.original, other.chapter, other.verse) } : {}) }).writtenText ?? "") : "",
       }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, item?.id, verseStop, data, textsKey]);
@@ -2021,7 +2021,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                   {/* What the note quotes is seen highlighted: said in words only when it is not found in the text. */}
                   {!verseStop && item.quote && verse && !hit?.gatewayText ? (
                     <span className="ck-quote" data-found={hit?.gatewayText ? "true" : "false"}>
-                      {hit?.gatewayText ? t("ck.quoteIs").replace("{quote}", hit.gatewayText) : t("ck.quoteMissing").replace("{text}", textLabel(resource))}
+                      {hit?.writtenText ? t("ck.quoteIs").replace("{quote}", hit.writtenText) : t("ck.quoteMissing").replace("{text}", textLabel(resource))}
                     </span>
                   ) : null}
                   {verse && !picking ? (
@@ -2309,8 +2309,8 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                 <h3 className="af-phrase ck-vcar__title">{titlesRead ? termLabel(verseNote.title, termTitles) : "\u00a0"}</h3>
               ) : kind === "preguntas" ? (
                 <h3 className="af-phrase ck-vcar__title">{verseNote.title}</h3>
-              ) : verseMarks[texts[0]!]?.gatewayText ? (
-                <p className="ck-note-quote__words ck-vcar__quote">«{verseMarks[texts[0]!]!.gatewayText}»</p>
+              ) : verseMarks[texts[0]!]?.writtenText ? (
+                <p className="ck-note-quote__words ck-vcar__quote">«{verseMarks[texts[0]!]!.writtenText}»</p>
               ) : null}
               {verseNote.body ? <HelpMarkdownView className={kind === "preguntas" ? "af-note af-note--md ck-answer" : "af-note af-note--md"} content={verseNote.body} onLink={openLinkedVerse} /> : null}
               <button type="button" className="af-link ck-vcar__open" onClick={() => jump(verseNote.id)}>
@@ -2874,7 +2874,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                 <div className="ck-peek__card">
                   {row(texts[0]!)}
                   {(shown ? [shown] : []).map((other) => {
-                    const words = firstVerse && other.quote ? alignedGatewayQuoteForHelpQuote({ verseText: firstVerse, quote: other.quote, occurrence: other.occurrence ?? 1, alignments: data.texts[texts[0]!]?.alignments, book: data.book, chapter: other.chapter, verse: other.verse, ...(data.original ? { original: originalTokens(data.original, other.chapter, other.verse) } : {}) }).gatewayText ?? "" : "";
+                    const words = firstVerse && other.quote ? alignedGatewayQuoteForHelpQuote({ verseText: firstVerse, quote: other.quote, occurrence: other.occurrence ?? 1, alignments: data.texts[texts[0]!]?.alignments, book: data.book, chapter: other.chapter, verse: other.verse, ...(data.original ? { original: originalTokens(data.original, other.chapter, other.verse) } : {}) }).writtenText ?? "" : "";
                     return (
                       <section key={other.id} className="ck-peek__note">
                         <p className="ck-note-quote">
