@@ -3,6 +3,7 @@ import type {
   InventoryDoc,
   ItemType,
   Person,
+  Portion,
   ScopeKey,
   Team,
 } from "./types";
@@ -17,13 +18,14 @@ import {
   parseTaskItemId,
   resolveDistributePolicy,
   resolveDistributeUnit,
+  taskItemId,
   type ScopeBundle,
   type ScriptureScopeContext,
   type WorkItem,
 } from "./assignment";
 import { portionKey, verseRangeLabel } from "./chapters";
 import { isScopedReview, reviewWorkOrders } from "./reviewTask";
-import { extraWorkOrders } from "./extraWork";
+import { extraWorkOrders, isExtraItemId } from "./extraWork";
 import { introItemKey, introName, introOf, introOfItem, introsApart, introsKept, introsOfPortion } from "./intros";
 
 export const WORK_ORDER_SCHEMA = "gateway-work-order-1";
@@ -48,6 +50,50 @@ export type WorkOrder = {
   /** A decision read in the list of proposals of `parentIssue` (see `proposalList.ts`). */
   listed?: true;
 };
+
+/** Only the plan abbreviates whole chapters. Tool launchers read the exact range from the Door43 title. */
+export function planOrderLabel(order: WorkOrder, team: Team | undefined, inventory: InventoryDoc, chapterLabel: string): string {
+  if (!team || isScopedReview(team) || order.itemIds.some(isExtraItemId)) return order.label;
+  const grain = team.bundle?.grain ?? bundleGrainForDistributeUnit(resolveDistributeUnit(team));
+  if (grain !== "chapter" || !order.chapter || !order.portionIds.length) return order.label;
+  const range = order.label.match(/^(\d+):\d+(?:–\d+)?(?= · )/);
+  if (!range || Number(range[1]) !== order.chapter) return order.label;
+
+  const chapter = inventory.portions.filter(p =>
+    p.chapter === order.chapter && (!p.book || p.book.toUpperCase() === order.book.toUpperCase()));
+  // Assigned bundles can store just their first portion, and open remainders the original lot.
+  // Use the actual passages in the order without changing the keys used to match existing issues.
+  const keys = new Set(order.itemIds);
+  const selected = new Set<Portion>();
+  const resources = new Set(order.itemIds.map(parseItemKey).flatMap(item =>
+    item?.type === "tarea" ? [parseTaskItemId(item.id)?.resource] : []));
+  let partial = false;
+  for (const p of chapter) {
+    if (keys.has(itemKey("porcion", portionKey(p))) || keys.has(itemKey("porcion", p.ref))) selected.add(p);
+    if (!resources.size) continue;
+    // A person may own some individual items in every passage without owning the whole chapter.
+    for (const items of [p.tplItems, p.tpsItems, p.notasItems, p.preguntasItems]) {
+      for (const item of items) {
+        if (!resources.has(item.resource)) continue;
+        if (keys.has(itemKey("tarea", taskItemId(item.resource, item.id)))) selected.add(p);
+        else partial = true;
+      }
+    }
+  }
+  if (!selected.size) return order.label;
+  const suffix = order.label.slice(range[0].length);
+  if (!partial && selected.size === chapter.length) return chapterLabel + suffix;
+  // A portion in the middle may already belong to somebody else.
+  const runs: InventoryDoc["portions"][] = [];
+  let run: InventoryDoc["portions"] = [];
+  for (const p of chapter.sort((a, b) => a.verses[0] - b.verses[0])) {
+    if (selected.has(p)) {
+      if (!run.length) runs.push(run);
+      run.push(p);
+    } else run = [];
+  }
+  return runs.map(rows => rangeLabelForPortions(order.book, rows.map(portionKey), rows)).join(", ") + suffix;
+}
 
 function resourceLabel(resource: ScopeKey | "bundle", team?: Team): string {
   if (resource === "bundle") return bundleLabel(team);

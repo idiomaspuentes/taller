@@ -12,7 +12,7 @@ import { DEFAULT_SOLVERS_CATALOG, type SolverApp, type WalkUnit } from "../domai
 import { bookSize, startNotices, type StartNotice } from "../domain/startBook";
 import { localizeName } from "../domain/templateNames";
 import type { AssignmentsDoc, InventoryDoc, ProjectSettings } from "../domain/types";
-import { publishableWorkOrders, type WorkOrder } from "../domain/workOrder";
+import { planOrderLabel, publishableWorkOrders, type WorkOrder } from "../domain/workOrder";
 import { useUiLanguage } from "../i18n/language";
 import { useT, type MessageKey } from "../i18n/messages";
 import { DEFAULT_MAX_CHAPTER_VERSES, longChapters, splitChapter } from "../domain/handoff";
@@ -334,16 +334,17 @@ export function WorkPreview({ board, inventory, tools, held, onSettings, onPorti
                           {rows.map((order) => {
                             const extra = order.itemIds.length === 1 && isExtraItemId(order.itemIds[0]!);
                             const state = stateOf?.(order);
+                            const label = planOrderLabel(order, own, inventory, t("as.chapterN").replace("{n}", String(order.chapter)));
                             return (
                               <li key={order.key} className="wp-order" data-extra={extra ? "true" : undefined} data-tone={state?.tone}>
                                 {orderPanel ? (
                                   <button type="button" className="wp-order__open" aria-expanded={openOrder === order.key} onClick={() => setOpenOrder(openOrder === order.key ? null : order.key)}>
-                                    <span>{order.label}</span>
+                                    <span>{label}</span>
                                     {state ? <small>{state.label}</small> : null}
                                   </button>
                                 ) : (
                                   <>
-                                    <span>{order.label}</span>
+                                    <span>{label}</span>
                                     {state ? <small>{state.label}</small> : extra ? <small>{t("wp.byHand")}</small> : null}
                                   </>
                                 )}
