@@ -12,7 +12,7 @@ import { explainError } from "../dcs/userError";
 import { displayOrgTeamName, orgTeamLabel } from "../domain/roles";
 import { withoutGonePortions } from "../domain/extraWork";
 import type { AssignmentsDoc, InventoryDoc, ProjectSettings } from "../domain/types";
-import { publishableWorkOrders, workOrderIssueTitle, type WorkOrder } from "../domain/workOrder";
+import { planOrderLabel, publishableWorkOrders, workOrderIssueTitle, type WorkOrder } from "../domain/workOrder";
 import { useT } from "../i18n/messages";
 import { WorkPreview } from "./WorkPreview";
 import { useDoor43Names } from "../useDoor43Names";
@@ -72,7 +72,7 @@ export function ProjectWorkView({ session, pmOrg, board, inventory, onSaved, onI
     };
   }, [session, pmOrg]);
 
-  const orders = useMemo(() => (inventory ? publishableWorkOrders(edited, inventory) : []), [edited, inventory]);
+  const orders = useMemo(() => (inventory ? publishableWorkOrders(edited, inventory, work.issueOf) : []), [edited, inventory, work.issueOf]);
   const missing = work.loaded ? orders.filter((order) => !work.issueOf(order)).length : 0;
   // Subtareas the plan now calls something else: the book was read again and the source names an article differently.
   // People see the name the subtarea has in Door43, so the two are brought together here.
@@ -155,6 +155,7 @@ export function ProjectWorkView({ session, pmOrg, board, inventory, onSaved, onI
     const issue = work.issueOf(order);
     if (!issue) return <p className="pe-hint">{t("pw.notYet")}</p>;
     const task = board.teams.find((row) => row.id === order.teamId);
+    const label = inventory ? planOrderLabel(order, task, inventory, t("as.chapterN").replace("{n}", String(order.chapter))) : order.label;
     const people = [...new Set(task?.memberIds ?? [])].sort((a, b) => a.localeCompare(b, "es"));
     const has = issueAssigneeLogins(issue);
     const closed = issue.state === "closed";
@@ -166,7 +167,7 @@ export function ProjectWorkView({ session, pmOrg, board, inventory, onSaved, onI
     return (
       <div className="pw-order">
         <p className="pw-order__state">
-          <b>{order.label}</b> · {closed ? t("pw.done") : has.length ? t("pw.has").replace("{who}", has.map(nameOf).join(", ")) : t("pw.nobody")}
+          <b>{label}</b> · {closed ? t("pw.done") : has.length ? t("pw.has").replace("{who}", has.map(nameOf).join(", ")) : t("pw.nobody")}
         </p>
         {!closed ? (
           <div className="pw-order__row">
@@ -256,6 +257,7 @@ export function ProjectWorkView({ session, pmOrg, board, inventory, onSaved, onI
           <WorkPreview
             board={edited}
             inventory={inventory}
+            orders={orders}
             busy={Boolean(busy)}
             onSettings={(settings) => setEdited({ ...edited, settings })}
             onPortionStarts={oneBook ? (settings) => void cut(settings) : undefined}

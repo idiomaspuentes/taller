@@ -12,7 +12,7 @@ import { DEFAULT_SOLVERS_CATALOG, type SolverApp, type WalkUnit } from "../domai
 import { bookSize, startNotices, type StartNotice } from "../domain/startBook";
 import { localizeName } from "../domain/templateNames";
 import type { AssignmentsDoc, InventoryDoc, ProjectSettings } from "../domain/types";
-import { publishableWorkOrders, type WorkOrder } from "../domain/workOrder";
+import { planOrderLabel, publishableWorkOrders, type WorkOrder } from "../domain/workOrder";
 import { useUiLanguage } from "../i18n/language";
 import { useT, type MessageKey } from "../i18n/messages";
 import { DEFAULT_MAX_CHAPTER_VERSES, longChapters, splitChapter } from "../domain/handoff";
@@ -23,6 +23,8 @@ import { useDoor43Names } from "../useDoor43Names";
 type Props = {
   board: AssignmentsDoc;
   inventory: InventoryDoc;
+  /** An existing project also knows which published orders already hold answers. */
+  orders?: WorkOrder[];
   /** The organization's tools, when the host has read them; the shipped ones otherwise. */
   tools?: SolverApp[];
   /** Change what the project adds to its process (subtareas by hand, chapters split into stretches). Absent: read only. */
@@ -47,10 +49,10 @@ const NOTICE_KEY: Record<StartNotice, MessageKey> = { "no-notes": "sb.noNotes", 
  * The subtareas a project lays out, phase by phase and task by task: what «Crear proyecto» will write, seen before it
  * does. Here is also where the book is cut differently, and where a subtarea the book does not give is added by hand.
  */
-export function WorkPreview({ board, inventory, tools, held, onSettings, onPortionStarts, busy, stateOf, orderPanel, teamName }: Props) {
+export function WorkPreview({ board, inventory, orders: planned, tools, held, onSettings, onPortionStarts, busy, stateOf, orderPanel, teamName }: Props) {
   const t = useT();
   const language = useUiLanguage();
-  const orders = useMemo(() => publishableWorkOrders(board, inventory), [board, inventory]);
+  const orders = useMemo(() => planned ?? publishableWorkOrders(board, inventory), [planned, board, inventory]);
   const plan = planOfBoard(board);
   const phases = orderedPhases(plan);
   const size = bookSize(inventory);
@@ -334,16 +336,17 @@ export function WorkPreview({ board, inventory, tools, held, onSettings, onPorti
                           {rows.map((order) => {
                             const extra = order.itemIds.length === 1 && isExtraItemId(order.itemIds[0]!);
                             const state = stateOf?.(order);
+                            const label = planOrderLabel(order, own, inventory, t("as.chapterN").replace("{n}", String(order.chapter)));
                             return (
                               <li key={order.key} className="wp-order" data-extra={extra ? "true" : undefined} data-tone={state?.tone}>
                                 {orderPanel ? (
                                   <button type="button" className="wp-order__open" aria-expanded={openOrder === order.key} onClick={() => setOpenOrder(openOrder === order.key ? null : order.key)}>
-                                    <span>{order.label}</span>
+                                    <span>{label}</span>
                                     {state ? <small>{state.label}</small> : null}
                                   </button>
                                 ) : (
                                   <>
-                                    <span>{order.label}</span>
+                                    <span>{label}</span>
                                     {state ? <small>{state.label}</small> : extra ? <small>{t("wp.byHand")}</small> : null}
                                   </>
                                 )}

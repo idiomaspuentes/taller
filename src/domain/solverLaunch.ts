@@ -29,6 +29,7 @@ export type SolverLaunchContext = {
   ref: string;
   portionIds: string[];
   itemIds: string[];
+  limitedHelps?: true;
   workOrderKey: string;
   issueNumber: number;
   issueUrl: string;
@@ -125,6 +126,7 @@ export function decodeSolverLaunchContext(encoded: string): SolverLaunchContext 
       ref: String(parsed.ref ?? ""),
       portionIds: Array.isArray(parsed.portionIds) ? parsed.portionIds.map(String) : [],
       itemIds: Array.isArray(parsed.itemIds) ? parsed.itemIds.map(String) : [],
+      ...(parsed.limitedHelps === true ? { limitedHelps: true as const } : {}),
       workOrderKey: String(parsed.workOrderKey ?? ""),
       issueNumber: Number(parsed.issueNumber) || 0,
       issueUrl: String(parsed.issueUrl ?? ""),
@@ -190,6 +192,7 @@ export function buildSolverLaunchContext(params: {
     ref: refFromIssueTitle(params.issue.title),
     portionIds: marker?.portionIds ?? [],
     itemIds: marker?.itemIds ?? [],
+    ...(marker?.limitedHelps ? { limitedHelps: true as const } : {}),
     workOrderKey: marker?.key ?? "",
     issueNumber: params.issue.number,
     issueUrl: params.issue.html_url || "",

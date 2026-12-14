@@ -8,7 +8,9 @@ import assert from "node:assert/strict";
 import { shippedWorkflows } from "../src/domain/processes";
 import { normalizeInventory } from "../src/domain/store";
 import type { AssignmentsDoc, InventoryDoc } from "../src/domain/types";
-import { publishableWorkOrders } from "../src/domain/workOrder";
+import { indexWorkIssues, parseWorkOrderMarker, planKeeps, planOrderLabel, publishableWorkOrders, refreshedIssueBody, workOrderIssueBody, workOrderIssueTitle } from "../src/domain/workOrder";
+import { buildSolverLaunchContext, decodeSolverLaunchContext, encodeSolverLaunchContext, refFromIssueTitle } from "../src/domain/solverLaunch";
+import { assignedHelpIds, selectTsvRowsForPortion } from "../src/domain/helpsDraft";
 import { applyWorkflowToBoard } from "../src/domain/workflows";
 
 let passed = 0;
@@ -112,6 +114,134 @@ test("con una persona asignada sigue siendo una subtarea por artículo, del recu
   const hers = mine.filter((order) => order.assignee?.person === "valeska");
   assert.deepEqual(hers.map((order) => order.label).sort(), ["Metaphor · Academia", "Predictive Past · Academia"]);
   assert.deepEqual(hers.find((order) => order.itemIds[0] === "articulo:figs-pastforfuture")!.portionIds, ["JUD-01-02"]);
+});
+
+test("el plan muestra el capítulo completo sin cambiar la referencia de lectura ni la subtarea existente", () => {
+  const task = board.teams.find(team => team.bundle?.grain === "chapter")!;
+  const whole = orders.find(order => order.teamId === task.id)!;
+  const title = workOrderIssueTitle(whole);
+  const body = workOrderIssueBody(whole);
+  const existing = { number: 7, body, title, comments: 3 };
+  assert.match(planOrderLabel(whole, task, inventory, "Capítulo 1"), /^Capítulo 1 · /);
+  assert.equal(refFromIssueTitle(workOrderIssueTitle(whole)), "1:1–6");
+  assert.equal(workOrderIssueTitle(whole), title);
+  assert.equal(workOrderIssueBody(whole), body);
+  const updated = publishableWorkOrders(board, inventory).find(order => order.teamId === task.id)!;
+  assert.equal(indexWorkIssues([existing]).find(updated), existing);
+  const partial = { ...whole, portionIds: whole.portionIds.slice(0, 2), itemIds: whole.itemIds.slice(0, 2), label: "1:1–4 · TPL" };
+  assert.equal(planOrderLabel(partial, task, inventory, "Capítulo 1"), partial.label);
+  assert.equal(planOrderLabel(whole, { ...task, reviewsPrincipal: true, reviewRef: "JUD 1:1-6" }, inventory, "Capítulo 1"), whole.label);
+  assert.equal(planOrderLabel(whole, translating("tpl"), inventory, "Capítulo 1"), whole.label);
+});
+
+test("la orden abre las porciones asignadas y conserva la identidad y el avance anteriores", () => {
+  const task = board.teams.find(t => t.bundle?.grain === "chapter")!;
+  const orders = (refs: string[], known?: Parameters<typeof publishableWorkOrders>[2]) => publishableWorkOrders({ ...board, teams: [task], people: [{ id: "ana", name: "Ana" }],
+    assignments: refs.map(itemId => ({ teamId: task.id, personId: "ana", itemType: "porcion", itemId,
+      bundleId: "chapter:1", state: "asignado" })) } as unknown as AssignmentsDoc, inventory, known);
+  const whole = orders(inventory.portions.map(p => p.ref))[0]!;
+  const ids = inventory.portions.map(p => p.id);
+  assert.deepEqual(whole.portionIds, ids);
+  assert.equal(refFromIssueTitle(workOrderIssueTitle(whole)), "1:1–6");
+  const old = { ...whole, label: "1:1–2 · TPL", portionIds: ids.slice(0, 1), key: whole.key.replace(ids.join("+"), ids[0]!) };
+  const note = '<!-- gateway-task-progress {"done":["read"]} -->';
+  const previous = { number: 42, body: workOrderIssueBody(old) + "\n" + note };
+  assert.equal(indexWorkIssues([previous]).find(whole)?.number, 42);
+  assert.ok(planKeeps([whole])(parseWorkOrderMarker(previous.body)!));
+  const refreshed = refreshedIssueBody(whole, previous.body);
+  assert.ok(refreshed.includes(note));
+  assert.deepEqual(parseWorkOrderMarker(refreshed)?.portionIds, ids);
+  const [middle, left, right] = orders(["JUD 1:3-4"]);
+  assert.equal(refFromIssueTitle(workOrderIssueTitle(middle!)), "1:3–4");
+  assert.deepEqual(middle!.portionIds, [ids[1]]);
+  assert.deepEqual([left!.portionIds, right!.portionIds], [[ids[0]], [ids[2]]]);
+  assert.deepEqual([left, right].map(o => refFromIssueTitle(workOrderIssueTitle(o!))), ["1:1–2", "1:5–6"]);
+  const combined = { ...whole, key: "old", itemIds: [...left!.itemIds, ...right!.itemIds] };
+  const saved = { number: 43, title: workOrderIssueTitle(combined), body: workOrderIssueBody(combined) + "\n" + note };
+  const index = indexWorkIssues([saved]);
+  const again = orders(["JUD 1:3-4"], index.find);
+  assert.equal(again.length, 2);
+  assert.equal(index.find(again[1]!)?.number, 43);
+  assert.ok(refreshedIssueBody(again[1]!, saved.body).includes(note));
+  const [first, tail] = orders(["JUD 1:1-2"]);
+  assert.deepEqual(first!.portionIds, [ids[0]]);
+  assert.equal(refFromIssueTitle(workOrderIssueTitle(tail!)), "1:3–6");
+});
+
+test("el plan distingue el capítulo asignado entero y el resto libre de una asignación parcial", () => {
+  const task = board.teams.find(t => t.bundle?.grain === "chapter")!;
+  const labels = (refs: string[]) => {
+    const assigned = { ...board, people: [{ id: "ana", name: "Ana" }],
+      assignments: refs.map(itemId => ({ teamId: task.id, personId: "ana", itemType: "porcion", itemId,
+        bundleId: "chapter:1", state: "asignado" })) } as unknown as AssignmentsDoc;
+    return publishableWorkOrders(assigned, inventory).filter(o => o.teamId === task.id)
+      .map(o => planOrderLabel(o, task, inventory, "Capítulo 1"));
+  };
+  assert.deepEqual(labels(inventory.portions.map(p => p.ref)), ["Capítulo 1 · TPL"]);
+  assert.deepEqual(labels(["JUD 1:1-2"]), ["1:1–2 · TPL", "1:3–6 · TPL"]);
+  assert.deepEqual(labels(["JUD 1:3-4"]), ["1:3–4 · TPL", "1:1–2 · TPL", "1:5–6 · TPL"]);
+});
+
+test("las tareas individuales del lote también identifican sus porciones al repartirse", () => {
+  const base = board.teams.find(t => t.bundle?.grain === "chapter")!;
+  const task = { ...base, everyUnit: false, rules: base.rules.map(r => ({ ...r, grain: "item" as const })) };
+  const assigned = { ...board, teams: [task], people: [{ id: "ana", name: "Ana" }],
+    assignments: [{ teamId: task.id, personId: "ana", itemType: "tarea", itemId: "tpl:tpl-JUD-01-02",
+      bundleId: "chapter:1", state: "asignado" }] } as unknown as AssignmentsDoc;
+  const labels = publishableWorkOrders(assigned, inventory).map(o => planOrderLabel(o, task, inventory, "Capítulo 1"));
+  assert.equal(workOrderIssueTitle(publishableWorkOrders(assigned, inventory)[0]!), "JUD 1:3–4 · TPL");
+  assert.deepEqual(labels, ["1:3–4 · TPL", "1:1–2 · TPL", "1:5–6 · TPL"]);
+
+  const paired = { ...inventory, portions: inventory.portions.map(p => ({
+    ...p, tpl: 2, tplItems: [...p.tplItems, { ...p.tplItems[0]!, id: p.tplItems[0]!.id + "-second" }],
+  })) };
+  const half = { ...assigned, assignments: paired.portions.map(p => ({
+    ...assigned.assignments[0]!, itemId: "tpl:" + p.tplItems[0]!.id,
+  })) };
+  const split = publishableWorkOrders(half, paired).map(o => planOrderLabel(o, task, paired, "Capítulo 1"));
+  assert.deepEqual(split, ["1:1–6 · TPL", "1:1–6 · TPL"]);
+});
+
+test("dos personas que se reparten notas del mismo versículo abren filas distintas", () => {
+  const base = board.teams.find(t => t.bundle?.grain === "chapter")!;
+  const task = { ...base, everyUnit: false, rules: base.rules.map(r => ({ ...r, resource: "notas" as const, grain: "item" as const })) };
+  const p = inventory.portions[0]!;
+  const ids = ["nota1", "nota2"];
+  const book = { ...inventory, portions: [{ ...p, notas: 2, notasItems: ids.map(id => ({ ...p.notasItems[0]!, id })) }] };
+  const people = ["ana", "bea"].map(id => ({ id, name: id }));
+  const plan = { ...board, teams: [task], people, assignments: people.map(({ id }, i) => ({
+    teamId: task.id, personId: id, itemType: "tarea", itemId: "notas:" + ids[i], bundleId: "chapter:1", state: "asignado",
+  })) } as unknown as AssignmentsDoc;
+  const orders = publishableWorkOrders(plan, book);
+  assert.equal(orders.length, 2);
+  for (const order of orders) {
+    const username = order.assignee!.personId;
+    const issue = { number: 46, title: workOrderIssueTitle(order), body: workOrderIssueBody(order), labels: [] };
+    const launch = buildSolverLaunchContext({ board: plan, username, lang: "es", pmOrg: "test", contentOrg: "test",
+      issue: issue as Parameters<typeof buildSolverLaunchContext>[0]["issue"] })!;
+    const ctx = decodeSolverLaunchContext(encodeSolverLaunchContext(launch))!;
+    const mine = username === "ana" ? "nota1" : "nota2";
+    assert.deepEqual([...(assignedHelpIds(ctx, "notas") ?? [])], [mine]);
+    const rows = ids.map(ID => ({ Reference: "1:1", ID }));
+    assert.deepEqual(selectTsvRowsForPortion(rows, ctx, book).map(row => row.ID), [mine]);
+  }
+  const withIntro = { ...book, portions: book.portions.map(row => ({ ...row, notas: 3,
+    notasItems: [...row.notasItems, { ...row.notasItems[0]!, id: "intro", ref: "1:intro" }] })) };
+  const apart = { ...plan, settings: { ...plan.settings, introsApart: true },
+    assignments: [...plan.assignments, { ...plan.assignments[0]!, itemId: "notas:intro" }] };
+  const normal = publishableWorkOrders(apart, withIntro).find(o => o.itemIds.includes("tarea:notas:nota1"))!;
+  assert.deepEqual(normal.itemIds, ["tarea:notas:nota1"]);
+  assert.deepEqual([...(assignedHelpIds(normal, "notas") ?? [])], ["nota1"]);
+});
+
+test("un hueco entre porciones no cambia el nombre del capítulo ni la extensión de lectura", () => {
+  const task = board.teams.find(team => team.bundle?.grain === "chapter")!;
+  const book = { ...inventory, portions: inventory.portions.slice(0, 2).map((p, i) => ({
+    ...p, ref: i ? "JUD 1:6-10" : "JUD 1:2-4", verses: i ? [6, 7, 8, 9, 10] : [2, 3, 4],
+  })) };
+  const whole = publishableWorkOrders(board, book).find(order => order.teamId === task.id)!;
+  assert.match(planOrderLabel(whole, task, book, "Capítulo 1"), /^Capítulo 1 · /);
+  assert.match(workOrderIssueTitle(whole), /^JUD 1:2–10 · /);
 });
 
 test("los textos y las ayudas por versículo siguen siendo una subtarea por pasaje", () => {
