@@ -25,6 +25,17 @@ const proposed = (by: string, time: string, payload: ProposalPayload, questionId
 const optionsOf = (answers: CheckAnswer[]): ProposalView[] => proposalsOf(answers, 3, () => true, rule).filter((view) => !view.adjusts && view.state !== "replaced" && view.state !== "withdrawn");
 const situation = (me: string, answers: CheckAnswer[], stepRows = tpl) => noteSituation({ me, itemId: "n1", stepRows, answers, options: optionsOf(answers) });
 
+test("una nota cerrada con el cambio escrito no pide empezar otra revisión", () => {
+  const rows = [proposed("ana", T("10:00"), P("pr-a", "b")), proposalDone("pr-a", "ana", T("10:10"))];
+  const read = (answers: CheckAnswer[], settled: boolean) => noteSituation({ me: "bea", itemId: "n1", stepRows: tpl, answers, options: optionsOf(answers), settled });
+  assert.equal(read(rows, true).kind, "applied");
+  const sent = proposalsOf(rows, 3, () => false, rule);
+  assert.equal(noteSituation({ me: "bea", itemId: "n1", stepRows: tpl, answers: rows, options: sent, settled: true }).kind, "sent");
+  assert.equal(read(rows, false).kind, "first");
+  assert.equal(read([...rows, proposed("carla", T("11:00"), P("pr-n", "c"))], true).kind, "proposal");
+  assert.deepEqual(agreementRows({ me: "bea", at: T("12:00"), situation: read(rows, true), stepRows: tpl, proposalQuestions: [] }), []);
+});
+
 test("nadie dijo nada: la abres tú", () => {
   assert.equal(situation("bea", []).kind, "first");
 });

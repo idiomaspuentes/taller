@@ -1473,10 +1473,10 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
   const stepKey = rowsShown.map(({ question, answerItemId }) => `${answerItemId}:${question.id}`).join("|");
   const situation = useMemo(() => {
     if (!people || !item || verseStop) return null;
-    const live = (optionsHere?.heads ?? []).filter((view) => view.state === "open" || view.state === "agreed");
-    return noteSituation({ me, itemId: item.id, stepRows: rowsShown.map(({ question, answerItemId }) => ({ answerItemId, questionId: question.id })), answers, options: live, agreedApart: Boolean(tally?.agreedApart) });
+    const settled = tally?.state === "ok" && !tally.openUntil;
+    return noteSituation({ me, itemId: item.id, stepRows: rowsShown.map(({ question, answerItemId }) => ({ answerItemId, questionId: question.id })), answers, options: optionsHere?.heads ?? [], settled, agreedApart: Boolean(tally?.agreedApart) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [people, item?.id, verseStop, answers, optionsHere, stepKey, me, Boolean(tally?.agreedApart)]);
+  }, [people, item?.id, verseStop, answers, optionsHere, stepKey, me, tally?.state, tally?.openUntil, Boolean(tally?.agreedApart)]);
   const collab = situation && situation.kind !== "options" ? situation : null;
   const peopleNames = (list: string[]) => {
     const all = list.map(personName);
@@ -1511,7 +1511,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
           ? aboutArticle
             ? t("ck.headOwnArticle")
             : t("ck.headOwn").replace("{text}", against || textLabel(texts[0]!))
-          : collab.kind === "asked"
+          : collab.kind === "asked" || collab.kind === "applied" || collab.kind === "sent"
             ? null
             : undefined;
   /** What the others said of a question, beside it (27 October): «✓ Ana: sí». It was «@ana · 1/3». */
@@ -1618,7 +1618,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
   useEffect(() => setDoubting(false), [item?.id, group?.about]);
   const meKey = me.trim().toLowerCase();
   // Agreed before Taller there is nothing to answer: what was agreed is said, and «Hay algo que cambiar» stays.
-  const answerMode: "first" | "confirm" | "proposal" | "ownProposal" | "asked" | null = !collab || collab.kind === "agreedApart" ? null : collab.kind === "asked" ? (doubting ? (collab.head ? "proposal" : "first") : "asked") : collab.kind;
+  const answerMode: "first" | "confirm" | "proposal" | "ownProposal" | "asked" | null = !collab || collab.kind === "applied" || collab.kind === "sent" || collab.kind === "agreedApart" ? null : collab.kind === "asked" ? (doubting ? (collab.head ? "proposal" : "first") : "asked") : collab.kind;
   const reviewHead = collab && (collab.kind === "proposal" || collab.kind === "ownProposal") ? collab.head : collab?.kind === "asked" ? collab.head : undefined;
   const reviewQuestions = reviewHead ? questionsOfProposal(reviewHead) : [];
   const reviewOption = reviewHead ? (reviewHead.option ?? reviewHead.proposal.id) : "";

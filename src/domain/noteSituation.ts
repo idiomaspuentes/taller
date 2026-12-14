@@ -22,7 +22,9 @@ export type NoteSituation =
   /** Two or more proposals from before one proposal per note: chosen among, as before. */
   | { kind: "options" }
   /** The team agreed on the note outside Taller (see `ITEM_AGREED`): nobody opens or confirms it. */
-  | { kind: "agreedApart" };
+  | { kind: "agreedApart" }
+  | { kind: "applied" }
+  | { kind: "sent" };
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const byTime = (rows: CheckAnswer[]) => [...rows].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -55,14 +57,15 @@ export function thingInView(heads: ProposalView[], me: string, picked?: string):
 }
 
 /**
- * The situation of a step for `me`. `options`: the live proposals of the note (heads of their versions, without
+ * The situation of a step for `me`. `options`: the proposals of the note (heads of their versions, without
  * adjustments), as `proposalsOf` reads them by agreement of all; of several things proposed, the one in view (see
  * `thingInView`; `thing`: the one picked). Asked first, since what somebody wrote waits for an
  * answer; then a proposal, which is what every step reviews; then a review to confirm; else this person opens it.
  */
-export function noteSituation(p: { me: string; itemId: string; stepRows: StepRow[]; answers: CheckAnswer[]; options: ProposalView[]; agreedApart?: boolean; thing?: string }): NoteSituation {
+export function noteSituation(p: { me: string; itemId: string; stepRows: StepRow[]; answers: CheckAnswer[]; options: ProposalView[]; agreedApart?: boolean; settled?: boolean; thing?: string }): NoteSituation {
   const rows = byTime(p.answers);
-  const options = thingInView(p.options, p.me, p.thing)?.heads ?? [];
+  const heads = thingInView(p.options, p.me, p.thing)?.heads ?? [];
+  const options = heads.filter((view) => view.state === "open" || view.state === "agreed");
   const versions = new Set(options.flatMap((view) => [view.proposal.id, view.option ?? view.proposal.id]));
   const aboutNote = (row: CheckAnswer) => row.itemId === p.itemId || versions.has(row.itemId) || row.proposal?.rowId === p.itemId || p.stepRows.some((step) => step.answerItemId === row.itemId);
   const myLast = rows.filter((row) => same(row.by, p.me) && aboutNote(row)).pop();
@@ -80,6 +83,8 @@ export function noteSituation(p: { me: string; itemId: string; stepRows: StepRow
   }
   // Agreed by the team before Taller, it has no answers of anybody: it read as a note nobody had opened.
   if (p.agreedApart) return { kind: "agreedApart" };
+  if (p.settled && heads.some((view) => view.state === "applied")) return { kind: "applied" };
+  if (p.settled && heads.some((view) => view.state === "sent")) return { kind: "sent" };
   // Each person's last answer to each question of the step; one taken back is none.
   const last = new Map<string, CheckAnswer>();
   const slots = new Set(p.stepRows.map((step) => `${step.answerItemId}\u0000${step.questionId}`));
