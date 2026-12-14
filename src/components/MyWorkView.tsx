@@ -15,6 +15,7 @@ import { GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, type BoardC
 import { takeReturnTo } from "../domain/returnTo";
 import { getPmIssue } from "../dcs/portionPr";
 import { StageWindow } from "./StageWindow";
+import { cardPlace } from "./TaskCard";
 import { parsePortionPrMarker } from "../domain/portionPr";
 import { readersOfMyDraft, reviewedStepId } from "../domain/stepClaim";
 import { parseTaskProgressMarker } from "../domain/taskProgress";
@@ -654,7 +655,7 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
               <StageWindow
                 open
                 title={after.title}
-                go={next ? t("mt.goPassage").replace("{action}", label).replace("{place}", next.place).trim() : t("mw.back")}
+                go={next ? t("mt.goPassage").replace("{action}", label).replace("{place}", cardPlace(next, language)).trim() : t("mw.back")}
                 onGo={
                   next
                     ? () => {
