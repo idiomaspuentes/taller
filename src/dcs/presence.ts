@@ -1,6 +1,6 @@
 import type { GtSession } from "./auth";
 import type { JoinToken } from "./door43Tokens";
-import { applyServerMessage, livePeers, PRESENCE_BEAT_MS, PRESENCE_PRUNE_MS, type Peer, type PresenceFocus } from "../domain/presence";
+import { applyServerMessage, livePeers, PEER_STALE_MS, PRESENCE_BEAT_MS, PRESENCE_PRUNE_MS, type Peer, type PresenceFocus } from "../domain/presence";
 import { readLiveBoxes, type LiveBoxes } from "../domain/alignLive";
 
 /**
@@ -53,6 +53,7 @@ const MOST_FAILED = 8;
 export function connectPresence(p: {
   url: string;
   room: string;
+  trackTabs?: boolean;
   session: GtSession;
   onPeers(peers: Peer[]): void;
   onEvent(e: PresenceEvent & { by: string }): void;
@@ -89,15 +90,20 @@ export function connectPresence(p: {
   let retry: unknown = null;
   let focus: PresenceFocus | null = null;
   let peers = new Map<string, Peer>();
+  // This tab, the same across reconnections: the others tell a person's phone from their computer by it.
+  const device = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
 
-  const presence = () => ({ userId: me, displayName: me, color: "", ...(focus ? { focus } : {}), lastSeen: now() });
+  const presence = () => ({ userId: me, displayName: me, color: "", ...(p.trackTabs ? { device } : {}), ...(focus ? { focus } : {}), lastSeen: now() });
   const send = (data: unknown) => {
     if (ws && connected) ws.send(JSON.stringify(data));
   };
   const tell = () => p.onPeers(livePeers(peers, now(), me));
   // Whoever stopped giving signs is let go every few seconds, even when nothing else comes.
   const prune = timers.every(PRESENCE_PRUNE_MS, () => {
-    if (peers.size) tell();
+    if (!peers.size) return;
+    const cutoff = now() - PEER_STALE_MS;
+    for (const [key, peer] of peers) if (peer.lastSeen < cutoff) peers.delete(key);
+    tell();
   });
 
   /** After a failed attempt: try again with a longer wait, or rest once there have been too many in a row. */
@@ -246,6 +252,11 @@ export function connectPresence(p: {
       timers.clear(prune);
       if (retry !== null) timers.clear(retry);
       if (beat !== null) timers.clear(beat);
+      // The relay only announces the last socket leaving. Release this tab's item before closing.
+      if (p.trackTabs && focus && connected) {
+        focus = null;
+        send({ type: "presence", presence: presence() });
+      }
       ws?.close();
     },
   };

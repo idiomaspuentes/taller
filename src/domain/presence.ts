@@ -8,7 +8,11 @@
  * the person as on no item.
  */
 export type PresenceFocus = { item: string; doing: "viewing" | "writing" | "watching" };
-export type Peer = { login: string; name: string; focus?: PresenceFocus; lastSeen: number };
+/**
+ * A person as the others see them. `device` tells apart the tabs of one person (a phone and a computer); `foci` is
+ * where each of their live tabs is, so that the person is on every help one of them is on.
+ */
+export type Peer = { login: string; name: string; device?: string; focus?: PresenceFocus; foci?: PresenceFocus[]; lastSeen: number };
 
 /**
  * A person with no sign for this long is taken as gone (a phone that lost its signal does not say goodbye). With a
@@ -37,23 +41,56 @@ const isFocus = (value: unknown): value is PresenceFocus =>
 export function applyServerMessage(peers: ReadonlyMap<string, Peer>, msg: unknown, now: number): Map<string, Peer> {
   const next = new Map(peers);
   if (!msg || typeof msg !== "object") return next;
-  const m = msg as { type?: string; peer?: { userId?: string; displayName?: string; focus?: unknown }; userId?: string };
+  const m = msg as { type?: string; peer?: { userId?: string; displayName?: string; device?: unknown; focus?: unknown }; userId?: string };
   if (m.type === "peer-join" && typeof m.peer?.userId === "string") {
     const login = m.peer.userId.trim().toLowerCase();
-    const peer: Peer = { login, name: (m.peer.displayName ?? "").trim() || login, lastSeen: now };
+    const device = typeof m.peer.device === "string" ? m.peer.device.trim() : "";
+    const peer: Peer = { login, name: (m.peer.displayName ?? "").trim() || login, ...(device ? { device } : {}), lastSeen: now };
     if (isFocus(m.peer.focus)) peer.focus = { item: m.peer.focus.item, doing: m.peer.focus.doing };
-    next.set(login, peer);
+    // One entry per tab: two tabs of one person that took turns in a single entry made them jump between helps.
+    next.set(device ? `${login}\u0000${device}` : login, peer);
   } else if (m.type === "peer-leave" && typeof m.userId === "string") {
-    next.delete(m.userId.trim().toLowerCase());
+    // The server says it after the last socket of the person, so every tab of theirs goes.
+    const login = m.userId.trim().toLowerCase();
+    for (const [key, peer] of next) if (peer.login === login) next.delete(key);
   }
   return next;
 }
 
+/** The people in the room now, one each however many tabs they have, without whoever is looking. */
 export function livePeers(peers: ReadonlyMap<string, Peer>, now: number, me: string): Peer[] {
   const self = me.trim().toLowerCase();
-  return [...peers.values()].filter((peer) => peer.login !== self && now - peer.lastSeen <= PEER_STALE_MS).sort((a, b) => a.name.localeCompare(b.name));
+  const byLogin = new Map<string, Peer[]>();
+  for (const peer of peers.values()) {
+    if (peer.login === self || now - peer.lastSeen > PEER_STALE_MS) continue;
+    byLogin.set(peer.login, [...(byLogin.get(peer.login) ?? []), peer]);
+  }
+  return [...byLogin.values()]
+    .map((tabs) => {
+      const latest = tabs.reduce((a, b) => (b.lastSeen > a.lastSeen ? b : a));
+      const foci = tabs.map((tab) => tab.focus).filter((focus): focus is PresenceFocus => Boolean(focus));
+      const person: Peer = { login: latest.login, name: latest.name, lastSeen: latest.lastSeen };
+      if (latest.focus) person.focus = latest.focus;
+      if (foci.length) person.foci = foci;
+      return person;
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+const fociOf = (peer: Peer): PresenceFocus[] => peer.foci ?? (peer.focus ? [peer.focus] : []);
+
 export function peersOn(peers: Peer[], item: string): Peer[] {
-  return peers.filter((peer) => peer.focus?.item === item);
+  return peers.filter((peer) => fociOf(peer).some((focus) => focus.item === item));
+}
+
+/** Whether the person is writing about this help in one of their tabs. */
+export function writingOn(peer: Peer, item: string): boolean {
+  return fociOf(peer).some((focus) => focus.item === item && focus.doing === "writing");
+}
+
+/** The helps somebody is on, each with who is there. */
+export function presentByItem(peers: Peer[]): Record<string, string[]> {
+  const out: Record<string, string[]> = Object.create(null);
+  for (const peer of peers) for (const item of new Set(fociOf(peer).map((focus) => focus.item))) (out[item] ??= []).push(peer.login);
+  return out;
 }

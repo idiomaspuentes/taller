@@ -14,6 +14,7 @@ const PRESENCE_URL = String(import.meta.env.VITE_PRESENCE_URL ?? "").trim();
  */
 export function usePresence(p: {
   room: string | null;
+  trackTabs?: boolean;
   session: GtSession | null;
   focus: PresenceFocus | null;
   onEvent?: (event: PresenceEvent & { by: string }) => void;
@@ -36,6 +37,7 @@ export function usePresence(p: {
     const conn = connectPresence({
       url: PRESENCE_URL,
       room: p.room,
+      trackTabs: p.trackTabs,
       session,
       onPeers: setPeers,
       onEvent: (event) => onEvent.current?.(event),
@@ -51,14 +53,22 @@ export function usePresence(p: {
       if (document.visibilityState === "visible") conn.refresh();
     };
     document.addEventListener("visibilitychange", back);
+    const leave = () => conn.setFocus(null);
+    const restore = () => conn.setFocus(focus.current);
+    if (p.trackTabs) {
+      window.addEventListener("pagehide", leave);
+      window.addEventListener("pageshow", restore);
+    }
     return () => {
+      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("pageshow", restore);
       document.removeEventListener("visibilitychange", back);
       conn.close();
       connection.current = null;
       setPeers([]);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.room, token]);
+  }, [p.room, token, p.trackTabs]);
 
   const focusKey = p.focus ? `${p.focus.item}|${p.focus.doing}` : "";
   useEffect(() => {
