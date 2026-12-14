@@ -1,6 +1,6 @@
 /** Who is in a subtask and on which help, live: the room, the peers, and the connection to the relay. */
 import assert from "node:assert/strict";
-import { applyServerMessage, livePeers, PEER_STALE_MS, peersOn, presenceRoom, PRESENCE_BEAT_MS, type Peer } from "../src/domain/presence";
+import { applyServerMessage, livePeers, PEER_STALE_MS, peersOn, presenceRoom, PRESENCE_BEAT_MS, writingOn, presentByItem, type Peer } from "../src/domain/presence";
 import { connectPresence, type PresenceTimers, type SocketLike } from "../src/dcs/presence";
 
 let passed = 0;
@@ -42,6 +42,39 @@ await test("quién está en un ítem", () => {
     { login: "dina", name: "Dina", lastSeen: 0 },
   ];
   assert.deepEqual(peersOn(peers, "n2").map((p) => p.login), ["carla"]);
+});
+
+const joinOn = (userId: string, device: string, focus?: Peer["focus"]) => ({ type: "peer-join", peer: { userId, displayName: userId, color: "", device, lastSeen: 1, ...(focus ? { focus } : {}) } });
+
+await test("la misma persona en dos aparatos está en las dos notas a la vez, sin saltar de una a otra", () => {
+  let peers = applyServerMessage(new Map(), joinOn("bea", "tel", { item: "n1", doing: "viewing" }), 1000);
+  peers = applyServerMessage(peers, joinOn("bea", "pc", { item: "n2", doing: "writing" }), 2000);
+  // The phone says again where it is: Bea is still on both.
+  peers = applyServerMessage(peers, joinOn("bea", "tel", { item: "n1", doing: "viewing" }), 3000);
+  const live = livePeers(peers, 3000, "ana");
+  assert.deepEqual(live.map((p) => p.login), ["bea"]);
+  assert.deepEqual(peersOn(live, "n1").map((p) => p.login), ["bea"]);
+  assert.deepEqual(peersOn(live, "n2").map((p) => p.login), ["bea"]);
+  assert.equal(writingOn(live[0]!, "n2"), true);
+  assert.equal(writingOn(live[0]!, "n1"), false);
+  // The computer stopped giving signs: Bea is only where the phone is.
+  peers = applyServerMessage(peers, joinOn("bea", "tel", { item: "n1", doing: "viewing" }), 60_000);
+  const later = livePeers(peers, 60_000, "ana");
+  assert.deepEqual(peersOn(later, "n2"), []);
+  assert.deepEqual(peersOn(later, "n1").map((p) => p.login), ["bea"]);
+  // Leaving (the server says it after the last socket of a person) takes every device.
+  assert.equal(applyServerMessage(peers, { type: "peer-leave", userId: "bea" }, 61_000).size, 0);
+});
+
+await test("dos pestañas en la misma ayuda cuentan una vez y cambiar de ayuda no deja un rastro", () => {
+  let peers = applyServerMessage(new Map(), joinOn("bea", "tel", { item: "n1", doing: "writing" }), 100);
+  peers = applyServerMessage(peers, joinOn("bea", "pc", { item: "n1", doing: "viewing" }), 101);
+  const live = livePeers(peers, 102, "ana");
+  assert.deepEqual(presentByItem(live).n1, ["bea"]);
+  assert.equal(writingOn(live[0]!, "n1"), true);
+  peers = applyServerMessage(peers, joinOn("bea", "tel", { item: "n2", doing: "viewing" }), 103);
+  peers = applyServerMessage(peers, joinOn("bea", "pc"), 104);
+  assert.deepEqual(Object.keys(presentByItem(livePeers(peers, 105, "ana"))), ["n2"]);
 });
 
 /** A socket and a clock that the test drives. */
@@ -129,6 +162,41 @@ await test("al conectar se une con su sesión y repite su presencia cada 20 s", 
   assert.equal(h.sockets[0]!.sent.length, before + 1);
   assert.equal(JSON.parse(h.sockets[0]!.sent.at(-1)!).type, "presence");
   conn.close();
+});
+
+await test("cada pestaña dice qué aparato es, siempre el mismo, y otra pestaña es otro", () => {
+  const h = harness();
+  const conn = connectPresence({ trackTabs: true, url: "ws://relay.test", room: "r|o/x|k", session, onPeers: () => undefined, onEvent: () => undefined, socket: h.socket, now: h.now, timers: h.fakeTimers });
+  h.sockets[0]!.open();
+  conn.setFocus({ item: "n1", doing: "viewing" });
+  h.advance(PRESENCE_BEAT_MS);
+  const devices = h.sockets[0]!.sent.map((m) => JSON.parse(m).presence?.device);
+  assert.ok(typeof devices[0] === "string" && devices[0].length > 0);
+  assert.deepEqual(new Set(devices).size, 1);
+  h.sockets[0]!.drop();
+  h.advance(1000);
+  h.sockets[1]!.open();
+  assert.equal(JSON.parse(h.sockets[1]!.sent[0]!).presence.device, devices[0], "tras un corte sigue siendo el mismo aparato");
+  conn.close();
+  const released = JSON.parse(h.sockets[1]!.sent.at(-1)!);
+  assert.equal(released.type, "presence");
+  assert.equal(released.presence.device, devices[0]);
+  assert.equal(released.presence.focus, undefined);
+  const other = connectPresence({ trackTabs: true, url: "ws://relay.test", room: "r|o/x|k", session, onPeers: () => undefined, onEvent: () => undefined, socket: h.socket, now: h.now, timers: h.fakeTimers });
+  h.sockets.at(-1)!.open();
+  assert.notEqual(JSON.parse(h.sockets.at(-1)!.sent[0]!).presence.device, devices[0]);
+  other.close();
+});
+
+await test("cerrar solo una pestaña libera su ayuda y deja a la persona en la otra", () => {
+  let peers = applyServerMessage(new Map(), joinOn("bea", "tel", { item: "n1", doing: "writing" }), 100);
+  peers = applyServerMessage(peers, joinOn("bea", "pc", { item: "n2", doing: "viewing" }), 101);
+  peers = applyServerMessage(peers, joinOn("bea", "tel"), 102);
+  const live = livePeers(peers, 102, "ana");
+  assert.equal(live.length, 1);
+  assert.deepEqual(peersOn(live, "n1"), []);
+  assert.deepEqual(presentByItem(live).n2, ["bea"]);
+  assert.equal(writingOn(live[0]!, "n1"), false);
 });
 
 await test("lo que llega del servidor da la lista de personas, sin quien mira", () => {

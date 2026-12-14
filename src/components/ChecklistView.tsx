@@ -72,7 +72,7 @@ import { explainError } from "../dcs/userError";
 import { LoadingState } from "./LoadingState";
 import { ChapterHelpsList } from "./ChapterHelpsList";
 import { usePresence } from "./usePresence";
-import { peersOn, presenceRoom, type Peer } from "../domain/presence";
+import { peersOn, presenceRoom, presentByItem, writingOn, type Peer } from "../domain/presence";
 import { nextNeeding, rosterOf, sectionsOf } from "../domain/chapterRoster";
 import { helpLinkHash } from "../domain/helpLink";
 import { QuoteVerse as Verse } from "./QuoteVerse";
@@ -1167,7 +1167,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
           .catch(() => undefined);
       }, 1000);
   };
-  const { peers, announce: tellOthers } = usePresence({ room, session: session ?? null, focus: focusHere, onEvent: readAgain, onRejoin: readAgain });
+  const { peers, announce: tellOthers } = usePresence({ room, trackTabs: true, session: session ?? null, focus: focusHere, onEvent: readAgain, onRejoin: readAgain });
   const namesOf = (rows: Peer[]) => {
     const names = rows.map((peer) => peer.name || peer.login);
     return names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} ${t("ck.andMore").replace("{n}", String(names.length - 2))}`;
@@ -1175,9 +1175,8 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
   const kindWord = t(kind === "notas" ? "ck.kindNote" : kind === "preguntas" ? "ck.kindQuestion" : "ck.kindTerm").toLowerCase();
   const onThis = entry && !listOpen ? peersOn(peers, entry.id) : [];
   /** Who is on each item now, by login: «Seguir» counts them among the people an item has. */
-  const presentOn: Record<string, string[]> = {};
-  for (const peer of peers) if (peer.focus) (presentOn[peer.focus.item] ??= []).push(peer.login);
-  const writingHere = onThis.filter((peer) => peer.focus?.doing === "writing");
+  const presentOn = presentByItem(peers);
+  const writingHere = onThis.filter((peer) => writingOn(peer, entry!.id));
 
   const stepName = data?.step ? localized(data.step.name, data.step.names, language) : t("ck.title");
   useEffect(() => setChoosing(false), [item?.id, group?.about]);
@@ -2189,7 +2188,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
           onOpen={openFromList}
           onNext={goWhereNeeded}
           nothingLeft={nothingLeft}
-          presentOn={(itemId) => peersOn(peers, itemId).map((peer) => ({ login: peer.login, name: peer.name, writing: peer.focus?.doing === "writing" }))}
+          presentOn={(itemId) => peersOn(peers, itemId).map((peer) => ({ login: peer.login, name: peer.name, writing: writingOn(peer, itemId) }))}
           nameOf={personName}
         />
       ) : data && item ? (
