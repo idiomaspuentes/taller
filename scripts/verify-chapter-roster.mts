@@ -44,6 +44,34 @@ test("las secciones salen de las porciones de la subtarea", () => {
   assert.deepEqual(sectionsOf(["EST-x"], 1), [{ ref: "1", from: 1, to: 200 }], "sin referencias, el capítulo entero");
 });
 
+test("las ayudas entre porciones quedan en una sola lista y el rótulo incluye su versículo", () => {
+  const portions = [
+    { id: "b", ref: "EST 1:6-10" }, { id: "a", ref: "EST 1:2-4" },
+    { id: "otro", ref: "EST 2:1-9" }, { id: "c", ref: "EST 1:11-22" },
+  ];
+  const notes = [1, 3, 5, 7, 23].map(verse => ({ id: "v" + verse, verse, verseKey: "1:" + verse }));
+  const inTask = (ids: string[]) => {
+    const loaded = inSections(notes, sectionsOf(ids, 1, portions, notes));
+    const groups = sectionsOf(ids, 1, portions, loaded);
+    const rows = rosterOf({ items: loaded, summary: summaryOf([]), sections: groups });
+    assert.deepEqual(rows.map(r => r.itemId), loaded.map(i => i.id));
+    return rows.map(r => [r.verse, r.section]);
+  };
+  assert.deepEqual(inTask(["a"]), [[1, "1:1-5"], [3, "1:1-5"], [5, "1:1-5"]]);
+  assert.deepEqual(inTask(["b"]), [[7, "1:6-10"]]);
+  assert.deepEqual(inTask(["c"]), [[23, "1:11-23"]]);
+  assert.deepEqual(inTask(["a", "c"]), [...inTask(["a"]), ...inTask(["c"])]);
+  assert.deepEqual(inTask(["a", "b", "c"]), [...inTask(["a"]), ...inTask(["b"]), ...inTask(["c"])]);
+  assert.deepEqual(sectionsOf(["1:2-4"], 1, [], notes), [{ ref: "1:2-4", from: 2, to: 4 }]);
+});
+
+test("al cubrir un hueco no se alarga una porción anidada sobre la que la contiene", () => {
+  const portions = [{ id: "a", ref: "1:1-6" }, { id: "b", ref: "1:3-4" }, { id: "c", ref: "1:8-9" }];
+  const notes = [{ verse: 5 }, { verse: 7 }];
+  assert.deepEqual(inSections(notes, sectionsOf(["a"], 1, portions, notes)), notes);
+  assert.deepEqual(inSections(notes, sectionsOf(["b"], 1, portions, notes)), []);
+});
+
 test("una porción dada por su id se busca en el inventario", () => {
   const portions = [{ id: "EST-01-01", ref: "EST 1:1-4" }, { id: "EST-01-02", ref: "EST 1:5-6" }];
   assert.deepEqual(sectionsOf(["EST-01-01", "EST-01-02"], 1, portions), [
