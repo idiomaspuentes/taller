@@ -53,28 +53,38 @@ export function optionsAndAdjustments(
   rootOf: (versionId: string) => string,
   declined: (rootId: string) => boolean = () => false,
   closed: (rootId: string) => string | undefined = () => undefined,
-): { options: string[]; adjusts: Map<string, string> } {
+  decisions: CheckAnswer[] = [],
+) {
   const options: string[] = [];
   const adjusts = new Map<string, string>();
+  const round = new Map<string, number>();
+  let current = 0;
   // The options and the closed proposals, in the order written: what an adjustment can be about.
   const targets: string[] = [];
   for (const root of roots) {
     const id = root.proposal.id;
+    if (!closed(id) && !live(id)) continue;
+    // A decision settles all options then on the table, even before the chosen text is written.
+    // Keep the earlier options for their history, but start with no adjustment targets.
+    if (decisions.some((row) => targets.includes(rootOf(row.itemId)) && Date.parse(row.at) < Date.parse(root.at))) {
+      targets.length = 0;
+      current++;
+    }
+    round.set(id, current);
     if (closed(id)) {
       targets.push(id);
       continue;
     }
-    if (!live(id)) continue;
     const open = (option: string) => Date.parse(root.at) <= Date.parse(closed(option) ?? root.at);
     const target = root.proposal.suggests ? rootOf(root.proposal.suggests) : undefined;
     const named = target === undefined ? undefined : targets.includes(target) ? target : adjusts.get(target);
     const first = targets.find(open);
-    if (named && open(named)) adjusts.set(id, named);
+    if (named && targets.includes(named) && open(named)) adjusts.set(id, named);
     else if ((root.proposal.suggests || root.at >= SINGLE_PROPOSAL_FROM) && first) adjusts.set(id, first);
     else if (!(root.proposal.suggests && declined(id))) {
       options.push(id);
       targets.push(id);
     }
   }
-  return { options, adjusts };
+  return { options, adjusts, round };
 }
