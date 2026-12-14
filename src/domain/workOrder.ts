@@ -51,18 +51,17 @@ export type WorkOrder = {
   listed?: true;
 };
 
-/** Only the plan abbreviates whole chapters. Tool launchers read the exact range from the Door43 title. */
-export function planOrderLabel(order: WorkOrder, team: Team | undefined, inventory: InventoryDoc, chapterLabel: string): string {
-  if (!team || isScopedReview(team) || order.itemIds.some(isExtraItemId)) return order.label;
+/** Bundle assignments can name just their first portion, and remainders the original lot.
+ * Resolve the actual items once for both the Door43 order and the plan label. */
+function chapterCoverage(order: WorkOrder, team: Team | undefined, inventory: InventoryDoc) {
+  if (!team || isScopedReview(team) || order.itemIds.some(isExtraItemId)) return;
   const grain = team.bundle?.grain ?? bundleGrainForDistributeUnit(resolveDistributeUnit(team));
-  if (grain !== "chapter" || !order.chapter || !order.portionIds.length) return order.label;
+  if (grain !== "chapter" || !order.chapter || !order.portionIds.length) return;
   const range = order.label.match(/^(\d+):\d+(?:–\d+)?(?= · )/);
-  if (!range || Number(range[1]) !== order.chapter) return order.label;
+  if (!range || Number(range[1]) !== order.chapter) return;
 
   const chapter = inventory.portions.filter(p =>
     p.chapter === order.chapter && (!p.book || p.book.toUpperCase() === order.book.toUpperCase()));
-  // Assigned bundles can store just their first portion, and open remainders the original lot.
-  // Use the actual passages in the order without changing the keys used to match existing issues.
   const keys = new Set(order.itemIds);
   const selected = new Set<Portion>();
   const resources = new Set(order.itemIds.map(parseItemKey).flatMap(item =>
@@ -80,9 +79,8 @@ export function planOrderLabel(order: WorkOrder, team: Team | undefined, invento
       }
     }
   }
-  if (!selected.size) return order.label;
+  if (!selected.size) return;
   const suffix = order.label.slice(range[0].length);
-  if (!partial && selected.size === chapter.length) return chapterLabel + suffix;
   // A portion in the middle may already belong to somebody else.
   const runs: InventoryDoc["portions"][] = [];
   let run: InventoryDoc["portions"] = [];
@@ -92,7 +90,24 @@ export function planOrderLabel(order: WorkOrder, team: Team | undefined, invento
       run.push(p);
     } else run = [];
   }
-  return runs.map(rows => rangeLabelForPortions(order.book, rows.map(portionKey), rows)).join(", ") + suffix;
+  return { runs, suffix, whole: !partial && selected.size === chapter.length };
+}
+
+/** Only the plan abbreviates whole chapters. Tool launchers read the exact range from the Door43 title. */
+export function planOrderLabel(order: WorkOrder, team: Team | undefined, inventory: InventoryDoc, chapterLabel: string): string {
+  const coverage = chapterCoverage(order, team, inventory);
+  if (!coverage) return order.label;
+  const { runs, suffix, whole } = coverage;
+  return (whole ? chapterLabel : runs.map(rows => rangeLabelForPortions(order.book, rows.map(portionKey), rows)).join(", ")) + suffix;
+}
+
+function withChapterScope(order: WorkOrder, team: Team, inventory: InventoryDoc): WorkOrder {
+  const coverage = chapterCoverage(order, team, inventory);
+  if (!coverage) return order;
+  const rows = coverage.runs.flat();
+  const portionIds = rows.map(portionKey);
+  // Keep the published key and item identities so a plan refresh updates the original issue.
+  return { ...order, portionIds, label: rangeLabelForPortions(order.book, portionIds, rows) + coverage.suffix };
 }
 
 function resourceLabel(resource: ScopeKey | "bundle", team?: Team): string {
@@ -334,7 +349,7 @@ export function workOrdersFromAssignments(
       portionIds: bucket.portionIds,
       itemIds: bucket.itemIds,
     });
-    orders.push({
+    orders.push(withChapterScope({
       key,
       teamId: bucket.team.id,
       teamName: bucket.team.name,
@@ -346,7 +361,7 @@ export function workOrdersFromAssignments(
       itemTypes: bucket.itemTypes,
       assignee: { personId: bucket.person.id, person: bucket.person.name },
       label,
-    });
+    }, bucket.team, inventory));
   }
 
   return orders;
@@ -585,7 +600,7 @@ export function publishableWorkOrders(
               itemTypes,
               portions: inventory.portions,
             });
-      open.push(next);
+      open.push(next === lot ? lot : withChapterScope(next, team, inventory));
       for (const id of itemIds) covered.add(coveredKey(team.id, id));
     }
   }
