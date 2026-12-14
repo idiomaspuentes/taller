@@ -8326,7 +8326,8 @@ input.pf-name { font-size: 1.625rem; }
 .se-peek .se-peek__support .usfm-ro-root { font-size: 0.9375rem; line-height: 1.6; color: var(--text-muted); }
 .se-peek :is(.se-peek__own, .se-peek__support) .usfm-para { margin: 0; }
 .se-peek .usfm-para[data-marker="p"] + .usfm-para[data-marker="p"] { margin-top: 0.5rem; }
-.se-peek .scripture-editor__src-text { white-space: pre-line; }
+.se-peek .usfm-ro-line,
+.se-read__text .sp-w--line { background-color: var(--accent-100); }
 .se-peek :is(.se-peek__own, .se-peek__support) > b { display: block; }
 .se-peek__support { margin-top: 0.25rem; color: var(--text-muted); }
 .se-peek__more { justify-self: start; min-height: 40px; padding: 0; border: 0; background: none; font-family: inherit; font-size: 0.8125rem; font-weight: 600; color: var(--primary); cursor: pointer; }

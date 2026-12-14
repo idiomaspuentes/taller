@@ -16,7 +16,7 @@ type Props = {
   addLabel: string;
   disabled?: boolean;
   onChange: (text: string) => void;
-  onFocus: () => void;
+  onFocus: (line: number | undefined) => void;
   /** The focus left the verse, not one of its lines for another. */
   onBlur: () => void;
 };
@@ -77,7 +77,6 @@ export function VerseLines({ id, text, least, shapes, placeholder, addLabel, dis
     <div
       ref={root}
       className="se-lines"
-      onFocus={onFocus}
       onBlur={(event) => {
         if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
         setMore(0);
@@ -94,6 +93,7 @@ export function VerseLines({ id, text, least, shapes, placeholder, addLabel, dis
             placeholder={placeholder(line + 1)}
             disabled={disabled}
             enterKeyHint="next"
+            onFocus={() => onFocus(line)}
             onKeyDown={(event) => onKey(event, line)}
             onChange={(event) => {
               // A keyboard that sends no key for Enter leaves a line end in the text: it is the same request.
@@ -105,7 +105,7 @@ export function VerseLines({ id, text, least, shapes, placeholder, addLabel, dis
         </div>
       ))}
       {lines[lines.length - 1]!.trim() ? (
-        <button type="button" className="se-lines__add" disabled={disabled} onClick={() => apply({ lines: [...lines, ""], place: { line: lines.length, offset: 0 } })}>
+        <button type="button" className="se-lines__add" disabled={disabled} onFocus={() => onFocus(undefined)} onClick={() => apply({ lines: [...lines, ""], place: { line: lines.length, offset: 0 } })}>
           {addLabel}
         </button>
       ) : null}

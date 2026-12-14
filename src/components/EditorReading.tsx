@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ReviewComment } from "../dcs/reviewComments";
 import type { GlossaryEntry } from "../domain/glossary";
 import { glossaryTarget, type GlossaryTarget } from "../domain/glossaryFromDraft";
-import { groupOfWordAt, originalOfWord, type StudyHelp, type StudySource } from "../domain/passageHelps";
+import { groupOfWordAt, originalOfWord, type SourceLine, type StudyHelp, type StudySource } from "../domain/passageHelps";
 import type { RefRange } from "../domain/usfmEdit";
 import { useUiLanguage } from "../i18n/language";
 import { useT } from "../i18n/messages";
@@ -25,6 +25,7 @@ type Props<T extends StudyHelp> = {
   range: RefRange;
   /** The verse of the box open in the draft. */
   current?: number;
+  currentLine?: SourceLine;
   notes: T[];
   keywords: T[];
   questions: T[];
@@ -52,7 +53,7 @@ type Props<T extends StudyHelp> = {
  * the column follows it; never the other way round. A touched word brings its part of the glossary, and adding to it
  * is done from there.
  */
-export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead, book, range, current, notes, keywords, questions, intro, commentsAt, loose, draftAt, glossary, onDraft, tools, initialOpen, view }: Props<T>) {
+export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead, book, range, current, currentLine, notes, keywords, questions, intro, commentsAt, loose, draftAt, glossary, onDraft, tools, initialOpen, view }: Props<T>) {
   const t = useT();
   const [adding, setAdding] = useState<Adding | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -70,6 +71,19 @@ export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead,
     const top = verse.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 8;
     scroller.scrollTo({ top: Math.max(0, top), behavior: "auto" });
   }, [current, view, Boolean(source)]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Follow long verses within the reading column without moving the draft or its keyboard.
+  useEffect(() => {
+    if (!currentLine || read !== own) return;
+    const scroller = box.current?.closest<HTMLElement>("[data-reading-scroll]");
+    const words = box.current?.querySelectorAll<HTMLElement>(".sp-w--line");
+    if (!scroller || !words?.length || !scroller.getClientRects().length) return;
+    const bounds = scroller.getBoundingClientRect();
+    const top = words[0]!.getBoundingClientRect().top;
+    if (top < bounds.top || words[words.length - 1]!.getBoundingClientRect().bottom > bounds.bottom) {
+      scroller.scrollTop += top - bounds.top - 8;
+    }
+  }, [currentLine?.line, currentLine?.verse, read, own, view]);
 
   if (!source) return null;
   const tag = (which: "ult" | "ust") => sources[which]?.short || which.toUpperCase();
@@ -118,6 +132,7 @@ export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead,
           keywords={keywords}
           questions={questions}
           current={current}
+          currentLine={read === own ? currentLine : undefined}
           currentLabel={t("se.nowInDraft")}
           wordsAsButtons={Boolean(glossary && read === own)}
           asWritten

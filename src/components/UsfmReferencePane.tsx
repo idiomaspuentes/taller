@@ -3,6 +3,7 @@ import { UsfmReadonlyView } from "@usfm-tools/usfm-readonly-react";
 import "@usfm-tools/usfm-readonly-react/styles.css";
 import { sliceUsjToRange, tryParseUsj, type VerseTextMap } from "../domain/usfmAst";
 import type { RefRange } from "../domain/usfmEdit";
+import type { SourceLine } from "../domain/passageHelps";
 import { cn } from "@/lib/utils";
 
 export type QuoteHighlight = {
@@ -17,6 +18,7 @@ type Props = {
   range: RefRange;
   label: string;
   activeVerse?: number;
+  currentLine?: SourceLine;
   fallbackVerses?: VerseTextMap;
   className?: string;
   highlight?: QuoteHighlight | null;
@@ -53,9 +55,11 @@ class ReadonlyBoundary extends Component<{ children: ReactNode; fallback: ReactN
 function PlainVerses({
   range,
   verses,
+  currentLine,
 }: {
   range: RefRange;
   verses: VerseTextMap;
+  currentLine?: SourceLine;
 }) {
   const rows: ReactNode[] = [];
   for (let v = range.from; v <= range.to; v++) {
@@ -64,7 +68,13 @@ function PlainVerses({
         <span className="scripture-editor__src-num" title={`${range.chapter}:${v}`}>
           {v}
         </span>{" "}
-        <span className="scripture-editor__src-text">{verses[v] || "—"}</span>
+        <span className="scripture-editor__src-text">
+          {(verses[v] || "—").split("\n").map((text, line) => (
+            <span key={line} className={currentLine?.verse === v && currentLine.line === line ? "usfm-ro-line" : undefined}>
+              {line > 0 && <br />}{text}
+            </span>
+          ))}
+        </span>
       </p>,
     );
   }
@@ -76,6 +86,7 @@ export function UsfmReferencePane({
   range,
   label,
   activeVerse,
+  currentLine,
   fallbackVerses,
   className,
   highlight,
@@ -89,7 +100,7 @@ export function UsfmReferencePane({
   }, [usfm, range]);
 
   const plain = fallbackVerses ? (
-    <PlainVerses range={range} verses={fallbackVerses} />
+    <PlainVerses range={range} verses={fallbackVerses} currentLine={currentLine} />
   ) : (
     <p className="text-sm text-muted-foreground">No hay texto de referencia.</p>
   );
@@ -130,11 +141,13 @@ export function UsfmReferencePane({
             verse === highlight.verse &&
             highlight.tokenIndices.includes(tokenIdx);
           const verseHit = Boolean(activeVerse && Number.isFinite(verse) && verse === activeVerse);
+          const lineHit = currentLine?.verse === verse && tokenIdx >= currentLine.first && tokenIdx <= currentLine.last;
           const linkHit = Boolean(Number.isFinite(verse) && linked?.[verse]?.includes(tokenIdx));
           // The next word is of the same phrase: the line goes on under the space between the two.
           const runsOn = linkHit && Boolean(phrases?.[verse]?.some((phrase) => phrase.includes(tokenIdx) && phrase.includes(tokenIdx + 1)));
-          if (!quoteHit && !verseHit && !linkHit) return;
+          if (!quoteHit && !verseHit && !lineHit && !linkHit) return;
           const className = [
+            lineHit ? "usfm-ro-line" : "",
             linkHit ? "usfm-ro-link" : "",
             runsOn ? "usfm-ro-link--on" : "",
             verseHit ? "usfm-ro-hl" : "",
@@ -145,7 +158,7 @@ export function UsfmReferencePane({
             .join(" ");
           return {
             className,
-            style: verseHit && !quoteHit ? ({ background: "transparent" } as CSSProperties) : undefined,
+            style: verseHit && !quoteHit && !lineHit ? ({ background: "transparent" } as CSSProperties) : undefined,
           };
         }}
       />

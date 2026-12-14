@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { applyVerseEditsKeepingAlignment, versesChangedBesides } from "../src/domain/alignmentKeep";
 import { patchTrunkByVerse } from "../src/domain/usfmTrunkPatch";
 import { extractDraftVerses, sourceReadingLines } from "../src/domain/usfmAst";
-import { studyVerse } from "../src/domain/passageHelps";
+import { focusedSourceLine, studyVerse } from "../src/domain/passageHelps";
 import { applyVerseEdits, buildBookUsfmSkeleton, chunkStarts, draftSlots, listVerseSpans, skeletonUsfm, skeletonUsfmFromSource, textInLines, textLines, verseLeads, withChunkMarksOf, verseLinesText, verseParts } from "../src/domain/usfmEdit";
 
 let passed = 0;
@@ -45,8 +45,18 @@ test("Neh 3:8 conserva el párrafo interior en la lectura sin desplazar las pala
   assert.deepEqual(reading.words.filter((w) => w.breakAfter).map((w) => w.index), [1]);
   assert.deepEqual(reading.notes[0]!.at, [3]);
   assert.equal(reading.words[3]!.written, "Hananiah");
+  assert.deepEqual(focusedSourceLine(verses[8], 8, 0), { verse: 8, line: 0, first: 0, last: 1 });
+  assert.deepEqual(focusedSourceLine(verses[8], 8, 1), { verse: 8, line: 1, first: 2, last: 4 });
+  assert.equal(focusedSourceLine(verses[8], 8, 2), undefined);
+  assert.equal(focusedSourceLine(flat[8], 8, 0), undefined);
   const other = { 8: "Uzziel worked. And {then} Hananiah worked." };
   assert.deepEqual(sourceReadingLines(usfm, 3, other), other);
+});
+
+test("las llaves del UST no cuentan como palabras adicionales al destacar un renglón", () => {
+  const ust = "They {also} worked.\n{After that} they rested.\nThey went home.";
+  assert.deepEqual(focusedSourceLine(ust, 5, 1), { verse: 5, line: 1, first: 3, last: 6 });
+  assert.deepEqual(focusedSourceLine(ust, 5, 2), { verse: 5, line: 2, first: 7, last: 9 });
 });
 
 // ---------------------------------------------------------------- a psalm with no alignment, as a team has it
