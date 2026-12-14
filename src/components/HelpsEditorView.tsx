@@ -20,6 +20,8 @@ import { HelpChecksHint } from "./HelpChecksHint";
 import type { HelpKind } from "../domain/helpChecks";
 import { helpsAddressOf } from "../config";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useSharedExit } from "./useSharedExit";
 import { StoryExample } from "./StoryExample";
 import { usePieces, type ActivePiece } from "./usePieces";
 import { articleRows, introPieceRef, pieceRef, rowsPossible, startingText } from "../domain/articleBlocks";
@@ -889,7 +891,13 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   const leave = useSaveOnLeave({ pending: () => leaveDue && unsaved.current === true, save: () => save({ quiet: true }) });
   /** «Volver» could not save: whether to leave what was typed on this device and go. */
   const [leaveFailed, setLeaveFailed] = useState(false);
+  const sharedExit = useSharedExit({
+    pending: shared && dirty,
+    onClose,
+    save: async () => (await save()) && !unsaved.current,
+  });
   async function goBack() {
+    if (shared && dirty) return sharedExit.ask();
     if (await leave()) onClose();
     else setLeaveFailed(true);
   }
@@ -1708,7 +1716,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
               {!session
                 ? t("he.footOffline")
                 : shared
-                  ? dirty
+                  ? saving ? t("se.saving") : failedSinceEdit ? t("he.footNotSaved") : dirty
                     ? t("he.footUnsaved")
                     : t("he.footShared")
                   : ctx && !ctx.book
@@ -1779,6 +1787,19 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         }}
         onDismiss={() => setConfirming(false)}
       />
+      {sharedExit.asking ? <Dialog open onOpenChange={(open) => { if (!open) sharedExit.stay(); }}>
+        <DialogContent className="sm:max-w-sm dialog--confirm">
+          <DialogHeader>
+            <DialogTitle>{t("he.leaveTitle")}</DialogTitle>
+            <DialogDescription>{t("he.leaveTeam")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex-wrap">
+            <Button disabled={sharedExit.waiting || saving} onClick={() => void sharedExit.saveAndExit()}>{t(sharedExit.waiting || saving ? "se.saving" : "he.save")}</Button>
+            <Button variant="outline" disabled={sharedExit.waiting} onClick={sharedExit.stay}>{t("sl.stay")}</Button>
+            <Button variant="ghost" disabled={sharedExit.waiting || saving} onClick={sharedExit.exit}>{t("he.leaveWithout")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog> : null}
       <ConfirmDialog open={leaveFailed} safe title={t("sl.title")} text={t("sl.text")} yes={t("sl.leave")} no={t("sl.stay")} onYes={onClose} onNo={() => setLeaveFailed(false)} />
     </div>
   );
