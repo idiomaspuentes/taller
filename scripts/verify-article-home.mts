@@ -121,6 +121,8 @@ test("las partes sin versículos en el título se distinguen por el inventario",
   const portions = [{ id: "a", ref: "EST 1:1-3" }, { id: "b", ref: "EST 1:4-9" }];
   assert.equal(articleOwners(parts, BOOK_TERMS, { ...where, portions }).get(KING)?.issueNumber, 40);
   assert.throws(() => articleOwners(parts, BOOK_TERMS, where));
+  const gap = [{ id: "a", ref: "EST 1:1" }, { id: "b", ref: "EST 1:4-9" }];
+  assert.equal(articleOwners(parts, BOOK_TERMS, { ...where, portions: gap }).get(KING)?.issueNumber, 40);
 });
 
 test("un cambio de texto invalida el voto del artículo", () => {

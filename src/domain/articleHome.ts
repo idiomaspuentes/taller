@@ -35,7 +35,9 @@ export function articleOwners(issues: DcsIssue[], terms: TermItem[], where: {
     if (!chapter || (range ? range.chapter !== chapter : ref !== String(chapter) && !marker?.portionIds.length)) continue;
     const list = byChapter.get(chapter) ?? [];
     const ids = marker?.portionIds ?? [];
-    const sections = sectionsOf(ids, chapter, where.portions);
+    // Match the checklist's treatment of help verses between inventory portions.
+    const local = terms.filter(term => term.chapter === chapter && (!range || (term.verse >= range.from && term.verse <= range.to)));
+    const sections = sectionsOf(ids, chapter, where.portions, local);
     if (!range && ids.some(id => !where.portions?.some(p => p.id === id) &&
         sectionsOf([id], chapter)[0]?.ref === String(chapter))) throw new Error("Unresolved chapter sections");
     list.push({ issue, range, sections });
