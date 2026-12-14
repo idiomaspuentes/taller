@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode, type Ref } from "react";
 import { NotebookPen } from "lucide-react";
-import { keywordAtWord, keywordIndices, notesAtWord, originalOfWord, otherSays, phraseOf, studyVerse, type PlacedHelp, type StudyHelp, type StudySource, type VerseStudy } from "../domain/passageHelps";
+import { keywordAtWord, keywordIndices, notesAtWord, originalOfWord, otherSays, phraseOf, studyVerse, type PlacedHelp, type SourceLine, type StudyHelp, type StudySource, type VerseStudy } from "../domain/passageHelps";
 import type { RefRange } from "../domain/usfmEdit";
 import { useT } from "../i18n/messages";
 import { HelpMarkdownView } from "./HelpMarkdownView";
@@ -110,6 +110,7 @@ type ReadingProps<T extends StudyHelp> = {
   onJot?: (text: string) => void;
   /** The verse the person has in hand elsewhere (the box of the draft): marked, and said. */
   current?: number;
+  currentLine?: SourceLine;
   /** What is said over the verse in hand. */
   currentLabel?: string;
   /** What a screen adds at the end of a verse. */
@@ -138,7 +139,7 @@ type ReadingProps<T extends StudyHelp> = {
  * The verses of a passage as «Estudiar» reads them: each word touched, the key words marked, and at the end of each
  * verse what it has; one help open at a time, under its verse. «Estudiar» and the editor of the draft read the same way.
  */
-export function StudyReading<T extends StudyHelp>({ source, other, book, range, notes, keywords, questions, onJot, current, currentLabel, extra, wordPart, pick, initialOpen, onOpenChange, wordsAsButtons, asWritten }: ReadingProps<T>) {
+export function StudyReading<T extends StudyHelp>({ source, other, book, range, notes, keywords, questions, onJot, current, currentLine, currentLabel, extra, wordPart, pick, initialOpen, onOpenChange, wordsAsButtons, asWritten }: ReadingProps<T>) {
   const [open, setOpen] = useState<StudyOpen | null>(initialOpen ?? null);
   const [jotted, setJotted] = useState("");
   useEffect(() => onOpenChange?.(open), [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -161,6 +162,7 @@ export function StudyReading<T extends StudyHelp>({ source, other, book, range, 
           open={open && open.verse === verse.verse ? open : null}
           where={ref(verse.verse)}
           current={current === verse.verse ? (currentLabel ?? "") : null}
+          currentLine={currentLine?.verse === verse.verse ? currentLine : undefined}
           extra={extra?.(verse.verse) ?? null}
           wordPart={wordPart}
           wordsAsButtons={wordsAsButtons}
@@ -192,6 +194,7 @@ function Verse<T extends StudyHelp>({
   open,
   where,
   current,
+  currentLine,
   extra,
   wordPart,
   wordsAsButtons,
@@ -210,6 +213,7 @@ function Verse<T extends StudyHelp>({
   open: StudyOpen | null;
   where: string;
   current: string | null;
+  currentLine?: SourceLine;
   extra: VerseExtra | null;
   wordPart?: ReadingProps<T>["wordPart"];
   pick: ReadingProps<T>["pick"];
@@ -234,7 +238,8 @@ function Verse<T extends StudyHelp>({
         <span className="sp-vn">{verse.verse}</span>
         {verse.words.map((word) => {
           const touched = open?.kind === "word" && open.index === word.index;
-          const className = ["sp-w", marked.has(word.index) ? "sp-w--key" : "", lit.has(word.index) ? "sp-w--lit" : "", touched ? "sp-w--touched" : "", word.implied ? "sp-w--implied" : ""].filter(Boolean).join(" ");
+          const inLine = currentLine && word.index >= currentLine.first && word.index <= currentLine.last;
+          const className = ["sp-w", inLine ? "sp-w--line" : "", marked.has(word.index) ? "sp-w--key" : "", lit.has(word.index) ? "sp-w--lit" : "", touched ? "sp-w--touched" : "", word.implied ? "sp-w--implied" : ""].filter(Boolean).join(" ");
           // A double click or a drag to select words on a computer also clicks: it selects, and opens nothing.
           const touch = () => {
             if (window.getSelection()?.toString().trim()) return;
@@ -255,7 +260,7 @@ function Verse<T extends StudyHelp>({
                 <span className={className} onClick={touch}>
                   {asWritten ? word.written : word.text}
                 </span>
-              )}{" "}
+              )}{asWritten && word.breakAfter ? <br /> : " "}
             </span>
           );
         })}

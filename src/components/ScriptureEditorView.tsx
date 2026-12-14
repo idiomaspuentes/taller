@@ -14,7 +14,7 @@ import { StudyNotesPanel } from "./StudyNotesPanel";
 import { EditorReading, LooseComments } from "./EditorReading";
 import { glossaryRead, useGlossaryEntries } from "../useGlossary";
 import { notesToStudy } from "../domain/studyFoot";
-import { groupOfWordAt, keywordIndices, notesAtWord, studyVerse, type StudySource } from "../domain/passageHelps";
+import { focusedSourceLine, groupOfWordAt, keywordIndices, notesAtWord, studyVerse, type StudySource } from "../domain/passageHelps";
 import { completeStepFromTool, stepIsDone } from "../dcs/roundClose";
 import { useStepWork } from "../dcs/stepWork";
 import { goOnAfterStep } from "../dcs/nextStep";
@@ -91,7 +91,7 @@ import { chapterShape, expectedLines, lineShapes, shownLines, typedOffset } from
 import { lineOfOffset } from "../domain/verseLines";
 import { VerseLines, lineFieldId } from "./VerseLines";
 import { VerseShown, type ShownPlace } from "./VerseShown";
-import { extractDraftVerses, parseSourceUsfm, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
+import { extractDraftVerses, parseSourceUsfm, sourceReadingLines, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
 import {
   englishScriptureKindRef,
   loadEnglishQuestionsForRange,
@@ -493,6 +493,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>("editor");
   const [draftVia, setDraftVia] = useState<"ast" | "plain">("plain");
   const [activeVerse, setActiveVerse] = useState<number | undefined>();
+  const [focusedLine, setFocusedLine] = useState<{ verse: number; line: number }>();
   // What the verse in hand calls for by its own words, among what the step and the team ask.
   const hintsFor = useItemHints(session, ctx);
   // The English text this draft is translated from: its alignment with the original is what a decision of the
@@ -1181,7 +1182,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       if (!range || !pane.usfm.trim()) return null;
       const parsed = parseSourceUsfm(pane.usfm);
       const verses = parsed ? verseTextsFromUsj(parsed.usj, { chapter: range.chapter, from: 1, to: 200 }) : null;
-      return verses ? { short: pane.meta?.short || "", verses, alignments: parsed?.alignments } : null;
+      return verses ? { short: pane.meta?.short || "", verses: sourceReadingLines(pane.usfm, range.chapter, verses), alignments: parsed?.alignments } : null;
     };
     return { ult: of(ult), ust: of(ust) };
   }, [range, ult, ust]);
@@ -1210,6 +1211,9 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const looseComments = range ? reviewComments.filter((row) => !drafts.some((d) => commentsOnVerses([row], range.chapter, d.from, d.to).length)) : [];
   /** The key words of the text over the verse being written: marked there as in the column. */
   const ownSource = sources[own];
+  const currentLine = focusedLine && focusedLine.verse === activeVerse
+    ? focusedSourceLine((ownSource?.verses ?? english.verses)[focusedLine.verse], focusedLine.verse, focusedLine.line)
+    : undefined;
   const keyWords = useMemo(() => {
     if (!ownSource || !range || !ctx?.book) return {};
     const out: Record<number, number[]> = {};
@@ -1862,6 +1866,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                 book={ctx.book.toUpperCase()}
                 range={range}
                 current={activeVerse}
+                currentLine={currentLine}
                 notes={studyNotes}
                 keywords={words}
                 questions={questions}
@@ -2062,7 +2067,8 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                                 usfm={english.usfm}
                                 range={{ chapter: range.chapter, from: d.from, to: d.to }}
                                 label={t(own === "ult" ? "se.ultEnglish" : "se.ustEnglish")}
-                                fallbackVerses={english.verses}
+                                fallbackVerses={ownSource?.verses ?? english.verses}
+                                currentLine={currentLine}
                                 linked={keyWords}
                                 onWordClick={openWordSheet}
                               />
@@ -2078,7 +2084,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                                   usfm={supportPane.usfm}
                                   range={{ chapter: range.chapter, from: d.from, to: d.to }}
                                   label={t(own === "ult" ? "se.ustEnglish" : "se.ultEnglish")}
-                                  fallbackVerses={supportPane.verses}
+                                  fallbackVerses={sources[own === "ult" ? "ust" : "ult"]?.verses ?? supportPane.verses}
                                 />
                               ) : (
                                 <p>{supportPane.verses[d.from]}</p>
@@ -2112,11 +2118,15 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                           addLabel={t("se.addLine")}
                           disabled={recreating}
                           onChange={(text) => updateVerse(key, text)}
-                          onFocus={() => {
+                          onFocus={(line) => {
+                            setFocusedLine(line === undefined ? undefined : { verse: d.from, line });
                             setActiveVerse(d.from);
                             setEditing(key);
                           }}
-                          onBlur={() => setEditing((current) => (current === key ? null : current))}
+                          onBlur={() => {
+                            setFocusedLine(undefined);
+                            setEditing((current) => (current === key ? null : current));
+                          }}
                         />
                       ) : (
                         <textarea

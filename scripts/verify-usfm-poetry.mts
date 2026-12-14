@@ -10,7 +10,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { applyVerseEditsKeepingAlignment, versesChangedBesides } from "../src/domain/alignmentKeep";
 import { patchTrunkByVerse } from "../src/domain/usfmTrunkPatch";
-import { extractDraftVerses } from "../src/domain/usfmAst";
+import { extractDraftVerses, sourceReadingLines } from "../src/domain/usfmAst";
+import { focusedSourceLine, studyVerse } from "../src/domain/passageHelps";
 import { applyVerseEdits, buildBookUsfmSkeleton, chunkStarts, draftSlots, listVerseSpans, skeletonUsfm, skeletonUsfmFromSource, textInLines, textLines, verseLeads, withChunkMarksOf, verseLinesText, verseParts } from "../src/domain/usfmEdit";
 
 let passed = 0;
@@ -22,6 +23,41 @@ function test(name: string, fn: () => void) {
 
 const span = (usfm: string, chapter: number, verse: number) => listVerseSpans(usfm).find((s) => s.chapter === chapter && s.verse === verse)!;
 const parts = (usfm: string, chapter: number, verse: number) => verseParts(usfm, span(usfm, chapter, verse));
+
+test("Neh 3:8 conserva el párrafo interior en la lectura sin desplazar las palabras de las ayudas", () => {
+  const usfm = "\\id NEH\n\\c 3\n\\p\n\\v 7 Before.\n\\v 8 Uzziel worked.\n\\p\nAnd Hananiah worked.\n\\p\n\\v 9 After.";
+  const flat = { 7: "Before.", 8: "Uzziel worked. And Hananiah worked.", 9: "After." };
+  const verses = sourceReadingLines(usfm, 3, flat);
+  assert.deepEqual(verses, { ...flat, 8: "Uzziel worked.\nAnd Hananiah worked." });
+  assert.deepEqual(verseLeads(usfm, 3)[8], ["", "\\p"]);
+  const name = "חֲנַנְיָה";
+  const reading = studyVerse({
+    source: {
+      short: "ULT", verses,
+      alignments: { "NEH 3:8": [{
+        sources: [{ content: name, lemma: name, strong: "", occurrence: 1, occurrences: 1 }],
+        targets: [{ word: "Hananiah", occurrence: 1, occurrences: 1 }],
+      }] },
+    },
+    book: "NEH", chapter: 3, verse: 8, keywords: [], questions: [],
+    notes: [{ id: "name", title: "Hananiah", body: "A name.", quote: name, occurrence: 1, verse: 8 }],
+  });
+  assert.deepEqual(reading.words.filter((w) => w.breakAfter).map((w) => w.index), [1]);
+  assert.deepEqual(reading.notes[0]!.at, [3]);
+  assert.equal(reading.words[3]!.written, "Hananiah");
+  assert.deepEqual(focusedSourceLine(verses[8], 8, 0), { verse: 8, line: 0, first: 0, last: 1 });
+  assert.deepEqual(focusedSourceLine(verses[8], 8, 1), { verse: 8, line: 1, first: 2, last: 4 });
+  assert.equal(focusedSourceLine(verses[8], 8, 2), undefined);
+  assert.equal(focusedSourceLine(flat[8], 8, 0), undefined);
+  const other = { 8: "Uzziel worked. And {then} Hananiah worked." };
+  assert.deepEqual(sourceReadingLines(usfm, 3, other), other);
+});
+
+test("las llaves del UST no cuentan como palabras adicionales al destacar un renglón", () => {
+  const ust = "They {also} worked.\n{After that} they rested.\nThey went home.";
+  assert.deepEqual(focusedSourceLine(ust, 5, 1), { verse: 5, line: 1, first: 3, last: 6 });
+  assert.deepEqual(focusedSourceLine(ust, 5, 2), { verse: 5, line: 2, first: 7, last: 9 });
+});
 
 // ---------------------------------------------------------------- a psalm with no alignment, as a team has it
 

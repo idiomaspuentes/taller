@@ -14,6 +14,16 @@ import type { VerseTextMap } from "./usfmAst";
 /** A source text of the chapter as it is read in «Estudiar»: its verses, and how its words are tied to the original. */
 export type StudySource = { short: string; verses: VerseTextMap; alignments?: AlignmentMap };
 
+/** Zero-based word positions shared by the reading column and the source above the draft. */
+export type SourceLine = { verse: number; line: number; first: number; last: number };
+
+export function focusedSourceLine(text: string | undefined, verse: number, line: number): SourceLine | undefined {
+  const lines = text?.split("\n");
+  if (!lines || lines.length < 2 || !lines[line]?.trim()) return;
+  const first = wordSpans(lines.slice(0, line).join("\n")).length;
+  return { verse, line, first, last: first + wordSpans(lines[line]!).length - 1 };
+}
+
 /** A help as it is loaded: a note, a question or a key word, with the phrase of the original it is about. */
 export type StudyHelp = { id: string; title: string; body: string; quote?: string; occurrence?: number; verse?: number };
 
@@ -26,7 +36,7 @@ export type PlacedHelp<T extends StudyHelp = StudyHelp> = { help: T; at: number[
  * it copies the braces of the simple text (the TPS of Nehemiah does), the translator saw them under the verse being
  * written, and whoever reviews could not check them in a source that left them out (Abel, 3 December).
  */
-export type StudyWord = { index: number; text: string; implied: boolean; written: string };
+export type StudyWord = { index: number; text: string; implied: boolean; written: string; breakAfter?: boolean };
 
 /** One verse of the passage, ready to be read and touched: its words, and its helps placed on them. */
 export type VerseStudy<T extends StudyHelp = StudyHelp> = {
@@ -58,7 +68,10 @@ export function studyVerse<T extends StudyHelp>(p: { source: StudySource; book: 
   return {
     verse: p.verse,
     text,
-    words: spans.map((span, index) => ({ index, text: shown[index]!.text, implied: shown[index]!.implied, written: span.text })),
+    words: spans.map((span, index) => ({
+      index, text: shown[index]!.text, implied: shown[index]!.implied, written: span.text,
+      ...(spans[index + 1] && text.slice(span.end, spans[index + 1]!.start).includes("\n") ? { breakAfter: true } : {}),
+    })),
     notes: byVerse(p.notes, p.verse).map((note) => place(note, p.source, text, p.book, p.chapter, p.verse)),
     keywords: byVerse(p.keywords, p.verse)
       .map((word) => place(word, p.source, text, p.book, p.chapter, p.verse))
