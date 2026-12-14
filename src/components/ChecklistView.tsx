@@ -1177,6 +1177,11 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
   /** Who is on each item now, by login: «Seguir» counts them among the people an item has. */
   const presentOn: Record<string, string[]> = {};
   for (const peer of peers) if (peer.focus) (presentOn[peer.focus.item] ??= []).push(peer.login);
+  // A reply or a refreshed chapter can give this person another turn while the list stays open.
+  const workReturned = nothingLeft && nextNeeding(roster, { me, needed: people || 1, present: presentOn }) !== null;
+  useEffect(() => {
+    if (workReturned) setNothingLeft(false);
+  }, [workReturned]);
   const writingHere = onThis.filter((peer) => peer.focus?.doing === "writing");
 
   const stepName = data?.step ? localized(data.step.name, data.step.names, language) : t("ck.title");
@@ -2188,7 +2193,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
           labelOf={rosterLabel}
           onOpen={openFromList}
           onNext={goWhereNeeded}
-          nothingLeft={nothingLeft}
+          nothingLeft={nothingLeft && !workReturned}
           presentOn={(itemId) => peersOn(peers, itemId).map((peer) => ({ login: peer.login, name: peer.name, writing: peer.focus?.doing === "writing" }))}
           nameOf={personName}
         />

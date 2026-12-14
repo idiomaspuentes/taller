@@ -3925,7 +3925,7 @@
   "hl.otherSpace": "Este enlace es del espacio {org}. Cambia de espacio desde el menú «Sesión» para abrirlo.",
   "hl.toTasks": "Ir a Mis tareas",
   "ck.listSection": "{ref} · {done} de {total} listas",
-  "ck.listNothing": "No te queda nada por revisar en este capítulo.",
+  "ck.listNothing": "No le queda nada por revisar en este capítulo.",
   "ck.listNext": "Seguir donde hace falta",
   "ck.rowUnread": "Nadie la revisó aún",
   "ck.rowWaiting": "Esperando a otros",
