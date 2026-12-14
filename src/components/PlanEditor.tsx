@@ -1,5 +1,5 @@
 import { ChecksEditor } from "./ChecksEditor";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronRight, Clock, Copy, Plus, Trash2, User, Users, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { TeamOptions } from "../dcs/startBook";
@@ -80,6 +80,7 @@ const STEP_SCOPE_KEY: Record<StepScopeId, MessageKey> = { subtask: "st.scopeSubt
  */
 export function PlanEditor({ plan, onChange, tools, resourceNames, teams, readOnly, book, workOf }: Props) {
   const t = useT();
+  const decisionGroup = useId();
   const language = useUiLanguage();
   const phases = useMemo(() => orderedPhases(plan), [plan]);
   // Beside the outline there is room for a detail from the start; on a phone the outline is the first screen.
@@ -695,13 +696,15 @@ export function PlanEditor({ plan, onChange, tools, resourceNames, teams, readOn
           </select>
           <small className="pe-hint">{t(CLOSING_HELP[closing])}</small>
           {closing === "consensus" ? (
-            <label className="pe-inline">
-              <span>{t("st.rule")}</span>
-              <select className="af-input pe-auto" value={s.decisionRule ?? "unanimous"} disabled={!canEdit} onChange={(e) => patch({ decisionRule: e.target.value as TaskStep["decisionRule"] })}>
-                <option value="unanimous">{t("st.ruleUnanimous")}</option>
-                <option value="majority">{t("st.ruleMajority")}</option>
-              </select>
-            </label>
+            <fieldset className="pe-decision" disabled={!canEdit}>
+              <legend className="pe-label">{t("st.rule")}</legend>
+              {(["unanimous", "majority"] as const).map((rule) => (
+                <label key={rule}>
+                  <input type="radio" name={decisionGroup} value={rule} checked={(s.decisionRule ?? "unanimous") === rule} onChange={() => patch({ decisionRule: rule })} />
+                  <span>{t(rule === "unanimous" ? "st.ruleUnanimous" : "st.ruleMajority")}</span>
+                </label>
+              ))}
+            </fieldset>
           ) : null}
         </div>
 
