@@ -57,6 +57,8 @@ export type CheckItem = {
   linked?: boolean;
   /** Which article it links: the questions asked once per article (`per: "article"`) are answered for it once. */
   article?: string;
+  /** Another subtask owns this article. This occurrence still needs its link checked. */
+  articleElsewhere?: boolean;
   /**
    * A stop of its own for a verse, after its last help (see `withVerseStops`): the questions asked once per verse
    * are answered there, with every help of the verse read.
@@ -188,7 +190,8 @@ const RANK: Record<CheckItemState, number> = { ok: 0, pending: 1, consult: 2, op
  * Whether a question is asked of an item: one that names what the item must bring (`when`) is not asked of an item
  * that does not bring it. An item whose text is not known is asked everything.
  */
-export function asksOf(question: ChecklistQuestion, item: Pick<CheckItem, "text" | "linked">): boolean {
+export function asksOf(question: ChecklistQuestion, item: Pick<CheckItem, "text" | "linked" | "articleElsewhere">): boolean {
+  if (question.per === "article" && item.articleElsewhere) return false;
   if (question.linked && item.linked === false) return false;
   if (!question.when?.length || item.text === undefined) return true;
   const text = item.text.toLowerCase();
@@ -217,6 +220,7 @@ export function summarizeChecklist(params: {
   const verseOf = new Map<string, string>();
   for (const item of params.items) {
     verseOf.set(item.id, item.verseKey);
+    if (item.article) verseOf.set(articleItemId(item.article), articleItemId(item.article));
     verseOf.set(verseItemId(item.verseKey), item.verseKey);
   }
   const current = (answer: CheckAnswer): boolean => {
@@ -224,7 +228,7 @@ export function summarizeChecklist(params: {
     return !now || !answer.textHash || answer.textHash === now;
   };
   const latest = latestAnswers(params.answers.filter(current));
-  const slotOf = params.agreement ? slotsOf(params.answers.filter(current), params.agreement) : undefined;
+  const slotOf = params.agreement ? slotsOf(articleVotes(params.answers.filter(current), params.items, params.questions), params.agreement) : undefined;
   const perItem = params.questions.filter((q) => q.per !== "verse");
   const perVerse = params.questions.filter((q) => q.per === "verse");
   // With stops for the verses (see `withVerseStops`), each verse's questions are its stop's; else its first help's.
@@ -324,6 +328,18 @@ export function summarizeChecklist(params: {
     consulting: items.filter((i) => i.state === "consult"),
     changed: items.filter((i) => i.changed),
   };
+}
+
+/** Older plans stored each vote on its link. Reuse those votes in memory, including withdrawals.
+ * slotsOf still counts only the latest vote per person. Never rewrite the saved answers. */
+function articleVotes(answers: CheckAnswer[], items: CheckItem[], questions: ChecklistQuestion[]): CheckAnswer[] {
+  const ids = new Set(questions.filter(q => q.per === "article").map(q => q.id));
+  if (!ids.size) return answers;
+  const paths = new Map(items.filter(item => !item.articleElsewhere).map(item => [item.id, item.article]));
+  return answers.map(answer => {
+    const path = paths.get(answer.itemId);
+    return path && ids.has(answer.questionId) ? { ...answer, itemId: articleItemId(path) } : answer;
+  });
 }
 
 /**

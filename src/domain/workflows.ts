@@ -62,7 +62,7 @@ function addNewQuestions(list: { next: ChecklistQuestion; filled: boolean }[], p
 
 /** Nor what a question of the process used to ask. */
 function planQuestion(question: ChecklistQuestion): ChecklistQuestion {
-  const { formerTexts: _texts, since: _since, ...rest } = question;
+  const { perForNewProjectsOnly: _new, formerTexts: _texts, since: _since, ...rest } = question;
   return rest;
 }
 
@@ -271,7 +271,12 @@ export function upgradeBoardToWorkflow(board: AssignmentsDoc, template: Workflow
           const theirs = now.checklist?.find((other) => other.id === question.id);
           if (!theirs) return { next: question, filled: false };
           const reworded = question.text !== theirs.text && Boolean(theirs.formerTexts?.includes(question.text.trim()));
-          const filled = fillMissing(reworded ? { ...question, text: theirs.text, ...(theirs.texts ? { texts: theirs.texts } : {}) } : question, planQuestion(theirs));
+          const settings = planQuestion(theirs);
+          if (theirs.perForNewProjectsOnly && !question.per) {
+            delete settings.per;
+            delete settings.linked;
+          }
+          const filled = fillMissing(reworded ? { ...question, text: theirs.text, ...(theirs.texts ? { texts: theirs.texts } : {}) } : question, settings);
           return { next: filled.next, filled: filled.filled || reworded };
         });
         // A question the process stopped asking is dropped; one the project added itself stays.

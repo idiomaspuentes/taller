@@ -8,7 +8,7 @@ import { readTeamHelps } from "./teamHelps";
 import { loadAssignmentsFromDcs, loadInventoryFromDcs } from "./persist";
 import { parseNoteRows } from "../domain/afinacionNotes";
 import { inSections, sectionsOf } from "../domain/chapterRoster";
-import { parseTermRows } from "../domain/afinacionWords";
+import { parseTermRows, type TermItem } from "../domain/afinacionWords";
 import { helpsTsvFilename, resolveHelpsTarget } from "../domain/helpsTarget";
 import { shippedStepsMissing } from "../domain/processes";
 import type { LevelBook } from "../domain/levels";
@@ -19,6 +19,8 @@ import { originalTextRef, resolveSourcePackage } from "../domain/sourcePackage";
 import type { AssignmentsDoc, ProjectTask, TaskStep } from "../domain/types";
 import { tryParseUsjWithAlignments, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
 import { portionRange } from "../domain/usfmEdit";
+import { wordPath, type ArticleOwner } from "../domain/articleHome";
+import { ownerFor, readArticleOwners } from "./articleHome";
 import { parseTsvTable } from "../prep/tsv";
 
 /** What a checklist goes over: the notes of a passage, its questions, or its key terms. */
@@ -64,6 +66,9 @@ export type ChecklistData = {
   texts: Partial<Record<ChecklistText, ChecklistTextData>>;
   /** Every note of the book, when the items are notes: what a verse a note sends to says of the same words. */
   bookNotes?: ChecklistItem[];
+  /** Every row of the book's word list, when the items are key terms: where each article is used, and first. */
+  bookTerms?: TermItem[];
+  articleHomes?: Map<string, ArticleOwner>;
   /** The book's portions, by id and reference: the sections of a subtask that covers a whole chapter. */
   portions?: { id: string; ref: string }[];
   /** Where the answers are kept. */
@@ -139,7 +144,7 @@ export async function loadUnitItems(params: {
   board: AssignmentsDoc | null;
   /** Only the items that link to a support article (a step that checks those articles). */
   onlyLinked?: boolean;
-}): Promise<{ items: ChecklistItem[]; fromSource: boolean; bookNotes?: ChecklistItem[] } | null> {
+}): Promise<{ items: ChecklistItem[]; fromSource: boolean; bookNotes?: ChecklistItem[]; bookTerms?: TermItem[] } | null> {
   const { session, ctx, kind, pmConfig, board } = params;
   const book = (ctx.book || ctx.projectId || "").toUpperCase();
   const chapter = ctx.chapter;
@@ -171,13 +176,15 @@ export async function loadUnitItems(params: {
 
   let items: ChecklistItem[] = [];
   let bookNotes: ChecklistItem[] | undefined;
+  let bookTerms: TermItem[] | undefined;
   if (kind === "notas") {
     const noteItems = (inChapter: number) => parseNoteRows(rows, inChapter).map((note) => ({ id: note.id, chapter: note.chapter, verse: note.verse, title: "", body: note.note, quote: note.quote, occurrence: note.occurrence, supportRef: note.supportRef }));
     items = noteItems(chapter);
     const chapters = new Set(rows.map((row) => parseInt((row.Reference ?? row.reference ?? "").split(":")[0] ?? "", 10)).filter((n) => n > 0));
     bookNotes = [...chapters].sort((a, b) => a - b).flatMap(noteItems);
   } else if (kind === "palabras") {
-    items = parseTermRows(rows, chapter).map((term) => ({ id: term.id, chapter: term.chapter, verse: term.verse, title: term.termSlug, body: "", quote: term.quote, occurrence: term.occurrence, supportRef: `${term.termKind}/${term.termSlug}` }));
+    bookTerms = parseTermRows(rows);
+    items = bookTerms.filter((term) => term.chapter === chapter).map((term) => ({ id: term.id, chapter: term.chapter, verse: term.verse, title: term.termSlug, body: "", quote: term.quote, occurrence: term.occurrence, supportRef: `${term.termKind}/${term.termSlug}` }));
   } else {
     for (const row of rows) {
       const match = /^(\d+):(\d+)(?:\s*[-–]\s*(\d+))?/.exec((row.Reference ?? row.reference ?? "").trim());
@@ -187,7 +194,7 @@ export async function loadUnitItems(params: {
       items.push({ id, chapter, verse: Number(match[2]), ...(to > Number(match[2]) ? { verseTo: to } : {}), title: (row.Question ?? row.question ?? "").trim(), body: (row.Response ?? row.response ?? "").trim() });
     }
   }
-  return { items: items.filter((item) => inRange(item.verse) && (!params.onlyLinked || Boolean(item.supportRef))).sort((a, b) => a.verse - b.verse), fromSource, ...(bookNotes ? { bookNotes } : {}) };
+  return { items: items.filter((item) => inRange(item.verse) && (!params.onlyLinked || Boolean(item.supportRef))).sort((a, b) => a.verse - b.verse), fromSource, ...(bookNotes ? { bookNotes } : {}), ...(bookTerms ? { bookTerms } : {}) };
 }
 
 export async function loadChecklist(params: {
@@ -215,7 +222,7 @@ export async function loadChecklist(params: {
   if ("error" in helps) throw new Error(helps.error);
   const read = await loadUnitItems({ session, ctx, kind, pmConfig, board, onlyLinked: params.onlyLinked });
   if (!read) throw new Error(`No se pudo leer ${kind === "palabras" ? "la lista de palabras clave" : kind === "notas" ? "las notas" : "las preguntas"} de este libro.`);
-  const { items, fromSource, bookNotes } = read;
+  const { items, fromSource, bookNotes, bookTerms } = read;
 
   const texts: ChecklistData["texts"] = {};
   await Promise.all(
@@ -235,5 +242,8 @@ export async function loadChecklist(params: {
   const portions = inventory?.portions.map((portion) => ({ id: portion.id, ref: portion.ref }));
   // Only the items of the subtask's own sections: a stretch of a split chapter carries no verses in its title.
   const own = portions ? inSections(items, sectionsOf(ctx.portionIds ?? [], chapter, portions)) : items;
-  return { book, chapter, kind, items: own, fromSource, ...(bookNotes ? { bookNotes } : {}), ...(portions ? { portions } : {}), original, pmConfig, texts, target: { owner: helps.owner, repo: helps.repo }, levelBook: pmConfig, board, task, step };
+  const articleHomes = bookTerms && own.length && step?.checklist?.some(q => q.per === "article") && !(ctx.lab && !ctx.labAllowWrite)
+    ? await readArticleOwners(session, ctx, bookTerms, helps, portions) : undefined;
+  if (articleHomes) for (const item of own) ownerFor(articleHomes, wordPath(item.supportRef) ?? "");
+  return { book, chapter, kind, items: own, fromSource, ...(bookNotes ? { bookNotes } : {}), ...(bookTerms ? { bookTerms } : {}), articleHomes, ...(portions ? { portions } : {}), original, pmConfig, texts, target: { owner: helps.owner, repo: helps.repo }, levelBook: pmConfig, board, task, step };
 }

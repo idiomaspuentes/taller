@@ -1315,7 +1315,7 @@ const onceEach = (issues: DcsIssue[]) => {
   return issues.filter((issue) => !seen.has(issue.number) && Boolean(seen.add(issue.number)));
 };
 
-async function readProjectIssues(session: GtSession, org: string, projectId: string, want: "open" | "all"): Promise<DcsIssue[]> {
+async function readProjectIssues(session: GtSession, org: string, projectId: string, want: "open" | "all", fresh = false): Promise<DcsIssue[]> {
   const key = keptProjectKey(session, org, projectId);
   const [pmConfig] = await Promise.all([loadPmConfig(session, org), restoreProject(key)]);
   const milestones = [normalizeProjectId(projectId)];
@@ -1323,7 +1323,7 @@ async function readProjectIssues(session: GtSession, org: string, projectId: str
   const now = Date.now();
   const startedAt = new Date(now).toISOString();
   const writesAt = door43Writes();
-  if (kept && keptView(kept, want)) {
+  if (!fresh && kept && keptView(kept, want)) {
     if (now - kept.checked < PROJECT_FRESH_MS && kept.writes === writesAt) return keptView(kept, want)!;
     if (canSyncFrom(kept.at, new Date(now)) && wholeIsRecent(kept.wholeAt, new Date(now))) {
       const changed = await searchPmIssues(session, org, {
@@ -1397,9 +1397,10 @@ export async function listProjectIssues(
   session: GtSession,
   org: string,
   projectId: string,
+  fresh = false,
 ): Promise<{ issues: DcsIssue[]; namespaceId: string }> {
   const pmConfig = await loadPmConfig(session, org);
-  const issues = await readProjectIssues(session, org, projectId, "all");
+  const issues = await readProjectIssues(session, org, projectId, "all", fresh);
   return { issues, namespaceId: pmConfig.namespaceId };
 }
 

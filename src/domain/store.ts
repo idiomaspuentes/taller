@@ -496,6 +496,7 @@ function normalizeChecklist(raw: unknown): ChecklistQuestion[] | undefined {
       ...(item.linked === true ? { linked: true as const } : {}),
       ...(focus.length ? { articleFocus: focus } : {}),
       ...(former.length ? { formerTexts: former } : {}),
+      ...(item.perForNewProjectsOnly === true ? { perForNewProjectsOnly: true } : {}),
       ...(Number.isInteger(item.since) && Number(item.since) > 0 ? { since: Number(item.since) } : {}),
     });
   }
