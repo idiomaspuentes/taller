@@ -1040,7 +1040,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
    */
   const [listOpen, setListOpen] = useState(false);
   const [nothingLeft, setNothingLeft] = useState(false);
-  const sections = useMemo(() => (data ? sectionsOf(ctx?.portionIds ?? [], data.chapter, data.portions) : []), [data, ctx?.portionIds]);
+  const sections = useMemo(() => (data ? sectionsOf(ctx?.portionIds ?? [], data.chapter, data.portions, data.items) : []), [data, ctx?.portionIds]);
   /**
    * Why each help is this person's turn, in a line under it in the list (27 October): what somebody did that waits for
    * them, read from the situation of the help (see `noteSituation`) over all its questions.
