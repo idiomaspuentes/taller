@@ -3,7 +3,7 @@
  * people, the project is written, and its subtareas are brought in line with it (new ones created, the ones the plan
  * no longer has closed). Whoever already took a subtarea keeps it.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import type { GtSession } from "./auth";
 import { issueAssigneeLogins, listProjectIssues, publishWorkOrders } from "./issues";
@@ -88,6 +88,10 @@ export function useProjectWork(session: GtSession | null, pmOrg: string, project
     void reload();
   }, [reload]);
 
+  return useMemo(() => projectWork(issues, reload), [issues, reload]);
+}
+
+function projectWork(issues: DcsIssue[] | null, reload: () => Promise<void>) {
   const byTask = new Map<string, number>();
   const byKey = new Map<string, DcsIssue>();
   const byIdentity = new Map<string, DcsIssue>();

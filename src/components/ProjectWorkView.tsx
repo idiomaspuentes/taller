@@ -257,6 +257,7 @@ export function ProjectWorkView({ session, pmOrg, board, inventory, onSaved, onI
           <WorkPreview
             board={edited}
             inventory={inventory}
+            orders={orders}
             busy={Boolean(busy)}
             onSettings={(settings) => setEdited({ ...edited, settings })}
             onPortionStarts={oneBook ? (settings) => void cut(settings) : undefined}

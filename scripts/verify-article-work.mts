@@ -225,6 +225,13 @@ test("dos personas que se reparten notas del mismo versículo abren filas distin
     const rows = ids.map(ID => ({ Reference: "1:1", ID }));
     assert.deepEqual(selectTsvRowsForPortion(rows, ctx, book).map(row => row.ID), [mine]);
   }
+  const withIntro = { ...book, portions: book.portions.map(row => ({ ...row, notas: 3,
+    notasItems: [...row.notasItems, { ...row.notasItems[0]!, id: "intro", ref: "1:intro" }] })) };
+  const apart = { ...plan, settings: { ...plan.settings, introsApart: true },
+    assignments: [...plan.assignments, { ...plan.assignments[0]!, itemId: "notas:intro" }] };
+  const normal = publishableWorkOrders(apart, withIntro).find(o => o.itemIds.includes("tarea:notas:nota1"))!;
+  assert.deepEqual(normal.itemIds, ["tarea:notas:nota1"]);
+  assert.deepEqual([...(assignedHelpIds(normal, "notas") ?? [])], ["nota1"]);
 });
 
 test("un hueco entre porciones no cambia el nombre del capítulo ni la extensión de lectura", () => {

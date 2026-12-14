@@ -409,6 +409,7 @@ function buildWorkOrder(params: {
   itemTypes: ItemType[];
   portions: InventoryDoc["portions"];
   assignee?: WorkOrder["assignee"];
+  limitedHelps?: true;
   /** What the subtarea is called instead of its passage: the title of the article it is about. */
   named?: string;
 }): WorkOrder {
@@ -431,6 +432,7 @@ function buildWorkOrder(params: {
     itemIds: params.itemIds,
     itemTypes: params.itemTypes,
     assignee: params.assignee,
+    ...(params.limitedHelps ? { limitedHelps: true as const } : {}),
     label: `${params.named?.trim() || range} · ${resourceLabel(params.resource, params.team)}`,
   };
 }
@@ -714,6 +716,7 @@ function withIntrosApart(orders: WorkOrder[], teams: Team[], inventory: Inventor
           portionIds: order.portionIds,
           itemIds: keep.map((index) => order.itemIds[index]!),
           itemTypes: keep.map((index) => order.itemTypes[index] ?? "tarea"),
+          limitedHelps: order.limitedHelps,
           portions: inventory.portions,
           ...(order.assignee ? { assignee: order.assignee } : {}),
         }),

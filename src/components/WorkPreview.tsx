@@ -23,6 +23,8 @@ import { useDoor43Names } from "../useDoor43Names";
 type Props = {
   board: AssignmentsDoc;
   inventory: InventoryDoc;
+  /** An existing project also knows which published orders already hold answers. */
+  orders?: WorkOrder[];
   /** The organization's tools, when the host has read them; the shipped ones otherwise. */
   tools?: SolverApp[];
   /** Change what the project adds to its process (subtareas by hand, chapters split into stretches). Absent: read only. */
@@ -47,10 +49,10 @@ const NOTICE_KEY: Record<StartNotice, MessageKey> = { "no-notes": "sb.noNotes", 
  * The subtareas a project lays out, phase by phase and task by task: what «Crear proyecto» will write, seen before it
  * does. Here is also where the book is cut differently, and where a subtarea the book does not give is added by hand.
  */
-export function WorkPreview({ board, inventory, tools, held, onSettings, onPortionStarts, busy, stateOf, orderPanel, teamName }: Props) {
+export function WorkPreview({ board, inventory, orders: planned, tools, held, onSettings, onPortionStarts, busy, stateOf, orderPanel, teamName }: Props) {
   const t = useT();
   const language = useUiLanguage();
-  const orders = useMemo(() => publishableWorkOrders(board, inventory), [board, inventory]);
+  const orders = useMemo(() => planned ?? publishableWorkOrders(board, inventory), [planned, board, inventory]);
   const plan = planOfBoard(board);
   const phases = orderedPhases(plan);
   const size = bookSize(inventory);
