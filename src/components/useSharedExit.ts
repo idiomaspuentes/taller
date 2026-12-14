@@ -1,3 +1,4 @@
+import { routePosition } from "../router";
 import { useEffect, useRef, useState } from "react";
 
 /** A team edit goes straight to everybody's draft, so leaving must be an explicit choice. */
@@ -17,23 +18,16 @@ export function useSharedExit(p: { pending: boolean; save: () => Promise<boolean
     if (!guard) return;
     exiting.current = false;
     const editor = window.location.href;
-    const nav = (window as Window & { navigation?: { currentEntry?: { index: number } } }).navigation;
-    const index = nav?.currentEntry?.index;
-    const editorState = window.history.state;
+    const index = routePosition();
     const back = (event: HashChangeEvent) => {
       if (exiting.current) return;
       // Keep the current editor mounted before the hash router handles the new address.
       event.stopImmediatePropagation();
+      const current = routePosition();
       if (window.location.href === editor) return;
       // Undo the traversal without replacing either history entry. Replay it only on confirmation.
-      const current = nav?.currentEntry?.index;
-      if (index == null || current == null || current === index) {
-        // Older browsers cannot tell Back from Forward. Keep the target behind the editor.
-        window.history.pushState(editorState, "", editor);
-        if (!saving.current) request(-1);
-        return;
-      }
       const delta = current - index;
+      if (!delta) return;
       window.history.go(-delta);
       if (!saving.current) request(delta);
     };
