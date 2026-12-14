@@ -18,7 +18,7 @@ const WHOLE_CHAPTER_TO = 200;
  * The sections of a subtask from its portions: an id is looked up in the book's portions (`EST-01-01` → `1:1-4`), or
  * read as a reference itself. What is neither is left out, and with nothing left the section is the whole chapter.
  */
-export function sectionsOf(portionIds: string[], chapter: number, portions: { id: string; ref: string }[] = []): RosterSection[] {
+export function sectionsOf(portionIds: string[], chapter: number, portions: { id: string; ref: string }[] = [], items: { verse: number }[] = []): RosterSection[] {
   const refOf = new Map(portions.map((portion) => [portion.id, portion.ref]));
   const sections = portionIds
     .map((id) => refOf.get(id) ?? id)
@@ -26,7 +26,25 @@ export function sectionsOf(portionIds: string[], chapter: number, portions: { id
     .map((ref) => parseRefRange(ref.replace(/^\s*[1-3]?[A-Z]{2,3}\s+/, "")))
     .filter((range): range is NonNullable<typeof range> => Boolean(range && range.chapter === chapter))
     .map((range) => ({ ref: range.from === range.to ? `${chapter}:${range.from}` : `${chapter}:${range.from}-${range.to}`, from: range.from, to: range.to }));
-  return sections.length ? sections : [{ ref: String(chapter), from: 1, to: WHOLE_CHAPTER_TO }];
+  if (!sections.length) return [{ ref: String(chapter), from: 1, to: WHOLE_CHAPTER_TO }];
+  if (!items.length || !portions.length) return sections;
+
+  // Only fill gaps in the chapter inventory, never a passage assigned to a different subtask.
+  // Items are already limited to the requested reference. Include only actual help verses in the label.
+  const all = sectionsOf(portions.map(p => p.id), chapter, portions).sort((a, b) => a.from - b.from);
+  const own = new Map(sections.map(section => [section.ref, section]));
+  for (const { verse } of items) {
+    if (verse < 1 || all.some(s => verse >= s.from && verse <= s.to)) continue;
+    // The section that starts last can be nested within another one that ends later.
+    const previous = all.reduce<RosterSection | undefined>((best, s) =>
+      s.to < verse && (!best || s.to > best.to) ? s : best, undefined) ?? all[0];
+    const section = previous && own.get(previous.ref);
+    if (!section) continue;
+    section.from = Math.min(section.from, verse);
+    section.to = Math.max(section.to, verse);
+    section.ref = `${chapter}:${section.from}-${section.to}`;
+  }
+  return sections;
 }
 
 /**

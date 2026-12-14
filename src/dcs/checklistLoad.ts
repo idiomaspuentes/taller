@@ -234,6 +234,6 @@ export async function loadChecklist(params: {
   ]);
   const portions = inventory?.portions.map((portion) => ({ id: portion.id, ref: portion.ref }));
   // Only the items of the subtask's own sections: a stretch of a split chapter carries no verses in its title.
-  const own = portions ? inSections(items, sectionsOf(ctx.portionIds ?? [], chapter, portions)) : items;
+  const own = portions ? inSections(items, sectionsOf(ctx.portionIds ?? [], chapter, portions, items)) : items;
   return { book, chapter, kind, items: own, fromSource, ...(bookNotes ? { bookNotes } : {}), ...(portions ? { portions } : {}), original, pmConfig, texts, target: { owner: helps.owner, repo: helps.repo }, levelBook: pmConfig, board, task, step };
 }
