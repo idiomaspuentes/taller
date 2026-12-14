@@ -57,6 +57,12 @@ export function SituationLine({ situation, people, me, nameOf, answered }: {
       parts = [t("ck.sitOwn"), agreedLine(agreed), doubtLine(situation.doubts), missing(situation.agreed)];
       break;
     }
+    case "sent":
+      parts = [t("ck.changeSent")];
+      break;
+    case "applied":
+      parts = [t("ck.changeApplied")];
+      break;
     case "agreedApart":
       parts = [t("ck.agreedApart")];
       break;
@@ -70,7 +76,7 @@ export function SituationLine({ situation, people, me, nameOf, answered }: {
   return (
     <p className="ck-sit" data-kind={situation.kind}>
       <span className="ck-sit__faces" aria-hidden="true">
-        {faces.length ? faces.map((login) => <RosterFace key={login} login={login} name={nameOf(login)} now={false} />) : situation.kind === "agreedApart" ? <CheckCheck size={18} /> : <PencilLine size={18} />}
+        {faces.length ? faces.map((login) => <RosterFace key={login} login={login} name={nameOf(login)} now={false} />) : situation.kind === "agreedApart" || situation.kind === "applied" || situation.kind === "sent" ? <CheckCheck size={18} /> : <PencilLine size={18} />}
       </span>
       <span className="ck-sit__text">{parts.filter(Boolean).join(" ")}</span>
     </p>
