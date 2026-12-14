@@ -5,6 +5,7 @@ import { dcsConfig } from "./config";
 import { appendMyDecision, isWriteRace, raceDelay, readRepoFile, saveCorrection, type RepoTarget } from "./afinacionStore";
 import { AlignmentClash, alignmentOfDraft, draftVerseKey, linksFingerprint, saveVerseAlignment, type AlignmentSourceRef } from "./alignmentStore";
 import { currentVerseHash, loadProposalFiles } from "./alignmentDecisionStore";
+import { dropLateNotice } from "./alignmentTalkStore";
 import {
   PROPOSAL_SCHEMA,
   RESULT_SCHEMA,
@@ -258,7 +259,10 @@ export async function closeVerseCorrection(params: {
   const closed = await readRepoFile(session, target, where);
   if (closed) {
     const result = JSON.parse(closed.text) as ResultFile;
-    if (!closeCutOff(result, now)) return { outcome: "ya-cerrada" };
+    if (!closeCutOff(result, now)) {
+      if (!result.applying) await dropLateNotice(session, target, p).catch(() => undefined);
+      return { outcome: "ya-cerrada" };
+    }
     // Taken over: a lease of one's own, written over the very result read. Somebody else taking it at the same
     // moment wins the write, and this one stops.
     const lease = newLease();
@@ -347,6 +351,8 @@ async function applyAccepted(params: Parameters<typeof closeVerseCorrection>[0],
       if (!hold) return false;
       try {
         await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, where, { content: json(change(hold.now)), message, sha: hold.read.sha, branch: target.branch, token: session.token });
+        // A provisional result may still need a retry. Clean up only after the final write.
+        await dropLateNotice(session, target, p).catch(() => undefined);
         return true;
       } catch (err) {
         if (!isWriteRace(err) || attempt === 3) throw err;
@@ -426,7 +432,11 @@ export async function withdrawVerseCorrection(params: { session: GtSession; targ
   if (p.by.trim().toLowerCase() !== session.username.trim().toLowerCase()) throw new Error("Solo quien hizo la corrección puede retirarla.");
   const book = p.book.toUpperCase();
   const where = resultPath(book, p.chapter, p.verse, p.id);
-  if (await readRepoFile(session, target, where)) return "ya-cerrada";
+  const closed = await readRepoFile(session, target, where);
+  if (closed) {
+    if (!(JSON.parse(closed.text) as ResultFile).applying) await dropLateNotice(session, target, p).catch(() => undefined);
+    return "ya-cerrada";
+  }
   const draft = await readRepoFile(session, target, params.draftFilepath);
   if (!draft) throw new Error("No se encontró el borrador grupal de este libro.");
   const saved = await readRepoFile(session, target, proposalPath(book, p.chapter, p.verse, p.id));
@@ -452,6 +462,7 @@ export async function withdrawVerseCorrection(params: { session: GtSession; targ
     baseHash: p.baseHash,
   };
   if (!(await writeNewFile(session, target, where, json(result), `TAS: corrección retirada ${book} ${p.chapter}:${p.verse} · ${p.id}`))) return "ya-cerrada";
+  await dropLateNotice(session, target, p).catch(() => undefined);
   // What was aligned on the correction is kept on the words that stay, over the draft as it is now: somebody may have
   // aligned the verse meanwhile. If this is cut off, those links are lost; the text, which is what matters, never
   // changed.
