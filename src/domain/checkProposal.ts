@@ -354,7 +354,9 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
     };
     const standing = (root: string) => Boolean(headOf(root)) && !closedAt(root);
     const declinedRoot = (root: string) => Boolean(declinedBy(root, rootOf(byId.get(root)!.proposal.suggests ?? root)));
-    const { options, adjusts } = optionsAndAdjustments(roots, standing, rootOf, declinedRoot, closedAt);
+    const versions = new Set(group.map((view) => view.proposal.id));
+    const decisions = byTime.filter((row) => row.questionId === PROPOSAL_DECIDED && versions.has(row.itemId) && rule.decides?.(row.by));
+    const { options, adjusts, round } = optionsAndAdjustments(roots, standing, rootOf, declinedRoot, closedAt, decisions);
     const adjusting = new Set(group.filter((view) => adjusts.has(rootOf(view.proposal.id))).map((view) => view.proposal.id));
     const ids = new Set(group.map((view) => view.proposal.id).filter((id) => !adjusting.has(id)));
     const live = new Map(options.map((root) => [root, headOf(root)!]));
@@ -363,7 +365,8 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
     const choice = new Map<string, { option: string; version?: string }>();
     let since: string | undefined;
     const distinct = () => new Set([...choice.values()].map((one) => one.option).filter((option) => option === KEEP_OPTION || live.has(option))).size;
-    let decision: CheckAnswer | undefined;
+    const rulings = new Map<number, CheckAnswer>();
+    let currentRound = 0;
     // Checked with the step's questions (27 October): each person's marks, by version and question, as the reading goes.
     const asks = rule.questionsOf;
     const marked = new Map<string, Map<string, Map<string, "yes" | "no">>>();
@@ -423,17 +426,21 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
       return unanimous && (unanimous === KEEP_OPTION || !noByOf(unanimous).length) ? unanimous : undefined;
     };
     let agreedSince: string | undefined;
-    // What whoever coordinates decided is about the proposals there were: one written since is decided anew.
-    const ruled = (option: string) => Boolean(decision) && Date.parse(byId.get(option)!.at) <= Date.parse(decision!.at);
     for (const row of byTime) {
       const who = row.by.trim().toLowerCase();
       // The first row of a proposal written after a decision: what was chosen before was not chosen about it.
-      if (decision && row.outcome === "proposal" && row.proposal && ids.has(row.proposal.id) && rootOf(row.proposal.id) === row.proposal.id && byId.get(row.proposal.id)!.at === row.at && Date.parse(row.at) > Date.parse(decision.at)) {
+      const nextRound = row.outcome === "proposal" && row.proposal ? round.get(row.proposal.id) : undefined;
+      if (nextRound !== undefined && nextRound > currentRound) {
+        currentRound = nextRound;
         choice.clear();
+        noOn.clear();
         since = agreedSince = undefined;
       }
       // An adjustment, and what is said of it, chooses nothing.
-      if (adjusting.has(row.outcome === "proposal" && row.proposal ? row.proposal.id : row.itemId)) continue;
+      const subject = row.outcome === "proposal" && row.proposal ? row.proposal.id : row.itemId;
+      if (adjusting.has(subject)) continue;
+      // An offline vote can arrive after the next round has begun.
+      if (currentRound && ids.has(subject) && (round.get(rootOf(subject)) ?? 0) < currentRound && row.questionId !== PROPOSAL_DECIDED) continue;
       if (row.outcome === "proposal" && row.proposal && ids.has(row.proposal.id) && row.itemId === itemId) {
         inForce.set(rootOf(row.proposal.id), row.proposal.id);
         // Written since proposals are checked, a version is chosen by its writer once they checked it all.
@@ -460,8 +467,10 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
       } else if (ids.has(row.itemId) && row.questionId === PROPOSAL_KEEPS) {
         if (row.value === "yes") choice.set(who, { option: KEEP_OPTION });
         else if (choice.get(who)?.option === KEEP_OPTION) choice.delete(who);
-      } else if (ids.has(row.itemId) && row.questionId === PROPOSAL_DECIDED && rule.decides?.(row.by)) decision = row;
-      else if (row.value === "yes" && !row.questionId.startsWith("@") && asked.has(`${row.itemId}\u0000${row.questionId}`) && !row.cleared) choice.set(who, { option: KEEP_OPTION });
+      } else if (ids.has(row.itemId) && row.questionId === PROPOSAL_DECIDED && rule.decides?.(row.by)) {
+        const index = round.get(rootOf(row.itemId));
+        if (index !== undefined) rulings.set(index, row);
+      } else if (row.value === "yes" && !row.questionId.startsWith("@") && asked.has(`${row.itemId}\u0000${row.questionId}`) && !row.cleared) choice.set(who, { option: KEEP_OPTION });
       else continue;
       // When the disagreement began: the moment two choices first stood side by side, or somebody said «no» to the
       // proposal, until they meet again.
@@ -476,10 +485,13 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
     const choices = Object.fromEntries([...choice].map(([who, one]) => [who, one.option]));
     const named = (option: string) => [...choice].filter(([, one]) => one.option === option).map(([who]) => group.concat(views).find((view) => same(view.by, who))?.by ?? byTime.find((row) => same(row.by, who))?.by ?? who);
     const all = new Set(Object.values(choices));
-    const decided = decision ? (decision.value === "yes" ? rootOf(decision.itemId) : KEEP_OPTION) : undefined;
     const people = [...marked.keys()];
     const agreedOn = agreedOption();
-    const winnerOf = (option: string) => (decided !== undefined && ruled(option) ? decided : agreedOn);
+    const rulingOf = (option: string) => rulings.get(round.get(option)!);
+    const winnerOf = (option: string) => {
+      const decision = rulingOf(option);
+      return decision ? (decision.value === "yes" ? rootOf(decision.itemId) : KEEP_OPTION) : agreedOn;
+    };
     for (const [option, head] of live) {
       const view = out.get(head.proposal.id)!;
       const done = view.state === "applied" || view.state === "sent";
@@ -494,8 +506,8 @@ function byChoice(views: ProposalView[], byTime: CheckAnswer[], needed: number, 
       delete next.disputedSince;
       delete next.decidedBy;
       if (!winner && since && (all.size > 1 || noBy.length)) next.disputedSince = since;
-      const byDecision = decided !== undefined && ruled(option);
-      if (byDecision && !done) next.decidedBy = decision!.by;
+      const byDecision = rulingOf(option);
+      if (byDecision && !done) next.decidedBy = byDecision.by;
       if (winner && !byDecision && !done && agreedSince) next.agreedAt = agreedSince;
       out.set(head.proposal.id, next);
     }

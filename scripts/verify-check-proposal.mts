@@ -377,6 +377,35 @@ test("dos propuestas de antes de SINGLE_PROPOSAL_FROM siguen siendo dos opciones
   assert.equal(pick(views, "pr-a").choices?.carla, "pr-b");
 });
 
+for (const apply of [true, false]) {
+  test(`otra propuesta después de decidir entre opciones antiguas (aplicar: ${apply}) abre su propia ronda`, () => {
+    const rows = [
+      wrote("ana", T("10:00", "21"), P("pr-a", "b")),
+      wrote("bea", T("10:10", "21"), P("pr-b", "c")),
+      proposalDecided("pr-a", "tito", T("10:20"), apply),
+      wrote("carla", T("10:25"), P("pr-n", "d")),
+      adjusting("bea", T("10:26"), "aj-n", "e", "pr-n"),
+    ];
+    for (const done of apply ? [false, true] : [false]) {
+      const views = proposalsOf(done ? [...rows, proposalDone("pr-a", "tito", T("10:30"))] : rows, 3, () => true, single);
+      assert.equal(pick(views, "pr-n").state, "open");
+      assert.equal(pick(views, "pr-n").adjusts, undefined);
+      assert.equal(pick(views, "pr-b").state, "rejected");
+      assert.equal(pick(views, "pr-a").state, done ? "applied" : apply ? "agreed" : "rejected");
+      assert.equal(pick(views, "aj-n").adjusts, "pr-n");
+      assert.deepEqual(pick(views, "pr-n").choices, { carla: "pr-n" });
+    }
+    const voted = proposalsOf([...rows, proposalSaying("pr-n", "ana", T("10:27"), true), proposalSaying("pr-n", "bea", T("10:28"), true), proposalSaying("pr-b", "ana", T("10:29"), true)], 3, () => true, single);
+    assert.equal(pick(voted, "pr-n").state, "agreed");
+    for (const accept of [true, false]) {
+      const later = proposalsOf([...rows, proposalDecided("pr-n", "tito", T("10:28"), accept)], 3, () => true, single);
+      assert.equal(pick(later, "pr-a").state, apply ? "agreed" : "rejected");
+      assert.equal(pick(later, "pr-b").state, "rejected");
+      assert.equal(pick(later, "pr-n").state, accept ? "agreed" : "rejected");
+    }
+  });
+}
+
 test("un ajuste aceptado: la propuesta toma su texto, «ajustada por», y el ajuste ya no espera", () => {
   const rows = [wrote("ana", T("10:00"), P("pr-a", "b")), adjusting("bea", T("10:10"), "aj-1", "c"), wrote("ana", T("10:20"), P("pr-a2", "c", { replaces: "pr-a", accepts: "aj-1", adjustedBy: "bea" }))];
   const views = proposalsOf(rows, 3, () => true, single);
