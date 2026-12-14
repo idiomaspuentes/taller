@@ -4,7 +4,7 @@
  *   npm run verify:help-markup
  */
 import assert from "node:assert/strict";
-import { academyLink, articleAsWritten, describeRc, normalizeMarkdown, noteFromTsv, noteToTsv, parseMarkdown, referenceLink, roundTrips, serializeMarkdown, tidyEmphasis, wordLink } from "../src/domain/helpMarkup";
+import { academyLink, articleAsWritten, describeRc, normalizeMarkdown, noteFromTsv, noteToTsv, parseInline, parseMarkdown, referenceLink, roundTrips, serializeMarkdown, tidyEmphasis, wordLink } from "../src/domain/helpMarkup";
 import { diffStyled, showsChange, styledWords } from "../src/domain/markedMarkdown";
 
 let passed = 0;
@@ -30,6 +30,20 @@ Una metáfora es una figura. Por ejemplo:
 2. dos
 
 Ver [[rc://*/tw/dict/bible/kt/love]].`;
+
+test("una negrita de un carácter termina antes del texto que la separa de otra", () => {
+  // Serializing even a misparsed tree can reproduce the original markers.
+  for (const [first, between, second] of [["a", " y ", "b"], ["1", " … ", "2"], ["y", " o ", "palabra"]]) {
+    const source = `**${first}**${between}**${second}** c`;
+    assert.deepEqual(parseInline(source), [
+      { t: "b", c: [{ t: "text", v: first }] },
+      { t: "text", v: between },
+      { t: "b", c: [{ t: "text", v: second }] },
+      { t: "text", v: " c" },
+    ]);
+    assert.ok(roundTrips(source));
+  }
+});
 
 test("una nota y un artículo vuelven iguales después de leerse", () => {
   assert.equal(serializeMarkdown(parseMarkdown(note)), note);
