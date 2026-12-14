@@ -222,7 +222,7 @@ export async function markLateNoticeTold(params: { session: GtSession; target: R
 }
 
 /** The notice file of a conversation that ended: nothing is left to say, and the files would pile up (#284). */
-async function dropLateNotice(session: GtSession, target: RepoTarget, talk: ProposalFile): Promise<void> {
+export async function dropLateNotice(session: GtSession, target: RepoTarget, talk: ProposalFile): Promise<void> {
   const path = talkLatePath(talk.book, talk.chapter, talk.verse, talk.id);
   const there = await readRepoFile(session, target, path);
   if (!there) return;
