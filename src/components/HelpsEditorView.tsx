@@ -691,6 +691,9 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       // stays typed over those, and the next save reads the branch and finds it changed on both sides. Taken as
       // typed over theirs, that save wrote hers over theirs with nothing said.
       const raced = theirs.filter((item) => !untouched.has(item.id));
+      if (shared) {
+        for (const item of raced) typedOver.current[item.id] = before[item.id]!;
+      }
       if (raced.length && !shared) {
         const back = { ...written };
         for (const item of raced) {
@@ -745,7 +748,18 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         const message = `TAS: corrección ${target.book} ${ctx.ref} (${ctx.resource}) · #${ctx.issueNumber || "—"}`;
         if (target.kind === "tsv" && target.filepath) {
           const resource = target.resource === "preguntas" ? "preguntas" : "notas";
-          nextFiles[target.filepath] = await saveTeamHelpsRows({ session, owner: target.owner, repo: target.repo, filepath: target.filepath, branch: head, edits: changed.map((item) => ({ id: item.id, fields: tsvFieldsForItem(resource, item) })), message });
+          const filepath = target.filepath;
+          nextFiles[filepath] = await saveTeamHelpsRows({
+            session, owner: target.owner, repo: target.repo, filepath, branch: head, message,
+            // Check again on every retry. A question and its answer share a row.
+            edits: (text) => {
+              const latest = stampsOf(readItems.current?.({ [filepath]: { text } }) ?? []);
+              return changed.map((item) => {
+                if (latest[item.id] !== opened.current[item.id] && latest[item.id] !== stampOf(item)) throw new HelpsConflictError();
+                return { id: item.id, fields: tsvFieldsForItem(resource, item) };
+              });
+            },
+          });
         } else {
           for (const item of changed) {
             const remote = files[item.filepath]?.text ?? "";

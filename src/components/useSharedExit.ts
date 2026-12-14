@@ -19,7 +19,7 @@ export function useSharedExit(p: { pending: boolean; save: () => Promise<boolean
     const editor = window.location.href;
     const nav = (window as Window & { navigation?: { currentEntry?: { index: number } } }).navigation;
     const index = nav?.currentEntry?.index;
-    const length = window.history.length;
+    const editorState = window.history.state;
     const back = (event: HashChangeEvent) => {
       if (exiting.current) return;
       // Keep the current editor mounted before the hash router handles the new address.
@@ -27,7 +27,13 @@ export function useSharedExit(p: { pending: boolean; save: () => Promise<boolean
       if (window.location.href === editor) return;
       // Undo the traversal without replacing either history entry. Replay it only on confirmation.
       const current = nav?.currentEntry?.index;
-      const delta = index != null && current != null && index !== current ? current - index : window.history.length > length ? 1 : -1;
+      if (index == null || current == null || current === index) {
+        // Older browsers cannot tell Back from Forward. Keep the target behind the editor.
+        window.history.pushState(editorState, "", editor);
+        if (!saving.current) request(-1);
+        return;
+      }
+      const delta = current - index;
       window.history.go(-delta);
       if (!saving.current) request(delta);
     };
