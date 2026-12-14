@@ -193,6 +193,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [openingPr, setOpeningPr] = useState(false);
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [localFailed, setLocalFailed] = useState(false);
   /** Whether the step this editor was opened for is already completed: finishing it is then not offered again. */
   const [stepDone, setStepDone] = useState(false);
   const [finishing, setFinishing] = useState(false);
@@ -281,6 +282,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       return;
     }
     setCtx(decoded);
+    setLocalFailed(false);
     started.current = new Set();
     opened.current = {};
     autoOpened.current = false;
@@ -594,7 +596,9 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       texts[item.id] = item.text;
       if (item.secondary != null) secondary[item.id] = item.secondary;
     }
-    saveHelpsDraftCache(keptHelpsOf(ctx, session, shared && nextBranch ? [nextBranch] : []), {
+    // When storage could not set a conflict aside it still occupies the main key.
+    const protectedCopy = setAside.some((draft) => draft.why === "changed" && !draft.key.includes(":aside:"));
+    const kept = !protectedCopy && saveHelpsDraftCache(keptHelpsOf(ctx, session, shared && nextBranch ? [nextBranch] : []), {
       texts,
       secondary: Object.keys(secondary).length ? secondary : undefined,
       savedAt: Date.now(),
@@ -602,16 +606,17 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       unsaved: unsaved.current,
       typedOver: typedOver.current,
     });
+    if (alive.current) setLocalFailed(!kept);
+    return kept;
   }
 
   function updateItem(id: string, patch: Partial<Pick<HelpsDraftItem, "text" | "secondary">>) {
     editCount.current += 1;
     unsaved.current = true;
-    setItems((prev) => {
-      const next = prev.map((item) => (item.id === id ? { ...item, ...patch } : item));
-      persistLocal(next, branchRef.current);
-      return next;
-    });
+    const next = itemsRef.current.map((item) => (item.id === id ? { ...item, ...patch } : item));
+    itemsRef.current = next;
+    setItems(next);
+    persistLocal(next, branchRef.current);
     setDirty(true);
     // Another key tries again what failed (see `autosaveDue`).
     setFailedSinceEdit(false);
@@ -652,7 +657,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     const files = filesRef.current;
     const branch = branchRef.current;
     const editsAtStart = editCount.current;
-    persistLocal(items, branch);
+    const kept = persistLocal(items, branch);
     /**
      * What a save that reached Door43 leaves on this device. What was written while it was on its way is still to
      * be saved, and is what is kept: called saved, and kept again from the text the save began with, it was gone
@@ -718,12 +723,13 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       persistLocal(itemsRef.current, head);
     };
     if (!session) {
-      if (!quiet) announce(tNow("se.savedLocalAnnounce"));
+      if (!quiet) announce(tNow(kept ? "se.savedLocalAnnounce" : "he.localOnlyFail"));
       return false;
     }
     if (isLabLaunch(ctx)) {
       const decision = labWriteDecision(ctx);
       if (decision.mode === "local") {
+        if (!kept) return false;
         // As the editor of the text: kept in this browser, which the foot says until the next key. Announced
         // every few seconds, the reason would be read out over and over.
         if (editCount.current === editsAtStart) setDirty(false);
@@ -906,13 +912,15 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   const leave = useSaveOnLeave({ pending: () => leaveDue && unsaved.current === true, save: () => save({ quiet: true }) });
   /** «Volver» could not save: whether to leave what was typed on this device and go. */
   const [leaveFailed, setLeaveFailed] = useState(false);
+  const needsExitChoice = dirty && (shared || localFailed);
+  const localOnly = !session || Boolean(ctx && isLabLaunch(ctx) && labWriteDecision(ctx).mode === "local");
   const sharedExit = useSharedExit({
-    pending: shared && dirty,
+    pending: needsExitChoice,
     onClose,
-    save: async () => (await save()) && !unsaved.current,
+    save: async () => (await save()) && (localOnly || !unsaved.current),
   });
   async function goBack() {
-    if (shared && dirty) return sharedExit.ask();
+    if (needsExitChoice) return sharedExit.ask();
     if (await leave()) onClose();
     else setLeaveFailed(true);
   }
@@ -1736,7 +1744,9 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
           <div className="tool-foot">
             <p>
               {/* On the person's own draft saving goes by itself: the foot says how it goes, and its buttons stay. */}
-              {!session
+              {localFailed
+                ? t(!dirty && !localOnly ? "he.remoteOnly" : localOnly ? "he.localOnlyFail" : failedSinceEdit ? "he.bothFail" : "he.localFail")
+                : !session
                 ? t("he.footOffline")
                 : setAside.length && !dirty && !saving && !error
                   ? t("he.aside")
@@ -1816,16 +1826,16 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         <DialogContent className="sm:max-w-sm dialog--confirm">
           <DialogHeader>
             <DialogTitle>{t("he.leaveTitle")}</DialogTitle>
-            <DialogDescription>{t("he.leaveTeam")}</DialogDescription>
+            <DialogDescription>{t(localFailed ? "he.unsafeExit" : "he.leaveTeam")}</DialogDescription>
           </DialogHeader>
           <DialogFooter className="flex-wrap">
             <Button disabled={sharedExit.waiting || saving} onClick={() => void sharedExit.saveAndExit()}>{t(sharedExit.waiting || saving ? "se.saving" : "he.save")}</Button>
             <Button variant="outline" disabled={sharedExit.waiting} onClick={sharedExit.stay}>{t("sl.stay")}</Button>
-            <Button variant="ghost" disabled={sharedExit.waiting || saving} onClick={sharedExit.exit}>{t("he.leaveWithout")}</Button>
+            <Button variant="ghost" disabled={sharedExit.waiting || saving} onClick={sharedExit.exit}>{t(localFailed ? "he.exitLost" : "he.leaveWithout")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog> : null}
-      <ConfirmDialog open={leaveFailed} safe title={t("sl.title")} text={t("sl.text")} yes={t("sl.leave")} no={t("sl.stay")} onYes={onClose} onNo={() => setLeaveFailed(false)} />
+      <ConfirmDialog open={leaveFailed} safe title={t("sl.title")} text={t(localFailed ? "he.unsafeExit" : "sl.text")} yes={t("sl.leave")} no={t("sl.stay")} onYes={onClose} onNo={() => setLeaveFailed(false)} />
     </div>
   );
 }

@@ -746,6 +746,51 @@ test("al recuperar una pregunta se conserva la respuesta del equipo y viceversa"
   assert.equal(recoverableHelp(draft, item), null);
 });
 
+test("tras guardar se retiran solo copias de ayudas guardadas hace más de 30 días por esta persona", () => {
+  const slot = (issueNumber: number, username = "ana") => kept(launchOf({ issueNumber, username, resource: "notas" }));
+  const old = { savedAt: Date.now() - 31 * 86400000, texts: { n: "note" }, unsaved: false };
+  saveHelpsDraftCache(slot(2), { ...old, unsaved: true });
+  saveHelpsDraftCache(slot(3), { ...old, unsaved: undefined });
+  saveHelpsDraftCache(slot(4), { ...old, savedAt: Date.now() });
+  saveHelpsDraftCache(slot(5, "bea"), old);
+  saveHelpsDraftCache(slot(1), old);
+  const key = [...store.keys()].pop()!;
+  store.set(key + ":aside:1", store.get(key)!);
+  const before = [...store.keys()];
+  assert.equal(saveHelpsDraftCache(slot(6), { ...old, savedAt: Date.now() }), true);
+  assert.equal(store.has(key), false);
+  for (const name of before.filter((name) => name !== key)) assert(store.has(name));
+  assert.equal(loadHelpsDraftCache(slot(6)).own?.unsaved, false);
+});
+
+test("una escritura bloqueada y una cuota insuficiente conservan las copias anteriores", () => {
+  const old = { savedAt: 123, texts: { n: "note" }, unsaved: false };
+  saveHelpsDraftCache(kept(jonah), old);
+  const write = localStorage.setItem;
+  for (const name of ["SecurityError", "QuotaExceededError"]) {
+    localStorage.setItem = () => {
+      throw new DOMException(name, name);
+    };
+    try {
+      assert.equal(saveHelpsDraftCache(kept(jude), { ...old, texts: { n: "new draft" }, unsaved: true }), false);
+      assert.equal(loadHelpsDraftCache(kept(jonah)).own?.texts.n, "note");
+    } finally {
+      localStorage.setItem = write;
+    }
+  }
+});
+
+test("una prohibición de leer el almacenamiento no impide abrir la tarea", () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage")!;
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new Error("blocked"); } });
+  try {
+    assert.deepEqual(loadHelpsDraftCache(kept(jonah)), { own: null, aside: [] });
+    assert.equal(saveHelpsDraftCache(kept(jonah), { savedAt: 1, texts: { n: "note" } }), false);
+  } finally {
+    Object.defineProperty(globalThis, "localStorage", descriptor);
+  }
+});
+
 test("los pasajes se muestran como se escriben", () => {
   assert.equal(passageLabel("2:1-10"), "2:1–10");
   assert.equal(passageLabel("2:5-5"), "2:5");

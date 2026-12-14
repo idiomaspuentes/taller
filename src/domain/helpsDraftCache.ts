@@ -4,6 +4,7 @@ import {
   keptDraftLostItsBranch,
   keptDraftOpening,
   parseKeptEntry,
+  pruneSavedDrafts,
   rebaseKeptDraft,
   type DraftLaunch,
   type DraftLookup,
@@ -69,7 +70,10 @@ export function loadHelpsDraftCache(launch: DraftLaunch): DraftLookup<HelpsDraft
 }
 
 export function saveHelpsDraftCache(launch: DraftLaunch, entry: Omit<HelpsDraftCacheEntry, "place">): boolean {
-  return keepDraft(HELPS_DRAFTS, launch, entry);
+  const kept = keepDraft(HELPS_DRAFTS, launch, entry);
+  // Only after both writes succeeded. A full or blocked store may refuse every retry.
+  if (kept && entry.unsaved === false) pruneSavedDrafts(HELPS_DRAFTS, launch);
+  return kept;
 }
 
 export function rebaseHelpsDraftCache(launch: DraftLaunch, saved: { branch?: string; typedOver: Record<string, string> }): boolean {
