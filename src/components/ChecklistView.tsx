@@ -13,6 +13,10 @@ import { articleMessageKey, termMessageKey } from "../domain/studyNotes";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BookOpen, Check, ChevronLeft, ChevronRight, Circle, Clock3, Info, List, Maximize2, MessageCircle, Pencil, Plus, Share2, X } from "lucide-react";
 import { articleLead } from "../domain/articleSections";
+import { wordPath } from "../domain/articleHome";
+import { articleItemId } from "../domain/checklist";
+import { readArticleOwners } from "../dcs/articleHome";
+import { ArticleHomeNotice } from "./ArticleHomeNotice";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ChapterPair } from "./ChapterReader";
 import { bookLabel } from "../domain/books";
@@ -210,16 +214,30 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
   const questions = data?.step?.checklist ?? [];
   /** The walk: every help, and a stop for each verse after its last help (see `withVerseStops`). */
   const checkItems: CheckItem[] = useMemo(
-    () => withVerseStops((data?.items ?? []).map((item) => ({ id: item.id, verseKey: verseKeyOf(item), text: item.body, linked: Boolean(item.supportRef), ...(kind === "notas" && item.supportRef ? { article: articlePathOf(item.supportRef) } : {}) })), data?.step?.checklist ?? []),
-    [data],
+    () => withVerseStops((data?.items ?? []).map((item) => {
+      const article = kind === "notas" && item.supportRef ? articlePathOf(item.supportRef)
+        : kind === "palabras" ? wordPath(item.supportRef) : undefined;
+      const owner = article && data?.articleHomes?.get(article);
+      return { id: item.id, verseKey: verseKeyOf(item), text: item.body, linked: Boolean(item.supportRef),
+        ...(article ? { article } : {}), ...(owner && owner.issueNumber !== ctx?.issueNumber ? { articleElsewhere: true } : {}) };
+    }), data?.step?.checklist ?? []),
+    [data, kind, ctx?.issueNumber],
   );
   // What each verse reads now in the texts on screen: an answer given before a change of the text is checked again.
   const hashes = useMemo(() => {
     const out: Record<string, string> = {};
     for (const row of data?.items ?? []) out[verseKeyOf(row)] = textFingerprint(texts.map((x) => data?.texts[x]?.verses[row.verse] ?? "").join("|"));
+    if (kind === "palabras") {
+      const refs = new Map<string, Set<string>>();
+      for (const row of checkItems) if (row.article && !row.articleElsewhere) {
+        const keys = refs.get(row.article) ?? new Set<string>();
+        refs.set(row.article, keys.add(row.verseKey));
+      }
+      for (const [path, keys] of refs) out[articleItemId(path)] = textFingerprint(JSON.stringify([...keys].sort().map(key => [key, out[key]])));
+    }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, textsKey]);
+  }, [data, textsKey, checkItems, kind]);
   /**
    * A list the team decides together (21 October): its step is shared, and each question of an item is settled when
    * `people` of them say it is right, or when what one proposed is decided by as many. It was one person's word.
@@ -424,6 +442,9 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
     if (box && head) box.scrollTop = head.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 4;
   }, [focusHeads, shownArticle]);
   const slug = kind === "palabras" && termKind ? termSlug.join("/") : "";
+  const wordArticle = slug ? wordPath(item?.supportRef) : undefined;
+  const owner = wordArticle && data?.articleHomes?.get(wordArticle);
+  const otherTask = owner && owner.issueNumber !== ctx?.issueNumber ? owner : undefined;
   // The Academy article a note points to. Its checklist asks whether the article teaches the difficulty of the
   // note and whether it is published in this language, and showed its name alone: neither could be answered here.
   const articlePath = kind === "notas" && item?.supportRef ? articlePathOf(item.supportRef) : "";
@@ -665,6 +686,14 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
    * Door43. If the write fails the answer is taken back and the error is said.
    */
   /** Whether it was kept: a message written is left in its box when it was not (27 October). */
+  async function verifyArticle(path: string) {
+    if (!data?.articleHomes) return;
+    if (!session || !ctx || !data.bookTerms || data.articleHomes.get(path)?.issueNumber !== ctx.issueNumber) throw new Error(t("ck.homeUnknown"));
+    const current = await readArticleOwners(session, ctx, data.bookTerms, data.target, data.portions, true);
+    const home = current.get(path);
+    if (!home || home.issueNumber !== ctx.issueNumber || home.done) throw new Error(t("ck.homeUnknown"));
+  }
+
   async function save(next: CheckAnswer[], said: string): Promise<boolean> {
     if (!session || !data) return false;
     if (trying) {
@@ -676,10 +705,18 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
       announce(t("ck.tryKept"));
       return true;
     }
-    setAnswers((prev) => [...prev, ...next]);
     setWriting((n) => n + 1);
     setError("");
     try {
+      if (data.articleHomes) {
+        const paths = new Set<string>();
+        for (const row of next) {
+          if (row.proposal?.resource === "palabras" && row.proposal.path) paths.add(row.proposal.path);
+          if (row.itemId.startsWith("article:")) paths.add(row.itemId.slice("article:".length));
+        }
+        for (const path of paths) await verifyArticle(path);
+      }
+      setAnswers((prev) => [...prev, ...next]);
       await appendCheckAnswers(session, data.target, storeKey, next);
       announce(said);
       for (const itemId of new Set(next.map((row) => row.itemId))) tellOthers({ type: "taller:answered", item: itemId });
@@ -699,7 +736,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
     value,
     by: session?.username ?? "",
     at: new Date().toISOString(),
-    textHash: hashes[answerItemId.startsWith("verse:") ? answerItemId.slice("verse:".length) : (checkItems.find((row) => row.id === answerItemId)?.verseKey ?? "")],
+    textHash: hashes[answerItemId] ?? hashes[answerItemId.startsWith("verse:") ? answerItemId.slice("verse:".length) : (checkItems.find((row) => row.id === answerItemId)?.verseKey ?? "")],
     ...extra,
   });
 
@@ -771,7 +808,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
       ? []
       : articlePath
         ? [{ id: "article", label: t("pr.targetArticle"), resource: "academia", path: `${articlePath}/01.md`, text: academy[articlePath]?.text ?? undefined, format: "markdown" as const, ...whose("academia") }]
-        : slug
+        : slug && !otherTask
           ? [{ id: "article", label: t("pr.targetArticle"), resource: kind, path: termArticlePath(termKind as TermKind, slug), text: articles[slug] ?? undefined, format: "markdown" as const, ...whose(kind) }]
           : [];
     const read = texts.map<ProposalTarget>((resource) => ({ id: resource, label: t("pr.targetText").replace("{name}", textLabel(resource)), resource, text: data.texts[resource]?.verses[item.verse], ...whose(resource) }));
@@ -787,7 +824,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
       return prior ? { ...target, start: prior.proposal.after, ...(isMine(prior.by) ? {} : { startBy: prior.by }) } : target;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item, data, proposing?.onlyVerse, proposing?.newNote, newRowId, academy, articles, articlePath, slug, textsKey, language, proposals, aboutArticle, proposedHelp]);
+  }, [item, data, proposing?.onlyVerse, proposing?.newNote, newRowId, academy, articles, articlePath, slug, otherTask, textsKey, language, proposals, aboutArticle, proposedHelp]);
 
   /** The words of the original under the words marked for a new note, and how those read: what the note quotes. */
   function quotedBy(words: string[] | undefined, marked: number[] | undefined): Pick<ProposalPayload, "fields" | "about"> {
@@ -843,7 +880,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
       const base = stamp(row.answerItemId, row.questionId, "no");
       return proposalAnswer({ itemId: base.itemId, questionId: base.questionId, by: base.by, at: base.at, reason: draft.reason, proposal: payload, textHash: base.textHash });
     });
-    await save(answered, draft.target.team ? t("ck.proposedOther").replace("{team}", draft.target.team) : t("ck.proposed"));
+    if (!(await save(answered, draft.target.team ? t("ck.proposedOther").replace("{team}", draft.target.team) : t("ck.proposed")))) return;
     setPicked({ itemId: item.id, thing: thingOf({ proposal: payload }) });
     reopenOthers();
     setProposing(null);
@@ -905,6 +942,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
     if (mine && !view.proposal.after) return;
     const now = new Date().toISOString();
     if (trying) return save([proposalDone(view.proposal.id, me, now)], t("ck.tryKept"));
+    if (view.proposal.resource === "palabras" && view.proposal.path) await verifyArticle(view.proposal.path);
     if (mine) {
       await applyProposal({ session, ctx, pmConfig: data.pmConfig ?? DEFAULT_PM_CONFIG, board: data.board, proposal: view.proposal });
       return save([proposalDone(view.proposal.id, me, now)], t("ag.applied"));
@@ -1901,6 +1939,10 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
       <h2 className="af-phrase" aria-busy={kind === "palabras" && !titlesRead ? true : undefined}>
         {kind !== "palabras" ? item.title : titlesRead ? termLabel(item.title, termTitles) : "\u00a0"}
       </h2>
+    ) : null}
+    {otherTask && wordArticle && data && ctx?.stepId && session ? (
+      <ArticleHomeNotice key={`${storeKey}:${wordArticle}`} session={session} target={data.target} book={data.book}
+        stepId={ctx.stepId} home={otherTask} path={wordArticle} needed={needed} />
     ) : null}
     {!people && termVersions.length ? (
       <section className="ck-versions" aria-label={t(termVersions.length > 1 ? "ck.versionsLead" : "ck.versionOne").replace("{n}", String(termVersions.length))}>

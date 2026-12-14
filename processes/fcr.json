@@ -9,7 +9,7 @@
       "names": {
         "pt": "FCR: Fluxo de Criação de Recursos"
       },
-      "version": 56,
+      "version": 57,
       "description": "Traducción, Afinación, Armonización y Validación, capítulo por capítulo.",
       "descriptions": {
         "pt": "Tradução, Afinação, Harmonização e Validação, capítulo por capítulo."
@@ -2766,6 +2766,9 @@
                     "¿Las sugerencias de traducción del artículo incluyen cómo lo dice el TPS?"
                   ],
                   "about": "tps",
+                  "perForNewProjectsOnly": true,
+                  "per": "article",
+                  "linked": true,
                   "articleFocus": [
                     "Sugerencias de traducción",
                     "Sugestões de tradução",

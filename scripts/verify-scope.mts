@@ -1,5 +1,8 @@
 /** Workspaces that share an organization must never see each other's issues, projects or files. */
 import { teamRulesPath } from "../src/domain/teamRules";
+import { articleOwners } from "../src/domain/articleHome";
+import { parseTermRows } from "../src/domain/afinacionWords";
+import type { DcsIssue } from "@ip-lms/dcs-client";
 import { diagramsPath } from "../src/domain/diagrams";
 import assert from "node:assert/strict";
 import { listMyIssues, listPmTouchedSince, listSpaceWork, listProjectOpenIssues, pmIssueLabelNames } from "../src/dcs/issues";
@@ -142,6 +145,16 @@ await test("«Mi trabajo» sabe cuando la lectura se cortó en su última págin
   const read = await listSpaceWork(session, "es-419_gl");
   assert.equal(read.issues.length, 0);
   assert.equal(read.whole, false);
+});
+
+await test("el artículo de Palabras se revisa solo en una subtarea del espacio activo", () => {
+  const terms = parseTermRows([{ Reference: "1:1", ID: "a", TWLink: "rc://*/tw/dict/bible/kt/rey" }]);
+  const issue = (number: number, scope: string) => ({ number, title: "EST 1", state: "open",
+    labels: [{ name: "pm/tarea:words" }, { name: scopeLabelName(scope) }] }) as DcsIssue;
+  const list = [issue(1, "uno"), issue(2, "dos")];
+  const owner = (scope: string) => articleOwners(list, terms, { taskId: "words", stepId: "read", book: "EST", scope });
+  assert.equal(owner("uno").get("bible/kt/rey.md")?.issueNumber, 1);
+  assert.equal(owner("").size, 0);
 });
 
 console.log(`\nverify-scope: ${passed} checks passed.`);

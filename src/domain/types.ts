@@ -340,6 +340,8 @@ export type ChecklistQuestion = {
    * wording when it is brought up to date (one the team wrote itself stays). Not kept in the project.
    */
   formerTexts?: string[];
+  /** Keep existing answer keys when upgrading a live checklist. Template only. */
+  perForNewProjectsOnly?: boolean;
   /** The section of the item's article the question is about: the article opens there while its group is in view. */
   articleFocus?: string[];
   /**

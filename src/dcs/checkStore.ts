@@ -35,17 +35,20 @@ function decode(content: string): string {
   return new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)));
 }
 
-function parse(text: string): CheckAnswer[] {
+function parse(text: string, strict = false): CheckAnswer[] {
   try {
     const rows = JSON.parse(text) as unknown;
-    return Array.isArray(rows) ? (rows as CheckAnswer[]).filter((row) => row && typeof row.itemId === "string" && typeof row.questionId === "string") : [];
-  } catch {
+    const valid = Array.isArray(rows) ? (rows as CheckAnswer[]).filter((row) => row && typeof row.itemId === "string" && typeof row.questionId === "string") : [];
+    if (strict && (!Array.isArray(rows) || rows.length !== valid.length)) throw new Error("Invalid checklist");
+    return valid;
+  } catch (error) {
+    if (strict) throw error;
     return [];
   }
 }
 
 /** Everybody's answers of one checklist. An empty list when nobody has answered (or the branch does not exist). */
-export async function loadCheckAnswers(session: GtSession, target: CheckTarget, key: string): Promise<CheckAnswer[]> {
+export async function loadCheckAnswers(session: GtSession, target: CheckTarget, key: string, options?: { strict: boolean }): Promise<CheckAnswer[]> {
   const config = dcsConfig(session.host);
   let entries: ContentsResponse[] = [];
   try {
@@ -58,7 +61,10 @@ export async function loadCheckAnswers(session: GtSession, target: CheckTarget, 
   const files = await Promise.all(
     entries
       .filter((entry) => entry.type === "file" && entry.name.endsWith(".json"))
-      .map((entry) => getRawContent(config, target.owner, target.repo, entry.path, { ref: CHECKS_BRANCH, token: session.token }).then(parse).catch(() => [] as CheckAnswer[])),
+      .map((entry) => {
+        const read = getRawContent(config, target.owner, target.repo, entry.path, { ref: CHECKS_BRANCH, token: session.token }).then(text => parse(text, options?.strict));
+        return options?.strict ? read : read.catch(() => [] as CheckAnswer[]);
+      }),
   );
   return files.flat();
 }
