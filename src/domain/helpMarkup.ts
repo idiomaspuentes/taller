@@ -35,7 +35,8 @@ export type Block =
   /** `depth`: a quote inside a quote (`>>`), as the articles write an alternative under an example. `bare`: `>text`, with no space. */
   | { t: "quote"; tight?: boolean; depth?: number; bare?: boolean; c: Inline[] };
 
-const INLINE = /\[\[(rc:\/\/[^\]\s]+)\]\]|\[([^\]\n]*)\]\(([^)\s]+)\)|\*\*([^*\n](?:[^\n]*?[^*\n])?)\*\*|\*([^*\s\n](?:[^*\n]*?[^*\s\n])?)\*/;
+// Try closing bold after one character before looking farther for another pair of marks.
+const INLINE = /\[\[(rc:\/\/[^\]\s]+)\]\]|\[([^\]\n]*)\]\(([^)\s]+)\)|\*\*([^*\n]|[^*\n][^\n]*?[^*\n])\*\*|\*([^*\s\n](?:[^*\n]*?[^*\s\n])?)\*/;
 
 export function parseInline(text: string): Inline[] {
   const out: Inline[] = [];
