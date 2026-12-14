@@ -1,7 +1,8 @@
 /** taller.config.ts: it must be usable, spaces must not share an organization, and the language and space logic. */
 import { PRINCIPAL_PASS_ACTION, principalReviewConfirmText } from "../src/domain/principalPass";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import ts from "typescript";
 import { tallerConfig, configProblems, workspaceById, workspaceOfOrg, type TallerConfig } from "../src/config";
 import { detectUiLanguage } from "../src/i18n/language";
 import { translate, MESSAGE_KEYS_ES } from "../src/i18n/messages";
@@ -40,6 +41,33 @@ const memory = () => {
   const data = new Map<string, string>();
   return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
 };
+
+await test("los archivos de idioma no repiten claves en un mismo objeto", () => {
+  // JSON.parse silently discards earlier definitions, so inspect the source tree.
+  const duplicates = (text: string) => {
+    const found: string[] = [];
+    const visit = (node: ts.Node): void => {
+      if (ts.isObjectLiteralExpression(node)) {
+        const keys = new Set<string>();
+        for (const prop of node.properties) {
+          if (!ts.isPropertyAssignment(prop) || !ts.isStringLiteral(prop.name)) continue;
+          const key = prop.name.text;
+          if (keys.has(key)) found.push(key);
+          keys.add(key);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(ts.parseJsonText("locale.json", text));
+    return found;
+  };
+  assert.deepEqual(duplicates('{"a":{"x":1,"\\u0078":2},"b":{"x":3}}'), ["x"]);
+  const dir = new URL("../src/i18n/locales/", import.meta.url);
+  for (const file of readdirSync(dir).filter(name => name.endsWith(".json"))) {
+    const repeated = duplicates(readFileSync(new URL(file, dir), "utf8"));
+    assert.deepEqual(repeated, [], `${file} repite ${repeated.join(", ")}`);
+  }
+});
 
 await test("la configuración que se publica no tiene problemas", () => {
   assert.deepEqual(configProblems(tallerConfig), []);
