@@ -255,7 +255,7 @@ function Verse<T extends StudyHelp>({
                 <span className={className} onClick={touch}>
                   {asWritten ? word.written : word.text}
                 </span>
-              )}{" "}
+              )}{asWritten && word.breakAfter ? <br /> : " "}
             </span>
           );
         })}
