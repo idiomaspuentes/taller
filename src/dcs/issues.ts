@@ -684,7 +684,6 @@ export async function previewPublishWorkOrders(params: {
   const { session, org, board, inventory } = params;
   const retireOrphans = params.retireOrphans !== false;
   const pmConfig = await loadPmConfig(session, org);
-  const orders = params.orders ?? publishableWorkOrders(board, inventory);
   const projectId = normalizeProjectId(board.projectId || board.book);
 
   const existing = await searchPmIssues(session, org, {
@@ -695,6 +694,7 @@ export async function previewPublishWorkOrders(params: {
   });
 
   const known = indexWorkIssues(existing);
+  const orders = params.orders ?? publishableWorkOrders(board, inventory, known.find);
   let existingOpen = 0;
   for (const issue of existing) {
     if (parseWorkOrderMarker(issue.body) && issue.state !== "closed") existingOpen += 1;
@@ -757,7 +757,6 @@ export async function publishWorkOrders(params: {
   const config = dcsConfig(session.host);
   const pmConfig = await loadPmConfig(session, org);
   const namespaceId = pmConfig.namespaceId;
-  const orders = params.orders ?? publishableWorkOrders(board, inventory);
   const labelCache = new Map<string, number>();
   const milestoneCache = new Map<string, number>();
   const projectId = normalizeProjectId(board.projectId || board.book);
@@ -771,6 +770,7 @@ export async function publishWorkOrders(params: {
 
   // By key, or by what the subtarea covers: the same work must never be planned twice (see `workIdentity`).
   const known = indexWorkIssues(existing);
+  const orders = params.orders ?? publishableWorkOrders(board, inventory, known.find);
 
   let created = 0;
   let updated = 0;

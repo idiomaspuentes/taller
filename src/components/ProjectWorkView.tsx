@@ -72,7 +72,7 @@ export function ProjectWorkView({ session, pmOrg, board, inventory, onSaved, onI
     };
   }, [session, pmOrg]);
 
-  const orders = useMemo(() => (inventory ? publishableWorkOrders(edited, inventory) : []), [edited, inventory]);
+  const orders = useMemo(() => (inventory ? publishableWorkOrders(edited, inventory, work.issueOf) : []), [edited, inventory, work.issueOf]);
   const missing = work.loaded ? orders.filter((order) => !work.issueOf(order)).length : 0;
   // Subtareas the plan now calls something else: the book was read again and the source names an article differently.
   // People see the name the subtarea has in Door43, so the two are brought together here.

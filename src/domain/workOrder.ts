@@ -42,6 +42,8 @@ export type WorkOrder = {
   portionIds: string[];
   itemIds: string[];
   itemTypes: ItemType[];
+  /** Other orders own rows of the same passage. Use only the help ids in this order. */
+  limitedHelps?: true;
   assignee?: { personId: string; person: string };
   /** Human-readable title fragment, e.g. `1:1–8 · TPL`. */
   label: string;
@@ -64,22 +66,31 @@ function chapterCoverage(order: WorkOrder, team: Team | undefined, inventory: In
     p.chapter === order.chapter && (!p.book || p.book.toUpperCase() === order.book.toUpperCase()));
   const keys = new Set(order.itemIds);
   const selected = new Set<Portion>();
+  const passage = new Map<string, Portion>();
+  const include = (key: string, p: Portion) => {
+    if (keys.has(key)) {
+      selected.add(p);
+      passage.set(key, p);
+    }
+  };
   const resources = new Set(order.itemIds.map(parseItemKey).flatMap(item =>
     item?.type === "tarea" ? [parseTaskItemId(item.id)?.resource] : []));
   let partial = false;
   for (const p of chapter) {
-    if (keys.has(itemKey("porcion", portionKey(p))) || keys.has(itemKey("porcion", p.ref))) selected.add(p);
+    include(itemKey("porcion", portionKey(p)), p);
+    include(itemKey("porcion", p.ref), p);
     if (!resources.size) continue;
     // A person may own some individual items in every passage without owning the whole chapter.
     for (const items of [p.tplItems, p.tpsItems, p.notasItems, p.preguntasItems]) {
       for (const item of items) {
         if (!resources.has(item.resource)) continue;
-        if (keys.has(itemKey("tarea", taskItemId(item.resource, item.id)))) selected.add(p);
-        else partial = true;
+        const key = itemKey("tarea", taskItemId(item.resource, item.id));
+        include(key, p);
+        if (!keys.has(key)) partial = true;
       }
     }
   }
-  if (!selected.size) return;
+  if (!selected.size || passage.size !== keys.size) return;
   const suffix = order.label.slice(range[0].length);
   // A portion in the middle may already belong to somebody else.
   const runs: InventoryDoc["portions"][] = [];
@@ -90,7 +101,7 @@ function chapterCoverage(order: WorkOrder, team: Team | undefined, inventory: In
       run.push(p);
     } else run = [];
   }
-  return { runs, suffix, whole: !partial && selected.size === chapter.length };
+  return { runs, passage, suffix, whole: !partial && selected.size === chapter.length };
 }
 
 /** Only the plan abbreviates whole chapters. Tool launchers read the exact range from the Door43 title. */
@@ -101,13 +112,34 @@ export function planOrderLabel(order: WorkOrder, team: Team | undefined, invento
   return (whole ? chapterLabel : runs.map(rows => rangeLabelForPortions(order.book, rows.map(portionKey), rows)).join(", ")) + suffix;
 }
 
-function withChapterScope(order: WorkOrder, team: Team, inventory: InventoryDoc): WorkOrder {
+type PublishedOrder = (order: WorkOrder) => { title?: string; body?: string } | undefined;
+
+function chapterOrders(order: WorkOrder, team: Team, inventory: InventoryDoc, published?: PublishedOrder): WorkOrder[] {
   const coverage = chapterCoverage(order, team, inventory);
-  if (!coverage) return order;
-  const rows = coverage.runs.flat();
-  const portionIds = rows.map(portionKey);
-  // Keep the published key and item identities so a plan refresh updates the original issue.
-  return { ...order, portionIds, label: rangeLabelForPortions(order.book, portionIds, rows) + coverage.suffix };
+  if (!coverage) return [order];
+  const { runs, passage, suffix } = coverage;
+  // Editors consume one continuous range per issue. Never silently split a published
+  // issue: its answers belong to its issue number, which a second order cannot inherit.
+  const previous = runs.length > 1 && published?.(order);
+  if (previous) {
+    const marker = parseWorkOrderMarker(previous.body);
+    return [{ ...order, portionIds: marker?.portionIds ?? order.portionIds,
+      label: previous.title?.startsWith(order.book + " ") ? previous.title.slice(order.book.length + 1) : order.label }];
+  }
+  return runs.map(rows => {
+    const portionIds = rows.map(portionKey);
+    const label = rangeLabelForPortions(order.book, portionIds, rows) + suffix;
+    const limitedHelps = rows.some(p => [p.notasItems, p.preguntasItems].some(items => {
+      const count = items.filter(item => passage.has(itemKey("tarea", taskItemId(item.resource, item.id)))).length;
+      return count > 0 && count < items.length;
+    }));
+    const limits = limitedHelps ? { limitedHelps: true as const } : {};
+    if (runs.length === 1) return { ...order, ...limits, portionIds, label };
+    const keep = order.itemIds.map((_, i) => i).filter(i => rows.includes(passage.get(order.itemIds[i]!)!));
+    const itemIds = keep.map(i => order.itemIds[i]!);
+    return { ...order, ...limits, key: workOrderKey({ ...order, portionIds, itemIds }), portionIds, label, itemIds,
+      itemTypes: keep.map(i => order.itemTypes[i]!) };
+  });
 }
 
 function resourceLabel(resource: ScopeKey | "bundle", team?: Team): string {
@@ -349,7 +381,7 @@ export function workOrdersFromAssignments(
       portionIds: bucket.portionIds,
       itemIds: bucket.itemIds,
     });
-    orders.push(withChapterScope({
+    orders.push({
       key,
       teamId: bucket.team.id,
       teamName: bucket.team.name,
@@ -361,7 +393,7 @@ export function workOrdersFromAssignments(
       itemTypes: bucket.itemTypes,
       assignee: { personId: bucket.person.id, person: bucket.person.name },
       label,
-    }, bucket.team, inventory));
+    });
   }
 
   return orders;
@@ -560,8 +592,11 @@ export function planUnassignedLots(
 export function publishableWorkOrders(
   board: AssignmentsDoc,
   inventory: InventoryDoc,
+  published?: PublishedOrder,
 ): WorkOrder[] {
-  const assigned = workOrdersFromAssignments(board, inventory);
+  const teams = new Map(board.teams.map(team => [team.id, team]));
+  const assigned = workOrdersFromAssignments(board, inventory).flatMap(order =>
+    chapterOrders(order, teams.get(order.teamId)!, inventory, published));
   const coveredKey = (teamId: string, itemId: string) => `${teamId}\u0000${itemId}`;
   const covered = new Set(assigned.flatMap((order) => order.itemIds.map((id) => coveredKey(order.teamId, id))));
   const fallbackBook = (board.books?.[0] || board.book).toUpperCase();
@@ -600,7 +635,7 @@ export function publishableWorkOrders(
               itemTypes,
               portions: inventory.portions,
             });
-      open.push(next === lot ? lot : withChapterScope(next, team, inventory));
+      open.push(...(next === lot ? [lot] : chapterOrders(next, team, inventory, published)));
       for (const id of itemIds) covered.add(coveredKey(team.id, id));
     }
   }
@@ -786,6 +821,7 @@ export function planWorkOrders(
 }
 
 export type WorkOrderMarker = {
+  limitedHelps?: true;
   schema: typeof WORK_ORDER_SCHEMA;
   key: string;
   book: string;
@@ -808,6 +844,7 @@ export function encodeWorkOrderMarker(order: WorkOrder): string {
     resource: order.resource,
     portionIds: order.portionIds,
     itemIds: order.itemIds,
+    ...(order.limitedHelps ? { limitedHelps: true as const } : {}),
     ...(order.parentIssue ? { parentIssue: order.parentIssue } : {}),
     ...(order.parentIssue && order.listed ? { listed: true as const } : {}),
   };
@@ -830,6 +867,7 @@ export function parseWorkOrderMarker(body: string | undefined): WorkOrderMarker 
       resource: String(parsed.resource ?? ""),
       portionIds: Array.isArray(parsed.portionIds) ? parsed.portionIds.map(String) : [],
       itemIds: Array.isArray(parsed.itemIds) ? parsed.itemIds.map(String) : [],
+      ...(parsed.limitedHelps === true ? { limitedHelps: true as const } : {}),
       ...(Number.isInteger(parent) && parent > 0 ? { parentIssue: parent, ...(parsed.listed === true ? { listed: true as const } : {}) } : {}),
     };
   } catch {

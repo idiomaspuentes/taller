@@ -1,5 +1,6 @@
 import {
   parseArticleOccurrenceId,
+  parseItemKey,
   parseTaskItemId,
 } from "./assignment";
 import { portionKey } from "./chapters";
@@ -56,6 +57,20 @@ export function tsvRowId(row: Record<string, string>): string {
   return (row.ID || row.Id || row.id || "").trim();
 }
 
+/** Only a split within a passage restricts the list by row id. Whole passages
+ * must still show locally added rows and translations whose ids differ. */
+export function assignedHelpIds(ctx: Pick<SolverLaunchContext, "itemIds" | "limitedHelps">, resource: string) {
+  if (!ctx.limitedHelps) return null;
+  const ids = new Set<string>();
+  for (const key of ctx.itemIds) {
+    const row = parseItemKey(key);
+    if (row?.type !== "tarea") continue;
+    const task = parseTaskItemId(row.id);
+    if (task?.resource === resource) ids.add(task.id);
+  }
+  return ids.size ? ids : null;
+}
+
 /** IDs from the work order / inventory for this TSV resource; null = filter by ref. */
 export function tsvIdsForLaunch(
   ctx: Pick<SolverLaunchContext, "resource" | "portionIds" | "itemIds">,
@@ -107,7 +122,7 @@ export function tsvRowInPortion(
  */
 export function selectTsvRowsForPortion(
   rows: Record<string, string>[],
-  ctx: Pick<SolverLaunchContext, "resource" | "portionIds" | "itemIds" | "ref" | "chapter">,
+  ctx: Pick<SolverLaunchContext, "resource" | "portionIds" | "itemIds" | "ref" | "chapter" | "limitedHelps">,
   inventory: InventoryDoc | null,
   /** The project gives each introduction a subtarea of its own (`settings.introsApart`, see `intros.ts`). */
   opts: { introsApart?: boolean; introsKept?: ReadonlySet<string> } = {},
@@ -115,6 +130,8 @@ export function selectTsvRowsForPortion(
   // A subtarea of an introduction is that introduction alone: its passage only says its chapter.
   const intro = opts.introsApart ? introOnlyIds(ctx, inventory) : null;
   if (intro) return rows.filter((row) => intro.has(tsvRowId(row)));
+  const assigned = assignedHelpIds(ctx, ctx.resource);
+  if (assigned) return rows.filter(row => assigned.has(tsvRowId(row)));
   const ids = tsvIdsForLaunch(ctx, inventory);
   // Each introduction has its own subtarea: the passage the plan gave it to does not show it.
   if (ids && inventory && opts.introsApart) for (const id of introIds(inventory)) if (!opts.introsKept?.has(id)) ids.delete(id);

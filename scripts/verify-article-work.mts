@@ -9,7 +9,8 @@ import { shippedWorkflows } from "../src/domain/processes";
 import { normalizeInventory } from "../src/domain/store";
 import type { AssignmentsDoc, InventoryDoc } from "../src/domain/types";
 import { indexWorkIssues, parseWorkOrderMarker, planKeeps, planOrderLabel, publishableWorkOrders, refreshedIssueBody, workOrderIssueBody, workOrderIssueTitle } from "../src/domain/workOrder";
-import { refFromIssueTitle } from "../src/domain/solverLaunch";
+import { buildSolverLaunchContext, decodeSolverLaunchContext, encodeSolverLaunchContext, refFromIssueTitle } from "../src/domain/solverLaunch";
+import { assignedHelpIds, selectTsvRowsForPortion } from "../src/domain/helpsDraft";
 import { applyWorkflowToBoard } from "../src/domain/workflows";
 
 let passed = 0;
@@ -135,9 +136,9 @@ test("el plan muestra el capítulo completo sin cambiar la referencia de lectura
 
 test("la orden abre las porciones asignadas y conserva la identidad y el avance anteriores", () => {
   const task = board.teams.find(t => t.bundle?.grain === "chapter")!;
-  const orders = (refs: string[]) => publishableWorkOrders({ ...board, teams: [task], people: [{ id: "ana", name: "Ana" }],
+  const orders = (refs: string[], known?: Parameters<typeof publishableWorkOrders>[2]) => publishableWorkOrders({ ...board, teams: [task], people: [{ id: "ana", name: "Ana" }],
     assignments: refs.map(itemId => ({ teamId: task.id, personId: "ana", itemType: "porcion", itemId,
-      bundleId: "chapter:1", state: "asignado" })) } as unknown as AssignmentsDoc, inventory);
+      bundleId: "chapter:1", state: "asignado" })) } as unknown as AssignmentsDoc, inventory, known);
   const whole = orders(inventory.portions.map(p => p.ref))[0]!;
   const ids = inventory.portions.map(p => p.id);
   assert.deepEqual(whole.portionIds, ids);
@@ -150,10 +151,18 @@ test("la orden abre las porciones asignadas y conserva la identidad y el avance 
   const refreshed = refreshedIssueBody(whole, previous.body);
   assert.ok(refreshed.includes(note));
   assert.deepEqual(parseWorkOrderMarker(refreshed)?.portionIds, ids);
-  const [middle, rest] = orders(["JUD 1:3-4"]);
+  const [middle, left, right] = orders(["JUD 1:3-4"]);
   assert.equal(refFromIssueTitle(workOrderIssueTitle(middle!)), "1:3–4");
   assert.deepEqual(middle!.portionIds, [ids[1]]);
-  assert.deepEqual(rest!.portionIds, [ids[0], ids[2]]);
+  assert.deepEqual([left!.portionIds, right!.portionIds], [[ids[0]], [ids[2]]]);
+  assert.deepEqual([left, right].map(o => refFromIssueTitle(workOrderIssueTitle(o!))), ["1:1–2", "1:5–6"]);
+  const combined = { ...whole, key: "old", itemIds: [...left!.itemIds, ...right!.itemIds] };
+  const saved = { number: 43, title: workOrderIssueTitle(combined), body: workOrderIssueBody(combined) + "\n" + note };
+  const index = indexWorkIssues([saved]);
+  const again = orders(["JUD 1:3-4"], index.find);
+  assert.equal(again.length, 2);
+  assert.equal(index.find(again[1]!)?.number, 43);
+  assert.ok(refreshedIssueBody(again[1]!, saved.body).includes(note));
   const [first, tail] = orders(["JUD 1:1-2"]);
   assert.deepEqual(first!.portionIds, [ids[0]]);
   assert.equal(refFromIssueTitle(workOrderIssueTitle(tail!)), "1:3–6");
@@ -170,7 +179,7 @@ test("el plan distingue el capítulo asignado entero y el resto libre de una asi
   };
   assert.deepEqual(labels(inventory.portions.map(p => p.ref)), ["Capítulo 1 · TPL"]);
   assert.deepEqual(labels(["JUD 1:1-2"]), ["1:1–2 · TPL", "1:3–6 · TPL"]);
-  assert.deepEqual(labels(["JUD 1:3-4"]), ["1:3–4 · TPL", "1:1–2, 1:5–6 · TPL"]);
+  assert.deepEqual(labels(["JUD 1:3-4"]), ["1:3–4 · TPL", "1:1–2 · TPL", "1:5–6 · TPL"]);
 });
 
 test("las tareas individuales del lote también identifican sus porciones al repartirse", () => {
@@ -181,7 +190,7 @@ test("las tareas individuales del lote también identifican sus porciones al rep
       bundleId: "chapter:1", state: "asignado" }] } as unknown as AssignmentsDoc;
   const labels = publishableWorkOrders(assigned, inventory).map(o => planOrderLabel(o, task, inventory, "Capítulo 1"));
   assert.equal(workOrderIssueTitle(publishableWorkOrders(assigned, inventory)[0]!), "JUD 1:3–4 · TPL");
-  assert.deepEqual(labels, ["1:3–4 · TPL", "1:1–2, 1:5–6 · TPL"]);
+  assert.deepEqual(labels, ["1:3–4 · TPL", "1:1–2 · TPL", "1:5–6 · TPL"]);
 
   const paired = { ...inventory, portions: inventory.portions.map(p => ({
     ...p, tpl: 2, tplItems: [...p.tplItems, { ...p.tplItems[0]!, id: p.tplItems[0]!.id + "-second" }],
@@ -191,6 +200,31 @@ test("las tareas individuales del lote también identifican sus porciones al rep
   })) };
   const split = publishableWorkOrders(half, paired).map(o => planOrderLabel(o, task, paired, "Capítulo 1"));
   assert.deepEqual(split, ["1:1–6 · TPL", "1:1–6 · TPL"]);
+});
+
+test("dos personas que se reparten notas del mismo versículo abren filas distintas", () => {
+  const base = board.teams.find(t => t.bundle?.grain === "chapter")!;
+  const task = { ...base, everyUnit: false, rules: base.rules.map(r => ({ ...r, resource: "notas" as const, grain: "item" as const })) };
+  const p = inventory.portions[0]!;
+  const ids = ["nota1", "nota2"];
+  const book = { ...inventory, portions: [{ ...p, notas: 2, notasItems: ids.map(id => ({ ...p.notasItems[0]!, id })) }] };
+  const people = ["ana", "bea"].map(id => ({ id, name: id }));
+  const plan = { ...board, teams: [task], people, assignments: people.map(({ id }, i) => ({
+    teamId: task.id, personId: id, itemType: "tarea", itemId: "notas:" + ids[i], bundleId: "chapter:1", state: "asignado",
+  })) } as unknown as AssignmentsDoc;
+  const orders = publishableWorkOrders(plan, book);
+  assert.equal(orders.length, 2);
+  for (const order of orders) {
+    const username = order.assignee!.personId;
+    const issue = { number: 46, title: workOrderIssueTitle(order), body: workOrderIssueBody(order), labels: [] };
+    const launch = buildSolverLaunchContext({ board: plan, username, lang: "es", pmOrg: "test", contentOrg: "test",
+      issue: issue as Parameters<typeof buildSolverLaunchContext>[0]["issue"] })!;
+    const ctx = decodeSolverLaunchContext(encodeSolverLaunchContext(launch))!;
+    const mine = username === "ana" ? "nota1" : "nota2";
+    assert.deepEqual([...(assignedHelpIds(ctx, "notas") ?? [])], [mine]);
+    const rows = ids.map(ID => ({ Reference: "1:1", ID }));
+    assert.deepEqual(selectTsvRowsForPortion(rows, ctx, book).map(row => row.ID), [mine]);
+  }
 });
 
 test("un hueco entre porciones no cambia el nombre del capítulo ni la extensión de lectura", () => {

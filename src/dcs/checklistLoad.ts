@@ -7,6 +7,7 @@ import { loadPmConfig } from "./issues";
 import { readTeamHelps } from "./teamHelps";
 import { loadAssignmentsFromDcs, loadInventoryFromDcs } from "./persist";
 import { parseNoteRows } from "../domain/afinacionNotes";
+import { assignedHelpIds } from "../domain/helpsDraft";
 import { inSections, sectionsOf } from "../domain/chapterRoster";
 import { parseTermRows } from "../domain/afinacionWords";
 import { helpsTsvFilename, resolveHelpsTarget } from "../domain/helpsTarget";
@@ -164,6 +165,7 @@ export async function loadUnitItems(params: {
   }
   if (!raw) return null;
   const rows = parseTsvTable(raw).rows;
+  const assigned = assignedHelpIds(ctx, kind);
 
   const range = portionRange(ctx.ref || "", chapter);
   const whole = !/:/.test(ctx.ref || "");
@@ -173,7 +175,7 @@ export async function loadUnitItems(params: {
   let bookNotes: ChecklistItem[] | undefined;
   if (kind === "notas") {
     const noteItems = (inChapter: number) => parseNoteRows(rows, inChapter).map((note) => ({ id: note.id, chapter: note.chapter, verse: note.verse, title: "", body: note.note, quote: note.quote, occurrence: note.occurrence, supportRef: note.supportRef }));
-    items = noteItems(chapter);
+    items = noteItems(chapter).filter(note => !assigned || assigned.has(note.id));
     const chapters = new Set(rows.map((row) => parseInt((row.Reference ?? row.reference ?? "").split(":")[0] ?? "", 10)).filter((n) => n > 0));
     bookNotes = [...chapters].sort((a, b) => a - b).flatMap(noteItems);
   } else if (kind === "palabras") {
@@ -182,7 +184,7 @@ export async function loadUnitItems(params: {
     for (const row of rows) {
       const match = /^(\d+):(\d+)(?:\s*[-–]\s*(\d+))?/.exec((row.Reference ?? row.reference ?? "").trim());
       const id = (row.ID ?? row.Id ?? row.id ?? "").trim();
-      if (!match || !id || Number(match[1]) !== chapter) continue;
+      if (!match || !id || Number(match[1]) !== chapter || (assigned && !assigned.has(id))) continue;
       const to = Number(match[3] ?? 0);
       items.push({ id, chapter, verse: Number(match[2]), ...(to > Number(match[2]) ? { verseTo: to } : {}), title: (row.Question ?? row.question ?? "").trim(), body: (row.Response ?? row.response ?? "").trim() });
     }
