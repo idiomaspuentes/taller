@@ -298,6 +298,19 @@ function rewriteLegacyProjectHash(): string | null {
   return null;
 }
 
+// On browsers without the Navigation API, remember the position of each in-app history
+// entry so an editor can undo and replay both Back and Forward before leaving.
+let lastPosition = 0;
+export function routePosition(): number {
+  const nav = (window as Window & { navigation?: { currentEntry?: { index: number } } }).navigation;
+  if (nav?.currentEntry) return nav.currentEntry.index;
+  const history = window.history;
+  const saved = history.state?.tallerPosition;
+  if (typeof saved === "number") return (lastPosition = saved);
+  history.replaceState({ ...history.state, tallerPosition: ++lastPosition }, "");
+  return lastPosition;
+}
+
 export function useHashRoute(): {
   route: AppRoute;
   /** `replace`: the address changes without a step in the history (a level of «Avance», not a new place). */
@@ -308,7 +321,11 @@ export function useHashRoute(): {
   );
 
   useEffect(() => {
-    const onHash = () => setRoute(parseHash(window.location.hash));
+    routePosition();
+    const onHash = () => {
+      routePosition();
+      setRoute(parseHash(window.location.hash));
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -316,7 +333,7 @@ export function useHashRoute(): {
   useEffect(() => {
     const next = rewriteLegacyProjectHash();
     if (!next || window.location.hash === next) return;
-    window.history.replaceState(null, "", next);
+    window.history.replaceState(window.history.state, "", next);
     setRoute(parseHash(next));
   }, [route]);
 
@@ -324,7 +341,7 @@ export function useHashRoute(): {
     const hash = routeToHash(next);
     if (options?.replace) {
       // replaceState fires no hashchange: the route is set here, so it never lags behind the address.
-      if (window.location.hash !== hash) window.history.replaceState(null, "", hash);
+      if (window.location.hash !== hash) window.history.replaceState(window.history.state, "", hash);
       setRoute(next);
     } else if (window.location.hash !== hash) {
       window.location.hash = hash;

@@ -229,7 +229,12 @@ export function keptStanding(entry: KeptEntry, read: ReadNow): KeptStanding {
 }
 
 function storage(): Storage | null {
-  return typeof localStorage === "undefined" ? null : localStorage;
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    // Some browsers deny even reading the storage property.
+    return null;
+  }
 }
 
 function read<E extends KeptEntry>(kind: KeptKind<E>, key: string): E | null {
@@ -283,6 +288,29 @@ export function findKeptDraft<E extends KeptEntry>(kind: KeptKind<E>, launch: Dr
   // A remembered branch is where the next save goes: only one of this subtarea's own is taken.
   if (own && own.branch && !isOwnedWorkBranch(own.branch, launch.work)) own = { ...own, branch: undefined };
   return { own, aside };
+}
+
+/** Remove only confirmed remote copies, never the current passage or a draft set aside for recovery. */
+export function pruneSavedDrafts<E extends KeptEntry>(kind: KeptKind<E>, launch: DraftLaunch) {
+  const store = storage();
+  const { place } = launch;
+  if (!store) return;
+  if (!place.user || !place.host || !place.pmOrg || !place.issueNumber) return;
+  const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  try {
+    for (let i = store.length - 1; i >= 0; i--) {
+      const key = store.key(i);
+      if (!key?.startsWith(`${kind.name}-v2:`) || key === placeKey(kind.name, place)) continue;
+      const entry = read(kind, key);
+      if (!entry?.place || entry.unsaved !== false || !(entry.savedAt > 0 && entry.savedAt < cutoff)) continue;
+      const other = entry.place;
+      if (key !== placeKey(kind.name, other) || other.host !== place.host || other.pmOrg !== place.pmOrg ||
+          other.contentOrg !== place.contentOrg || other.lang !== place.lang || other.user !== place.user) continue;
+      store.removeItem(key);
+    }
+  } catch {
+    // Maintenance must never turn a successful save into a failure.
+  }
 }
 
 /** Returns whether it was kept (storage may be full, or blocked). */

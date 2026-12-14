@@ -4,9 +4,11 @@ import {
   keptDraftLostItsBranch,
   keptDraftOpening,
   parseKeptEntry,
+  pruneSavedDrafts,
   rebaseKeptDraft,
   type DraftLaunch,
   type DraftLookup,
+  type KeptDraft,
   type KeptEntry,
   type KeptKind,
 } from "./draftCache";
@@ -15,6 +17,27 @@ export type HelpsDraftCacheEntry = KeptEntry & {
   texts: Record<string, string>;
   secondary?: Record<string, string>;
 };
+
+/** Only the fields edited here, never an unchanged answer copied along with a question (or vice versa). */
+export function recoverableHelp(draft: KeptDraft<HelpsDraftCacheEntry>, item: { id: string; text: string; secondary?: string }) {
+  const { entry } = draft;
+  if (draft.why !== "changed" || entry.unsaved === false) return null;
+  const base = entry.typedOver?.[item.id];
+  if (!base) return null;
+  let pair: unknown;
+  try {
+    pair = JSON.parse(base);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(pair) || pair.length !== 2 || !pair.every((part) => typeof part === "string")) return null;
+  const text = entry.texts[item.id];
+  const secondary = entry.secondary?.[item.id];
+  const patch: { text?: string; secondary?: string } = {};
+  if (typeof text === "string" && text.trim() && text !== pair[0] && text !== item.text) patch.text = text;
+  if (item.secondary != null && typeof secondary === "string" && secondary.trim() && secondary !== pair[1] && secondary !== item.secondary) patch.secondary = secondary;
+  return Object.keys(patch).length ? patch : null;
+}
 
 function textsOf(raw: unknown): Record<string, string> {
   const texts: Record<string, string> = {};
@@ -47,7 +70,10 @@ export function loadHelpsDraftCache(launch: DraftLaunch): DraftLookup<HelpsDraft
 }
 
 export function saveHelpsDraftCache(launch: DraftLaunch, entry: Omit<HelpsDraftCacheEntry, "place">): boolean {
-  return keepDraft(HELPS_DRAFTS, launch, entry);
+  const kept = keepDraft(HELPS_DRAFTS, launch, entry);
+  // Only after both writes succeeded. A full or blocked store may refuse every retry.
+  if (kept && entry.unsaved === false) pruneSavedDrafts(HELPS_DRAFTS, launch);
+  return kept;
 }
 
 export function rebaseHelpsDraftCache(launch: DraftLaunch, saved: { branch?: string; typedOver: Record<string, string> }): boolean {
