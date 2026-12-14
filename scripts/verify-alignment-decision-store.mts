@@ -400,6 +400,10 @@ await test("una propuesta que solo cambia la alineación no muestra diff de text
   const op = resolveChatEvent(await cardOf(o.issue.number)).panels.find((x) => x.custom?.kind === "cajas")!;
   const hl = (op.custom!.data as { highlight: { tone: string; keys: string[] } }).highlight;
   assert.deepEqual([hl.tone, hl.keys], ["objected", ["1"]]);
+  const quotedView = { ...view, original: view.original.map((word, i) => i === 1 ? { ...word, surface: `«${word.surface}»` } : word) };
+  const quoted = await openAlignmentDecision({ ...common, view: quotedView, session: session("bea"), kind: "objection", note: "junto a comillas", baseHash: h, before: anas, words: ["נְחֶמְיָה#1"], now: new Date("2026-10-01T21:01:00Z") });
+  const quotedPanel = resolveChatEvent(await cardOf(quoted.issue.number)).panels.find((x) => x.custom?.kind === "cajas")!;
+  assert.deepEqual((quotedPanel.custom!.data as { highlight: { keys: string[] } }).highlight.keys, ["1"], "la tarjeta recargada marca la caja junto a comillas (#264)");
 });
 
 await test("el recordatorio menciona solo a quien falta por votar, y deja de hacerlo cuando ya votaron todas o se cerró", async () => {

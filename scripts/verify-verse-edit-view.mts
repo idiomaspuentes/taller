@@ -94,6 +94,29 @@ test("una objeción marca las cajas que tienen las palabras señaladas", () => {
   assert.deepEqual([...objectedBoxKeys(boxes, [])], []);
 });
 
+test("las comillas no ocultan la caja objetada ni confunden dos ocurrencias (#264)", () => {
+  for (const surface of ['"Yo', '«Yo', 'Yo»', 'Yo,']) {
+    const originals = tokensFromText(`Yo ${surface} otro`, "JON 2:4").map((token) => ({ ...token, strong: "H1", lemma: "yo" })) as OriginalWordToken[];
+    const view = viewFromTokens({ rtl: false, original: originals, gloss: [], draftBefore: [] });
+    const boxes = boxesOf(view, [], [], "JON 2:4");
+    assert.deepEqual([...objectedBoxKeys(boxes, ["Yo#2"])], ["1"], surface);
+    assert.deepEqual([...objectedBoxKeys(boxes, [`${surface}#2`])], ["1"], "las claves guardadas con puntuación siguen funcionando");
+    assert.deepEqual([...objectedBoxKeys(boxes, ["Yo#1"])], ["0"]);
+    assert.deepEqual([...objectedBoxKeys(boxes, ["Yo#3", "otro#2"])], []);
+    assert.equal(boxes[1]!.targetTokens[0]!.surface, surface, "la palabra mostrada no se modifica");
+  }
+});
+
+test("una clave con comillas encuentra la palabra limpia y una vista antigua conserva su coincidencia exacta (#264)", () => {
+  const originals = tokensFromText("Yo Yo", "JON 2:4").map((token) => ({ ...token, strong: "H1" })) as OriginalWordToken[];
+  const clean = viewFromTokens({ rtl: false, original: originals, gloss: [], draftBefore: [] });
+  assert.deepEqual([...objectedBoxKeys(boxesOf(clean, [], [], "JON 2:4"), ['"Yo#2'])], ["1"]);
+  const oldView = { ...clean, original: clean.original.map((word, i) => ({ ...word, surface: i ? '"Yo' : 'Yo', occurrence: 1, occurrences: 1 })) };
+  const oldBoxes = boxesOf(oldView, [], [], "JON 2:4");
+  assert.deepEqual([...objectedBoxKeys(oldBoxes, ["Yo#1"])], ["0"], "una vista antigua no marca ambas cajas");
+  assert.deepEqual([...objectedBoxKeys(oldBoxes, ['"Yo#1'])], ["1"]);
+});
+
 test("la vista guarda el original con su glosa y las palabras del borrador antes y después", () => {
   assert.deepEqual(viewA.original.map((o) => o.gloss), gloss);
   assert.deepEqual(viewA.draftAfter, viewA.draftBefore);

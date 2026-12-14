@@ -124,10 +124,17 @@ export function changedBoxKeys(before: AlignmentBoxModel[], after: AlignmentBoxM
 
 /** Boxes that hold a word an objection points at (`word#occurrence`). */
 export function objectedBoxKeys(boxes: AlignmentBoxModel[], words: string[]): Set<string> {
-  const wanted = new Set(words);
+  const wordKey = (surface: string, occurrence: string | number) => `${normalizeWordForAlignmentMatch(surface) || surface}#${occurrence}`;
+  const exact = new Set(words);
+  const present = new Set(boxes.flatMap((box) => box.targetTokens.map((t) => `${t.surface}#${t.occurrence}`)));
+  // Prefer an exact match in old views that numbered punctuated forms separately. Otherwise compare words.
+  const wanted = new Set(words.filter((word) => !present.has(word)).map((word) => {
+    const split = word.lastIndexOf("#");
+    return split < 0 ? word : wordKey(word.slice(0, split), word.slice(split + 1));
+  }));
   const out = new Set<string>();
   for (const b of boxes) {
-    if (b.targetTokens.some((t) => wanted.has(`${t.surface}#${t.occurrence}`))) out.add(boxKey(b));
+    if (b.targetTokens.some((t) => exact.has(`${t.surface}#${t.occurrence}`) || wanted.has(wordKey(t.surface, t.occurrence)))) out.add(boxKey(b));
   }
   return out;
 }
