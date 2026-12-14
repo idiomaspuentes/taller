@@ -6,7 +6,10 @@
 import assert from "node:assert/strict";
 import { DcsApiError } from "@ip-lms/dcs-client";
 import { explainError, isNetworkError } from "../src/dcs/userError";
-import { BootstrapError, explainRepoFileError } from "../src/dcs/repoFile";
+import { BootstrapError, explainRepoFileError, type BootstrapStep } from "../src/dcs/repoFile";
+import { getUiLanguage, setUiLanguage } from "../src/i18n/language";
+import { Door43UnreachableError } from "../src/dcs/sessionExpiry";
+import { translate, type MessageKey } from "../src/i18n/messages";
 
 const raw = "DCS request failed: GET /repos/issues/search -> 403";
 let passed = 0;
@@ -59,4 +62,64 @@ check("without a connection the text editor says so in Spanish, not «Failed to 
   assert.equal(isNetworkError(new DcsApiError("server", 500)), false);
   assert.match(explainError(offline), /Revise su internet y vuelva a intentarlo/, "trata de usted");
 });
+const where = { owner: "es-419_gl", repo: "es-419_tn", filepath: "tn_EST.tsv", branch: "trabajo/est/ana/5" };
+const detail = "HTTP 500 PUT /repos/es-419_gl/es-419_tn/contents/tn_EST.tsv trabajo/est/ana/5";
+const rejected = (status: number) => new DcsApiError(detail, status, { message: detail });
+const preparation: Record<BootstrapStep, MessageKey> = {
+  repo: "err.openProject",
+  "default-branch": "err.mainDraft",
+  "book-branch": "err.groupDraft",
+  "file-create": "err.createDraft",
+  "file-copy": "err.copyDraft",
+  "task-branch": "err.taskDraft",
+  "pr-close": "err.closeReview",
+  "work-branch-delete": "err.removeDraft",
+  "trunk-merge": "err.saveGroup",
+  "principal-pass": "err.saveMain",
+};
+const cases: [unknown, MessageKey, boolean?][] = [
+  [rejected(401), "signIn.expired"],
+  [new BootstrapError(detail, "task-branch", 401), "signIn.expired"],
+  [rejected(403), "err.forbidden"],
+  [new BootstrapError(detail, "repo", 403, new DcsApiError(detail, 403, { message: "This account is not activated." })), "err.notActivated"],
+  [new BootstrapError(detail, "task-branch", 401, new Door43UnreachableError(detail)), "err.network"],
+  [rejected(404), "err.missingDraft"],
+  [rejected(404), "err.createDraft", true],
+  [rejected(409), "err.draftChanged"],
+  [new Error(detail, { cause: rejected(422) }), "err.draftChanged"],
+  [rejected(429), "err.busy"],
+  [rejected(500), "err.server"],
+  [rejected(400), "err.saveFailed"],
+  [new Error(detail), "err.saveFailed"],
+  [new BootstrapError(detail, "repo", 404), "err.missingProject"],
+  [new BootstrapError(detail, "book-branch", undefined, new TypeError("Failed to fetch")), "err.network"],
+];
+for (const step of Object.keys(preparation) as BootstrapStep[]) {
+  cases.push([new BootstrapError(detail, step, 500), preparation[step]]);
+  cases.push([new BootstrapError(detail, step, 403), "err.forbidden"]);
+}
+const original = getUiLanguage();
+try {
+  for (const [error, key, creating] of cases) {
+    check(`save error in both languages: ${key} (${error instanceof BootstrapError ? error.step : "write"})`, () => {
+      for (const language of ["es", "pt"] as const) {
+        setUiLanguage(language);
+        const said = explainRepoFileError(error, { ...where, creating });
+        assert.equal(said, translate(language, key));
+        assert.doesNotMatch(said, /HTTP|es-419|tn_EST|trabajo\/|repositorio|repositório|Detalle técnico|\b(?:rama|sha|PUT)\b/i);
+        if (language === "es") assert.doesNotMatch(said, /\b(?:tú|tu|tus|inicia|vuelve|crea|pide|revisa|espera|busca|reintenta)\b/i);
+        else assert.notEqual(said, translate("es", key));
+      }
+    });
+  }
+  check("a timeout while checking a draft keeps the recovery instructions", () => {
+    for (const language of ["es", "pt"] as const) {
+      setUiLanguage(language);
+      const timeout = translate(language, "se.timeout");
+      assert.equal(explainRepoFileError(new Error(timeout), where), timeout);
+    }
+  });
+} finally {
+  setUiLanguage(original);
+}
 console.log(`\nverify-user-error: ${passed} checks passed.`);

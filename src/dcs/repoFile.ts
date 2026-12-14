@@ -1,4 +1,3 @@
-import { branchNames, isWorkWord } from "../domain/branchNames";
 import {
   createOrgRepo,
   createOrUpdateContents,
@@ -11,9 +10,9 @@ import {
 import { dcsConfig } from "./config";
 import type { GtSession } from "./auth";
 import { branchExists } from "./pulls";
-import { isSessionExpiredError, SESSION_EXPIRED_MESSAGE } from "./sessionExpiry";
-import { isNetworkError } from "./userError";
-import { tNow } from "../i18n/messages";
+import { isSessionExpiredError } from "./sessionExpiry";
+import { isInactiveAccount, isNetworkError } from "./userError";
+import { tNow, type MessageKey } from "../i18n/messages";
 
 export type RepoFileRef = {
   session: GtSession;
@@ -48,140 +47,44 @@ export class BootstrapError extends Error {
   }
 }
 
-function dcsMessage(err: unknown): string {
-  if (!(err instanceof DcsApiError)) {
-    return err instanceof Error ? err.message : String(err);
-  }
-  const body = err.body;
-  if (body && typeof body === "object" && "message" in body) {
-    const msg = (body as { message?: unknown }).message;
-    if (typeof msg === "string" && msg.trim()) return msg.trim();
-  }
-  return err.message;
-}
-
 function statusSuffix(status?: number): string {
   return status != null ? ` (HTTP ${status})` : "";
 }
 
-function stepLabel(step: BootstrapStep): string {
-  switch (step) {
-    case "repo":
-      return "repositorio";
-    case "default-branch":
-      return "borrador principal";
-    case "book-branch":
-      return "borrador grupal";
-    case "file-create":
-      return "alta del archivo";
-    case "file-copy":
-      return "copia del archivo";
-    case "task-branch":
-      return "borrador de la subtarea";
-    case "pr-close":
-      return "cierre de la revisión";
-    case "work-branch-delete":
-      return "borrador";
-    case "trunk-merge":
-      return "guardado en el borrador grupal";
-    case "principal-pass":
-      return "paso al borrador principal";
-  }
-}
-
-/** Worker-facing name for a ref; the ref itself never reaches the UI. */
-function refPlace(ref: string): string {
-  const name = ref.trim();
-  const first = name.split("/")[0];
-  if (first === branchNames().archive) return "el archivo del trabajo";
-  if (name === "master" || name === "main") return "el borrador principal";
-  if (isWorkWord(first) || first === "tas" || /\/\d+$/.test(name)) return "tu borrador";
-  return "el borrador grupal";
-}
-
-function technical(detail: string): string {
-  return detail ? `Detalle técnico: ${detail}` : "";
-}
-
-function gitRefs500Hint(message: string, status?: number): string {
-  if (status !== 500) return message;
-  if (/Ya existe el borrador|cuelgan de ese nombre|No se pudo crear el borrador|repositorio vacío/i.test(message)) {
-    return message;
-  }
-  if (/\/git\/refs/.test(message) || /HTTP 500/.test(message) || /-> 500/.test(message)) {
-    return `${message} Puede que ya exista un borrador con un nombre que choca con este, o que el repositorio esté vacío.`;
-  }
-  return message;
-}
+const preparationMessages: Record<BootstrapStep, MessageKey> = {
+  repo: "err.openProject",
+  "default-branch": "err.mainDraft",
+  "book-branch": "err.groupDraft",
+  "file-create": "err.createDraft",
+  "file-copy": "err.copyDraft",
+  "task-branch": "err.taskDraft",
+  "pr-close": "err.closeReview",
+  "work-branch-delete": "err.removeDraft",
+  "trunk-merge": "err.saveGroup",
+  "principal-pass": "err.saveMain",
+};
 
 export function explainRepoFileError(
   err: unknown,
   ctx: { owner: string; repo: string; filepath: string; branch?: string; creating?: boolean },
 ): string {
-  const repo = ctx.repo?.trim() && ctx.repo !== "—" ? ctx.repo : "";
-  const loc = repo ? `${ctx.owner}/${repo}` : ctx.owner;
-  const file = ctx.filepath;
-  const branch = ctx.branch ? ` en ${refPlace(ctx.branch)}` : "";
-  if (isSessionExpiredError(err)) return SESSION_EXPIRED_MESSAGE;
-  // No answer from Door43: said in the language of the screen, not as the browser's «Failed to fetch» (#97).
+  // Keep diagnostics on the original error. Paths, branch names and server replies
+  // are not safe fallback text, even when a write has already wrapped the failure.
+  const status = writeRefusedStatus(err);
   if (isNetworkError(err)) return tNow("err.network");
+  if (isSessionExpiredError(err) || status === 401) return tNow("signIn.expired");
+  if (isInactiveAccount(err)) return tNow("err.notActivated");
+  if (status === 403) return tNow("err.forbidden");
+  if (status === 429) return tNow("err.busy");
   if (err instanceof BootstrapError) {
-    const http = statusSuffix(err.status);
-    const step = stepLabel(err.step);
-    const detail = technical(gitRefs500Hint(err.message, err.status));
-    if (err.step === "repo") {
-      if (err.status === 401 || err.status === 403) {
-        return `Sin permiso para acceder a ${loc}${http}. Inicia sesión con una cuenta que pueda editar ese repositorio.`;
-      }
-      if (err.status === 404) {
-        return `No existe el repositorio ${loc}${http}. Crea el repo de TPL o TPS en esa organización, o reintenta si tu sesión puede crearlo.`;
-      }
-      return `Falló el ${step} ${loc}${http}: ${err.message}`;
-    }
-    if (err.step === "default-branch") {
-      return `El borrador principal de ${loc} no existe o está vacío${http}. ${detail}`;
-    }
-    if (err.step === "book-branch") {
-      return `No se pudo crear o leer el ${step} en ${loc}${http}. ${detail}`;
-    }
-    if (err.step === "file-create" || err.step === "file-copy") {
-      return `No se pudo ${err.step === "file-copy" ? "copiar" : "crear"} «${file}» en ${loc}${branch}${http}. ${detail}`;
-    }
-    if (err.step === "task-branch") {
-      return `No se pudo crear tu borrador de esta subtarea en ${loc}${http}. ${detail}`;
-    }
-    if (err.step === "pr-close") {
-      if (err.status === 401 || err.status === 403) {
-        return `Sin permiso para cerrar la revisión de esta subtarea en ${loc}${http}.`;
-      }
-      return `No se pudo cerrar la revisión anterior de esta subtarea en ${loc}${http}. ${detail}`;
-    }
-    if (err.step === "work-branch-delete") {
-      if (err.status === 401 || err.status === 403) {
-        return `Sin permiso para borrar tu borrador en ${loc}${http}.`;
-      }
-      return `No se pudo borrar tu borrador en ${loc}${http}. ${detail}`;
-    }
-    return `Falló ${step} en ${loc}${http}: ${detail}`;
+    if (err.step === "repo" && status === 404) return tNow("err.missingProject");
+    return tNow(preparationMessages[err.step]);
   }
-  if (!(err instanceof DcsApiError)) {
-    return err instanceof Error ? err.message : String(err);
-  }
-  if (err.status === 401 || err.status === 403) {
-    return `Sin permiso para escribir en ${loc}${statusSuffix(err.status)}. Inicia sesión con una cuenta que pueda editar ese repositorio.`;
-  }
-  if (err.status === 404) {
-    if (ctx.creating) {
-      return `No se pudo crear «${file}» en ${loc}${branch}${statusSuffix(404)}. El archivo no existía; Door43 rechazó el alta (revisa el repositorio o tu permiso).`;
-    }
-    return `No se encontró «${file}» en ${loc}${branch}${statusSuffix(404)}.`;
-  }
-  if (err.status === 409 || err.status === 422) {
-    // What the person can do about it, and nothing of how Door43 keeps it: the file, the repository and the branch
-    // said nothing to a translator, and the branch was named next to «Todo guardado» (Fase 1, C8).
-    return "No se pudo guardar: el texto cambió en Door43 desde que lo abrió. Lo que escribió sigue en este dispositivo: salga de la tarea, vuelva a entrar y se guardará.";
-  }
-  return `No se pudo guardar «${file}» en ${loc}${branch}${statusSuffix(err.status)}: ${dcsMessage(err)}`;
+  if (status === 404) return tNow(ctx.creating ? "err.createDraft" : "err.missingDraft");
+  if (status === 409 || status === 422) return tNow("err.draftChanged");
+  if (status && status >= 500) return tNow("err.server");
+  if (err instanceof Error && err.message === tNow("se.timeout")) return tNow("se.timeout");
+  return tNow("err.saveFailed");
 }
 
 export async function assertRepoExists(
@@ -415,9 +318,10 @@ function wrapWriteError(
  * The status Door43 refused a write with, through the wrapping `writeRepoFile` gives its errors: 409 or 422 when
  * the sha sent is not the file's (or a file to create is there already).
  */
-export function writeRefusedStatus(err: unknown): number | undefined {
+export function writeRefusedStatus(err: unknown, depth = 0): number | undefined {
+  if (depth > 4) return undefined;
   if (err instanceof DcsApiError) return err.status;
-  if (err instanceof BootstrapError) return err.status ?? writeRefusedStatus(err.cause);
-  if (err instanceof Error && err.cause) return writeRefusedStatus(err.cause);
+  if (err instanceof BootstrapError) return err.status ?? writeRefusedStatus(err.cause, depth + 1);
+  if (err instanceof Error && err.cause) return writeRefusedStatus(err.cause, depth + 1);
   return undefined;
 }

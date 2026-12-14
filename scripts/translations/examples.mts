@@ -8,8 +8,6 @@ import { localizeScope } from "../../src/domain/scopeNames";
 import { OPTION_LABEL } from "../../src/domain/alignmentDecision";
 import { decidedConflictSentence, verseConflictOptionLabels, verseConflictPanels, verseConflictTitle, type VerseConflictData } from "../../src/domain/verseConflictEvent";
 import { assignableCountLabel, articleFilterHelp } from "../../src/domain/types";
-import { BootstrapError, explainRepoFileError } from "../../src/dcs/repoFile";
-import { DcsApiError } from "@ip-lms/dcs-client";
 
 export type Example = { es: string; pt: string };
 
@@ -50,10 +48,5 @@ export function buildExamples(): Example[] {
     "El plazo venció hace 1 día: bastan dos aprobaciones", "Nadie la ha tomado en 4 días", "Sin movimiento hace 6 días",
     "Último movimiento hoy", "Espera a «Traducir TPL» de @ana y 2 más", "Pide nivel persona habilitada",
   );
-  const ctx = { owner: "pt-br_gl", repo: "pt-br_glt", filepath: "16-NEH.usfm", branch: "w/neh/1" };
-  for (const step of ["repo", "default-branch", "book-branch", "file-create", "task-branch", "pr-close"] as const) {
-    out.push(explainRepoFileError(new BootstrapError("(detalle que envía Door43)", step, 404), ctx));
-  }
-  for (const status of [403, 404, 409, 500]) out.push(explainRepoFileError(new DcsApiError("x", status, { message: "(mensaje de Door43)" }), ctx));
   return [...new Set(out)].map(both);
 }
