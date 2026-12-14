@@ -17,6 +17,7 @@ import { PM_REPO_NAME } from "../domain/types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { holdingCards, replayHeldTap, touchingCards, DoneHereLine, MyTasksBoard, type CardHandlers, type HeldTap } from "./MyTasksBoard";
 import { StageWindow } from "./StageWindow";
+import { cardPlace } from "./TaskCard";
 import { cardWords, deliveredNotice } from "./cardWords";
 import { cardOpensOutside } from "../domain/cardTool";
 import { toolFinishesItsStep } from "../domain/solvers";
@@ -1373,7 +1374,7 @@ export function MyTasksView({
                 <StageWindow
                   open
                   title={after.kind === "delivered" ? after.title : t("mt.alreadyDelivered")}
-                  go={next ? t("mt.goPassage").replace("{action}", label).replace("{place}", next.place).trim() : t("fa.back")}
+                  go={next ? t("mt.goPassage").replace("{action}", label).replace("{place}", cardPlace(next, language)).trim() : t("fa.back")}
                   onGo={
                     next
                       ? () => {
