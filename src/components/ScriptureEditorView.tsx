@@ -129,13 +129,14 @@ import { UsfmReferencePane } from "./UsfmReferencePane";
 type ScripturePane = {
   usfm: string;
   verses: VerseTextMap;
+  slots: VerseDraft[];
   meta: EnglishScriptureRef | null;
   alignments?: AlignmentMap;
   bookCode?: string;
 };
 
 import { tNow, useT } from "../i18n/messages";
-import { versesLeft } from "../domain/draftFinish";
+import { shorterVerses, versesLeft } from "../domain/draftFinish";
 import { commentsOnVerses } from "../domain/commentPlace";
 import { StepArrows } from "./StepArrows";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -146,7 +147,7 @@ import { localizeName } from "../domain/templateNames";
 import { explainError, isNetworkError } from "../dcs/userError";
 import { useDoor43Names } from "../useDoor43Names";
 
-const EMPTY_PANE: ScripturePane = { usfm: "", verses: {}, meta: null };
+const EMPTY_PANE: ScripturePane = { usfm: "", verses: {}, slots: [], meta: null };
 
 type Props = {
   ctxEncoded: string;
@@ -394,9 +395,11 @@ function paneFromLoaded(
   range: RefRange,
 ): ScripturePane {
   if (!loaded) return emptyPaneFor(kind, book);
+  const { verses, slots } = extractDraftVerses(loaded.usfm, range);
   return {
     usfm: loaded.usfm,
-    verses: extractDraftVerses(loaded.usfm, range).verses,
+    verses,
+    slots,
     meta: loaded.meta,
     alignments: parseSourceUsfm(loaded.usfm)?.alignments,
     bookCode: book,
@@ -1118,6 +1121,13 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     const res = ctx.resourceName || (ctx.resource || "tpl").toUpperCase();
     return `${bookLabel(ctx.book, language)} ${ctx.ref} · ${res}`;
   }, [ctx, language]);
+  const shorter = useMemo(() => shorterVerses(drafts, english.slots), [drafts, english.slots]);
+  const sourceLoading = own === "ult" ? ultLoading : ustLoading;
+  const pending = versesLeft(drafts);
+  const firstToReview = pending.first ?? shorter.keys().next().value;
+  const lineReminder = t("se.reviewLines")
+    .replace("{source}", tag(own))
+    .replace("{refs}", [...shorter.keys()].map((v) => `${range?.chapter}:${v}`).join(", "));
   const written = drafts.filter((d) => d.text.trim()).length;
   // How far the draft is, for the card of its subtarea and for whoever coordinates.
   useStepWork(session, ctx, written, drafts.length, { on: !draftLoading && !stepDone && !finishing });
@@ -1294,9 +1304,15 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
    */
   async function save(quiet = false): Promise<boolean> {
     const editsAtStart = editCount.current;
-    const ok = await saveNow(quiet, editsAtStart);
-    setFailedSinceEdit(failedWithNothingTyped({ ok, hasSession: Boolean(session), editsAtStart, editsNow: editCount.current }));
-    return ok;
+    // A finish confirmation can already be open while the autosave is still loading the project.
+    setSaving(true);
+    try {
+      const ok = await saveNow(quiet, editsAtStart);
+      setFailedSinceEdit(failedWithNothingTyped({ ok, hasSession: Boolean(session), editsAtStart, editsNow: editCount.current }));
+      return ok;
+    } finally {
+      setSaving(false);
+    }
   }
 
   /** What was written while the save was on its way (`editsAtStart`) is neither called saved nor kept over. */
@@ -1336,7 +1352,6 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     }
     const head = branch || portionPrBranchFromCtx(ctx);
     setSaveFailure("");
-    setSaving(true);
     setError("");
     try {
       // Saving text must not erase the word alignment of the words that did not change.
@@ -1411,8 +1426,6 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         }),
       );
       return false;
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -1782,16 +1795,16 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
               type="button"
               size="sm"
               // Outlined while verses are still empty: then the only thing to do is write (C5).
-              variant={versesLeft(drafts).count ? "outline" : "default"}
+              variant={pending.count ? "outline" : "default"}
               className="scripture-editor__save"
               data-guide="finish"
-              disabled={recreating || finishing || openingPr || saving || !session || !ctx.issueNumber || !written}
+              disabled={recreating || finishing || openingPr || saving || sourceLoading || !session || !ctx.issueNumber || !written}
               // With verses still to write it asks first: it was taken for a way to save, and handed in one verse of three.
-              onClick={() => (versesLeft(drafts).count ? setAskingFinish(true) : void finish())}
+              onClick={() => (firstToReview !== undefined ? setAskingFinish(true) : void finish())}
             >
               <Check className="scripture-editor__action-icon" aria-hidden />
-              <span className="se-finish-label">{finishing ? t("se.finishing") : t("se.finish")}</span>
-              <span className="se-finish-short">{finishing ? "…" : t("se.finishShort")}</span>
+              <span className="se-finish-label">{finishing ? t("se.finishing") : sourceLoading ? t("hs.loading") : t("se.finish")}</span>
+              <span className="se-finish-short">{finishing || sourceLoading ? "…" : t("se.finishShort")}</span>
             </Button>
           ) : prUrl ? (
             <Button type="button" size="sm" variant="outline" className="scripture-editor__icon-btn" aria-label={t("se.openDoor43")} onClick={() => window.open(prUrl, "_blank", "noopener,noreferrer")}>
@@ -1995,6 +2008,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                 const next = drafts[index + 1];
                 const prev = index > 0 ? drafts[index - 1] : undefined;
                 const inside = rowInRange(d, range);
+                const difference = shorter.get(d.from);
                 const joinable = Boolean(next && canJoinRows(d, next, range));
                 const row = (
                   <div
@@ -2153,6 +2167,14 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                         <p className="scripture-editor__save-state se-row-state" data-tone={saveState.tone} role="status">
                           <span className="scripture-editor__save-dot" aria-hidden />
                           {saveState.text}
+                        </p>
+                      ) : null}
+                      {difference ? (
+                        <p className="mt-2 text-sm text-muted-foreground">
+                          {t("se.fewerLines")
+                            .replace("{source}", tag(own))
+                            .replace("{expected}", String(difference.source))
+                            .replace("{written}", String(difference.draft))}
                         </p>
                       ) : null}
                       {notesOf(d).map((note, at, all) => (
@@ -2366,9 +2388,13 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       <ConfirmDialog
         open={askingFinish}
         safe
-        title={t(versesLeft(drafts).count === 1 ? "se.pendingTitleOne" : "se.pendingTitleMany").replace("{n}", String(versesLeft(drafts).count))}
-        text={t("se.pendingText")}
-        yes={t("he.finishAnyway")}
+        yesDisabled={saving || finishing || sourceLoading || openingPr || recreating}
+        onDismiss={() => setAskingFinish(false)}
+        title={pending.count
+          ? t(pending.count === 1 ? "se.pendingTitleOne" : "se.pendingTitleMany").replace("{n}", String(pending.count))
+          : t("se.reviewLinesTitle")}
+        text={[pending.count && t("se.pendingText"), shorter.size && lineReminder].filter(Boolean).join(" ")}
+        yes={saving ? t("se.saving") : t("he.finishAnyway")}
         no={t("he.keepTranslating")}
         onYes={() => {
           setAskingFinish(false);
@@ -2376,8 +2402,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         }}
         onNo={() => {
           setAskingFinish(false);
-          // Back to the first verse still to write, ready to be written in.
-          const first = drafts.find((row) => row.from === versesLeft(drafts).first);
+          const first = drafts.find((row) => row.from === firstToReview);
           if (first) window.setTimeout(() => editRow(first, null), 0);
         }}
       />

@@ -14,6 +14,7 @@ export function ConfirmDialog({
   yes,
   no,
   safe,
+  yesDisabled,
   onYes,
   onNo,
   onDismiss,
@@ -26,6 +27,7 @@ export function ConfirmDialog({
   no?: string;
   /** The way back is what most people want: it is the one that stands out, and going on is the other. */
   safe?: boolean;
+  yesDisabled?: boolean;
   onYes: () => void;
   onNo: () => void;
   /** Closed without an answer. The same as the way back, unless that does something more than close. */
@@ -42,7 +44,7 @@ export function ConfirmDialog({
         <DialogFooter>
           {safe ? (
             <>
-              <Button type="button" variant="outline" size="lg" onClick={onYes}>
+              <Button type="button" variant="outline" size="lg" onClick={onYes} disabled={yesDisabled}>
                 {yes}
               </Button>
               <Button type="button" size="lg" onClick={onNo}>
@@ -54,7 +56,7 @@ export function ConfirmDialog({
               <Button type="button" variant="secondary" size="lg" onClick={onNo}>
                 {no ?? t("tb.cancel")}
               </Button>
-              <Button type="button" size="lg" onClick={onYes}>
+              <Button type="button" size="lg" onClick={onYes} disabled={yesDisabled}>
                 {yes}
               </Button>
             </>
