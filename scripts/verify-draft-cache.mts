@@ -10,6 +10,7 @@
  *
  *   npm run verify:draft-cache
  */
+import { recoverableHelp } from "../src/domain/helpsDraftCache";
 import assert from "node:assert/strict";
 import {
   discardKeptDraft,
@@ -727,6 +728,22 @@ test("ayudas: la rama propia se perdió; lo guardado en el aparato no se pisa", 
   const blankOpening = helpsDraftCacheOpening(kept(notes), loadHelpsDraftCache(kept(notes)).own);
   blankOpening.lostItsBranch();
   assert.equal(blankOpening.answered({ now: said({ abc1: "" }), same: false, blank: true }).standing, "restore", "Door43 en blanco: vuelve");
+});
+
+test("al recuperar una pregunta se conserva la respuesta del equipo y viceversa", () => {
+  const item = { id: "q", text: "question now", secondary: "answer now" };
+  const entry = { savedAt: 123, unsaved: true, typedOver: { q: JSON.stringify(["Q", "A"]) }, texts: { q: "edited" }, secondary: { q: "A" } };
+  const draft = { entry, key: "aside", why: "changed" as const };
+  assert.deepEqual(recoverableHelp(draft, item), { text: "edited" });
+  assert.equal(recoverableHelp(draft, { ...item, text: "edited" }), null);
+  assert.equal(recoverableHelp({ ...draft, why: "unsure" }, item), null);
+  assert.equal(recoverableHelp(draft, { ...item, id: "other" }), null);
+  assert.equal(recoverableHelp({ ...draft, entry: { ...entry, unsaved: false } }, item), null);
+  entry.texts.q = "Q";
+  entry.secondary.q = "edited answer";
+  assert.deepEqual(recoverableHelp(draft, item), { secondary: "edited answer" });
+  entry.typedOver.q = "broken";
+  assert.equal(recoverableHelp(draft, item), null);
 });
 
 test("los pasajes se muestran como se escriben", () => {

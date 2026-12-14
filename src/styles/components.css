@@ -9734,6 +9734,9 @@ html[data-text] .hc-hint--quiet .hc-hint__toggle, html[data-text] .hc-hint--quie
 
 /* A draft kept on this device that was not put in the editor: said over the draft, and shown to take from it. */
 .kd-note { flex-shrink: 0; min-height: 2.75rem; padding: 0.5rem 0.75rem; border-color: var(--warning-500); border-radius: var(--radius-md); background: var(--warning-100); color: var(--warning-700); line-height: 1.35; text-align: left; }
+.he-recover { display: grid; gap: 0.75rem; min-width: 0; max-width: 46rem; padding: 1rem; border-left: 3px solid var(--warning-500); background: var(--warning-100); border-radius: var(--radius-md); }
+.he-recover__text { max-height: 10rem; overflow: auto; }
+.he-recover button { justify-self: start; min-height: 2.75rem; }
 .kd-over { flex: 0 0 auto; padding: 0.5rem 1rem 0; }
 .dialog.kd-dialog { width: min(32rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); }
 .dialog.kd-dialog[open] { display: flex; flex-direction: column; }

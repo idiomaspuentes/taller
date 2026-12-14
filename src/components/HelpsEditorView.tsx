@@ -35,7 +35,8 @@ import { proposalUsed, type PieceText } from "../domain/reviewProposals";
 import { ProposalUse } from "./ProposalUse";
 import { helpRowRef } from "../domain/commentPlace";
 import { articleAsWritten, noteFromTsv, noteToTsv } from "../domain/helpMarkup";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { RecoverHelp } from "./RecoverHelp";
 import { flushSync } from "react-dom";
 import { getContents, getRawContent } from "@ip-lms/dcs-client";
 import { loadSession, type GtSession } from "../dcs/auth";
@@ -1666,7 +1667,15 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             </button>
           ) : null}
           {items.map((item) => {
-            const shown = shownHelp(item);
+            const content = shownHelp(item);
+            const shown = content && (
+              <Fragment key={item.id}>
+                {content}
+                {setAside.map((draft) => (
+                  <RecoverHelp key={draft.key} item={item} draft={draft} onUse={(patch) => updateItem(item.id, patch)} />
+                ))}
+              </Fragment>
+            );
             return shown && oneAtATime ? (
               <div key={item.id} className="he-entry" hidden={item.id !== currentEntry}>
                 {shown}
@@ -1715,6 +1724,8 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
               {/* On the person's own draft saving goes by itself: the foot says how it goes, and its buttons stay. */}
               {!session
                 ? t("he.footOffline")
+                : setAside.length && !dirty && !saving && !error
+                  ? t("he.aside")
                 : shared
                   ? saving ? t("se.saving") : failedSinceEdit ? t("he.footNotSaved") : dirty
                     ? t("he.footUnsaved")
