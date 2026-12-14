@@ -3,9 +3,9 @@
  * Run: npx tsx scripts/verify-session-expiry.mts
  * Mocked fetch only; no network, no Door43 writes.
  */
+import { tNow } from "../src/i18n/messages";
 import { DcsApiError, request } from "@ip-lms/dcs-client";
 import {
-  SESSION_EXPIRED_MESSAGE,
   SessionExpiredError,
   decideExpiry,
   installSessionExpiryGuard,
@@ -38,7 +38,7 @@ assert(
   "wrapped cause",
 );
 assert(!isSessionExpiredError(null) && !isSessionExpiredError("401"), "non-errors");
-assert(userErrorMessage(raw401) === SESSION_EXPIRED_MESSAGE, "userErrorMessage 401");
+assert(userErrorMessage(raw401) === tNow("signIn.expired"), "userErrorMessage 401");
 assert(userErrorMessage(new Error("otro")) === "otro", "userErrorMessage passthrough");
 assertWorkerSafe(userErrorMessage(raw401), "userErrorMessage");
 
@@ -46,9 +46,9 @@ const explained = explainRepoFileError(
   new BootstrapError("Sin permiso para acceder a o/r.", "repo", 401, raw401),
   { owner: "o", repo: "r", filepath: "57-TIT.usfm" },
 );
-assert(explained === SESSION_EXPIRED_MESSAGE, `explainRepoFileError: ${explained}`);
+assert(explained === tNow("signIn.expired"), `explainRepoFileError: ${explained}`);
 assert(
-  explainRepoFileError(raw401, { owner: "o", repo: "r", filepath: "f" }) === SESSION_EXPIRED_MESSAGE,
+  explainRepoFileError(raw401, { owner: "o", repo: "r", filepath: "f" }) === tNow("signIn.expired"),
   "explainRepoFileError raw",
 );
 
@@ -109,7 +109,7 @@ try {
   caught = err;
 }
 assert(caught instanceof SessionExpiredError, `guard throws SessionExpiredError, got ${String(caught)}`);
-assert((caught as Error).message === SESSION_EXPIRED_MESSAGE, "Spanish message");
+assert((caught as Error).message === tNow("signIn.expired"), "Spanish message");
 assertWorkerSafe((caught as Error).message, "guard message");
 assert(!(caught as SessionExpiredError).technicalDetail.includes(TOKEN), "technicalDetail has no token");
 assert(expiredCalls === 1, "onExpired once");

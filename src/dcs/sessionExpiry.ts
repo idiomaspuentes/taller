@@ -10,14 +10,12 @@ import { tNow } from "../i18n/messages";
 import { isDoor43Url } from "./door43Gate";
 import { ensureFresh, grantOf, recordFor, renewAccessToken, type OAuthRecord, type RenewDeps } from "./door43Tokens";
 
-export const SESSION_EXPIRED_MESSAGE = "Tu sesión caducó. Vuelve a iniciar sesión.";
-
 export class SessionExpiredError extends Error {
   constructor(
     /** Method + path without query string, e.g. `GET /repos/issues/search`. */
     public readonly technicalDetail = "",
   ) {
-    super(SESSION_EXPIRED_MESSAGE);
+    super(tNow("signIn.expired"));
     this.name = "SessionExpiredError";
   }
 }
@@ -50,9 +48,9 @@ export function isSessionExpiredError(err: unknown, depth = 0): boolean {
   return isSessionExpiredError(e.cause, depth + 1);
 }
 
-/** Spanish sentence for session expiry; otherwise the error's own message. */
+/** Localized sentence for session expiry; otherwise the error's own message. */
 export function userErrorMessage(err: unknown): string {
-  if (isSessionExpiredError(err)) return SESSION_EXPIRED_MESSAGE;
+  if (isSessionExpiredError(err)) return tNow("signIn.expired");
   return err instanceof Error ? err.message : String(err);
 }
 

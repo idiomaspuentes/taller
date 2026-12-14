@@ -587,9 +587,8 @@ const session = makeSession();
     branch: "afinacion/neh",
     creating: true,
   });
-  assert(msg.includes("HTTP 404"), "alert includes HTTP status");
-  assert(msg.includes("rama del libro") || msg.includes("afinacion/neh"), "alert names the book-branch step");
-  assert(!msg.includes("sin permiso") || !msg.includes("HTTP 404"), "404 is not collapsed into 403");
+  assert(err.status === 404 && msg.includes("borrador grupal"), "missing group draft");
+  assert(!/HTTP|afinacion\/neh|es-419|permiso/.test(msg), "no technical details or false permission error");
 }
 
 {
@@ -600,7 +599,7 @@ const session = makeSession();
     filepath: "16-NEH.usfm",
     creating: true,
   });
-  assert(msg.includes("HTTP 403"), "403 stays 403");
+  assert(err.status === 403 && !/HTTP|es-419/.test(msg), "only the error carries the status");
   assert(msg.includes("permiso"), "403 talks about permission");
 }
 
@@ -909,10 +908,9 @@ const openWork = {
     branch: "neh/6f1e771e-2f2d-4987-b516-6455a751405a/abelper8/5",
     creating: true,
   });
-  assert(msg.includes("es-419_gl/es-419_glt"), "alert names the real repo, not a dash");
-  assert(!msg.includes("es-419_gl/—"), "placeholder repo is gone");
-  assert(msg.includes("trabajo/neh/task/ana/5"), "alert uses the failing ref from the error");
-  assert(msg.includes("Ya existe el borrador") || msg.includes("HTTP 500"), "500 is diagnosed");
+  assert(err.status === 500 && err.ref === "trabajo/neh/task/ana/5", "diagnostics retain the failing ref and status");
+  assert(msg.includes("su borrador") && msg.includes("Vuelva"), "task draft gives a next step");
+  assert(!/es-419|trabajo\/|HTTP|6f1e771e/.test(msg), "no internal identifiers");
 }
 
 {
@@ -1068,10 +1066,9 @@ const openWork = {
     branch: "neh/6f1e771e-2f2d-4987-b516-6455a751405a",
     creating: true,
   });
-  assert(msg.includes("es-419_gl/es-419_glt"), "book-branch alert names the real repo");
-  assert(msg.includes("Ya existe el borrador «neh»"), "book-branch alert names the blocking parent");
-  assert(msg.includes("no se puede crear"), "book-branch alert finishes the sentence");
-  assert(!msg.endsWith("exist"), "parent-ref sentence is not truncated");
+  assert(err.message.includes("Ya existe el borrador"), "diagnostics retain the blocking parent");
+  assert(msg.includes("borrador grupal") && msg.includes("Vuelva"), "group draft gives a next step");
+  assert(!/es-419|«neh»|HTTP|6f1e771e/.test(msg), "no internal identifiers");
 }
 
 {
