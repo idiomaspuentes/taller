@@ -5,12 +5,13 @@ import { answerTeamRule, refreshTeamRules, usePendingTeamRules, useTeamLabel } f
 import { subtaskName } from "../domain/noticeText";
 import { releaseUnread } from "../domain/readCursor";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useTimedBoard } from "./useTimedBoard";
 import { ChevronRight } from "lucide-react";
 import { waitBlocks, waitReason } from "../domain/waits";
 import { audienceOf, type AudienceHold } from "../domain/audience";
 import type { LevelBook } from "../domain/levels";
 import { listMyClosedIssues, loadPmConfig } from "../dcs/issues";
-import { boardSections, buildBoard, personalReleases, shownCount, taskGroups, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, othersStepLeft, type Board, type BoardCard } from "../domain/myTasksBoard";
+import { boardSections, personalReleases, shownCount, taskGroups, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, othersStepLeft, type Board, type BoardCard } from "../domain/myTasksBoard";
 import { browserPushDeps, openedAnywhere, openedHere, reportReminder, settleOpenedTask } from "../push";
 import { continueAsked, doneContinue, takeReturnTo } from "../domain/returnTo";
 import { continueTarget, latestOpened, type LastOpened } from "../domain/continueTask";
@@ -402,10 +403,11 @@ export function MyTasksView({
     onMineIssues?.([...open, ...conflictIssues.filter((issue) => !seen.has(issue.number))]);
   }, [loaded, mineRows, conflictIssues, onMineIssues]);
 
-  const taskBoard = useMemo(
-    () => buildBoard({ session, pmOrg, projects: withIssuesRead(projects, readSince.map((row) => row.issue)), decisionIssues: conflictIssues, closedIssues, cursor, myLevel, priority }),
-    [session, pmOrg, projects, readSince, conflictIssues, closedIssues, cursor, myLevel, priority],
-  );
+  const boardInput = useMemo(() => ({
+    session, pmOrg, projects: withIssuesRead(projects, readSince.map((row) => row.issue)),
+    decisionIssues: conflictIssues, closedIssues, cursor, myLevel, priority,
+  }), [session, pmOrg, projects, readSince, conflictIssues, closedIssues, cursor, myLevel, priority]);
+  const taskBoard = useTimedBoard(boardInput);
   const releases = useMemo(
     () => loaded && !stale && myLevel ? personalReleases(taskBoard, { session, pmOrg, myLevel }) : [],
     [loaded, stale, taskBoard, session, pmOrg, myLevel],
@@ -519,7 +521,7 @@ export function MyTasksView({
   async function resolve(
     issue: DcsIssue,
     board: MyTasksProjectBucket["board"],
-    opts?: { step?: TaskStep; app?: SolverApp; newTab?: boolean },
+    opts?: { step?: TaskStep; app?: SolverApp; newTab?: boolean; deciding?: boolean },
   ) {
     // A list of proposals opens on its list, whichever step of it is opened: the tool of its task opened on one verse.
     if (onOpenProposals && isProposalList(board.settings, issue)) {
@@ -540,7 +542,7 @@ export function MyTasksView({
     setError("");
     try {
       announce(opened.said);
-      if (await markStarted({ session, pmOrg }, issue)) await reload();
+      if (!opts?.deciding && await markStarted({ session, pmOrg }, issue)) await reload();
     } catch (err) {
       setError(explainError(err));
     } finally {
@@ -1224,7 +1226,7 @@ export function MyTasksView({
       }
       if (!board) return;
       if (a.kind === "begin") return void begin(card.issue, board, a.step);
-      if (a.kind === "continue") return void resolve(card.issue, board, { step: a.step });
+      if (a.kind === "continue") return void resolve(card.issue, board, { step: a.step, deciding: Boolean(card.coordinationDue) });
       if (a.kind === "none" && a.why === "othersAnswer") return void resolve(card.issue, board, { step: a.step });
       if (a.kind === "none" && a.why === "assigneeDelivers" && a.step) return void resolve(card.issue, board, { step: a.step });
       if (a.kind === "claimStep") return void claimStepOnIssue(card.issue, board, a.step, card.onceSteps);
@@ -1272,7 +1274,7 @@ export function MyTasksView({
       onOpenNewTab: (card) => {
         const a = card.action;
         if (!card.bucket || (a.kind !== "begin" && a.kind !== "continue")) return;
-        void resolve(card.issue, card.bucket.board, { step: a.step, newTab: true });
+        void resolve(card.issue, card.bucket.board, { step: a.step, newTab: true, deciding: Boolean(card.coordinationDue) });
       },
       onClaimStep: (card, step) => card.bucket && void claimStepOnIssue(card.issue, card.bucket.board, step, card.onceSteps),
       onApproveStep: (card, step) => card.bucket && void approveStepOnIssue(card.issue, card.bucket.board, step, card.onceSteps),

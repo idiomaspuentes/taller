@@ -55,6 +55,7 @@ export type CardState =
   | "groupOffered"
   | "group"
   | "answered"
+  | "coordination"
   /** Everybody seated answered, and some points have no agreement: they look at their answers again, or ask somebody else. */
   | "noAgreement"
   /**
@@ -163,6 +164,7 @@ function decide(card: Input, login: string): CardSituation {
   if (group === "later") return more("nextBook", "later");
   if (group === "decide") return situation("decide", "mine");
   if (action.kind === "proposals") return situation("proposals", "mine");
+  if (card.coordinationDue) return situation("coordination", "mine", { returned: true });
   // A correction of the draft past its time without enough agreeing waits on whoever coordinates, seated or not
   // (Abel, 8 December): it is theirs to answer, said on their card before anything else of the step.
   if (steps.some((step) => (dealtTurn(progress, step, login)?.fix ?? 0) > 0)) return situation("group", "mine");

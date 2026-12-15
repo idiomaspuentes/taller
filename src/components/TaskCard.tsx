@@ -280,6 +280,7 @@ export function TaskCard(props: Props) {
             <ChevronRight size={16} aria-hidden />
           </button>
         ) : null}
+        {state === "coordination" ? <p className="task-card__coordination">{words.line}</p> : null}
         {state === "noAgreement" || state === "needsCounted" || state === "unopened" ? <p className="task-card__asked">{words.line}</p> : null}
         {/* Begun before the team agreed on what it waits for: this person already answered everything there. */}
         {card.ahead ? (
@@ -427,7 +428,7 @@ export function TaskCard(props: Props) {
                           <Button type="button" size="sm" variant="outline" disabled={props.busy} onClick={() => props.onOpenStep!(step)}>
                             {t("tb.seeStep")}
                           </Button>
-                        ) : isPrimary ? null : claim ? (
+                        ) : isPrimary || (card.coordinationDue && !mine && !seated) ? null : claim ? (
                           <Button type="button" size="sm" variant="outline" disabled={props.busy} onClick={() => props.onClaimStep(step)}>
                             {t("tb.joinShort")}
                           </Button>

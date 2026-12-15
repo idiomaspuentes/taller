@@ -9454,6 +9454,7 @@ body:has(.th-notes .snd-button) .snd-panel { top: 3.75rem; bottom: auto; max-hei
 .en-asked li { display: grid; gap: 0.0625rem; padding-left: 0.625rem; border-left: 3px solid var(--warning-500); }
 .en-asked li[data-open="false"] { border-left-color: var(--success-500); }
 .en-asked > button { justify-self: start; }
+.task-card__coordination { margin: 0.5rem 0 0; font-size: 1rem; line-height: 1.4; font-weight: 600; color: var(--text); }
 .task-card__asked { margin: 0.25rem 0 0; font-size: 0.8125rem; line-height: 1.35; color: var(--text-muted); }
 .task-card__asked[data-back="true"] { color: var(--text); font-weight: 600; }
 .hub-mention__actions { flex: 0 0 auto; display: flex; gap: 0.5rem; }
