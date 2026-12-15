@@ -2830,7 +2830,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     if (!data || !verse || !data.referenceSource) return null;
     const source = data.referenceSource;
     return Array.from({ length: (verse.to ?? verse.verse) - verse.verse + 1 }, (_, i) => (
-      <ScriptureVerse key={i} source={source} book={data.book} chapter={data.chapter} verse={verse.verse + i} className={className} />
+      <ScriptureVerse showHebrew key={i} source={source} book={data.book} chapter={data.chapter} verse={verse.verse + i} className={className} />
     ));
   };
   const reference = verse?.reference ? (

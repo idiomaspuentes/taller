@@ -228,3 +228,17 @@ export function sliceUsjToRange(usj: UsjDocument, range: RefRange): UsjDocument 
     return null;
   }
 }
+
+/** Keep the source readable when a cached pane has verse text but no USFM or alignments. */
+export function chapterReadingSource(
+  pane: { usfm: string; verses: VerseTextMap; meta: { short: string } | null },
+  chapter: number | undefined,
+  fallbackLabel: string,
+) {
+  if (!chapter) return null;
+  const parsed = pane.usfm.trim() ? parseSourceUsfm(pane.usfm) : null;
+  const flat = parsed ? verseTextsFromUsj(parsed.usj, { chapter, from: 1, to: 200 }) : null;
+  const verses = flat ? { ...pane.verses, ...sourceReadingLines(pane.usfm, chapter, flat) } : pane.verses;
+  if (!Object.values(verses).some(text => text?.trim())) return null;
+  return { short: pane.meta?.short || fallbackLabel, verses, alignments: parsed?.alignments };
+}

@@ -79,7 +79,9 @@ import { articleFilesOf, introPieceRef, pieceRef, rowsPossible, untranslated, vo
 import { knownWords } from "../domain/helpTexts";
 import { LoadingState } from "./LoadingState";
 import { ScriptureVerse } from "./StudyPassage";
-import { studyVerse, type StudySource, type VerseStudy } from "../domain/passageHelps";
+import { ReviewSourceBar, ReviewSourceVerse } from "./ReviewSource";
+import { useReadingNotes } from "./useReadingHelps";
+import { useWide } from "./useWide";
 
 type Props = {
   ctxEncoded: string;
@@ -177,7 +179,11 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const managesRules = useManagesTeamRules(teamName || undefined);
   /** The comment being turned into a rule of the team, and how saving it goes. */
   const [ruling, setRuling] = useState<{ id: string; busy: boolean; failed: "" | "rule" | "glossary" } | null>(null);
-  const [notes, setNotes] = useState<ReferenceHelpRow[]>([]);
+  const wide = useWide("(min-width: 64rem)");
+  const textResource = ctx?.resource === "tpl" || ctx?.resource === "tps";
+  const [otherNotes, setNotes] = useState<ReferenceHelpRow[]>([]);
+  const readingNotes = useReadingNotes(textResource ? (ctx.book || "").toUpperCase() : "", range?.chapter ?? 0);
+  const notes = textResource ? readingNotes : otherNotes;
   const [comments, setComments] = useState<Comment[]>([]);
   /** Whether the comments were read (or could not be): what the screen opened at needs them before it can find its piece. */
   const [commentsRead, setCommentsRead] = useState(false);
@@ -213,9 +219,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const [thenFiles, setThenFiles] = useState<{ filename: string; text: string }[] | null>(null);
   /** The other English text, shown as a support only when it is asked for (as in the editor). */
   const [support, setSupport] = useState(false);
-  /** The notes of the open verse, read one at a time under its source: which page, for which place. */
-  const [helpView, setHelpView] = useState<{ place: string; page: number } | null>(null);
-  /** On a computer the source is a column beside the draft: the text it reads (the one translated, or the other). */
+  /** Keep the selected source across verses and when switching between the column and inline reading. */
   const [colRead, setColRead] = useState<"own" | "other">("own");
   /** Whether a piece was opened in this visit: until then a line over the passage says how. */
   const [everOpened, setEverOpened] = useState(false);
@@ -320,16 +324,18 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       setMarker(linked);
 
       // What helps to judge the draft comes apart from it: a source that fails to load does not hide the draft.
-      const pmConfig = await loadPmConfig(sess, ctx.pmOrg).catch(() => DEFAULT_PM_CONFIG);
       // The English of what is reviewed, item by item: each shows only the checks its own source calls for.
       if (ctx.resource === "notas" || ctx.resource === "preguntas") {
         void loadEnglishHelpsForRange(sess, ctx, range)
           .then((rows) => setEnglish(Object.fromEntries(rows.filter((row) => row.kind === (ctx.resource === "notas" ? "nota" : "pregunta")).map((row) => [row.id, `${row.title} ${row.body}`]))))
           .catch(() => undefined);
       }
-      void loadNotesForRange(sess, ctx, range, pmConfig)
-        .then((loaded) => setNotes(loaded.notes))
-        .catch(() => setNotes([]));
+      if (!textResource) {
+        void loadPmConfig(sess, ctx.pmOrg).catch(() => DEFAULT_PM_CONFIG)
+          .then((config) => loadNotesForRange(sess, ctx, range, config))
+          .then((loaded) => setNotes(loaded.notes))
+          .catch(() => setNotes([]));
+      }
 
       setArticleFiles([]);
       setSourcesRead(false);
@@ -446,7 +452,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     } finally {
       setBusy(false);
     }
-  }, [ctx, range, loadComments]);
+  }, [ctx, range, loadComments, textResource]);
 
   useEffect(() => {
     void load();
@@ -1578,13 +1584,6 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const ownHelpSource = helpSources.find((one) => one.short === ownSource?.short);
   const headingSources = ownHelpSource ? [ownHelpSource, ...helpSources.filter((one) => one !== ownHelpSource)] : helpSources;
   const book = (ctx?.book || "").toUpperCase();
-  /** A verse of a source as «Estudiar» reads it: its words, and the notes placed on them through the alignment. */
-  const studyAt = (source: StudySource | undefined, chapter: number, verse: number): VerseStudy | null => {
-    if (!source?.verses[verse]) return null;
-    return studyVerse({ source, book, chapter, verse, notes, keywords: [], questions: [] });
-  };
-  /** The note in view under the verse open at `place`, by its page; `null` when its notes are closed. */
-  const notePage = (place: string, count: number) => (helpView?.place === place && count ? Math.min(helpView.page, count - 1) : -1);
   /** Open a piece and bring it to the top of what scrolls (the next one, from the foot of the one open). */
   const openPiece_ = (item: ReviewItem) => {
     flushSync(() => {
@@ -1593,118 +1592,44 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     });
     pieces.pane.current?.querySelector(`.rv-item[data-place="${CSS.escape(placeOf(item))}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
-  /**
-   * Under an open verse: the text it translates, by name and in its own letter, and its notes one at a time with their
-   * words marked in it. On a computer the source is the column beside the draft, and the band keeps only the notes.
-   */
-  const sourceBand = (item: ReviewItem, place: string, guide: boolean) => {
-    const own = studyAt(ownSource, item.chapter, item.verse);
-    const placed = own?.notes ?? notesOf(item.verse).map((help) => ({ help, at: [] as number[] }));
-    const page = notePage(place, placed.length);
-    const shown = page >= 0 ? placed[page]! : null;
-    const lit = new Set(shown?.at ?? []);
-    const others = sources.filter((source) => source !== ownSource && source.verses[item.verse]);
-    const phrase = shown && own && shown.at.length ? shown.at.map((index) => own.words[index]?.written ?? "").join(" ") : shown ? noteHeading(headingSources, book, item.chapter, shown.help) : null;
+  const withColumn = wide && textResource && Boolean(ownSource) && !articleFiles.length && items.some((item) => item.chapter && !item.help);
+  const colSource = colRead === "other" && otherSource ? otherSource : ownSource;
+  const sourceAt = (verse: number) => colSource?.verses[verse] ? colSource : sources.find((source) => source.verses[verse]);
+  const chooseSource = (source: typeof sources[number]) => setColRead(source === ownSource ? "own" : "other");
+  const sourceBand = (item: ReviewItem, guide: boolean) => {
+    const source = sourceAt(item.verse);
+    if (!source || (withColumn && marker)) return null;
     return (
-      <>
-        {ownSource?.verses[item.verse] ? (
-          <div className="rv-band__src">
-            <p className="rv-band__tag">{t("rv.sourceOf").replace("{name}", ownSource.short)}</p>
-            <ScriptureVerse className="rv-band__text" source={ownSource} other={otherSource} book={book} chapter={item.chapter} verse={item.verse} notes={notes} marked={[...lit]} />
-            {support
-              ? others.map((source) => (
-                  <div key={source.short} className="rv-band__other">
-                    <p className="rv-band__tag">{source.short}</p>
-                    <ScriptureVerse className="rv-band__text" source={source} other={ownSource} book={book} chapter={item.chapter} verse={item.verse} notes={notes} />
-                  </div>
-                ))
-              : null}
-            {others.length ? (
-              <button type="button" className="rv-link" aria-pressed={support} onClick={() => setSupport(!support)}>
-                {t(support ? "se.supportHide" : "se.supportShow").replace("{name}", others.map((source) => source.short).join(", "))}
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-        {placed.length ? (
-          <div className="rv-band__part">
-            <button type="button" className="sp-vx__b rv-band__tab" data-guide={guide ? "rv-notes" : undefined} aria-expanded={Boolean(shown)} onClick={() => setHelpView(shown ? null : { place, page: 0 })}>
-              {t("fa.verseNotes")} <span className="sp-vx__n">{placed.length}</span>
-            </button>
-            {shown ? (
-              <div className="rv-note" role="region" aria-label={t("fa.notesOfVerse").replace("{ref}", item.ref)}>
-                <div className="rv-note__head">
-                  <p className="rv-note__count">{placed.length > 1 ? t("fa.noteOf").replace("{n}", String(page + 1)).replace("{total}", String(placed.length)) : t("fa.note")}</p>
-                  {placed.length > 1 ? (
-                    <div className="rv-note__pager">
-                      <button type="button" className="sp-pg" disabled={page === 0} onClick={() => setHelpView({ place, page: page - 1 })}>
-                        {t("fa.prev")}
-                      </button>
-                      <button type="button" className="sp-pg" disabled={page === placed.length - 1} onClick={() => setHelpView({ place, page: page + 1 })}>
-                        {t("fa.next")}
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-                {phrase ? (
-                  <p className="rv-note__quote" lang="en">
-                    {phrase}
-                  </p>
-                ) : null}
-                {shown.help.body && shown.help.body !== shown.help.title ? (
-                  <div className="rv-note__body">
-                    <HelpMarkdownView content={shown.help.body} />
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </>
+      <div className="rv-band__src rv-source">
+        <ReviewSourceBar label={`${bookLabel(book, language)} ${item.ref}`} selected={source}
+          sources={sources.filter((one) => one.verses[item.verse])} onSelect={chooseSource} />
+        <ReviewSourceVerse source={source} other={source === ownSource ? otherSource : ownSource}
+          book={book} chapter={item.chapter} verse={item.verse} guide={guide} />
+      </div>
     );
   };
-  // On a computer, the source of a passage of the Bible beside the draft, as the editor has it.
-  const textResource = ctx?.resource === "tpl" || ctx?.resource === "tps";
-  const withColumn = textResource && Boolean(ownSource) && !articleFiles.length && items.some((item) => item.chapter && !item.help);
-  const colSource = colRead === "other" && otherSource ? otherSource : ownSource;
   const openVerseItem = items.find((item) => placeOf(item) === openItem && item.chapter && !item.help);
   const sourceColumn = () => {
     if (!withColumn || !range || !colSource) return null;
     const verses: number[] = [];
-    for (let verse = range.from; verse <= range.to; verse++) if (colSource.verses[verse]) verses.push(verse);
-    const kindOf = (source: StudySource) => (/ust|gst|tps/i.test(source.short) ? "fa.simple" : "fa.literal");
+    for (let verse = range.from; verse <= range.to; verse++) if (sourceAt(verse)) verses.push(verse);
     return (
       <aside className="rv-col" aria-label={t("rv.sourceOf").replace("{name}", colSource.short)}>
-        {otherSource ? (
-          <div className="rv-col__top">
-            <div className="pe-seg sp-which" role="radiogroup" aria-label={t("fa.whichText")}>
-              {(["own", "other"] as const).map((which) => {
-                const source = which === "own" ? ownSource! : otherSource;
-                return (
-                  <button key={which} type="button" role="radio" aria-checked={colRead === which} className="pe-seg__opt" onClick={() => setColRead(which)}>
-                    {t(kindOf(source))} · {source.short}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
+        <div className="rv-col__top">
+          <ReviewSourceBar label={passageName} selected={colSource} sources={sources} onSelect={chooseSource} />
+        </div>
         <div className="rv-col__text" lang="en">
           {verses.map((verse) => {
             const target = items.find((item) => item.verse === verse && item.chapter && !item.help);
             const inHand = openVerseItem?.verse === verse;
-            const study = inHand ? studyAt(colSource, range.chapter, verse) : null;
-            // The note in view is the band's, counted in the text translated: found here by its id, its words in this text.
-            const own = inHand ? studyAt(ownSource, range.chapter, verse) : null;
-            const page = own ? notePage(placeOf(openVerseItem!), own.notes.length) : -1;
-            const shownId = page >= 0 ? own!.notes[page]!.help.id : null;
-            const lit = new Set(study?.notes.find((row) => row.help.id === shownId)?.at ?? []);
+            const source = sourceAt(verse)!;
             return (
               <div key={verse} className="rv-col__verse" data-v={verse} data-in-hand={inHand || undefined} aria-current={inHand || undefined}>
                 {inHand ? <span className="rv-col__hand">{t("rv.reviewingNow")}</span> : null}
-                <ScriptureVerse
-                  source={colSource} other={colSource === ownSource ? otherSource : ownSource}
-                  book={book} chapter={range.chapter} verse={verse} notes={notes} marked={[...lit]} showNumber
+                {source !== colSource ? <span className="rv-band__tag">{source.short}</span> : null}
+                <ReviewSourceVerse
+                  source={source} other={source === ownSource ? otherSource : ownSource}
+                  book={book} chapter={range.chapter} verse={verse} guide={inHand && target?.key === guideItem} showNumber defer={!inHand} notes={notes}
                   numberControl={target && !inHand ? (
                     <button type="button" className="rv-col__vn" aria-label={t("rv.verseRef").replace("{ref}", target.ref)} onClick={() => openPiece_(target)}>
                       {verse}
@@ -1851,7 +1776,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             context={{
               ref: item.ref,
               source: text && primary && itemSource
-                ? <ScriptureVerse source={primary} other={otherSource} book={book} chapter={item.chapter} verse={item.verse} notes={notes} />
+                ? <ReviewSourceVerse source={primary} other={otherSource} book={book} chapter={item.chapter} verse={item.verse} />
                 : itemSource,
               sourceName: text ? primary?.short : undefined,
               translation: help ? help.text : item.now,
@@ -1986,14 +1911,14 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             {/* What the piece is read against, and what helps to read it: one band, the only box of the piece. */}
             <div className="rv-band">
             {text && item.chapter ? (
-              sourceBand(item, place, item.key === guideItem)
+              sourceBand(item, item.key === guideItem)
             ) : (
               versesOf(item.verse)
             )}
             {/* Under a note the notes of its verse would be itself and its neighbours again; a verse reads its own one at a time, in the band. */}
-            {verseNotes.length && help?.quote === undefined && !(text && item.chapter && !help) ? (
+            {verseNotes.length && help?.quote === undefined && !(text && item.chapter ? sourceAt(item.verse) : ownSource?.verses[item.verse]) ? (
               <details className="rv-notes">
-                <summary>{t(verseNotes.length === 1 ? "rv.notesOne" : "rv.notesMany").replace("{n}", String(verseNotes.length))}</summary>
+                <summary data-guide={text && item.key === guideItem ? "rv-notes" : undefined}>{t(verseNotes.length === 1 ? "rv.notesOne" : "rv.notesMany").replace("{n}", String(verseNotes.length))}</summary>
                 <ul className="fam-notes">
                   {verseNotes.map((note) => (
                     <li key={note.id}>
@@ -2177,7 +2102,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     const verse = items.find((item) => placeOf(item) === openItem)?.verse;
     if (verse && !helpMode) document.querySelector(`.rv-col [data-v="${verse}"]`)?.scrollIntoView({ block: "nearest" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openItem]);
+  }, [openItem, withColumn]);
 
   // Opened from a comment about a verse: its row is brought to the top.
   const rowFocused = useRef(false);

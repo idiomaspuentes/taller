@@ -1883,7 +1883,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
     };
     const from = id && source(id);
     if (!from || !data) return <span className="af-empty">{t("af.noText")}</span>;
-    return <ScriptureVerse source={from} other={source(id === "ult" ? "ust" : "ult")} book={data.book} chapter={chapter} verse={verse} marked={marked} only={only} className={className} />;
+    return <ScriptureVerse showHebrew source={from} other={source(id === "ult" ? "ust" : "ult")} book={data.book} chapter={chapter} verse={verse} marked={marked} only={only} className={className} />;
   };
   const referenceBox =
     data && item ? (

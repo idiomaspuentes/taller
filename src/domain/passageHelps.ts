@@ -37,7 +37,7 @@ export function focusedSourceLine(text: string | undefined, verse: number, line:
 }
 
 /** A help as it is loaded: a note, a question or a key word, with the phrase of the original it is about. */
-export type StudyHelp = { id: string; title: string; body: string; quote?: string; occurrence?: number; verse?: number };
+export type StudyHelp = { articlePath?: string; academyPath?: string; academy?: { title: string; body: string }; id: string; title: string; body: string; quote?: string; occurrence?: number; verse?: number };
 
 /** A help of a verse and the words of the text in view it is about; `at` is empty when they could not be found. */
 export type PlacedHelp<T extends StudyHelp = StudyHelp> = { help: T; at: number[] };
@@ -167,4 +167,36 @@ export function otherSays(p: { from: StudySource; to: StudySource; book: string;
 /** The words a help is about, as the text in view says them; `null` when they were not found in it. */
 export function phraseOf(verse: VerseStudy, at: number[]): string | null {
   return at.length ? (gatewayQuoteFromTokenIndices(tokenizeVersePlainText(verse.text), at)?.replace(/[{}]/g, "") ?? null) : null;
+}
+
+/** Follow the alignment in both directions until neither side grows. Never fill a gap with adjacent words. */
+export function alignedPhrases(from: StudySource, to: StudySource, book: string, chapter: number, verse: number, index: number) {
+  const sides = [from, to].map(source => ({
+    tokens: tokenizeVersePlainText(source.verses[verse] ?? ""),
+    groups: groupsOf(source, book, chapter, verse),
+  }));
+  if (!sides[0]!.tokens[index] || sides.some(s => !s.tokens.length || !s.groups.length)) return null;
+  const indices = [new Set([index]), new Set<number>()];
+  for (let side = 0; ; side = 1 - side) {
+    const next = indices[1 - side]!;
+    const before = next.size;
+    for (const i of tokensSayingTheSame({ from: sides[side]!, indices: [...indices[side]!], to: sides[1 - side]! })) next.add(i);
+    if (next.size === before) break;
+  }
+  if (!indices[1]!.size) return null;
+  return sides.map(({ tokens }, side) => ({
+    tokens, indices: [...indices[side]!].sort((a, b) => a - b), source: side ? to : from, selected: side ? -1 : index,
+  }));
+}
+
+/** TW links have one id per occurrence, but the reader pages by article. */
+export function readingArticles<T extends StudyHelp>(verse: VerseStudy<T>) {
+  const unique = new Map<string, PlacedHelp<T>[]>();
+  for (const row of verse.keywords) {
+    const id = row.help.articlePath || JSON.stringify([row.help.title, row.help.body || row.help.id]);
+    const rows = unique.get(id) ?? [];
+    rows.push(row);
+    unique.set(id, rows);
+  }
+  return [...unique.values()];
 }

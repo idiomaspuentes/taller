@@ -29,12 +29,11 @@ import {
   type NotesLoadResult,
   type ReferenceHelpRow,
 } from "../domain/referenceResources";
-import type { StudySource } from "../domain/passageHelps";
 import { DEFAULT_PM_CONFIG } from "../domain/roles";
 import { decodeSolverLaunchContext, type SolverLaunchContext } from "../domain/solverLaunch";
 import { localizeName } from "../domain/templateNames";
 import { localizeThread } from "../domain/threadNames";
-import { extractDraftVerses, parseSourceUsfm, sourceReadingLines, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
+import { extractDraftVerses, chapterReadingSource, type VerseTextMap } from "../domain/usfmAst";
 import { portionRange, type RefRange } from "../domain/usfmEdit";
 import { notesToStudy, studyFoot } from "../domain/studyFoot";
 import { useUiLanguage } from "../i18n/language";
@@ -237,13 +236,7 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
 
   /** Each source text as the passage reads it: the chapter's verses, and how its words are tied to the original. */
   const sources = useMemo(() => {
-    const of = (pane: ScripturePane): StudySource | null => {
-      if (!range || !pane.usfm.trim()) return null;
-      const parsed = parseSourceUsfm(pane.usfm);
-      const verses = parsed ? verseTextsFromUsj(parsed.usj, { chapter: range.chapter, from: 1, to: 200 }) : null;
-      return verses ? { short: pane.meta?.short || "", verses: sourceReadingLines(pane.usfm, range.chapter, verses), alignments: parsed?.alignments } : null;
-    };
-    return { ult: of(ult), ust: of(ust) };
+    return { ult: chapterReadingSource(ult, range?.chapter, "ULT"), ust: chapterReadingSource(ust, range?.chapter, "UST") };
   }, [range, ult, ust]);
   // A note whose reference gives no verse that can be read is shown with the first verse of the passage.
   const placedNotes = useMemo(() => (range ? studyNotes.map((note) => (note.verse ? note : { ...note, verse: range.from })) : []), [studyNotes, range]);

@@ -79,6 +79,7 @@
     "verify:screen-height": "tsx --tsconfig tsconfig.scripts.json scripts/verify-screen-height.mts",
     "verify:touch-targets": "tsx --tsconfig tsconfig.scripts.json scripts/verify-touch-targets.mts",
     "verify:scroll-boxes": "tsx --tsconfig tsconfig.scripts.json scripts/verify-scroll-boxes.mts",
+    "verify:ref-card": "tsx --tsconfig tsconfig.scripts.json scripts/verify-ref-card.mts",
     "verify:referents": "tsx --tsconfig tsconfig.scripts.json scripts/verify-referents.mts",
     "verify:parallels": "tsx --tsconfig tsconfig.scripts.json scripts/verify-parallels.mts",
     "mock:door43": "node scripts/mock-door43/server.mjs",

@@ -1,7 +1,7 @@
 /** The passage of «Estudiar» read and touched: each help on the words it is about, in either text, and none lost. */
 import assert from "node:assert/strict";
 import type { AlignmentGroup } from "@usfm-tools/types";
-import { keywordAtWord, keywordIndices, notesAtWord, originalOfWord, otherSays, phraseOf, studyVerse, type StudyHelp, type StudySource } from "../src/domain/passageHelps";
+import { alignedPhrases, readingArticles, keywordAtWord, keywordIndices, notesAtWord, originalOfWord, otherSays, phraseOf, studyVerse, type StudyHelp, type StudySource } from "../src/domain/passageHelps";
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -43,6 +43,18 @@ const notes: StudyHelp[] = [
   { id: "v3", title: "Another verse", body: "Of verse 3.", quote: "לֵב", occurrence: 1, verse: 3 },
 ];
 const keywords: StudyHelp[] = [{ id: "kw1", title: "king", body: "# king", quote: "הַמֶּלֶךְ", occurrence: 1, verse: 2 }];
+test("A single word recovers both phrases, preserving gaps and the exact selection", () => {
+  const face = alignedPhrases(ult, ust, "NEH", 2, 2, 9)!;
+  assert.deepEqual(face.map(row => row.indices), [[8, 9, 10], [10, 11]]);
+  assert.deepEqual(face.map(row => row.selected), [9, -1]);
+  assert.deepEqual(alignedPhrases(ult, ust, "NEH", 2, 2, 0)?.map(row => row.indices), [[0, 3], [4, 6]]);
+  assert.equal(alignedPhrases(ust, ult, "NEH", 2, 2, 0), null);
+});
+test("One page per article keeps each occurrence and its aligned indices", () => {
+  const rows = [keywords[0]!, { ...keywords[0]!, id: "again", quote: "לִי" }].map(row => ({ ...row, articlePath: "kt/king" }));
+  const verse = studyVerse({ source: ult, book: "NEH", chapter: 2, verse: 2, notes: [], keywords: rows, questions: [] });
+  assert.deepEqual(readingArticles(verse).map(page => page.map(row => row.at)), [[[1, 2], [4, 5]]]);
+});
 const questions: StudyHelp[] = [{ id: "q1", title: "Why was Nehemiah afraid?", body: "Because…", verse: 2 }];
 const at = (source: StudySource) => studyVerse({ source, book: "NEH", chapter: 2, verse: 2, notes, keywords, questions });
 const index = (verse: ReturnType<typeof at>, word: string) => verse.words.findIndex((row) => row.text.replace(/[^\p{L}]/gu, "") === word);

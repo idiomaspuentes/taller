@@ -3,6 +3,9 @@
 @import "./styles/tokens.css";
 @import "./styles/base.css";
 @import "./styles/components.css";
+@import "./styles/refCard.css";
+@import "./styles/reviewSource.css";
+@import "./styles/scriptureReader.css";
 @import "./styles/utilities.css";
 
 /* Shown by signInReturn.ts while a Door43 sign-in is finishing, before React draws anything. */

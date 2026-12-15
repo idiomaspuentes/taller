@@ -1,5 +1,5 @@
 import type { AlignmentGroup } from "@usfm-tools/types";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import type { LexiconRepo, Workspace } from "../config/types";
@@ -8,7 +8,12 @@ import { lexiconRepos, loadLexiconEntry, loadLexiconField, reportLexiconEntry } 
 import { explainError } from "../dcs/userError";
 import { glossOfWord, lexiconReport, otherWordsOfField, sensesOfWord, strongCode, strongParts, type FieldWord, type LexiconField, type LexiconFile, type LexiconSense, type StrongPart } from "../domain/lexicon";
 import { loadReferents } from "../dcs/referents";
-import { alignedReferents, REFERENT_ORDER, referentsOf, type ReferentFile, type ReferentKind, type ReferentTarget } from "../domain/referents";
+import { bookLabel } from "../domain/books";
+import { alignmentGroupsForVerse } from "../domain/helpQuoteMatch";
+import { loadEnglishScriptureChapterUsfm } from "../domain/referenceResources";
+import { parseSourceUsfm, verseTextsFromUsj } from "../domain/usfmAst";
+import { refCards, referenceGloss, referenceQuote, selectedPronoun, visibleText, type RefCard } from "../domain/refCard";
+import { REFERENT_ORDER, referentsOf, type ReferentFile, type ReferentKind, type ReferentTarget } from "../domain/referents";
 import { describeMorph, type MorphLabel } from "../domain/morphology";
 import { useT, type MessageKey } from "../i18n/messages";
 import { useUiLanguage } from "../i18n/language";
@@ -120,31 +125,163 @@ type ReadingContext = { session: GtSession | null; workspace?: Workspace };
 export const ReadingLexicon = createContext<ReadingContext>({ session: null });
 type Place = { book: string; chapter: number; verse: number };
 
-/** A translated word can be aligned with a phrase. Keep each original's roles attached to that word. */
-export function AlignedReferents({ group, groups, at }: { group: AlignmentGroup; groups: AlignmentGroup[]; at: Place }) {
+type RefCardProps = {
+  group: AlignmentGroup;
+  groups: AlignmentGroup[];
+  at: Place;
+  showHebrew?: boolean;
+  selectedWord?: string;
+  alignedWords?: string[];
+  emphasizeHebrew?: boolean;
+  onAvailabilityChange?: (available: boolean) => void;
+};
+
+function useRefGloss(strong: string, at: Place) {
   const { session, workspace } = useContext(ReadingLexicon);
-  const [file, setFile] = useState<ReferentFile | null>(null);
+  const [result, setResult] = useState<{ key: string; gloss: string; session: GtSession; workspace?: Workspace }>();
+  const key = [strong, at.book, at.chapter, at.verse].join("|");
+  const { book, chapter, verse } = at;
+  useEffect(() => {
+    const part = strongParts(strong)[0];
+    if (!session || !workspace || !part) return;
+    let alive = true;
+    void loadLexiconEntry(session, lexiconRepos(workspace, part.kind), part.number).then((entry) => {
+      if (alive && entry) setResult({ key, session, workspace, gloss: referenceGloss(entry.file, { book, chapter, verse }, part.letter) });
+    });
+    return () => { alive = false; };
+  }, [session, workspace, key, strong, book, chapter, verse]);
+  return result?.key === key && result.session === session && result.workspace === workspace ? result.gloss : "";
+}
+
+/** The quoted words must come from a published alignment, never from a working translation. */
+function useLiteralQuote(book: string, target: ReferentTarget) {
+  const { session } = useContext(ReadingLexicon);
+  const { chapter, verse, strong, text } = target;
+  const key = [book, chapter, verse, strong, text].join("|");
+  const [result, setResult] = useState<{ key: string; quote: string; session: GtSession }>();
+  useEffect(() => {
+    if (!session || !strong) return;
+    let alive = true;
+    void loadEnglishScriptureChapterUsfm(session, "ult", book, chapter).then((loaded) => {
+      if (!loaded || !alive) return;
+      const parsed = parseSourceUsfm(loaded.usfm);
+      const groups = alignmentGroupsForVerse(parsed?.alignments, book, chapter, verse);
+      if (!parsed || !groups?.length) return;
+      const body = verseTextsFromUsj(parsed.usj, { chapter, from: verse, to: verse })?.[verse];
+      const quote = body && referenceQuote({ strong, text }, groups, body);
+      if (quote) setResult({ key, session, quote });
+    }).catch(() => { /* A reference is still useful without an English quotation. */ });
+    return () => { alive = false; };
+  }, [session, key, book, chapter, verse, strong, text]);
+  return result?.key === key && result.session === session ? result.quote : "";
+}
+
+function RefEntry({ target, book, showHebrew, onOpen }: {
+  target: ReferentTarget; book: string; showHebrew: boolean; onOpen: () => void;
+}) {
+  const t = useT();
+  const language = useUiLanguage();
+  const ref = `${bookLabel(book, language)} ${target.chapter}:${target.verse}`;
+  const gloss = visibleText(useRefGloss(asTagged(target.strong), { book, chapter: target.chapter, verse: target.verse }), showHebrew);
+  const quote = visibleText(useLiteralQuote(book, target), showHebrew);
+  const hebrew = target.strong.startsWith("H") || /\p{Script=Hebrew}/u.test(target.text);
+  const original = <bdi lang={hebrew ? "hbo" : "grc"} dir="auto">{target.text}</bdi>;
+  return (
+    <div className="ref-card__entry">
+      {gloss ? <h4>{gloss}</h4> : null}
+      {quote ? <p className="ref-card__quote"><span className="sp-tag">ULT</span> <span lang="en">«{quote}»</span></p> : null}
+      {!hebrew || showHebrew ? (
+        <dl>
+          <div>
+            <dt>{t(hebrew ? "refCard.hebrew" : "refCard.greek")}</dt>
+            <dd>
+              {target.strong ? (
+                <button type="button" aria-haspopup="dialog" onClick={onOpen}>
+                  {original}<span className="sr-only"> {t("refCard.open").replace("{ref}", ref)}</span>
+                  <span aria-hidden="true">›</span>
+                </button>
+              ) : original}
+            </dd>
+          </div>
+          <div><dt>{t("refCard.reference")}</dt><dd>{ref}</dd></div>
+        </dl>
+      ) : <p className={gloss || quote ? "ref-card__ref" : "ref-card__place"}>{ref}</p>}
+    </div>
+  );
+}
+
+function Companion({ value, selected, at, showHebrew }: {
+  value: NonNullable<RefCard["companion"]>; selected: string; at: Place; showHebrew: boolean;
+}) {
+  const t = useT();
+  const gloss = visibleText(useRefGloss(value.strong, at), showHebrew);
+  return (
+    <div className="ref-card__companion">
+      <p>{t("refCard.companion").replace("{word}", selected)}</p>
+      <strong>{value.word}</strong>{gloss ? ` (${gloss})` : null}
+    </div>
+  );
+}
+
+export function AlignedReferents({ group, groups, at, selectedWord = "", alignedWords, showHebrew = true, emphasizeHebrew, onAvailabilityChange }: RefCardProps) {
+  const t = useT();
+  const { session, workspace } = useContext(ReadingLexicon);
+  const [read, setRead] = useState<{ book: string; file: ReferentFile | null }>();
   const [target, setTarget] = useState<ReferentTarget | null>(null);
+  const { book } = at;
   useEffect(() => {
     let alive = true;
-    void loadReferents(at.book).then((data) => { if (alive) setFile(data); });
+    void loadReferents(book).then((file) => { if (alive) setRead({ book, file }); });
     return () => { alive = false; };
-  }, [at.book]);
-  if (!file) return null;
-  const surfaces = groups.flatMap((row) => row.sources.map((word) => word.content));
+  }, [book]);
+  const file = read?.book === book ? read.file : null;
+  const cards = refCards(file, at, group, groups, selectedWord, alignedWords);
+  const available = cards.length > 0;
+  // A hidden sheet must not reopen on the next word or when the original becomes visible again.
+  useEffect(() => { setTarget(null); }, [book, at.chapter, at.verse, selectedWord, showHebrew, available]);
+  const notify = useRef(onAvailabilityChange);
+  useEffect(() => { notify.current = onAvailabilityChange; }, [onAvailabilityChange]);
+  useEffect(() => {
+    notify.current?.(available);
+  }, [available]);
+  useEffect(() => () => notify.current?.(false), []);
+  const selected = selectedPronoun(visibleText(selectedWord, showHebrew));
+  if (!available) return null;
   return (
-    <>
-      {group.sources.map((word, i) => (
-        <ReferentList key={i} targets={alignedReferents(file, at, word, surfaces)} at={at}
-          surface={group.sources.length > 1 ? word.content : undefined}
-          session={session} workspace={workspace} onOpen={setTarget} />
-      ))}
-      {target ? (
-        <WordSheet word={{ surface: target.text, lemma: target.text, strong: asTagged(target.strong) }}
-          at={{ book: at.book, chapter: target.chapter, verse: target.verse }}
-          session={session} workspace={workspace} readOnly onClose={() => setTarget(null)} />
+    <div className="ref-card" data-emphasis={showHebrew && emphasizeHebrew || undefined}>
+      {cards.map(({ role, targets, joint, companion }) => {
+        const multiple = targets.length > 1;
+        const uncertain = multiple && !joint;
+        const question = !selected ? t(REFERENT_ASK[role])
+          : joint ? t("refCard.joint").replace("{word}", selected)
+          : uncertain ? t("refCard.possible").replace("{word}", selected)
+          : role === "refers" ? t("refCard.refers").replace("{word}", selected)
+          : t(REFERENT_ASK[role]);
+        return (
+          <section key={role} className="ref-card__group">
+            <h3>{question}</h3>
+            {uncertain ? <p className="ref-card__uncertain">{t("refCard.uncertain")}</p> : null}
+            <ul role="list" data-kind={joint ? "joint" : multiple ? "possible" : "single"}>
+              {targets.map((entry, index) => (
+                <li key={index}>
+                  {joint && index > 0 ? <div className="ref-card__join"><span aria-hidden="true">+</span><span className="sr-only">{t("refCard.and")}</span></div> : null}
+                  <RefEntry target={entry} book={book} showHebrew={showHebrew} onOpen={() => setTarget(entry)} />
+                </li>
+              ))}
+            </ul>
+            {companion && selected && visibleText(companion.word, showHebrew) ? <Companion value={companion} selected={selected} at={at} showHebrew={showHebrew} /> : null}
+          </section>
+        );
+      })}
+      <small>{cards.some((card) => card.role !== "refers") ? t("refCard.participant") + " · " : ""}{t("lx.refCredit")}</small>
+      {target && (showHebrew || target.strong.startsWith("G")) ? (
+        <div onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
+          <WordSheet word={{ surface: target.text, lemma: target.text, strong: asTagged(target.strong) }}
+            at={{ book, chapter: target.chapter, verse: target.verse }}
+            session={session} workspace={workspace} readOnly onClose={() => setTarget(null)} />
+        </div>
       ) : null}
-    </>
+    </div>
   );
 }
 

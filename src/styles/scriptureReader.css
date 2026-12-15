@@ -1,0 +1,51 @@
+.sp-linked, .sp-verse .sp-w--lit:not([aria-pressed]) { background: #ffedb8; color: #122035; }
+.sp-verse .sp-w--touched, .sp-reader u { font-weight: 800; text-decoration: underline 2px var(--accent-600); text-underline-offset: .22em; box-shadow: none; }
+.sp-verse .sp-vx { margin: .5rem 0 0; gap: .25rem .75rem; }
+.sp-verse .sp-vx__b { min-height: 44px; margin: 0; gap: .35rem; padding-inline: .45rem; }
+.sp-reader {
+  container-type: inline-size;
+  position: relative;
+  margin-block: .5rem 1rem;
+  padding: .875rem clamp(.875rem, 3vw, 1.75rem) 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 1.125rem;
+  box-shadow: 0 -4px 18px rgb(26 68 120 / 5%);
+  overflow-wrap: anywhere;
+  font-family: var(--font-sans);
+  text-align: start;
+}
+.sp-reader::before { content: ""; position: absolute; top: -1px; width: 2.75rem; height: 3px; background: var(--accent-600); border-radius: 2px; }
+.sp-reader .sp-card__head { align-items: center; margin-bottom: .5rem; }
+.sp-reader .sp-card__word { padding: 0; }
+.sp-reader .sp-small { font-size: 1em; color: var(--text-muted); }
+.sp-reader :is(.sp-quiet,.sp-fold,.sp-pg,.sp-resource,.sp-foldArticle) {
+  display: inline-flex; align-items: center; justify-content: center; gap: .35rem;
+  font: 800 .9em/1.35 var(--font-sans); min-height: 44px; background: none; border: none;
+  border-radius: .6rem; padding: .375rem; color: var(--accent-700); cursor: pointer;
+}
+.sp-reader svg { flex-shrink: 0; }
+.sp-reader .sp-pg:disabled { color: var(--text-muted); font-weight: 500; cursor: default; }
+.sp-reader .sp-pair { display: grid; gap: .5rem 1.5rem; }
+.sp-reader .sp-pair p { display: flex; gap: .75rem; align-items: baseline; font-family: var(--font-scripture); }
+.sp-reader .sp-tag { color: var(--accent-700); font-family: var(--font-sans); }
+.sp-reader .sp-fold { width: 100%; padding-inline: 0; gap: .8rem; }
+.sp-fold::before, .sp-fold::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.sp-reader .sp-pager { gap: .25rem 1rem; flex-wrap: wrap; align-items: center; margin: 0 0 1rem; }
+.sp-reader .sp-card__head + .sp-pager { border-top: 1px solid var(--border); padding-top: .5rem; }
+.sp-reader .sp-pager > span { font-size: .875em; }
+.sp-reader .sp-pager > div { margin-inline-start: auto; display: flex; flex-wrap: wrap; }
+.sp-reader .sp-readerQuote { margin: 0; font: bold 1.075em/1.55 var(--font-scripture); }
+.sp-reader .sp-card__body { margin-top: .625rem; }
+.sp-reader .sp-resource { background: var(--accent-50); padding: .625rem .875rem; margin-top: 1rem; gap: .65rem; text-align: start; max-width: 100%; }
+.sp-resource strong { display: block; font-size: 1.075em; }
+.sp-related, .sp-article { margin-top: 1.5rem; }
+.sp-related { display: flex; flex-direction: column; align-items: start; }
+.sp-reader .sp-article h4 { margin: 0 0 .5rem; font-size: 1.125em; }
+.sp-preview { max-height: 4.65em; overflow: hidden; line-height: 1.55; mask-image: linear-gradient(black 38%, transparent); }
+.sp-reader .sp-foldArticle { padding-inline: 0; }
+@container (min-width: 40rem) {
+  .sp-reader .sp-pair { grid-template-columns: 1fr 1fr; }
+  .sp-reader .sp-pair p { display: grid; align-content: start; gap: .25rem; }
+}
+@media (forced-colors: active) { .sp-preview { mask-image: none; } }
