@@ -1,4 +1,5 @@
 import { useId, useRef, useEffect, useMemo, useState, type ReactNode, type Ref } from "react";
+import { revealReading } from "./readingVisibility";
 import { isNewTestament } from "../domain/sourcePackage";
 import { AlignedReferents } from "./WordSheet";
 import { alignmentGroupsForVerse } from "../domain/helpQuoteMatch";
@@ -16,7 +17,7 @@ import { HelpMarkdownView } from "./HelpMarkdownView";
  * What is open under a verse: what a touched word is about, all the verse's notes, its questions, or what the screen
  * that reads the passage adds to a verse (the review's comments, in the editor of the draft).
  */
-export type StudyOpen = { verse: number; page: number; back?: StudyOpen; readingNotes?: boolean } & ({ kind: "word"; index: number } | { kind: "words" } | { kind: "notes" } | { kind: "questions" } | { kind: "extra" });
+export type StudyOpen = { verse: number; page: number; back?: StudyOpen; returnPage?: number; readingNotes?: boolean } & ({ kind: "word"; index: number } | { kind: "words" } | { kind: "notes" } | { kind: "questions" } | { kind: "extra" });
 
 /** What a screen adds at the end of a verse besides its notes and questions: a button with a count, and what it opens. */
 export type VerseExtra = { label: string; title: string; count: number; body: ReactNode };
@@ -283,21 +284,49 @@ function Verse<T extends StudyHelp>({
   const active = open?.kind === "words" ? articles[Math.min(open.page, articles.length - 1)] : null;
   const lit = new Set(pick ? pick.indices : active ? active.flatMap(row => row.at) : shown?.kind === "note" ? shown.row.at : open?.kind === "word" ? [open.index] : []);
   const cardId = useId();
-  const region = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
-  const wasOpen = useRef(false);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const requested = useRef(false);
+  const returnArticle = useRef<number | null>(null);
+  const activate = (button: HTMLButtonElement, next: StudyOpen) => {
+    opener.current = button;
+    requested.current = true;
+    onToggle(next);
+  };
   useEffect(() => {
-    if (open && !wasOpen.current) {
-      const active = document.activeElement;
-      opener.current = active instanceof HTMLElement && region.current?.contains(active) ? active : null;
-    } else if (!open && wasOpen.current && opener.current?.isConnected) {
-      opener.current.focus({ preventScroll: true });
+    if (returnArticle.current !== null) {
+      const link = document.getElementById(cardId)?.querySelector<HTMLButtonElement>(`[data-article-page="${returnArticle.current}"]`);
+      returnArticle.current = null;
+      link?.focus({ preventScroll: true });
+      link?.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
-    wasOpen.current = !!open;
-  }, [open]);
+    // Only an explicit activation moves the pane. Paging, async data and editor dialogs leave it alone.
+    if (!requested.current) return;
+    requested.current = false;
+    const button = opener.current;
+    const card = document.getElementById(cardId);
+    if (open && button && card) {
+      if (open.back) card.querySelector<HTMLButtonElement>(".sp-quiet")?.focus({ preventScroll: true });
+      revealReading(card, button);
+    }
+  }, [open, cardId]);
+  const close = () => {
+    if (open?.back) returnArticle.current = open.returnPage ?? null;
+    onClose();
+    if (open?.back || !opener.current) return;
+    const button = opener.current;
+    button.focus({ preventScroll: true });
+    requestAnimationFrame(() => {
+      if (document.activeElement === button) button.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+  };
   for (const index of display?.marked ?? []) lit.add(index);
   return (
-    <div ref={region} className={current !== null ? "sp-verse sp-verse--current" : "sp-verse"} data-sv={verse.verse}>
+    <div onKeyDown={event => {
+      if (event.key === "Escape" && open && event.target === opener.current) {
+        event.stopPropagation();
+        close();
+      }
+    }} className={current !== null ? "sp-verse sp-verse--current" : "sp-verse"} data-sv={verse.verse}>
       {current ? <p className="sp-now">{current}</p> : null}
       <p className={display?.className ? `sp-vt ${display.className}` : "sp-vt"} lang={display?.lang ?? "en"}>
         {display?.numberControl ?? (!display || display.showNumber ? <span className="sp-vn">{verse.verse}</span> : null)}
@@ -308,16 +337,16 @@ function Verse<T extends StudyHelp>({
           const inLine = currentLine && word.index >= currentLine.first && word.index <= currentLine.last;
           const className = ["sp-w", inLine ? "sp-w--line" : "", marked.has(word.index) ? "sp-w--key" : "", lit.has(word.index) ? "sp-w--lit" : "", touched ? "sp-w--touched" : "", word.implied ? "sp-w--implied" : ""].filter(Boolean).join(" ");
           // A double click or a drag to select words on a computer also clicks: it selects, and opens nothing.
-          const touch = () => {
+          const touch = (button: HTMLButtonElement) => {
             if (window.getSelection()?.toString().trim()) return;
             if (display?.onInspect) return display.onInspect({ verse: verse.verse, index: word.index, word: word.text });
             display?.onActivate?.();
             if (pick) pick.onTouch(word.index);
-            else onToggle({ kind: "word", verse: verse.verse, index: word.index, page: 0 });
+            else activate(button, { kind: "word", verse: verse.verse, index: word.index, page: 0 });
           };
           return (
             <span key={word.index} className={!pick && lit.has(word.index) && lit.has(word.index + 1) && !word.breakAfter ? "sp-linked" : undefined}>
-              <button type="button" className={className} aria-haspopup={display?.onInspect ? "dialog" : undefined} aria-expanded={pick || display?.onInspect ? undefined : touched} aria-pressed={pick ? lit.has(word.index) : undefined} aria-controls={touched ? cardId : undefined} onClick={touch}>
+              <button type="button" className={className} aria-haspopup={display?.onInspect ? "dialog" : undefined} aria-expanded={pick || display?.onInspect ? undefined : touched} aria-pressed={pick ? lit.has(word.index) : undefined} aria-controls={touched ? cardId : undefined} onClick={event => touch(event.currentTarget)}>
                 {asWritten ? word.written : word.text}
               </button>{word.breakAfter ? <br /> : " "}
             </span>
@@ -328,32 +357,32 @@ function Verse<T extends StudyHelp>({
       {!display?.onInspect && !display?.only && (articles.length || verse.notes.length || verse.questions.length || extra) ? (
         <div className="sp-vx">
           {verse.notes.length ? (
-            <button type="button" data-guide={display?.notesGuide} className="sp-vx__b" aria-expanded={open?.kind === "notes"} aria-controls={open?.kind === "notes" ? cardId : undefined} onClick={() => onToggle({ kind: "notes", verse: verse.verse, page: 0 })}>
+            <button type="button" data-guide={display?.notesGuide} className="sp-vx__b" aria-expanded={open?.kind === "notes"} aria-controls={open?.kind === "notes" ? cardId : undefined} onClick={event => activate(event.currentTarget, { kind: "notes", verse: verse.verse, page: 0 })}>
               <StickyNote size={16} aria-hidden />{t("fa.verseNotes")} <span className="sp-vx__n">{verse.notes.length}</span>
               <span className="sr-only"> {t("fa.ofVerse").replace("{ref}", where)}</span>
             </button>
           ) : null}
           {articles.length ? (
-            <button type="button" className="sp-vx__b" aria-expanded={open?.kind === "words"} aria-controls={open?.kind === "words" ? cardId : undefined} onClick={() => onToggle({ kind: "words", verse: verse.verse, page: 0 })}>
+            <button type="button" className="sp-vx__b" aria-expanded={open?.kind === "words"} aria-controls={open?.kind === "words" ? cardId : undefined} onClick={event => activate(event.currentTarget, { kind: "words", verse: verse.verse, page: 0 })}>
               <BookOpen size={16} aria-hidden />{t("reader.words")} <span className="sp-vx__n">{articles.length}</span>
               <span className="sr-only"> {t("fa.ofVerse").replace("{ref}", where)}</span>
             </button>
           ) : null}
           {verse.questions.length ? (
-            <button type="button" className="sp-vx__b" aria-expanded={open?.kind === "questions"} aria-controls={open?.kind === "questions" ? cardId : undefined} onClick={() => onToggle({ kind: "questions", verse: verse.verse, page: 0 })}>
+            <button type="button" className="sp-vx__b" aria-expanded={open?.kind === "questions"} aria-controls={open?.kind === "questions" ? cardId : undefined} onClick={event => activate(event.currentTarget, { kind: "questions", verse: verse.verse, page: 0 })}>
               {t("fa.verseQuestions")} <span className="sp-vx__n">{verse.questions.length}</span>
               <span className="sr-only"> {t("fa.ofVerse").replace("{ref}", where)}</span>
             </button>
           ) : null}
           {extra ? (
-            <button type="button" className="sp-vx__b" aria-expanded={open?.kind === "extra"} aria-controls={open?.kind === "extra" ? cardId : undefined} onClick={() => onToggle({ kind: "extra", verse: verse.verse, page: 0 })}>
+            <button type="button" className="sp-vx__b" aria-expanded={open?.kind === "extra"} aria-controls={open?.kind === "extra" ? cardId : undefined} onClick={event => activate(event.currentTarget, { kind: "extra", verse: verse.verse, page: 0 })}>
               {extra.label} <span className="sp-vx__n">{extra.count}</span>
               <span className="sr-only"> {t("fa.ofVerse").replace("{ref}", where)}</span>
             </button>
           ) : null}
         </div>
       ) : null}
-      {open ? <Card key={open.kind === "word" ? open.index : open.kind} onToggle={onToggle} id={cardId} verse={verse} open={open} where={where} extra={extra} wordPart={wordPart} onPage={onPage} onClose={onClose} context={card(open.kind === "word" ? open.index : -1)} jotted={jotted} onJot={onJot} /> : null}
+      {open ? <Card key={open.kind === "word" ? open.index : open.kind} onToggle={next => { requested.current = true; onToggle(next); }} id={cardId} verse={verse} open={open} where={where} extra={extra} wordPart={wordPart} onPage={onPage} onClose={close} context={card(open.kind === "word" ? open.index : -1)} jotted={jotted} onJot={onJot} /> : null}
     </div>
   );
 }
@@ -430,8 +459,8 @@ function Card<T extends StudyHelp>({
   const tokens = verse.words.map(w => context.asWritten ? w.written : w.text);
   const related = articles.map((rows, page) => {
     const matches = rows.some(row => row.at.includes(selected) || (!folded && keywordMarked(verse, row).some(i => note?.at.includes(i))));
-    return matches ? <button key={page} className="sp-resource" type="button"
-      onClick={() => onToggle({ kind: "words", page, verse: verse.verse, back: { ...open, readingNotes: notesOpen } })}>
+    return matches ? <button key={page} data-article-page={page} className="sp-resource" type="button"
+      onClick={() => onToggle({ kind: "words", page, verse: verse.verse, returnPage: page, back: { ...open, readingNotes: notesOpen } })}>
       <BookOpen size={18} aria-hidden /><strong>{rows[0]!.help.title}</strong><ChevronRight size={18} aria-hidden />
     </button> : null;
   }).filter(Boolean);

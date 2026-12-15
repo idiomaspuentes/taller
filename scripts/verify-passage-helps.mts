@@ -1,5 +1,6 @@
 /** The passage of «Estudiar» read and touched: each help on the words it is about, in either text, and none lost. */
 import assert from "node:assert/strict";
+import { readingShift } from "../src/components/readingVisibility";
 import type { AlignmentGroup } from "@usfm-tools/types";
 import { alignedPhrases, readingArticles, keywordAtWord, keywordIndices, notesAtWord, originalOfWord, otherSays, phraseOf, studyVerse, type StudyHelp, type StudySource } from "../src/domain/passageHelps";
 
@@ -13,6 +14,22 @@ function test(name: string, fn: () => void) {
 const heb = (content: string, occurrence = 1) => ({ strong: "", lemma: content, content, occurrence, occurrences: 1 });
 const en = (word: string, occurrence = 1) => ({ word, occurrence, occurrences: 1 });
 const group = (sources: string[], targets: string[]): AlignmentGroup => ({ sources: sources.map((s) => heb(s)), targets: targets.map((t) => en(t)) });
+
+test("Reading a help above the review footer keeps its word visible when it fits", () => {
+  const pane = { top: 85, bottom: 620 };
+  const word = { top: 365, bottom: 391 };
+  const card = { top: 545, bottom: 1100 };
+  const shift = readingShift(pane, card, word);
+  assert.ok(word.top - shift >= pane.top);
+  assert.ok(pane.bottom - (card.top - shift) >= 200);
+  assert.equal(readingShift({ ...pane, bottom: 800 }, card, word), 0);
+  assert.equal(readingShift(pane, { top: 485, bottom: 595 }, word), 0);
+  // An enlarged verse can be too tall to keep both in sight.
+  const tall = { top: 900, bottom: 1500 };
+  const start = tall.top - readingShift(pane, tall, word);
+  assert.ok(start >= pane.top && start <= pane.bottom - 180);
+  assert.equal(readingShift(pane, { top: 30, bottom: 800 }, word), -67);
+});
 
 // Nehemiah 2:2, shortened: the literal and the simple text, both aligned to the same Hebrew words.
 const ult: StudySource = {
