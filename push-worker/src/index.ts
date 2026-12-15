@@ -6,6 +6,7 @@ import { askedNotices, hostOf, isAskedKind, noticesFor, validSignature, type Git
 import { remindDue, reportSeen, type RoundResult } from "./reminders";
 import { cleanReport } from "../../src/domain/reminder";
 import { keepTask, readTask } from "./seguir";
+import { runCoordination, scheduleCoordination } from "./coordination";
 import { botLoginOf, postSystem } from "./sistema";
 
 /** `log`: where a line about each push goes; the deployed Worker writes it to its logs, tests leave it out. */
@@ -165,6 +166,14 @@ export function createHandler(deps: Deps) {
       return json({ sent, reached, unreached }, 200, headers);
     }
 
+    if (url.pathname === "/coordinacion" && request.method === "POST") {
+      const who = await caller(request, env, deps);
+      if (!who) return json({}, 401, headers);
+      const raw = await request.json().catch(() => null);
+      const answer = await scheduleCoordination(env, deps, who, tokenOf(request), raw).catch(() => ({ status: 502, body: {} }));
+      return json(answer.body, answer.status, headers);
+    }
+
     // What the app says by itself, posted by the Taller account instead of by whoever had the app open (#169). The
     // contract and what is checked are in `sistema.ts`.
     if (url.pathname === "/sistema" && request.method === "POST") {
@@ -226,12 +235,14 @@ export default {
   fetch: handle,
   // One line per round too: how many were due and reminded, so a notice that never came can be told from one never sent.
   scheduled: (_event, env, ctx) => ctx.waitUntil(
-    runReminders(env, deps).then(
-      (round) => console.log({ round }),
-      (error) => {
-        console.log({ round: "failed", error: String(error).slice(0, 300) });
-        throw error;
-      },
-    ),
+    _event.cron === "1,6,11,16,21,26,31,36,41,46,51,56 * * * *"
+      ? runCoordination(env, deps).then((coordination) => console.log({ coordination }))
+      : runReminders(env, deps).then(
+          (round) => console.log({ round }),
+          (error) => {
+            console.log({ round: "failed", error: String(error).slice(0, 300) });
+            throw error;
+          },
+        ),
   ),
 } satisfies ExportedHandler<Env>;

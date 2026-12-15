@@ -280,10 +280,10 @@ export function allowedPlace(req: Pick<Request, "kind" | "org" | "owner" | "repo
 
 // ---- Door43 ----
 
-type Door43 = { host: string; token: string; fetch: FetchFn };
+export type Door43 = { host: string; token: string; fetch: FetchFn };
 const UA = "tas-push/0.1";
 
-async function call(d: Door43, path: string, init: RequestInit = {}, token = d.token): Promise<Response> {
+export async function call(d: Door43, path: string, init: RequestInit = {}, token = d.token): Promise<Response> {
   try {
     return await d.fetch(`${d.host}/api/v1${path}`, { ...init, headers: { Authorization: `token ${token}`, "User-Agent": UA, ...(init.body ? { "content-type": "application/json" } : {}) } });
   } catch {
@@ -291,7 +291,7 @@ async function call(d: Door43, path: string, init: RequestInit = {}, token = d.t
   }
 }
 
-async function readJson<T>(d: Door43, path: string): Promise<T | null> {
+export async function readJson<T>(d: Door43, path: string): Promise<T | null> {
   const res = await call(d, path);
   if (res.status === 404) return null;
   if (!res.ok) return refuse(502, "Door43 no respondió.");
@@ -302,7 +302,7 @@ const enc = encodeURIComponent;
 const commentsOf = async (d: Door43, owner: string, repo: string, n: number) => (await readJson<ThreadComment[]>(d, `/repos/${enc(owner)}/${enc(repo)}/issues/${n}/comments`)) ?? refuse(400, "No existe esa conversación.");
 
 /** Whether somebody is a member of the organization, asked with the token of whoever asks (who is one). */
-async function isMember(d: Door43, org: string, who: string, known: Map<string, boolean>): Promise<boolean> {
+export async function isMember(d: Door43, org: string, who: string, known: Map<string, boolean>): Promise<boolean> {
   const key = lower(who);
   if (known.has(key)) return known.get(key)!;
   const res = await call(d, `/orgs/${enc(org)}/members/${enc(who)}`);
@@ -528,7 +528,7 @@ async function guard(comment: SystemComment, d: Door43, org: string, known: Map<
 const hourOf = (now: number) => Math.floor(now / 3_600_000);
 
 /** Adds one to an hourly count; false when it was already at `max`. */
-async function within(kv: KVNamespace, key: string, max: number): Promise<boolean> {
+export async function within(kv: KVNamespace, key: string, max: number): Promise<boolean> {
   const count = Number(await kv.get(key)) || 0;
   if (count >= max) return false;
   await kv.put(key, String(count + 1), { expirationTtl: 2 * 3600 });

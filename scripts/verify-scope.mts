@@ -1,4 +1,5 @@
 /** Workspaces that share an organization must never see each other's issues, projects or files. */
+import { checkCoordination } from "../push-worker/src/coordinationCheck";
 import { teamRulesPath } from "../src/domain/teamRules";
 import { articleOwners } from "../src/domain/articleHome";
 import { parseTermRows } from "../src/domain/afinacionWords";
@@ -155,6 +156,24 @@ await test("el artículo de Palabras se revisa solo en una subtarea del espacio 
   const owner = (scope: string) => articleOwners(list, terms, { taskId: "words", stepId: "read", book: "EST", scope });
   assert.equal(owner("uno").get("bible/kt/rey.md")?.issueNumber, 1);
   assert.equal(owner("").size, 0);
+});
+
+await test("el aviso de coordinación descarta otro espacio antes de leer el libro o el equipo", async () => {
+  const org = "es-419_gl";
+  let reads = 0;
+  const result = await checkCoordination({
+    host: "https://test.invalid", token: "mock",
+    fetch: async (url) => {
+      reads++;
+      assert.ok(url.endsWith("/issues/12"));
+      return Response.json({ state: "open", milestone: { title: "TIT" }, labels: [{ name: scopeLabelName("otro") }] });
+    },
+  }, {
+    org, scope: "", project: "TIT", book: "TIT", task: "task", step: "step", lang: "es", issue: 12,
+    draft: { owner: org, repo: "es-419_glt", filepath: "57-TIT.usfm", branch: "tit" }, points: [],
+  }, Date.now());
+  assert.equal(reads, 1);
+  assert.deepEqual(result, { who: [], due: [], future: [] });
 });
 
 console.log(`\nverify-scope: ${passed} checks passed.`);

@@ -16,6 +16,7 @@
  * Nothing waits on it to go on: closing or handing in is never held back by a comment of the app.
  */
 import { createIssueComment, type DcsIssueComment } from "@ip-lms/dcs-client";
+import { retryCoordinationWatches } from "./coordinationWatch";
 import type { GtSession } from "./auth";
 import { dcsConfig } from "./config";
 import { getUiLanguage } from "../i18n/language";
@@ -44,7 +45,7 @@ export type SystemDeps = {
   fetch: (input: string, init?: RequestInit) => Promise<Response>;
   /** Posts a comment with the person's own account. */
   post: (session: Session, owner: string, repo: string, number: number, body: string) => Promise<DcsIssueComment>;
-  store: Pick<Storage, "getItem" | "setItem"> | null;
+  store: (Pick<Storage, "getItem" | "setItem"> & Partial<Pick<Storage, "key" | "length" | "removeItem">>) | null;
   lang: () => string;
   now: () => number;
   warn: (...said: unknown[]) => void;
@@ -147,6 +148,11 @@ export async function postSystemComment(session: Session, req: SystemRequest, fa
 
 /** Asks again what could not be sent, of this person on this Door43. The key makes it safe to ask twice. */
 export async function retryPendingSystemComments(session: Session, deps: SystemDeps = browserSystemDeps()): Promise<number> {
+  const [done] = await Promise.all([retryComments(session, deps), retryCoordinationWatches(session, deps)]);
+  return done;
+}
+
+async function retryComments(session: Session, deps: SystemDeps): Promise<number> {
   const all = readPending(deps);
   if (!all.length) return 0;
   const fresh = all.filter((p) => deps.now() - p.at < PENDING_DAYS * 86_400_000);
