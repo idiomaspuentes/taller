@@ -1,3 +1,4 @@
+import { ScriptureVerse } from "./StudyPassage";
 import { toolHeading } from "./toolHeading";
 import { backWord } from "./backWord";
 import { draftTaskId } from "../dcs/afinacionLoad";
@@ -2825,10 +2826,17 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   }
 
   /** The verse in English (ULT or UST) under the original, closed by default on a phone. */
+  const readReference = (className?: string) => {
+    if (!data || !verse || !data.referenceSource) return null;
+    const source = data.referenceSource;
+    return Array.from({ length: (verse.to ?? verse.verse) - verse.verse + 1 }, (_, i) => (
+      <ScriptureVerse key={i} source={source} book={data.book} chapter={data.chapter} verse={verse.verse + i} className={className} />
+    ));
+  };
   const reference = verse?.reference ? (
     <details className="al-reference" open={typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches}>
       <summary>{t("al.english").replace("{label}", data?.referenceLabel ?? "")}</summary>
-      <p>{verse.reference}</p>
+      {readReference()}
     </details>
   ) : null;
 
@@ -2890,7 +2898,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                     {verse.original.map((token) => token.surface).join(" ")}
                   </p>
                 ) : bankText === "ref" ? (
-                  <p className="al-bank__text">{verse.reference}</p>
+                  <div className="al-bank__text">{readReference()}</div>
                 ) : null}
                 <div className="al-bank__words" ref={bankWords} hidden={bankText !== "draft"}>
                   {verse.draft.map((token, i) => (
@@ -2989,7 +2997,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               rtl: data.originalRtl,
               original: true,
             } satisfies DraftErrorSource,
-            ...(verse.reference ? [{ id: "ref", label: data.referenceLabel, words: verse.reference.split(/\s+/).filter(Boolean), lang: "en" } satisfies DraftErrorSource] : []),
+            ...(verse.reference ? [{ id: "ref", label: data.referenceLabel, words: [verse.reference], reading: readReference("de-source__text"), lang: "en" } satisfies DraftErrorSource] : []),
           ]}
           hints={hintsFor(verse.reference)}
           hintSource={verse.reference ? { name: data.referenceLabel, text: verse.reference } : undefined}
@@ -3313,7 +3321,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       ) : null}
 
       {data && verse && session && pane === "chapter" ? (
-        <ChapterReader session={session} book={data.book} pkg={pkg} draft={data.draft} draftLabel={t("af.draftLabel").replace("{res}", data.resource === "tps" ? "TPS" : "TPL")} chapter={data.chapter} from={verse.verse} />
+        <ChapterReader draftResource={data.resource} session={session} book={data.book} pkg={pkg} draft={data.draft} draftLabel={t("af.draftLabel").replace("{res}", data.resource === "tps" ? "TPS" : "TPL")} chapter={data.chapter} from={verse.verse} />
       ) : null}
 
       {error ? (
@@ -3645,7 +3653,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 <p className="af-lbl">
                   {t("af.draftLabel").replace("{res}", data.resource === "tps" ? "TPS" : "TPL")} · {data.book} {data.chapter}:{spanLabel(verse)}
                 </p>
-                <p className="al-unstarted__draft">{verse.text}</p>
+                <p className="al-unstarted__draft">{data.forms[verse.verse]?.lines ?? verse.text}</p>
               </div>
               <div>
                 <p className="af-lbl">{origLabel}</p>
@@ -3656,7 +3664,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               {verse.reference ? (
                 <div>
                   <p className="af-lbl">{data.referenceLabel}</p>
-                  <p className="al-unstarted__ref">{verse.reference}</p>
+                  {readReference("al-unstarted__ref")}
                 </div>
               ) : null}
               <p className="al-unstarted__hint" role="status">

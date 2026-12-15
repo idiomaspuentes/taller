@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactElement } from "react";
 import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
 import type { AlignmentMap } from "@usfm-tools/types";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -70,7 +70,7 @@ function HintList({ lines }: { lines: HintLine[] }) {
 }
 
 /** What the hints of an item are about, to read them against: its source and what has been written for it. */
-export type HintContext = { ref?: string; sourceName?: string; source?: string; translation?: string };
+export type HintContext = { ref?: string; sourceName?: string; source?: string | ReactElement; translation?: string };
 
 /**
  * Beside an item (a verse, a note) the hints are one line: how many there are and the first of them, which is what
@@ -99,7 +99,7 @@ function ItemHints({ lines, lead, context }: { lines: HintLine[]; lead: string; 
             {context?.source ? (
               <section className="hint-sheet__text">
                 <span className="af-lbl">{context.sourceName ? t("sa.sourceNamed").replace("{name}", context.sourceName) : t("sa.source")}</span>
-                <p>{context.source}</p>
+                {typeof context.source === "string" ? <p>{context.source}</p> : context.source}
               </section>
             ) : null}
             {context ? (

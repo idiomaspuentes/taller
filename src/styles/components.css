@@ -5490,6 +5490,7 @@ button.chat-place:focus-visible {
 .af-link { font-size: 0.8125rem; font-weight: 700; color: var(--accent-700); }
 .af-row { display: grid; gap: 0.125rem; }
 .af-lbl { font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint); }
+.af-line-break { flex-basis: 100%; height: 0; }
 .af-words { display: flex; flex-wrap: wrap; gap: 0.25rem; line-height: 1.5; }
 .af-word { padding: 0.125rem 0.25rem; border-radius: 6px; font-size: 1rem; }
 .af-word[data-marked="true"] { background: var(--warning-100); color: var(--warning-700); font-weight: 700; }
@@ -8363,13 +8364,13 @@ input.pf-name { font-size: 1.625rem; }
 .se-peek :is(.se-peek__own, .se-peek__support) .usfm-verse--marker { display: none; }
 /* With no number shown, there is no column to leave for it: its lines begin where those of the draft do. */
 .scripture-editor--split .se-peek :is(.se-peek__own, .se-peek__support) .scripture-editor__usfm-ro { --num: 0rem; }
-.se-peek .se-peek__own .usfm-ro-root { font-size: 1rem; line-height: 1.6; color: var(--text); }
+.se-peek .se-peek__own .sp-vt, .se-peek .se-peek__own .usfm-ro-root { font-size: 1rem; line-height: 1.6; color: var(--text); }
 /* The other text, a support: in its lines as the one that is translated, and quieter. */
-.se-peek .se-peek__support .usfm-ro-root { font-size: 0.9375rem; line-height: 1.6; color: var(--text-muted); }
+.se-peek .se-peek__support .sp-vt, .se-peek .se-peek__support .usfm-ro-root { font-size: 0.9375rem; line-height: 1.6; color: var(--text-muted); }
 .se-peek :is(.se-peek__own, .se-peek__support) .usfm-para { margin: 0; }
 .se-peek .usfm-para[data-marker="p"] + .usfm-para[data-marker="p"] { margin-top: 0.5rem; }
 .se-peek .usfm-ro-line,
-.se-read__text .sp-w--line { background-color: var(--accent-100); }
+.se-peek__own .sp-w--line, .se-read__text .sp-w--line { background-color: var(--accent-100); }
 .se-peek :is(.se-peek__own, .se-peek__support) > b { display: block; }
 .se-peek__support { margin-top: 0.25rem; color: var(--text-muted); }
 .se-peek__more { justify-self: start; min-height: 40px; padding: 0; border: 0; background: none; font-family: inherit; font-size: 0.8125rem; font-weight: 600; color: var(--primary); cursor: pointer; }
@@ -10558,6 +10559,7 @@ html[data-text] .fam-panel > .pe-hint { font-size: calc(0.9375rem * var(--ts)); 
 .sp-which { display: grid; grid-template-columns: 1fr 1fr; justify-self: start; }
 .sp-which .pe-seg__opt { padding: 0 0.875rem; }
 .sp-text { line-height: 1.75; }
+.hs-v > .sp-verse, .hs-v > .sp-verse > .sp-vt { display: inline; }
 .sp-vt { margin: 0; overflow-wrap: anywhere; }
 .sp-vn { margin-right: 0.2em; font-size: 0.6875em; font-weight: 800; line-height: 0; vertical-align: super; color: var(--text-muted); }
 /* The chapter around the passage: there to read, quieter (8:1 on white), and not touched. */
@@ -12669,6 +12671,10 @@ html[data-text] .rv-foot .tool-foot__actions > button { font-size: calc(1rem * v
 .rv-screen .rv-band:empty { display: none; }
 .rv-screen .rv-band > * + * { margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--border-strong); }
 .rv-screen .rv-band__tag { margin: 0; font-size: 0.8125rem; font-weight: 800; color: var(--gray-700); }
+/* Preserve USFM paragraph and poetry breaks independently of the available column width. */
+.rv-sources dd, .rv-screen .rv-band__text, .rv-screen .rv-col__verse,
+.al-reference p, .al-bank__text, .al-unstarted__ref, .al-unstarted__draft, .de-source__text,
+.hs-v, .crp__cell, .af-pin__verse, .hint-sheet__text p, .se-peek__support > p { white-space: pre-line; }
 .rv-screen .rv-band__text { margin: 0.125rem 0 0; font-size: 1rem; line-height: 1.65; overflow-wrap: anywhere; }
 .rv-screen .rv-band__other { margin-top: 0.5rem; }
 .rv-screen .rv-band .rv-sources-box, .rv-screen .rv-band .rv-sources { padding: 0; background: none; }
@@ -12720,12 +12726,10 @@ html[data-text] .rv-foot .tool-foot__actions > button { font-size: calc(1rem * v
 .rv-screen .rv-foot .rv-foot__line { font-weight: 600; color: var(--text); line-height: 1.35; }
 .rv-screen .rv-col__top { flex: none; padding: 0.625rem 1rem; border-bottom: 1px solid var(--border); }
 .rv-screen .rv-col__text { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: grid; gap: 0.25rem; align-content: start; padding: 1rem 1.25rem 1.5rem 1.5rem; font-size: 1.0625rem; line-height: 1.75; }
-.rv-screen .rv-col__verse { display: block; width: 100%; margin: 0; padding: 0.25rem 0.5rem; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
-.rv-screen .rv-col__verse:hover:not(:disabled):not([data-in-hand]) { background: var(--accent-50); }
-.rv-screen .rv-col__verse:disabled { cursor: default; }
+.rv-screen .rv-col__verse { width: 100%; padding: 0.25rem 0.5rem; border-radius: var(--radius-sm); }
 .rv-screen .rv-col__verse[data-in-hand] { padding-left: 0.75rem; border-left: 3px solid var(--accent-400); border-radius: 0; cursor: default; }
 .rv-screen .rv-col__hand { display: block; font-size: 0.8125rem; font-weight: 800; line-height: 1.3; color: var(--accent-700); }
-.rv-screen .rv-col__vn { margin-right: 0.25em; font-size: 0.6875em; font-weight: 800; line-height: 0; vertical-align: super; color: var(--gray-700); }
+.rv-screen .rv-col__vn { min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--primary); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 @media (min-width: 64rem) {
   .rv-screen:has(.rv-split[data-col]) { --fam-gutter: 0rem; }
   .rv-screen .rv-split[data-col] { display: grid; grid-template-columns: minmax(20rem, 32rem) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }

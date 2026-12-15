@@ -3,7 +3,7 @@ import { BookOpen, ListTree } from "lucide-react";
 import type { GtSession } from "../dcs/auth";
 import { chapterTextOf, draftTaskId, groupDraftBranches, loadChapterTexts, type ChapterText, type OriginalWord } from "../dcs/afinacionLoad";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { ChapterReader } from "./ChapterReader";
+import { ChapterReader, ChapterVerse } from "./ChapterReader";
 import { bookLabel } from "../domain/books";
 import { useUiLanguage } from "../i18n/language";
 import { tryReadExistingBookUsfm } from "../dcs/bookBootstrap";
@@ -119,7 +119,7 @@ export function VerseCompare({ session, ctx, board, chapter, verse }: { session:
           <p className="af-hint vc-hint">{t("vc.tapWord")}</p>
         </>
       ) : (
-        <p className="vc-verse">{shown.book[key] || t("af.noText")}</p>
+        shown.book[key] ? <ChapterVerse resource={other} className="vc-verse" text={shown} texts={texts.rows} book={book} chapter={chapter} verse={verse} /> : <p className="vc-verse">{t("af.noText")}</p>
       )}
       {/* Two ways to read the verse further, side by side, each with its word: two bare links one under the other
           looked like leftovers of another screen. */}
@@ -140,7 +140,7 @@ export function VerseCompare({ session, ctx, board, chapter, verse }: { session:
       <Dialog open={chapterOpen} onOpenChange={setChapterOpen}>
         <DialogContent className="word-sheet vc-chapter-sheet" aria-describedby={undefined}>
           <DialogTitle className="ns-title">{`${bookLabel(book, language)} ${chapter}`}</DialogTitle>
-          {chapterOpen ? <ChapterReader session={session} book={book} texts={[...texts.rows.filter((row) => row.id === "orig"), ...(own ? [own] : []), ...texts.rows.filter((row) => row.id !== "orig")]} initial={shown.id} chapter={chapter} from={verse} /> : null}
+          {chapterOpen ? <ChapterReader draftResource={other} session={session} book={book} texts={[...texts.rows.filter((row) => row.id === "orig"), ...(own ? [own] : []), ...texts.rows.filter((row) => row.id !== "orig")]} initial={shown.id} chapter={chapter} from={verse} /> : null}
         </DialogContent>
       </Dialog>
       <WordSheet word={sheet?.word ?? null} at={{ book, chapter: sheet?.chapter ?? chapter, verse: sheet?.verse ?? verse }} session={session} workspace={workspace} onClose={() => setSheet(null)} readOnly inDiagram={sheet?.inDiagram} />

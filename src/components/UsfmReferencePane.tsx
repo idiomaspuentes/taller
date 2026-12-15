@@ -1,7 +1,7 @@
 import { Component, useMemo, type CSSProperties, type ErrorInfo, type ReactNode } from "react";
 import { UsfmReadonlyView } from "@usfm-tools/usfm-readonly-react";
 import "@usfm-tools/usfm-readonly-react/styles.css";
-import { sliceUsjToRange, tryParseUsj, type VerseTextMap } from "../domain/usfmAst";
+import { sliceUsjToRange, sourceReadingLines, tryParseUsj, type VerseTextMap } from "../domain/usfmAst";
 import type { RefRange } from "../domain/usfmEdit";
 import type { SourceLine } from "../domain/passageHelps";
 import { cn } from "@/lib/utils";
@@ -53,14 +53,17 @@ class ReadonlyBoundary extends Component<{ children: ReactNode; fallback: ReactN
 }
 
 function PlainVerses({
+  usfm,
   range,
-  verses,
+  verses: fallback,
   currentLine,
 }: {
+  usfm: string;
   range: RefRange;
   verses: VerseTextMap;
   currentLine?: SourceLine;
 }) {
+  const verses = useMemo(() => sourceReadingLines(usfm, range.chapter, fallback), [usfm, range.chapter, fallback]);
   const rows: ReactNode[] = [];
   for (let v = range.from; v <= range.to; v++) {
     rows.push(
@@ -100,7 +103,7 @@ export function UsfmReferencePane({
   }, [usfm, range]);
 
   const plain = fallbackVerses ? (
-    <PlainVerses range={range} verses={fallbackVerses} currentLine={currentLine} />
+    <PlainVerses usfm={usfm} range={range} verses={fallbackVerses} currentLine={currentLine} />
   ) : (
     <p className="text-sm text-muted-foreground">No hay texto de referencia.</p>
   );

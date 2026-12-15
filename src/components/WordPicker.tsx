@@ -1,4 +1,5 @@
-import { useRef } from "react";
+import { readingBreaks } from "../domain/passageHelps";
+import { Fragment, useRef } from "react";
 import { shownWords, toggleWord, wordSpans } from "../domain/afinacionSelection";
 import { useT } from "../i18n/messages";
 import { isRtl } from "./OriginalWords";
@@ -18,6 +19,7 @@ import { isRtl } from "./OriginalWords";
 export function WordPicker({ text, selected, onChange }: { text: string; selected: number[]; onChange: (selected: number[]) => void }) {
   const t = useT();
   const words = wordSpans(text);
+  const breaks = readingBreaks(text);
   const shown = shownWords(words);
   /** The stroke in hand: the word it began on, what was marked then, and whether it marks or takes off. */
   const stroke = useRef<{ from: number; base: number[]; marks: boolean; moved: boolean } | null>(null);
@@ -59,21 +61,23 @@ export function WordPicker({ text, selected, onChange }: { text: string; selecte
         }}
       >
         {words.map((word) => (
-          <button
-            key={word.index}
-            type="button"
-            className="af-word af-word--tap"
-            data-word={word.index}
-            data-selected={selected.includes(word.index) ? "true" : undefined}
-            data-implied={shown[word.index]?.implied ? "true" : undefined}
-            aria-pressed={selected.includes(word.index)}
-            onClick={() => {
-              if (justStroked.current) justStroked.current = false;
-              else onChange(toggleWord(selected, word.index));
-            }}
-          >
-            {shown[word.index]?.text ?? word.text}
-          </button>
+          <Fragment key={word.index}>
+            {breaks.has(word.index) ? <span className="af-line-break" /> : null}
+            <button
+              type="button"
+              className="af-word af-word--tap"
+              data-word={word.index}
+              data-selected={selected.includes(word.index) ? "true" : undefined}
+              data-implied={shown[word.index]?.implied ? "true" : undefined}
+              aria-pressed={selected.includes(word.index)}
+              onClick={() => {
+                if (justStroked.current) justStroked.current = false;
+                else onChange(toggleWord(selected, word.index));
+              }}
+            >
+              {shown[word.index]?.text ?? word.text}
+            </button>
+          </Fragment>
         ))}
       </span>
     </span>

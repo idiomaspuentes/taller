@@ -16,7 +16,7 @@ import { verseIsAligned } from "../domain/checklistReady";
 import { freshRowId } from "../domain/helpsDraft";
 import { verseFromSid } from "../domain/usfmAst";
 import { resolveSourcePackage } from "../domain/sourcePackage";
-import { QuoteVerse } from "./QuoteVerse";
+import { TeamVerse } from "./QuoteVerse";
 import { TextChangeView, saveLayout, savedLayout } from "./TextChangeView";
 import { originalTokens, quoteFromSelection } from "../domain/quoteFromSelection";
 import { appendCheckAnswers } from "../dcs/checkStore";
@@ -875,9 +875,9 @@ export function ProposalsView({ ctxEncoded, onClose, announce }: Props) {
           ) : null}
         </div>
         {unitTexts === null ? <LoadingState shape="text" label={t("ag.readingTexts")} lines={2} /> : null}
-        {line ? (
+        {line && unitTexts && shownText ? (
           <div className="af-row">
-            <QuoteVerse text={line} marked={hit?.tokenIndices ?? []} />
+            <TeamVerse texts={unitTexts} resource={shownText} label={nameOf} book={bookCode} chapter={chapter!} verse={verse!} marked={hit?.tokenIndices} notes={item && group.resource === "notas" ? [item] : undefined} />
             {item?.quote ? (
               <span className="ck-quote" data-found={hit?.gatewayText ? "true" : "false"}>
                 {hit?.writtenText ? t("ck.quoteIs").replace("{quote}", hit.writtenText) : t("ck.quoteMissing").replace("{text}", nameOf(shownText!))}

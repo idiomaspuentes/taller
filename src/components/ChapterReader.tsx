@@ -1,3 +1,4 @@
+import { ScriptureVerse } from "./StudyPassage";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import type { GtSession } from "../dcs/auth";
@@ -15,6 +16,7 @@ type Props = {
   /** The group's draft being worked on, and what to call it («Borrador TPL»). */
   draft?: { owner: string; repo: string; branch: string; filepath: string };
   draftLabel?: string;
+  draftResource?: "tpl" | "tps";
   /** The texts, when the screen has them already: nothing is read again. */
   texts?: ChapterText[];
   /** The text it opens in: the one the person was reading. */
@@ -54,7 +56,7 @@ const isHebrew = (text: ChapterText) => text.id === "orig" && Object.values(text
  * it beside the others or to take it away, and what was chosen is there the next time. On a phone the columns
  * would be a few words wide: one text at a time, as before.
  */
-export function ChapterReader({ session, book, pkg, draft, draftLabel, texts: given, initial, chapter, from, to, renderVerse }: Props) {
+export function ChapterReader({ session, book, pkg, draft, draftLabel, draftResource, texts: given, initial, chapter, from, to, renderVerse }: Props) {
   const t = useT();
   const wide = useWide();
   const [read, setTexts] = useState<ChapterText[] | null>(null);
@@ -89,6 +91,11 @@ export function ChapterReader({ session, book, pkg, draft, draftLabel, texts: gi
   };
   const chapters = chaptersOf(texts);
   const here = (verse: number) => reading === chapter && verse >= from && verse <= (to ?? from);
+  const render = renderVerse ?? ((text: ChapterText, key: string, body: string) => {
+    if (text.id === "orig") return body;
+    const verse = Number(key.split(":")[1]);
+    return <ChapterVerse text={text} texts={texts} resource={text.id === "own" ? (draftResource === "tps" ? "tpl" : "tps") : draftResource} book={book} chapter={reading} verse={verse} />;
+  });
   const full = wide && side.length >= MAX_PARALLEL;
 
   return (
@@ -122,9 +129,22 @@ export function ChapterReader({ session, book, pkg, draft, draftLabel, texts: gi
       </div>
       {wide && shown.length === 1 ? <p className="af-hint">{t("cr.sideHint")}</p> : null}
       {shown.some((row) => row.id === "draft") ? <p className="af-hint">{t("af.draftSoFar")}</p> : null}
-      {shown.length === 1 ? <OneText text={shown[0]!} reading={reading} here={here} renderVerse={renderVerse} /> : <SideBySide texts={shown} reading={reading} here={here} renderVerse={renderVerse} />}
+      {shown.length === 1 ? <OneText text={shown[0]!} reading={reading} here={here} renderVerse={render} /> : <SideBySide texts={shown} reading={reading} here={here} renderVerse={render} />}
     </section>
   );
+}
+
+/** Adapt the chapter map without parsing the whole book again for each displayed verse. */
+export function ChapterVerse({ text, texts, book, chapter, verse, className, resource }: {
+  text: ChapterText; texts: ChapterText[]; resource?: "tpl" | "tps"; book: string; chapter: number; verse: number; className?: string;
+}) {
+  const source = (row: ChapterText) => ({
+    short: row.label, alignments: row.alignments, verses: { [verse]: row.book[`${chapter}:${verse}`] ?? "" },
+  });
+  const compare = text.id === "ult" ? "ust" : text.id === "ust" ? "ult" : resource === "tps" ? "ust" : resource === "tpl" ? "ult" : null;
+  const other = texts.find((row) => row.id === compare);
+  return <ScriptureVerse source={source(text)} other={other && source(other)} book={book} chapter={chapter} verse={verse}
+    lang={text.id === "ult" || text.id === "ust" ? "en" : ""} className={className} />;
 }
 
 function OneText({ text, reading, here, renderVerse }: { text: ChapterText; reading: number; here: (verse: number) => boolean; renderVerse?: Props["renderVerse"] }) {
@@ -140,10 +160,10 @@ function OneText({ text, reading, here, renderVerse }: { text: ChapterText; read
         if (cell.kind !== "text") return null;
         const key = `${reading}:${row.verse}`;
         return (
-          <p key={key} className="hs-v" data-here={here(row.verse) ? "true" : undefined}>
+          <div key={key} className="hs-v" data-here={here(row.verse) ? "true" : undefined}>
             <sup>{cell.to ? `${row.verse}–${cell.to}` : row.verse}</sup> {renderVerse ? renderVerse(text, key, cell.text) : cell.text}
             {cell.to ? <span className="sr-only">{t("cr.joinedUpTo").replace("{n}", String(cell.to))}</span> : null}
-          </p>
+          </div>
         );
       })}
     </div>

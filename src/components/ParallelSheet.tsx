@@ -9,7 +9,7 @@ import { formatParallelRef, parallelLabel, parallelsAt, sharedWords, versesOfRef
 import { useUiLanguage } from "../i18n/language";
 import { useT } from "../i18n/messages";
 import { OriginalWords } from "./OriginalWords";
-import { UsfmReferencePane } from "./UsfmReferencePane";
+import { ScriptureVerse } from "./StudyPassage";
 import { WordSheet } from "./WordSheet";
 
 /**
@@ -69,11 +69,13 @@ export function ParallelLink({
 }
 
 /** A text of the passage in its lines, a run of verses at a time (a reference may skip some). */
-function Lines({ text, passage, label }: { text: ParallelText; passage: ParallelRef; label: string }) {
+function Lines({ text, passage, label, other, lang }: { text: ParallelText; passage: ParallelRef; label: string; other?: ParallelText | null; lang?: string }) {
+  const source = { short: label, verses: text.verses, alignments: text.alignments };
   return (
     <>
-      {passage.spans.map((span) => (
-        <UsfmReferencePane key={span.from} usfm={text.usfm} range={{ chapter: passage.chapter, from: span.from, to: span.to }} label={label} fallbackVerses={text.verses} />
+      {versesOfRef(passage).map((verse) => (
+        <ScriptureVerse key={verse} source={source} book={passage.book} chapter={passage.chapter} verse={verse} showNumber lang={lang}
+          other={other && { short: "ULT", verses: other.verses, alignments: other.alignments }} />
       ))}
     </>
   );
@@ -155,7 +157,7 @@ export function ParallelSheet({
                 {texts?.team ? (
                   <div className="pp-text">
                     <p className="af-lbl">{t("pp.team")}</p>
-                    <Lines text={texts.team} passage={passage} label={t("pp.team")} />
+                    <Lines text={texts.team} other={texts.ult} lang="und" passage={passage} label={t("pp.team")} />
                   </div>
                 ) : null}
                 {texts?.ult ? (

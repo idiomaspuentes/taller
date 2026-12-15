@@ -18,7 +18,7 @@ import { resolveScriptureTarget } from "../domain/scriptureTarget";
 import type { SolverLaunchContext } from "../domain/solverLaunch";
 import { originalTextRef, resolveSourcePackage } from "../domain/sourcePackage";
 import type { AssignmentsDoc, ProjectTask, TaskStep } from "../domain/types";
-import { tryParseUsjWithAlignments, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
+import { sourceReadingLines, tryParseUsjWithAlignments, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
 import { portionRange } from "../domain/usfmEdit";
 import { wordPath, type ArticleOwner } from "../domain/articleHome";
 import { ownerFor, readArticleOwners } from "./articleHome";
@@ -46,7 +46,11 @@ export type ChecklistItem = {
 };
 
 export type ChecklistTextData = {
+  lang?: string;
   verses: VerseTextMap;
+  /** Display only. Quotes, fingerprints and proposals use the flat verses. */
+  reading?: VerseTextMap;
+  chapterReading?: (chapter: number) => VerseTextMap;
   alignments?: AlignmentMap;
   branch?: string;
   /** The verses of any chapter of the book: a note may send to a verse of another one («Vea cómo tradujo … en 1:10»). */
@@ -97,7 +101,12 @@ async function loadText(session: GtSession, ctx: SolverLaunchContext, resource: 
     if (!chapters.has(chapter)) chapters.set(chapter, verseTextsFromUsj(parsed.usj, WHOLE_CHAPTER(chapter)) ?? {});
     return chapters.get(chapter)!;
   };
-  return { verses: chapterVerses(ctx.chapter), alignments: parsed.alignments, branch: found.branch, chapterVerses };
+  const readings = new Map<number, VerseTextMap>();
+  const chapterReading = (chapter: number) => {
+    if (!readings.has(chapter)) readings.set(chapter, sourceReadingLines(found.text, chapter, chapterVerses(chapter)));
+    return readings.get(chapter)!;
+  };
+  return { lang: ctx.lang, verses: chapterVerses(ctx.chapter), reading: chapterReading(ctx.chapter), alignments: parsed.alignments, branch: found.branch, chapterVerses, chapterReading };
 }
 
 /** The texts of a unit, and where its review documents are kept: what a screen needs to show a unit to its reviewers. */

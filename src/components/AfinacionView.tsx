@@ -8,10 +8,12 @@ import { guide, guideDid, useGuideOpener, useGuideRun } from "../guide";
 import { StageWindow } from "./StageWindow";
 import { TuningGuide } from "./tuningGuides";
 import { PassageIntroText, StepAsk, useItemHints } from "./StepAsk";
+import { readingBreaks } from "../domain/passageHelps";
+import { ScriptureVerse } from "./StudyPassage";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadSession, type GtSession } from "../dcs/auth";
 import { chapterTextOf, draftTaskId, groupDraftBranches, loadAfinacionNotes, loadArticleBody, loadArticleInfo, loadTermArticle, loadTermTitles, type AfinacionNotesData, type AfinacionStep, type ChapterText, type OriginalWord } from "../dcs/afinacionLoad";
-import { ChapterPair } from "./ChapterReader";
+import { ChapterPair, ChapterVerse } from "./ChapterReader";
 import { chaptersOf } from "../domain/parallelChapter";
 import { bookLabel } from "../domain/books";
 import { MoreMenu } from "./MoreMenu";
@@ -155,45 +157,14 @@ function changedWords(before: string, after: string): { text: string; changed: b
   return out;
 }
 
-function Words({ text, marked, onTap, selected, only }: { text: string; marked?: number[]; onTap?: (i: number) => void; selected?: number[]; only?: number[] }) {
-  const t = useT();
-  const all = wordSpans(text);
-  if (!all.length) return <span className="af-empty">{t("af.noText")}</span>;
-  const words = only ? all.filter((w) => only.includes(w.index)) : all;
-  const cutBefore = Boolean(only && words.length && words[0]!.index > 0);
-  const cutAfter = Boolean(only && words.length && words[words.length - 1]!.index < all[all.length - 1]!.index);
-  return (
-    <span className="af-words" dir={isRtl(text) ? "rtl" : undefined}>
-      {cutBefore ? <span className="af-word__gap" aria-hidden>… </span> : null}
-      {words.map((w) =>
-        onTap ? (
-          <button
-            key={w.index}
-            type="button"
-            className="af-word af-word--tap"
-            data-selected={selected?.includes(w.index) ? "true" : undefined}
-            aria-pressed={selected?.includes(w.index) ? true : false}
-            onClick={() => onTap(w.index)}
-          >
-            {w.text}
-          </button>
-        ) : (
-          <span key={w.index} className="af-word" data-marked={marked?.includes(w.index) ? "true" : undefined}>
-            {w.text}
-          </span>
-        ),
-      )}
-      {cutAfter ? <span className="af-word__gap" aria-hidden> …</span> : null}
-    </span>
-  );
-}
 
 /** A verse of the translation with the words chosen marked; words chosen one after the other are one mark. */
 function ChosenWords({ text, selected }: { text: string; selected: number[] }) {
+  const breaks = readingBreaks(text);
   const runs = wordSpans(text).reduce<{ chosen: boolean; words: string[]; at: number }[]>((all, word) => {
     const chosen = selected.includes(word.index);
     const last = all[all.length - 1];
-    if (last && last.chosen === chosen) last.words.push(word.text);
+    if (last && last.chosen === chosen && !breaks.has(word.index)) last.words.push(word.text);
     else all.push({ chosen, words: [word.text], at: word.index });
     return all;
   }, []);
@@ -201,7 +172,7 @@ function ChosenWords({ text, selected }: { text: string; selected: number[] }) {
     <>
       {runs.map((run, at) => (
         <span key={run.at}>
-          {at ? " " : null}
+          {breaks.has(run.at) ? <br /> : at ? " " : null}
           <span className={run.chosen ? "af-recap__chosen" : undefined}>{run.words.join(" ")}</span>
         </span>
       ))}
@@ -546,10 +517,14 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
   const hash = textFingerprint(verseText);
   // A verse of the chapter in its lines, as the verse field writes it (#259); another chapter's, as one run of text.
   const formAt = (chapter: number, verse: number) => (data && chapter === data.chapter ? data.forms?.[verse] : undefined);
-  const linesAt = (chapter: number, verse: number, flat: string) => formAt(chapter, verse)?.lines ?? flat;
+  const linesAt = (chapter: number, verse: number, flat: string) => formAt(chapter, verse)?.lines ?? data?.draftReading?.[`${chapter}:${verse}`] ?? flat;
   /** What a field in lines saves with: the marks of the source for a line added. */
-  const linesOf = (chapter: number, verse: number) => (data && chapter === data.chapter ? { lines: true as const, leads: data.patterns?.[verse] ?? [] } : {});
+  const linesOf = (chapter: number, verse: number) => {
+    if (data && chapter === data.chapter) return { lines: true as const, leads: data.patterns?.[verse] ?? [] };
+    return data?.draftReading?.[`${chapter}:${verse}`]?.includes("\n") ? { lines: true as const } : {};
+  };
   const verseLines = item ? linesAt(item.chapter, item.verse, verseText) : "";
+  const draftReading = flatText(verseLines) === flatText(verseText) ? verseLines : verseText;
   const hintsFor = useItemHints(session, ctx);
 
   // An agreed item stays open for those seated on the step.
@@ -1470,6 +1445,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
         oldText: before,
         newText: text,
         ...linesOf(pairFix.chapter, pairFix.verse),
+        ...(text.includes("\n") ? { lines: true } : {}),
         note: reasonLine(pairReasons, pairReason, t) || tNow("fx.proposalNote"),
         tell: Object.keys(teamLevels),
         thresholds,
@@ -1899,6 +1875,16 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
       ),
     );
   /** Where the point is: marked in the text the draft is read against, the original unless another is chosen. */
+  const englishVerse = (id: string | undefined, chapter: number, verse: number, marked?: readonly number[], only?: readonly number[], className?: string) => {
+    const source = (name: string) => {
+      const row = data?.references.find((row) => row.id === name);
+      const text = row?.book[`${chapter}:${verse}`];
+      return row && text ? { short: row.label, verses: { [verse]: text }, alignments: row.alignments } : null;
+    };
+    const from = id && source(id);
+    if (!from || !data) return <span className="af-empty">{t("af.noText")}</span>;
+    return <ScriptureVerse source={from} other={source(id === "ult" ? "ust" : "ult")} book={data.book} chapter={chapter} verse={verse} marked={marked} only={only} className={className} />;
+  };
   const referenceBox =
     data && item ? (
         <div className="af-ref" data-guide="af-ref">
@@ -1907,13 +1893,13 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
           {/* Another text than the original says its name: chosen down under «Más para ver», the verse changed here
               without saying in which text it now reads. */}
           {reference && reference.id !== "orig" ? <span className="af-gloss__name">{refName(reference)}</span> : null}
-          <span className={reference?.id === "orig" ? "af-orig" : undefined} lang={reference?.id === "orig" ? "grc" : undefined}>
+          <div className={reference?.id === "orig" ? "af-orig" : undefined} lang={reference?.id === "orig" ? "grc" : undefined}>
             {reference?.id === "orig" ? (
               <OriginalWords text={refVerse} words={data.originalWords[`${item.chapter}:${item.verse}`]} marked={refMarked} only={refExcerpt ?? undefined} onOpen={(word) => setSheetWord({ word, chapter: item.chapter, verse: item.verse })} />
             ) : (
-              <Words text={refVerse} marked={refMarked} only={refExcerpt ?? undefined} />
+              englishVerse(reference?.id, item.chapter, item.verse, refMarked, refExcerpt ?? undefined)
             )}
-          </span>
+          </div>
           {refToggle}
           {/* The same verse in English, with the same phrase marked: whoever does not read the original well reads
               it here, without opening anything (11 November). */}
@@ -1941,9 +1927,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
                   ) : (
                     <span className="af-gloss__name">{refName(glossRow)}</span>
                   )}
-                  <p className="af-gloss" lang="en">
-                    <Words text={glossVerse} marked={glossMarked} />
-                  </p>
+                  {englishVerse(glossRow.id, item.chapter, item.verse, glossMarked, undefined, "af-gloss")}
                 </div>
               ) : null}
               <div className="af-ref__links">
@@ -1988,9 +1972,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
             <OriginalWords text={verse} words={data.originalWords[`${item.chapter}:${item.verse}`]} marked={markedIn("orig", verse)} onOpen={(word) => setSheetWord({ word, chapter: item.chapter, verse: item.verse })} />
           </p>
         ) : (
-          <p className="af-gloss" lang="en">
-            <Words text={verse} marked={markedIn(shown.id, verse)} />
-          </p>
+          englishVerse(shown.id, item.chapter, item.verse, markedIn(shown.id, verse), undefined, "af-gloss")
         )}
       </div>
     );
@@ -2344,7 +2326,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
                 texts={[
                   // The references chosen, in the order the header lists them; the draft; the team's other text.
                   ...data.references.filter((row) => pairShown.includes(row.id)).map((row) => ({ ...row, label: row.id === "orig" ? t("af.tabOriginal") : row.label.replace(/\s*\(.*\)\s*$/, "") })),
-                  ...(refsOnly ? [] : [{ id: "draft" as const, label: data.resource === "tps" ? "TPS" : "TPL", book: data.bookDraft, joined: data.draftJoined }]),
+                  ...(refsOnly ? [] : [{ id: "draft" as const, label: data.resource === "tps" ? "TPS" : "TPL", book: data.draftReading ?? data.bookDraft, joined: data.draftJoined }]),
                   ...(!refsOnly && pairShown.includes("other") && otherText ? [otherText] : []),
                 ]}
                 renderVerse={(text, key, body) => {
@@ -2398,7 +2380,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
                           setPairFix({ chapter: c, verse: v, text: linesAt(c, v, here ? verseText : body) });
                         }}
                       >
-                        <span>{here ? <ChosenWords text={verseText} selected={selected} /> : body}</span>
+                        <span>{here ? <ChosenWords text={draftReading} selected={selected} /> : linesAt(c, v, body)}</span>
                         <Pencil size={14} className="crp__edit-icon" aria-hidden />
                       </button>
                     );
@@ -2408,7 +2390,15 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
                   const marks = here ? markedIn(text.id, body) : undefined;
                   if (text.id === "orig")
                     return <OriginalWords text={body} words={data.originalWords[key]} marked={marks} onOpen={(word) => setSheetWord({ word, chapter: Number(key.split(":")[0]), verse: Number(key.split(":")[1]) })} />;
-                  return marks?.length ? <Words text={body} marked={marks} /> : body;
+                  if (text.id === "ult" || text.id === "ust") {
+                    const [c, v] = key.split(":").map(Number);
+                    return englishVerse(text.id, c!, v!, marks);
+                  }
+                  if (text.id === "other") {
+                    const [c, v] = key.split(":").map(Number);
+                    return <ChapterVerse text={text} texts={data.references} resource={data.resource === "tpl" ? "tps" : "tpl"} book={data.book} chapter={c!} verse={v!} />;
+                  }
+                  return body;
                 }}
               />
             ) : null}
@@ -2962,7 +2952,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
                   {/* How to choose, in the box where it is done: under the heading it was read before the reference,
                       far from the words it speaks of (18 October). In the grey of the reference's line: the two say how
                       a box is used, and blue made one of them read as a link. */}
-                  <WordPicker text={verseText} selected={selected} onChange={setSelected} />
+                  <WordPicker text={draftReading} selected={selected} onChange={setSelected} />
                   {/* What is marked, said, and the way to take it all off. */}
                   {selected.length ? (
                     <p className="af-echo">
@@ -3023,33 +3013,34 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
                   highlighted, a fine line, the name of the translation's verse and the verse with the words chosen.
                   The chapter, folded at the foot. */}
               <div className="af-pin" data-guide="af-recap">
-                <p className={reference?.id === "orig" ? "af-pin__ref af-orig" : "af-pin__ref"} lang={reference?.id === "orig" ? "hbo" : undefined} dir="auto">
+                <div className={reference?.id === "orig" ? "af-pin__ref af-orig" : "af-pin__ref"} lang={reference?.id === "orig" ? "hbo" : undefined} dir="auto">
                   {reference?.id === "orig" ? (
                     <OriginalWords text={refVerse} words={data.originalWords[`${item.chapter}:${item.verse}`]} marked={refMarked} only={refExcerpt ?? undefined} onOpen={(word) => setSheetWord({ word, chapter: item.chapter, verse: item.verse })} />
                   ) : refVerse ? (
-                    <Words text={refVerse} marked={refMarked} only={refExcerpt ?? undefined} />
+                    englishVerse(reference?.id, item.chapter, item.verse, refMarked, refExcerpt ?? undefined)
                   ) : (
                     markedWords || t("af.theMarked")
                   )}
-                </p>
+                </div>
                 <span className="af-pin__lbl">{t("af.verseInRes").replace("{ref}", `${item.chapter}:${item.verse}`).replace("{res}", stageRes)}</span>
                 <p className="af-pin__verse">
                   {selected.length ? (
                     (() => {
-                      const words = wordSpans(verseText);
+                      const words = wordSpans(draftReading);
+                      const breaks = readingBreaks(draftReading);
                       const shown = shownWords(words);
                       // Words chosen one after the other are one mark: «Durante el», not «Durante» and «el».
                       return words
                         .reduce<{ chosen: boolean; words: typeof words }[]>((runs, word) => {
                           const chosen = selected.includes(word.index);
                           const last = runs[runs.length - 1];
-                          if (last && last.chosen === chosen) last.words.push(word);
+                          if (last && last.chosen === chosen && !breaks.has(word.index)) last.words.push(word);
                           else runs.push({ chosen, words: [word] });
                           return runs;
                         }, [])
                         .map((run, at) => (
                           <span key={run.words[0]!.index}>
-                            {at ? " " : null}
+                            {breaks.has(run.words[0]!.index) ? <br /> : at ? " " : null}
                             <span className={run.chosen ? "af-recap__chosen" : undefined}>
                               {run.words.map((word, i) => (
                                 <span key={word.index} data-implied={shown[word.index]?.implied ? "true" : undefined}>
@@ -3062,7 +3053,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
                         ));
                     })()
                   ) : verseText.trim() ? (
-                    verseText
+                    draftReading
                   ) : (
                     <b>{t("af.nothingChosen")}</b>
                   )}

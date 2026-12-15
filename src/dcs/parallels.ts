@@ -4,7 +4,7 @@ import { loadSourceChapter, type SourceFile } from "./sourceTexts";
 import { normalizeParallelFile, versesOfRef, type ParallelFile, type ParallelRef } from "../domain/parallels";
 import { englishScriptureKindRef } from "../domain/referenceResources";
 import { originalTextRef } from "../domain/sourcePackage";
-import { tryParseUsj, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
+import { parseSourceUsfm, sourceReadingLines, tryParseUsj, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
 import { bookUsfmName } from "../prep/discover";
 
 const asset = (name: string) => `${import.meta.env.BASE_URL}parallels/${name}.json`;
@@ -40,7 +40,7 @@ export function loadParallels(book: string): Promise<ParallelFile | null> {
 }
 
 /** A text of the verses of a reference: its chapter, to be shown in its lines, and the verses as plain text. */
-export type ParallelText = { usfm: string; verses: VerseTextMap };
+export type ParallelText = { usfm: string; alignments?: import("@usfm-tools/types").AlignmentMap; verses: VerseTextMap };
 
 export type ParallelTexts = {
   original: (ParallelText & { words: Record<string, OriginalWord[]> }) | null;
@@ -52,9 +52,10 @@ async function readText(session: GtSession, file: SourceFile, ref: ParallelRef):
   const usfm = await loadSourceChapter(session, file, ref.chapter).catch(() => null);
   if (!usfm?.trim()) return null;
   const numbers = versesOfRef(ref);
-  const usj = tryParseUsj(usfm);
+  const parsed = parseSourceUsfm(usfm);
+  const usj = parsed?.usj ?? tryParseUsj(usfm);
   const verses = (usj ? verseTextsFromUsj(usj, { chapter: ref.chapter, from: numbers[0]!, to: numbers[numbers.length - 1]! }) : null) ?? {};
-  return numbers.some((verse) => verses[verse]?.trim()) ? { usfm, verses } : null;
+  return numbers.some((verse) => verses[verse]?.trim()) ? { usfm, verses: sourceReadingLines(usfm, ref.chapter, verses), alignments: parsed?.alignments } : null;
 }
 
 /**

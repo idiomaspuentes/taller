@@ -17,6 +17,18 @@ export type StudySource = { short: string; verses: VerseTextMap; alignments?: Al
 /** Zero-based word positions shared by the reading column and the source above the draft. */
 export type SourceLine = { verse: number; line: number; first: number; last: number };
 
+/** Keep the flat verse's word indices even when a marked phrase crosses a line. */
+export function readingBreaks(reading: string) {
+  const starts = new Set<number>();
+  if (!reading.includes("\n")) return starts;
+  let index = 0;
+  for (const line of reading.split("\n")) {
+    if (index) starts.add(index);
+    index += tokenizeVersePlainText(line).length;
+  }
+  return starts;
+}
+
 export function focusedSourceLine(text: string | undefined, verse: number, line: number): SourceLine | undefined {
   const lines = text?.split("\n");
   if (!lines || lines.length < 2 || !lines[line]?.trim()) return;
@@ -64,13 +76,14 @@ function place<T extends StudyHelp>(help: T, source: StudySource, text: string, 
 export function studyVerse<T extends StudyHelp>(p: { source: StudySource; book: string; chapter: number; verse: number; notes: T[]; keywords: T[]; questions: T[] }): VerseStudy<T> {
   const text = p.source.verses[p.verse] ?? "";
   const spans = wordSpans(text);
+  const breaks = readingBreaks(text);
   const shown = shownWords(spans);
   return {
     verse: p.verse,
     text,
     words: spans.map((span, index) => ({
       index, text: shown[index]!.text, implied: shown[index]!.implied, written: span.text,
-      ...(spans[index + 1] && text.slice(span.end, spans[index + 1]!.start).includes("\n") ? { breakAfter: true } : {}),
+      ...(breaks.has(index + 1) ? { breakAfter: true } : {}),
     })),
     notes: byVerse(p.notes, p.verse).map((note) => place(note, p.source, text, p.book, p.chapter, p.verse)),
     keywords: byVerse(p.keywords, p.verse)

@@ -13,7 +13,8 @@ import { DEFAULT_PM_CONFIG } from "../domain/roles";
 import { resolveScriptureTarget } from "../domain/scriptureTarget";
 import { chapterFromIssue, refFromIssueTitle, type SolverLaunchContext } from "../domain/solverLaunch";
 import { SCOPE_LABEL, type AssignmentsDoc, type ProjectTask, type ScopeKey } from "../domain/types";
-import { tryParseUsj, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
+import type { StudySource } from "../domain/passageHelps";
+import { parseSourceUsfm, sourceReadingLines, tryParseUsj, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
 import { parseRefRange } from "../domain/usfmEdit";
 
 const WHOLE_CHAPTER = (chapter: number) => ({ chapter, from: 1, to: 200 });
@@ -21,6 +22,7 @@ const WHOLE_CHAPTER = (chapter: number) => ({ chapter, from: 1, to: 200 });
 /** One of the texts read together: where its group draft lives, and its chapter as it is there now. */
 export type GroupReadingText = ReadingText & {
   name: string;
+  reading: StudySource;
   /** The task that translates it, whose deliveries make up the group's draft. */
   taskId: string;
   /** Absent while nobody has delivered anything of the book: there is no group draft yet. */
@@ -34,7 +36,7 @@ export type GroupReadingData = {
   passages: PassageRange[];
   texts: GroupReadingText[];
   /** The source texts, to read the translation against. */
-  sources: { short: string; verses: VerseTextMap }[];
+  sources: { verses: VerseTextMap; reading: StudySource }[];
   decisions: ReviewDecision[];
   /** Who translated each verse of each text (by item id): they answer, but never count as an independent reader. */
   authorsByItem: Record<string, string[]>;
@@ -77,13 +79,21 @@ export async function loadGroupReading(session: GtSession, ctx: SolverLaunchCont
     const usj = found?.branch ? tryParseUsj(found.text) : null;
     const draft = found?.branch ? { owner: target.owner, repo: target.repo, branch: found.branch, filepath: target.filepath } : null;
     const pending: PassageRange[] = [];
+    const verses = (usj && verseTextsFromUsj(usj, WHOLE_CHAPTER(chapter))) || {};
+    const name = board?.settings?.resourceNames?.[resource as ScopeKey]?.name || SCOPE_LABEL[resource as ScopeKey] || resource.toUpperCase();
     texts.push({
       resource,
       pending,
-      name: board?.settings?.resourceNames?.[resource as ScopeKey]?.name || SCOPE_LABEL[resource as ScopeKey] || resource.toUpperCase(),
+      name,
       taskId: source.id,
       draft,
-      verses: (usj && verseTextsFromUsj(usj, WHOLE_CHAPTER(chapter))) || {},
+      verses,
+      // Keep the original parse for the review hashes, even when alignment extraction fails.
+      reading: {
+        short: name,
+        verses: found && usj ? sourceReadingLines(found.text, chapter, verses) : {},
+        alignments: found && usj ? parseSourceUsfm(found.text)?.alignments : undefined,
+      },
     });
     if (draft) decisionFiles.push(...(await loadDecisionFiles(session, draft, target.book).catch(() => [])));
     for (const issue of all) {
@@ -100,7 +110,10 @@ export async function loadGroupReading(session: GtSession, ctx: SolverLaunchCont
   const sources = loaded.flatMap((pane) => {
     const usj = pane ? tryParseUsj(pane.usfm) : null;
     const verses = usj ? verseTextsFromUsj(usj, WHOLE_CHAPTER(chapter)) : null;
-    return pane && verses ? [{ short: pane.meta.short, verses }] : [];
+    return pane && verses ? [{
+      verses,
+      reading: { short: pane.meta.short, verses: sourceReadingLines(pane.usfm, chapter, verses), alignments: parseSourceUsfm(pane.usfm)?.alignments },
+    }] : [];
   });
   const lastVerse = Math.max(0, ...sources.flatMap((source) => Object.keys(source.verses).map(Number)), ...texts.flatMap((text) => Object.keys(text.verses).map(Number)));
 

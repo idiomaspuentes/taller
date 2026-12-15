@@ -41,7 +41,7 @@ import { useDoor43Names } from "../useDoor43Names";
 import { explainError } from "../dcs/userError";
 import { bookLabel } from "../domain/books";
 import { parsePortionPrMarker, stepNeedsOpenPortionPr, translatorLoginFromHead, type PortionPrMarker } from "../domain/portionPr";
-import { englishScriptureKindRef, loadEnglishHelpsForRange, loadEnglishScriptureChapterUsfm, loadNotesForRange, type ReferenceHelpRow } from "../domain/referenceResources";
+import { loadEnglishHelpsForRange, loadNotesForRange, type ReferenceHelpRow } from "../domain/referenceResources";
 import { articleItems, changedSince, diffWords, filesThen, helpRowRef, introItems, pendingParts, refComment, lastPieceToSee, articlesToReview, reviewItems, reviewedFilename, reviewedTexts, secondRoundFor, wordsKnownFrom, type IntroItem, type ReviewItem } from "../domain/reviewItems";
 import { selectTsvRowsForPortion, tsvRowId } from "../domain/helpsDraft";
 import { introOnlyIds, introOptions, introsApart } from "../domain/intros";
@@ -65,7 +65,6 @@ import { localizeName } from "../domain/templateNames";
 import { localizeThread } from "../domain/threadNames";
 import type { AssignmentsDoc, TaskStep } from "../domain/types";
 import { subtaskName } from "../domain/noticeText";
-import { extractDraftVerses, type VerseTextMap } from "../domain/usfmAst";
 import { portionRange, type RefRange } from "../domain/usfmEdit";
 import { useUiLanguage } from "../i18n/language";
 import { tNow, useT } from "../i18n/messages";
@@ -79,6 +78,7 @@ import { usePieces } from "./usePieces";
 import { articleFilesOf, introPieceRef, pieceRef, rowsPossible, untranslated, vocabularyOf, type ArticleFile } from "../domain/articleBlocks";
 import { knownWords } from "../domain/helpTexts";
 import { LoadingState } from "./LoadingState";
+import { ScriptureVerse } from "./StudyPassage";
 import { studyVerse, type StudySource, type VerseStudy } from "../domain/passageHelps";
 
 type Props = {
@@ -88,7 +88,6 @@ type Props = {
   announce: (msg: string) => void;
 };
 
-type Source = { short: string; verses: VerseTextMap };
 
 /**
  * One box to write a comment in; `Enter` alone makes a new line, so a comment can have several. `focus`: the box was
@@ -165,7 +164,6 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const [marker, setMarker] = useState<PortionPrMarker | null>(null);
   const [pull, setPull] = useState<DcsPull | null>(null);
   const [items, setItems] = useState<ReviewItem[]>([]);
-  const [sources, setSources] = useState<Source[]>([]);
   /** The English of each note, question or article in review, by the item's key: what its checks are matched against. */
   const [english, setEnglish] = useState<Record<string, string>>({});
   /** The team that does this task: its own rules that are about a word show on the items that have it. */
@@ -323,11 +321,6 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
 
       // What helps to judge the draft comes apart from it: a source that fails to load does not hide the draft.
       const pmConfig = await loadPmConfig(sess, ctx.pmOrg).catch(() => DEFAULT_PM_CONFIG);
-      void Promise.all((["ult", "ust"] as const).map((kind) => loadEnglishScriptureChapterUsfm(sess, kind, ctx.book, range.chapter).catch(() => null))).then((loaded) =>
-        setSources(
-          loaded.flatMap((pane, index) => (pane ? [{ short: pane.meta?.short || englishScriptureKindRef((["ult", "ust"] as const)[index]!, ctx.book).short, verses: extractDraftVerses(pane.usfm, range).verses }] : [])),
-        ),
-      );
       // The English of what is reviewed, item by item: each shows only the checks its own source calls for.
       if (ctx.resource === "notas" || ctx.resource === "preguntas") {
         void loadEnglishHelpsForRange(sess, ctx, range)
@@ -1554,6 +1547,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     ) : null;
   // The draft is compared with the text it translates: that one is shown. The two used to be shown together for
   // every verse, and whoever reviewed could not tell which of them the draft had to say the same as.
+  const sources = helpSources;
   const ownSource = sources.find((source) => (ctx?.resource === "tps" ? /ust|gst|tps/i : /ult|glt|tpl/i).test(source.short)) ?? sources[0];
   const versesOf = (verse: number) => {
     const others = sources.filter((source) => source !== ownSource && source.verses[verse]);
@@ -1565,7 +1559,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             source?.verses[verse] ? (
               <div key={source.short} data-support={source !== ownSource || undefined}>
                 <dt>{source.short}</dt>
-                <dd>{source.verses[verse]}</dd>
+                <dd><ScriptureVerse source={source} other={source === ownSource ? otherSource : ownSource} book={book} chapter={range?.chapter ?? ctx?.chapter ?? 0} verse={verse} notes={notes} /></dd>
               </div>
             ) : null,
           )}
@@ -1585,24 +1579,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const headingSources = ownHelpSource ? [ownHelpSource, ...helpSources.filter((one) => one !== ownHelpSource)] : helpSources;
   const book = (ctx?.book || "").toUpperCase();
   /** A verse of a source as «Estudiar» reads it: its words, and the notes placed on them through the alignment. */
-  const studyAt = (source: Source | undefined, chapter: number, verse: number): VerseStudy | null => {
+  const studyAt = (source: StudySource | undefined, chapter: number, verse: number): VerseStudy | null => {
     if (!source?.verses[verse]) return null;
-    const aligned = helpSources.find((one) => one.short === source.short);
-    const study: StudySource = { short: source.short, verses: source.verses, alignments: aligned?.alignments };
-    return studyVerse({ source: study, book, chapter, verse, notes, keywords: [], questions: [] });
+    return studyVerse({ source, book, chapter, verse, notes, keywords: [], questions: [] });
   };
-  /**
-   * The words of a verse, with those the note in view is about marked. As the text writes them, braces included: the
-   * draft copies the braces of the simple text, and the translator saw them under the verse being written.
-   */
-  const wordsOf = (study: VerseStudy, lit: ReadonlySet<number>) =>
-    study.words.map((word) => (
-      <span key={word.index}>
-        {/* A phrase is marked whole: the space between two marked words is marked too. */}
-        {lit.has(word.index) ? <mark className="rv-lit">{lit.has(word.index + 1) ? `${word.written} ` : word.written}</mark> : word.written}
-        {lit.has(word.index) && lit.has(word.index + 1) ? null : " "}
-      </span>
-    ));
   /** The note in view under the verse open at `place`, by its page; `null` when its notes are closed. */
   const notePage = (place: string, count: number) => (helpView?.place === place && count ? Math.min(helpView.page, count - 1) : -1);
   /** Open a piece and bring it to the top of what scrolls (the next one, from the foot of the one open). */
@@ -1630,16 +1610,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         {ownSource?.verses[item.verse] ? (
           <div className="rv-band__src">
             <p className="rv-band__tag">{t("rv.sourceOf").replace("{name}", ownSource.short)}</p>
-            <p className="rv-band__text" lang="en">
-              {own ? wordsOf(own, lit) : ownSource.verses[item.verse]}
-            </p>
+            <ScriptureVerse className="rv-band__text" source={ownSource} other={otherSource} book={book} chapter={item.chapter} verse={item.verse} notes={notes} marked={[...lit]} />
             {support
               ? others.map((source) => (
                   <div key={source.short} className="rv-band__other">
                     <p className="rv-band__tag">{source.short}</p>
-                    <p className="rv-band__text" lang="en">
-                      {source.verses[item.verse]}
-                    </p>
+                    <ScriptureVerse className="rv-band__text" source={source} other={ownSource} book={book} chapter={item.chapter} verse={item.verse} notes={notes} />
                   </div>
                 ))
               : null}
@@ -1696,7 +1672,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     if (!withColumn || !range || !colSource) return null;
     const verses: number[] = [];
     for (let verse = range.from; verse <= range.to; verse++) if (colSource.verses[verse]) verses.push(verse);
-    const kindOf = (source: Source) => (/ust|gst|tps/i.test(source.short) ? "fa.simple" : "fa.literal");
+    const kindOf = (source: StudySource) => (/ust|gst|tps/i.test(source.short) ? "fa.simple" : "fa.literal");
     return (
       <aside className="rv-col" aria-label={t("rv.sourceOf").replace("{name}", colSource.short)}>
         {otherSource ? (
@@ -1724,12 +1700,18 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             const shownId = page >= 0 ? own!.notes[page]!.help.id : null;
             const lit = new Set(study?.notes.find((row) => row.help.id === shownId)?.at ?? []);
             return (
-              // Touching a verse of the source opens the same verse of the draft: the column follows the draft.
-              <button key={verse} type="button" className="rv-col__verse" data-v={verse} data-in-hand={inHand || undefined} disabled={!target} aria-current={inHand || undefined} onClick={() => target && !inHand && openPiece_(target)}>
+              <div key={verse} className="rv-col__verse" data-v={verse} data-in-hand={inHand || undefined} aria-current={inHand || undefined}>
                 {inHand ? <span className="rv-col__hand">{t("rv.reviewingNow")}</span> : null}
-                <span className="rv-col__vn">{verse}</span>
-                {study ? wordsOf(study, lit) : colSource.verses[verse]}
-              </button>
+                <ScriptureVerse
+                  source={colSource} other={colSource === ownSource ? otherSource : ownSource}
+                  book={book} chapter={range.chapter} verse={verse} notes={notes} marked={[...lit]} showNumber
+                  numberControl={target && !inHand ? (
+                    <button type="button" className="rv-col__vn" aria-label={t("rv.verseRef").replace("{ref}", target.ref)} onClick={() => openPiece_(target)}>
+                      {verse}
+                    </button>
+                  ) : undefined}
+                />
+              </div>
             );
           })}
         </div>
@@ -1779,7 +1761,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     // a note, a question or an article against its English. Without it, every check that has words.
     const text = ctx?.resource === "tpl" || ctx?.resource === "tps";
     const kind = ctx?.resource === "tps" ? /ust|gst|tps/i : /ult|glt|tpl/i;
-    const itemSource = text ? (sources.find((source) => kind.test(source.short)) ?? sources[ctx?.resource === "tps" ? 1 : 0])?.verses[item.verse] : english[item.key];
+    const primary = sources.find((source) => kind.test(source.short)) ?? sources[ctx?.resource === "tps" ? 1 : 0];
+    const itemSource = text ? (primary?.flat ?? primary?.verses)?.[item.verse] : english[item.key];
     // What the glossary decided about the words of this verse: found by the word of the original under each.
     const decided = text ? decisionsAt(item.chapter, item.verse, itemSource) : decisionsIn(itemSource);
     const own: { id: string; text: string; texts?: Partial<Record<string, string>>; when?: string[]; by?: string }[] = [
@@ -1865,7 +1848,14 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         <div className="rv-checks">
           <Hints
             lead={t("sa.mind")}
-            context={{ ref: item.ref, source: itemSource, sourceName: text ? ownSource?.short : undefined, translation: help ? help.text : item.now }}
+            context={{
+              ref: item.ref,
+              source: text && primary && itemSource
+                ? <ScriptureVerse source={primary} other={otherSource} book={book} chapter={item.chapter} verse={item.verse} notes={notes} />
+                : itemSource,
+              sourceName: text ? primary?.short : undefined,
+              translation: help ? help.text : item.now,
+            }}
             lines={[
               ...decided,
               ...own.map((check) => {

@@ -131,14 +131,18 @@ export function extractDraftVerses(
 }
 
 /** Restore the editor's line boundaries only when both readers agree on every word and its position. */
-export function sourceReadingLines(usfm: string, chapter: number, verses: VerseTextMap): VerseTextMap {
+export function sourceReadingLines(usfm: string, chapter: number, verses: VerseTextMap): VerseTextMap;
+export function sourceReadingLines(usfm: string, chapter: "book", verses: Record<string, string>): Record<string, string>;
+export function sourceReadingLines(usfm: string, chapter: number | "book", verses: Record<string, string>) {
   const out = { ...verses };
   for (const span of listVerseSpans(usfm)) {
-    const text = verses[span.verse];
-    if (span.chapter !== chapter || !text) continue;
+    if (chapter !== "book" && span.chapter !== chapter) continue;
+    const key = chapter === "book" ? `${span.chapter}:${span.verse}` : span.verse;
+    const text = verses[key];
+    if (!text) continue;
     const lines = verseLinesText(usfm, span);
     if (lines.includes("\n") && lines.replace(/\s+/g, " ") === text.trim().replace(/\s+/g, " ")) {
-      out[span.verse] = lines;
+      out[key] = lines;
     }
   }
   return out;
