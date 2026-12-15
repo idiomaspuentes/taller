@@ -1,3 +1,4 @@
+import type { StudySource } from "../domain/passageHelps";
 import { spanOfSid } from "../domain/joinedVerses";
 import { tokenizeDocument, tokenizeOriginalDocument, type OriginalWordToken, type WordToken } from "@usfm-tools/editor-core";
 import { parseUsfmToUsj } from "@usfm-tools/usfm-readonly-react";
@@ -12,7 +13,7 @@ import { DEFAULT_PM_CONFIG, type PmConfig } from "../domain/roles";
 import { resolveScriptureTarget } from "../domain/scriptureTarget";
 import type { SolverLaunchContext } from "../domain/solverLaunch";
 import { DEFAULT_SOURCE_PACKAGE, originalTextRef, type SourcePackage } from "../domain/sourcePackage";
-import { tryParseUsj, tryParseUsjWithAlignments, verseTextsFromUsj } from "../domain/usfmAst";
+import { sourceReadingLines, tryParseUsj, tryParseUsjWithAlignments, verseTextsFromUsj } from "../domain/usfmAst";
 import { glossesFor } from "../domain/alignmentGloss";
 import { bookUsfmName } from "../prep/discover";
 import { verseLeads } from "../domain/usfmEdit";
@@ -45,6 +46,7 @@ export type AlineacionData = {
   originalRtl: boolean;
   /** "ULT" or "UST". */
   referenceLabel: string;
+  referenceSource?: StudySource;
   source: AlignmentSourceRef;
   verses: AlignmentVerse[];
   /** The chapter has a title with words (a psalm's, its verse 0), which is not offered either. */
@@ -125,7 +127,7 @@ export async function loadAlineacion(params: {
   const saved = alignmentOfDraft(found.text, target.book, source).verses;
   // The English text is only a help: if it cannot be read the screen works without it.
   const gateway = gatewayRaw ? tryParseUsjWithAlignments(gatewayRaw) : null;
-  const gatewayVerses = (gateway && verseTextsFromUsj(gateway.usj, { chapter, from: 1, to: 200 })) || {};
+  const gatewayVerses = gateway && gatewayRaw ? sourceReadingLines(gatewayRaw, chapter, verseTextsFromUsj(gateway.usj, { chapter, from: 1, to: 200 }) ?? {}) : {};
 
   const verses: AlignmentVerse[] = [];
   // A subtarea of a passage aligns the verses of its passage.
@@ -170,6 +172,7 @@ export async function loadAlineacion(params: {
     draft: { owner: target.owner, repo: target.repo, branch: found.branch, filepath: target.filepath },
     originalLabel: ref.label,
     originalRtl: ref.repo === "hbo_uhb",
+    referenceSource: { short: resource === "tps" ? "UST" : "ULT", verses: gatewayVerses, alignments: gateway?.alignments },
     referenceLabel: resource === "tps" ? "UST" : "ULT",
     source,
     verses,

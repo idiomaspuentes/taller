@@ -22,7 +22,7 @@ import { DEFAULT_PM_CONFIG, type PmConfig } from "../domain/roles";
 import { resolveScriptureTarget } from "../domain/scriptureTarget";
 import type { SolverLaunchContext } from "../domain/solverLaunch";
 import { DEFAULT_SOURCE_PACKAGE, originalTextRef, type SourcePackage } from "../domain/sourcePackage";
-import { tryParseUsj, tryParseUsjWithAlignments, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
+import { sourceReadingLines, tryParseUsj, tryParseUsjWithAlignments, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
 import type { UsjDocument } from "@usfm-tools/usj-core";
 import type { LevelBook, PersonLevel } from "../domain/levels";
 import type { AssignmentsDoc } from "../domain/types";
@@ -81,6 +81,7 @@ export type AfinacionNotesData = {
   preferredTerms: PreferredTerms;
   /** The draft and the aligned English text of the whole book, to show the other uses of a term. */
   bookDraft: BookVerseMap;
+  draftReading?: BookVerseMap;
   /** The draft's verses written as one («1:4» → 5), for the chapter read beside other texts. */
   draftJoined: Record<string, number>;
   bookGateway: BookVerseMap;
@@ -133,12 +134,13 @@ const WHOLE_CHAPTER = (chapter: number) => ({ chapter, from: 1, to: 200 });
  * A text of a whole book, to be read by chapters. `other`: the team's other text (the TPS beside a TPL being worked
  * on). `joined`: its verses written as one (see `bookParts`).
  */
-export type ChapterText = { id: "orig" | "ult" | "ust" | "draft" | "own" | "other"; label: string; book: BookVerseMap; joined?: Record<string, number> };
+export type ChapterText = { id: "orig" | "ult" | "ust" | "draft" | "own" | "other"; label: string; book: BookVerseMap; alignments?: AlignmentMap; joined?: Record<string, number> };
 
 /** A text of the whole book already read (the team's draft, from where it was found), to be read by chapters. */
 export function chapterTextOf(id: ChapterText["id"], label: string, usfm: string): ChapterText {
-  const { verses, joined } = bookParts(tryParseUsj(usfm));
-  return { id, label, book: verses, ...(Object.keys(joined).length ? { joined } : {}) };
+  const parsed = id === "orig" ? null : tryParseUsjWithAlignments(usfm);
+  const { verses, joined } = bookParts(parsed?.usj ?? tryParseUsj(usfm));
+  return { id, label, alignments: parsed?.alignments, book: sourceReadingLines(usfm, "book", verses), ...(Object.keys(joined).length ? { joined } : {}) };
 }
 
 /**
@@ -382,7 +384,7 @@ export async function loadAfinacionNotes(params: {
     preferredTerms,
     ...(() => {
       const { verses, joined } = bookParts(draftUsj);
-      return { bookDraft: verses, draftJoined: joined };
+      return { bookDraft: verses, draftReading: sourceReadingLines(found.text, "book", verses), draftJoined: joined };
     })(),
     bookGateway: bookVerses(gateway?.usj ?? null),
     references: (() => {
@@ -391,8 +393,8 @@ export async function loadAfinacionNotes(params: {
       const ust = resource === "tps" ? gateway : other;
       return [
         { id: "orig" as const, label: originalTextRef(target.book).label, book: bookVerses(originalUsj) },
-        ...(ult ? [{ id: "ult" as const, label: "ULT", book: bookVerses(ult.usj), alignments: ult.alignments }] : []),
-        ...(ust ? [{ id: "ust" as const, label: "UST", book: bookVerses(ust.usj), alignments: ust.alignments }] : []),
+        ...(ult ? [{ id: "ult" as const, label: "ULT", book: sourceReadingLines((resource === "tps" ? otherUsfm : gatewayUsfm) ?? "", "book", bookVerses(ult.usj)), alignments: ult.alignments }] : []),
+        ...(ust ? [{ id: "ust" as const, label: "UST", book: sourceReadingLines((resource === "tps" ? gatewayUsfm : otherUsfm) ?? "", "book", bookVerses(ust.usj)), alignments: ust.alignments }] : []),
       ];
     })(),
     originalWords: originalWordsOf(originalRaw),

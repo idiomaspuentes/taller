@@ -58,6 +58,7 @@ export function PassageContext({ session, ctx, board }: { session: GtSession; ct
       book={ctx.book}
       pkg={resolveSourcePackage(board.settings)}
       draft={draft}
+      draftResource={resource}
       draftLabel={t("af.draftLabel").replace("{res}", resource === "tps" ? "TPS" : "TPL")}
       chapter={ctx.chapter}
       from={range?.chapter === ctx.chapter ? range.from : 1}

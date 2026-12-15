@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import type { CorrectionReason } from "../domain/correctionLog";
@@ -18,7 +18,7 @@ import type { SolverLaunchContext } from "../domain/solverLaunch";
 const REASONS: readonly CorrectionReason[] = ["spelling", "punctuation", "missing", "wordChoice", "meaning", "other"];
 
 /** A text the verse is read against while it is corrected: the original (with the words to look at marked) or the English. */
-export type DraftErrorSource = { id: string; label: string; words: string[]; marked?: Set<number>; lang?: string; rtl?: boolean; original?: boolean };
+export type DraftErrorSource = { id: string; label: string; words: string[]; reading?: ReactNode; marked?: Set<number>; lang?: string; rtl?: boolean; original?: boolean };
 
 /**
  * «El borrador tiene un error» (screens E2 and E3 of the design approved on 4 December 2026). The verse opens whole,
@@ -125,14 +125,14 @@ export function DraftErrorSheet({
                   ))}
                 </div>
               ) : null}
-              <p className={source.original ? "fx-ref__text af-orig de-source__text" : "fx-ref__text de-source__text"} lang={source.lang} dir={source.rtl ? "rtl" : undefined}>
+              {source.reading ?? <p className={source.original ? "fx-ref__text af-orig de-source__text" : "fx-ref__text de-source__text"} lang={source.lang} dir={source.rtl ? "rtl" : undefined}>
                 {source.words.map((word, i) => (
                   <span key={i}>
                     {i ? " " : ""}
                     {source.marked?.has(i) ? <mark className="de-empty">{word}</mark> : word}
                   </span>
                 ))}
-              </p>
+              </p>}
               {source.marked?.size ? <p className="ws-meta">{t("de.markedEmpty")}</p> : null}
             </section>
           ) : null}

@@ -27,7 +27,7 @@ import { loadSession, type GtSession } from "../dcs/auth";
 import { appendCheckAnswers, loadCheckAnswers } from "../dcs/checkStore";
 import { chapterTextOf, loadArticleBody, loadTermTitles, originalWordsOf, readRaw, type ChapterText } from "../dcs/afinacionLoad";
 import { articleStrongs, strongMismatch } from "../domain/termStrong";
-import { resolveSourcePackage, sourcePackageLang } from "../domain/sourcePackage";
+import { isNewTestament, resolveSourcePackage, sourcePackageLang } from "../domain/sourcePackage";
 import { articleBody, termArticlePath, termLabel, type TermKind } from "../domain/afinacionWords";
 import { loadChecklist, type ChecklistData, type ChecklistItem, type ChecklistKind, type ChecklistText } from "../dcs/checklistLoad";
 import { commentOnIssue } from "../dcs/issues";
@@ -70,7 +70,7 @@ import { tNow, useT, type MessageKey } from "../i18n/messages";
 import { scopeLabel } from "../domain/resourceNames";
 import { originalTokens, quoteFromSelection, quoteUnits, toggleQuoteWord, wholeQuoteWords } from "../domain/quoteFromSelection";
 import { DEFAULT_PM_CONFIG } from "../domain/roles";
-import { verseFromSid } from "../domain/usfmAst";
+import { verseFromSid, type VerseTextMap } from "../domain/usfmAst";
 import { readTeamArticle, saveNoteQuote, type TeamArticle } from "../dcs/teamHelps";
 import { explainError } from "../dcs/userError";
 import { LoadingState } from "./LoadingState";
@@ -79,7 +79,8 @@ import { usePresence } from "./usePresence";
 import { peersOn, presenceRoom, presentByItem, writingOn, type Peer } from "../domain/presence";
 import { nextNeeding, rosterOf, sectionsOf } from "../domain/chapterRoster";
 import { helpLinkHash } from "../domain/helpLink";
-import { QuoteVerse as Verse } from "./QuoteVerse";
+import { ScriptureVerse } from "./StudyPassage";
+import { QuoteVerse, TeamVerse } from "./QuoteVerse";
 import { useDoor43Names } from "../useDoor43Names";
 
 type Props = {
@@ -1265,7 +1266,8 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
   /** What to do in the step, in a line under its heading (Abel, 21 October): compare, then go over what to check. */
   const howTo = verseStop ? t("ck.verseHint").replace("{whats}", whats) : stepWords("ck.hint", "ck.hintAgainst", "ck.hintArticle");
   /** The texts the chapter is read in: those of the step, as loaded, and the original when there is one. */
-  const chapterTexts = useMemo<{ key: string; text: ChapterText }[]>(() => {
+  type ChapterRow = { key: string; text: ChapterText };
+  const chapterTexts = useMemo<ChapterRow[]>(() => {
     if (!chapterOpen || !data) return [];
     const own = texts.flatMap((resource, index) => {
       const verses = data.texts[resource]?.verses;
@@ -1273,9 +1275,12 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
       const book = Object.fromEntries(Object.entries(verses).map(([verse, body]) => [`${data.chapter}:${verse}`, body]));
       return [{ key: resource as string, text: { id: index === 0 ? ("draft" as const) : ("other" as const), label: textLabel(resource), book } }];
     });
-    let orig: { key: string; text: ChapterText }[] = [];
+    const orig: ChapterRow[] = [];
     try {
-      orig = data.original ? [{ key: "orig", text: chapterTextOf("orig", t("af.tabOriginal"), data.original) }] : [];
+      if (data.original) {
+        const text = chapterTextOf("orig", t("af.tabOriginal"), data.original);
+        orig.push({ key: "orig", text });
+      }
     } catch {
       /* an original that cannot be read: the chapter is read in the texts of the step */
     }
@@ -2036,11 +2041,15 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
               const text = data.texts[resource];
               // A question about verses 22 and 23 is checked against both: with the first alone, «¿se puede
               // responder con los textos?» had no honest answer.
-              const verse = item.verseTo
-                ? Array.from({ length: item.verseTo - item.verse + 1 }, (_, i) => text?.verses[item.verse + i] ?? "").filter(Boolean).join(" ")
-                : (text?.verses[item.verse] ?? "");
+              const passage = (verses: VerseTextMap) => item.verseTo
+                ? Array.from({ length: item.verseTo - item.verse + 1 }, (_, i) => verses[item.verse + i] ?? "").filter(Boolean).join(" ")
+                : (verses[item.verse] ?? "");
+              const verse = text ? passage(text.verses) : "";
               // The item's quote is in the original language: its words in this text come from the alignment.
               const hit = item.quote && verse ? alignedGatewayQuoteForHelpQuote({ verseText: verse, quote: item.quote, occurrence: item.occurrence ?? 1, alignments: text?.alignments, book: data.book, chapter: item.chapter, verse: item.verse, ...(data.original ? { original: originalTokens(data.original, item.chapter, item.verse) } : {}) }) : null;
+              const marked = verseStop ? verseMarks[resource]?.tokenIndices ?? [] : hit?.tokenIndices ?? [];
+              // A range is marked as one passage, but each word card uses its own verse's indices.
+              let offset = 0;
               return (
                 <div key={resource} className="af-row">
                   {/* Named as the draft is in afinación, «TPL» in its tag. */}
@@ -2049,15 +2058,35 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                     {textLabel(resource)} · {bookLabel(data.book, language)} {item.chapter}:{item.verse}
                     {item.verseTo ? `–${item.verseTo}` : ""}
                   </span>
-                  {verse ? (
-                    <Verse
+                  {verse && !verseStop && canPick(resource) && picking ? (
+                    <QuoteVerse
                       text={verse}
-                      marked={verseStop ? verseMarks[resource]?.tokenIndices ?? [] : canPick(resource) && picking ? picking : hit?.tokenIndices ?? []}
+                      reading={text?.reading && passage(text.reading)}
+                      marked={picking}
                       // A word goes with every word tied to the same words of the original: a quote is in the
                       // original, and «los» of «en los días de» alone is no quote (20 October).
-                      onToggle={!verseStop && canPick(resource) && picking ? (index) => setPicking(toggleQuoteWord(picking, index, pickVerse?.units ?? [])) : undefined}
-                      loose={!verseStop && canPick(resource) && picking && pickVerse?.units.some(Boolean) ? (index) => !pickVerse.units[index] : undefined}
+                      onToggle={(index) => setPicking(toggleQuoteWord(picking, index, pickVerse?.units ?? []))}
+                      loose={pickVerse?.units.some(Boolean) ? (index) => !pickVerse.units[index] : undefined}
                     />
+                  ) : verse && text ? (
+                    Array.from({ length: (item.verseTo ?? item.verse) - item.verse + 1 }, (_, i) => {
+                      const at = item.verse + i;
+                      const start = offset;
+                      offset += tokenizeVersePlainText(text.verses[at] ?? "").length;
+                      return (
+                        <TeamVerse
+                          key={at}
+                          texts={data.texts}
+                          resource={resource}
+                          label={textLabel}
+                          book={data.book}
+                          chapter={item.chapter}
+                          verse={at}
+                          notes={kind === "notas" ? data.items : undefined}
+                          marked={marked.filter((index) => index >= start && index < offset).map((index) => index - start)}
+                        />
+                      );
+                    })
                   ) : (
                     <span className="af-hint">{t("ck.noText").replace("{text}", textLabel(resource))}</span>
                   )}
@@ -2894,7 +2923,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
               <span className="af-res ck-res">
                 {textLabel(resource)} · {ref}
               </span>
-              {verse ? <Verse text={verse} marked={markedIn(resource, verse).tokenIndices} /> : <span className="af-hint">{t("ck.noText").replace("{text}", textLabel(resource))}</span>}
+              {verse ? <TeamVerse texts={data.texts} resource={resource} label={textLabel} book={data.book} chapter={peek.chapter} verse={peek.verse} marked={markedIn(resource, verse).tokenIndices} notes={notes} /> : <span className="af-hint">{t("ck.noText").replace("{text}", textLabel(resource))}</span>}
             </div>
           );
         };
@@ -2973,10 +3002,14 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                 texts={chapterTexts.filter((row) => pairShown.includes(row.key)).map((row) => row.text)}
                 renderVerse={(text, key, body) => {
                   // What the help quotes, marked in the verse it is about, in each text of the step.
-                  const resource = texts.find((id) => id === chapterTexts.find((row) => row.text === text)?.key);
-                  if (key !== `${item.chapter}:${item.verse}` || !resource || !item.quote) return body;
-                  const hit = alignedGatewayQuoteForHelpQuote({ verseText: body, quote: item.quote, occurrence: item.occurrence ?? 1, alignments: data.texts[resource]?.alignments, book: data.book, chapter: item.chapter, verse: item.verse, ...(data.original ? { original: originalTokens(data.original, item.chapter, item.verse) } : {}) });
-                  return hit.tokenIndices?.length ? <Verse text={body} marked={hit.tokenIndices} /> : body;
+                  const row = chapterTexts.find((entry) => entry.text === text);
+                  const resource = texts.find((id) => id === row?.key);
+                  const at = Number(key.split(":")[1]);
+                  if (!resource) return (
+                    <ScriptureVerse source={{ short: text.label, verses: { [at]: body }, alignments: text.alignments }} book={data.book} chapter={item.chapter} verse={at} lang={isNewTestament(data.book) ? "grc" : "hbo"} />
+                  );
+                  const hit = at === item.verse && item.quote ? alignedGatewayQuoteForHelpQuote({ verseText: body, quote: item.quote, occurrence: item.occurrence ?? 1, alignments: data.texts[resource]?.alignments, book: data.book, chapter: item.chapter, verse: item.verse, ...(data.original ? { original: originalTokens(data.original, item.chapter, item.verse) } : {}) }) : null;
+                  return <TeamVerse texts={data.texts} resource={resource} label={textLabel} book={data.book} chapter={item.chapter} verse={at} marked={hit?.tokenIndices} notes={kind === "notas" ? data.items : undefined} />;
                 }}
               />
             ) : null}

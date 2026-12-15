@@ -10,8 +10,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { applyVerseEditsKeepingAlignment, versesChangedBesides } from "../src/domain/alignmentKeep";
 import { patchTrunkByVerse } from "../src/domain/usfmTrunkPatch";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ScriptureVerse } from "../src/components/StudyPassage";
 import { extractDraftVerses, sourceReadingLines } from "../src/domain/usfmAst";
-import { focusedSourceLine, studyVerse } from "../src/domain/passageHelps";
+import { focusedSourceLine, readingBreaks, studyVerse } from "../src/domain/passageHelps";
 import { applyVerseEdits, buildBookUsfmSkeleton, chunkStarts, draftSlots, listVerseSpans, skeletonUsfm, skeletonUsfmFromSource, textInLines, textLines, verseLeads, withChunkMarksOf, verseLinesText, verseParts } from "../src/domain/usfmEdit";
 
 let passed = 0;
@@ -23,6 +26,29 @@ function test(name: string, fn: () => void) {
 
 const span = (usfm: string, chapter: number, verse: number) => listVerseSpans(usfm).find((s) => s.chapter === chapter && s.verse === verse)!;
 const parts = (usfm: string, chapter: number, verse: number) => verseParts(usfm, span(usfm, chapter, verse));
+
+test("Neh 2:18 conserva el segundo párrafo en revisión incluso cuando la nota cruza el salto", () => {
+  for (const [short, after] of [["ULT", "And they said"], ["UST", "{When they heard this,} they said"]] as const) {
+    const usfm = "\\id NEH\n\\c 2\n\\p\n\\v 18 He spoke.\n\\p\n" + after + "\n\\c 3\n\\p\n\\v 18 Next.";
+    const { verses } = extractDraftVerses(usfm, { chapter: 2, from: 18, to: 18 });
+    const reading = sourceReadingLines(usfm, 2, verses);
+    assert.equal(reading[18], "He spoke.\n" + after);
+    assert.deepEqual(sourceReadingLines(usfm, "book", { "2:18": verses[18]!, "3:18": "Next." }), { "2:18": reading[18], "3:18": "Next." });
+    assert.deepEqual([...readingBreaks(reading[18]!)], [2]);
+    const html = renderToStaticMarkup(createElement(ScriptureVerse, { source: { short, verses: reading }, book: "NEH", chapter: 2, verse: 18, marked: [1, 2] }));
+    assert.equal(html.split("<br/>").length, 2);
+    assert.equal(html.replace(/<br\/>/g, "\n").replace(/<[^>]+>/g, "").trim(), reading[18]);
+    assert.equal(html.match(/sp-w--lit/g)?.length, 2);
+    const focused = renderToStaticMarkup(createElement(ScriptureVerse, {
+      source: { short, verses: reading }, book: "NEH", chapter: 2, verse: 18,
+      current: 18, currentLine: focusedSourceLine(reading[18], 18, 1),
+    }));
+    assert.match(focused, /sp-verse--current/);
+    const [first, second] = focused.split("<br/>");
+    assert.doesNotMatch(first!, /sp-w--line/);
+    assert.equal(second!.match(/sp-w--line/g)?.length, after.split(" ").length);
+  }
+});
 
 test("Neh 3:8 conserva el párrafo interior en la lectura sin desplazar las palabras de las ayudas", () => {
   const usfm = "\\id NEH\n\\c 3\n\\p\n\\v 7 Before.\n\\v 8 Uzziel worked.\n\\p\nAnd Hananiah worked.\n\\p\n\\v 9 After.";

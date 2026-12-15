@@ -5,17 +5,23 @@ import { helpsTsvFilename, type HelpsTarget } from "../domain/helpsTarget";
 import type { SolverLaunchContext } from "../domain/solverLaunch";
 import { resolveSourcePackage, sourcePackageLang } from "../domain/sourcePackage";
 import { parseTsvTable } from "../prep/tsv";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import type { AlignmentMap } from "@usfm-tools/types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { StudySource } from "../domain/passageHelps";
+import { ScriptureVerse } from "./StudyPassage";
 import type { GtSession } from "../dcs/auth";
 import { wordSpans } from "../domain/afinacionSelection";
 import { alignedGatewayQuoteForHelpQuote } from "../domain/helpQuoteMatch";
 import { loadEnglishScriptureChapterUsfm } from "../domain/referenceResources";
-import { parseSourceUsfm, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
+import { extractDraftVerses, parseSourceUsfm, sourceReadingLines, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
 import { useT } from "../i18n/messages";
 
 /** One of the source texts a help is translated beside: its chapter, and how its words are tied to the original. */
-export type HelpSource = { short: string; verses: VerseTextMap; alignments?: AlignmentMap };
+export type HelpSource = StudySource & {
+  /** Before restoring line breaks, for comparisons against the stored verse. */
+  flat?: VerseTextMap;
+};
+
+const NO_SOURCES: HelpSource[] = [];
 
 /** The literal and the simple source texts of the chapter, read once for the whole editor. */
 export function useHelpSources(session: GtSession | undefined, book: string, chapter: number, wanted: boolean): HelpSource[] {
@@ -24,33 +30,30 @@ export function useHelpSources(session: GtSession | undefined, book: string, cha
 
 /** The same, and whether the reading is over: none found then is none to be had (not signed in, not readable). */
 export function useHelpSourcesRead(session: GtSession | undefined, book: string, chapter: number, wanted: boolean): { sources: HelpSource[]; done: boolean } {
-  const [sources, setSources] = useState<HelpSource[]>([]);
-  const [readFor, setReadFor] = useState("");
-  // What is asked for: a key that stays the same while what is to be read does, so «done» is of this reading.
-  const key = `${session?.host}|${Boolean(session?.token)}|${book}|${chapter}|${wanted}`;
+  const [read, setRead] = useState<{ key: string; sources: HelpSource[] } | null>(null);
+  const key = session?.token && book && chapter && wanted ? `${session.host}|${session.username}|${book}|${chapter}` : null;
   useEffect(() => {
-    if (!session?.token || !book || !chapter || !wanted) {
-      setReadFor(key);
-      return;
-    }
+    if (!session || !key) return;
     let alive = true;
-    void Promise.all(
-      (["ult", "ust"] as const).map(async (kind) => {
-        const loaded = await loadEnglishScriptureChapterUsfm(session, kind, book, chapter).catch(() => null);
-        const parsed = loaded ? parseSourceUsfm(loaded.usfm) : null;
-        const verses = parsed ? verseTextsFromUsj(parsed.usj, { chapter, from: 1, to: 200 }) : null;
-        return loaded && parsed && verses ? { short: loaded.meta.short, verses, alignments: parsed.alignments } : null;
-      }),
-    )
-      .then((found) => alive && setSources(found.flatMap((row) => (row ? [row] : []))))
-      .catch(() => alive && setSources([]))
-      .finally(() => alive && setReadFor(key));
+    const range = { chapter, from: 1, to: 200 };
+    const load = async (kind: "ult" | "ust"): Promise<HelpSource | null> => {
+      const loaded = await loadEnglishScriptureChapterUsfm(session, kind, book, chapter);
+      if (!loaded || !alive) return null;
+      const parsed = parseSourceUsfm(loaded.usfm);
+      const flat = (parsed && verseTextsFromUsj(parsed.usj, range)) ?? extractDraftVerses(loaded.usfm, range).verses;
+      if (!Object.keys(flat).length) return null;
+      return { short: loaded.meta.short, flat, verses: sourceReadingLines(loaded.usfm, chapter, flat), alignments: parsed?.alignments };
+    };
+    void Promise.all([load("ult").catch(() => null), load("ust").catch(() => null)]).then((found) => {
+      if (alive) setRead({ key, sources: found.flatMap((row) => (row ? [row] : [])) });
+    });
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.token, session?.host, book, chapter, wanted]);
-  return { sources, done: readFor === key };
+  }, [key, session?.token, book, chapter]);
+  // The first render of another chapter precedes the cleanup of the previous request.
+  return read?.key === key ? { sources: read.sources, done: true } : { sources: NO_SOURCES, done: !key };
 }
 
 /**
@@ -65,16 +68,6 @@ export function noteHeading(sources: HelpSource[], book: string, chapter: number
   const text = source && note.verse ? (source.verses[note.verse] ?? "") : "";
   const phrase = source && text ? alignedGatewayQuoteForHelpQuote({ verseText: text, quote: note.quote, occurrence: note.occurrence ?? 1, alignments: source.alignments, book, chapter, verse: note.verse! }).writtenText : null;
   return phrase ? `«${phrase}»` : note.title && note.title !== note.quote ? note.title : null;
-}
-
-function Marked({ text, marked }: { text: string; marked: number[] }) {
-  return (
-    <>
-      {wordSpans(text).map((word) => (
-        <span key={word.index}>{marked.includes(word.index) ? <mark className="hs-mark">{word.text}</mark> : word.text} </span>
-      ))}
-    </>
-  );
 }
 
 /**
@@ -114,9 +107,17 @@ export function NoteQuote({ sources, book, chapter, verse, quote, occurrence, ve
           <summary>{t("hs.seeVerse").replace("{ref}", `${chapter}:${verse}`)}</summary>
           {hits.map(({ source, text, hit }) =>
             text ? (
-              <p key={source.short}>
-                <b>{source.short}</b> <Marked text={text} marked={hit.tokenIndices} />
-              </p>
+              <div key={`${source.short}:${chapter}:${verse}`} role="group" aria-label={source.short}>
+                <b>{source.short}</b>
+                <ScriptureVerse
+                  source={source}
+                  other={sources.find((row) => row !== source)}
+                  book={book}
+                  chapter={chapter}
+                  verse={verse}
+                  marked={hit.tokenIndices}
+                />
+              </div>
             ) : null,
           )}
         </details>
@@ -127,34 +128,6 @@ export function NoteQuote({ sources, book, chapter, verse, quote, occurrence, ve
 
 /** What the help in hand is about, for the chapter beside it: its verse, and its words there or the whole verse. */
 export type ChapterFocus = { verse: number; quote: string; occurrence: number; whole: boolean; question: boolean };
-
-/** A verse with the words a help is about marked as one run each, so that a phrase reads as one mark and not word by word. */
-function MarkedVerse({ text, marked, what }: { text: string; marked: Set<number>; what: string }) {
-  const runs: { words: string[]; marked: boolean }[] = [];
-  for (const word of wordSpans(text)) {
-    const on = marked.has(word.index);
-    const last = runs[runs.length - 1];
-    if (last && last.marked === on) last.words.push(word.text);
-    else runs.push({ words: [word.text], marked: on });
-  }
-  return (
-    <>
-      {runs.map((run, index) => (
-        <Fragment key={index}>
-          {index ? " " : null}
-          {run.marked ? (
-            <mark className="he-mark">
-              {run.words.join(" ")}
-              <span className="sr-only"> ({what})</span>
-            </mark>
-          ) : (
-            run.words.join(" ")
-          )}
-        </Fragment>
-      ))}
-    </>
-  );
-}
 
 /**
  * The chapter beside the helps being translated (Abel, 1 December: «a un lado las notas que se están traduciendo y al
@@ -171,9 +144,8 @@ export function ChapterColumn({ sources, book, chapter, from, to, focus, intro, 
     if (!source || !focus) return null;
     const text = source.verses[focus.verse] ?? "";
     if (!text) return null;
-    if (focus.whole || !focus.quote) return new Set(wordSpans(text).map((word) => word.index));
-    const found = alignedGatewayQuoteForHelpQuote({ verseText: text, quote: focus.quote, occurrence: focus.occurrence, alignments: source.alignments, book, chapter, verse: focus.verse });
-    return new Set(found.tokenIndices);
+    if (focus.whole || !focus.quote) return { tokenIndices: wordSpans(text).map((word) => word.index), writtenText: null };
+    return alignedGatewayQuoteForHelpQuote({ verseText: text, quote: focus.quote, occurrence: focus.occurrence, alignments: source.alignments, book, chapter, verse: focus.verse });
   }, [source, focus?.verse, focus?.quote, focus?.occurrence, focus?.whole, book, chapter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Brought to the verse of the help in hand, inside the column (the page does not move); to the top for what is of no
@@ -195,11 +167,20 @@ export function ChapterColumn({ sources, book, chapter, from, to, focus, intro, 
     .map(Number)
     .sort((a, b) => a - b);
   const what = t(focus?.question ? "he.colQuestionQuotes" : "he.colNoteQuotes");
+  const other = sources.find((row) => row !== source);
   const verseOf = (verse: number) => (
-    <p key={verse} className="sp-vt" data-v={verse}>
-      <span className="sp-vn">{verse}</span>
-      {focus?.verse === verse && hit?.size ? <MarkedVerse text={source.verses[verse] ?? ""} marked={hit} what={what} /> : source.verses[verse]}
-    </p>
+    <div key={`${source.short}:${chapter}:${verse}`} data-v={verse}>
+      <ScriptureVerse
+        source={source}
+        other={other}
+        book={book}
+        chapter={chapter}
+        verse={verse}
+        marked={focus?.verse === verse ? hit?.tokenIndices : undefined}
+        lang={lang}
+        showNumber
+      />
+    </div>
   );
   const before = verses.filter((verse) => verse < from);
   const passage = verses.filter((verse) => verse >= from && verse <= to);
@@ -217,10 +198,11 @@ export function ChapterColumn({ sources, book, chapter, from, to, focus, intro, 
             ))}
           </div>
         ) : null}
-        {focus && hit?.size ? (
+        {focus && hit?.tokenIndices.length ? (
           <p className="he-col__legend">
             <span className="he-col__swatch" aria-hidden />
             {what}
+            {hit.writtenText ? <span className="sr-only" lang={lang}> «{hit.writtenText}»</span> : null}
           </p>
         ) : intro ? (
           <p className="he-col__legend">{t("he.colIntro")}</p>

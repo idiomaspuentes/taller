@@ -1,15 +1,15 @@
+import { readingBreaks } from "../domain/passageHelps";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, MessageSquare } from "lucide-react";
-import type { AlignmentMap } from "@usfm-tools/types";
+import { TeamVerse } from "./QuoteVerse";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import type { ChecklistItem, ChecklistKind } from "../dcs/checklistLoad";
+import type { ChecklistData, ChecklistItem, ChecklistKind } from "../dcs/checklistLoad";
 import { articleBody, termLabel } from "../domain/afinacionWords";
 import type { Concern } from "../domain/endorsement";
 import { alignedGatewayQuoteForHelpQuote, alignmentGroupsForVerse, gatewayQuoteFromTokenIndices, tokenizeVersePlainText, tokensSayingTheSame } from "../domain/helpQuoteMatch";
 import { originalTokens } from "../domain/quoteFromSelection";
 import { loadSeenHelps, saveSeenHelps, scrollToShow, verseInView, verseProgress } from "../domain/unitProgress";
 import { concernPlace, concernsAt, concernsOfHelp, helpsOfVerse, helpsToOpen, shortestQuoteFirst } from "../domain/unitReading";
-import type { VerseTextMap } from "../domain/usfmAst";
 import { useT, type MessageKey } from "../i18n/messages";
 import { HelpMarkdownView } from "./HelpMarkdownView";
 import { useDoor43Names } from "../useDoor43Names";
@@ -24,7 +24,7 @@ type Props = {
   chapter: number;
   /** The verses of the unit, in order. */
   verses: number[];
-  texts: Partial<Record<Text, { verses: VerseTextMap; alignments?: AlignmentMap }>>;
+  texts: ChecklistData["texts"];
   /** The book in the original language: what the quote of each help is found in. Without it, it is guessed. */
   original?: string;
   helps: UnitHelps;
@@ -129,6 +129,7 @@ export function UnitReading({ book, chapter, verses, texts, original, helps, lab
   const otherOf = (verse: number) => (other ? texts[other]!.verses[verse] : undefined);
   /** The sheets over the reading: going to a verse, and the article of a key term. One at a time. */
   const [picking, setPicking] = useState(false);
+  const [study, setStudy] = useState<number | null>(null);
   const [reading, setReading] = useState<ChecklistItem | null>(null);
 
   /**
@@ -409,15 +410,16 @@ export function UnitReading({ book, chapter, verses, texts, original, helps, lab
    */
   const words = (resource: Text, verse: number, text: string) => {
     const covered = coverage.get(`${verse}|${resource}`);
-    if (!covered?.size && !other) return text;
+    const reading = texts[resource]?.reading?.[verse] ?? text;
+    const breaks = readingBreaks(reading);
     const marked = new Set(open?.verse === verse ? (marks[resource] ?? []) : []);
     return (
       <>
-        <span className="sr-only">{text}</span>
+        <span className="sr-only">{reading}</span>
         <span aria-hidden="true">
           {tokenizeVersePlainText(text).map((token, index) => (
             <Fragment key={index}>
-              {index ? <span className="ur-space" data-here={(marked.has(index) && marked.has(index - 1)) || undefined}> </span> : null}
+              {breaks.has(index) ? <br /> : index ? <span className="ur-space" data-here={(marked.has(index) && marked.has(index - 1)) || undefined}> </span> : null}
               {covered?.has(index) || (other && /[\p{L}\p{N}]/u.test(token)) ? (
                 <button
                   type="button"
@@ -632,6 +634,7 @@ export function UnitReading({ book, chapter, verses, texts, original, helps, lab
         const at = mine ? openAt : 0;
         const showing = mine ? inView : undefined;
         const text = texts[main]?.verses[verse];
+        const hasWordActions = Boolean(otherOf(verse) || coverage.get(`${verse}|${main}`)?.size);
         const tabs = tabsOf(verse);
         const helpCount = helpKeysOf(verse).length;
         const done = verseProgress(helpKeysOf(verse), seen).done;
@@ -654,9 +657,16 @@ export function UnitReading({ book, chapter, verses, texts, original, helps, lab
             </h3>
             {text ? (
               <div className="ur-text" data-text={main}>
-                <p>
-                  <span className="ur-text__name" data-text={main}>{label(main)}</span> {words(main, verse, text)}
-                </p>
+                {hasWordActions ? (
+                  <p>
+                    <span className="ur-text__name" data-text={main}>{label(main)}</span> {words(main, verse, text)}
+                  </p>
+                ) : (
+                  <>
+                    <span className="ur-text__name" data-text={main}>{label(main)}</span>
+                    <TeamVerse texts={texts} resource={main} label={label} book={book} chapter={chapter} verse={verse} notes={helps.notas?.items} marked={mine ? marks[main] : undefined} />
+                  </>
+                )}
               </div>
             ) : null}
             {/* One button to the helps of the verse and one to what is noted about it: it carried three chips and a
@@ -667,6 +677,9 @@ export function UnitReading({ book, chapter, verses, texts, original, helps, lab
                   {done ? <Check size={14} aria-label={t("ur.indexDone")} /> : null}
                   {t("ur.helps").replace("{n}", String(helpCount))}
                 </button>
+              ) : null}
+              {hasWordActions && text ? (
+                <button type="button" aria-haspopup="dialog" onClick={() => setStudy(verse)}>{t("fa.title")}</button>
               ) : null}
               {onConcern || noted.length ? (
                 <button type="button" aria-expanded={mine?.kind === "concerns"} data-noted={noted.length ? true : undefined} onClick={() => toggleConcerns(verse)}>
@@ -783,6 +796,27 @@ export function UnitReading({ book, chapter, verses, texts, original, helps, lab
           </section>
         );
       })}
+
+      {/* Keep the word's existing help navigation and the current page while consulting either text. */}
+      <Dialog open={study !== null} onOpenChange={(next) => !next && setStudy(null)}>
+        <DialogContent className="ur-sheet" showCloseButton={false}>
+          <header className="ur-sheet__head">
+            <DialogTitle>{t("fa.title")} · {chapter}:{study}</DialogTitle>
+            <button type="button" className="btn" data-variant="outline" data-size="default" onClick={() => setStudy(null)}>
+              {t("ur.close")}
+            </button>
+          </header>
+          <div className="ur-sheet__body">
+            {study !== null && BOTH.map((resource) => texts[resource]?.verses[study] ? (
+              <div className="ur-text" key={resource} data-text={resource}>
+                <span className="ur-text__name" data-text={resource}>{label(resource)}</span>
+                <TeamVerse texts={texts} resource={resource} label={label} book={book} chapter={chapter} verse={study}
+                  notes={helps.notas?.items} marked={open?.verse === study ? marks[resource] : undefined} />
+              </div>
+            ) : null)}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Going to a verse: all of them at once, each saying whether it was gone through and whether something is
           noted in it. As a row that slid sideways, twelve showed of twenty-five and nothing said it went on. */}

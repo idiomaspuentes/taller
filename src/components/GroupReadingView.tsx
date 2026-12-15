@@ -1,3 +1,4 @@
+import { ScriptureVerse } from "./StudyPassage";
 import { ToolHeader } from "./ToolHeader";
 import { backWord } from "./backWord";
 import { StepAsk } from "./StepAsk";
@@ -478,7 +479,7 @@ export function GroupReadingView({ ctxEncoded, onClose, announce }: Props) {
       });
 
     // Own source first: the ULT for the TPL, the UST for the TPS; the other on request.
-    const own = data.sources.filter((source) => (row.resource === "tps" ? /ust|gst|tps/i : /ult|glt|tpl/i).test(source.short));
+    const own = data.sources.filter((source) => (row.resource === "tps" ? /ust|gst|tps/i : /ult|glt|tpl/i).test(source.reading.short));
     const others = data.sources.filter((source) => !own.includes(source) && source.verses[verse]);
     const sources = own.length ? (support ? [...own, ...others] : own) : data.sources;
 
@@ -534,10 +535,21 @@ export function GroupReadingView({ ctxEncoded, onClose, announce }: Props) {
 
     return (
       <li key={verse} className="rv-item rv-piece gr-piece" data-piece="" data-place={key} data-open={isOpen ? "true" : undefined} data-state={tally?.state}>
-        {/* Closed, a verse is its number and its text: touching it opens what goes with it, under. */}
-        <button type="button" className="rv-piece__read" aria-expanded={isOpen} data-guide={guideHere ? "gr-piece" : undefined} onClick={toggle}>
-          <span className="rv-piece__ref">{verse}</span>
-          <span className="rv-piece__text">{body}</span>
+        {/* The verse number toggles the review. A word opens it alongside its own card. */}
+        <div className="rv-piece__read" data-guide={guideHere ? "gr-piece" : undefined}>
+          <button type="button" className="btn rv-piece__ref" data-variant="ghost" data-size="icon" aria-expanded={isOpen} aria-label={t("rv.verseRef").replace("{ref}", `${data.chapter}:${verse}`)} onClick={toggle}>
+            {verse}
+          </button>
+          <ScriptureVerse
+            source={row.reading}
+            other={own.find((source) => source.verses[verse])?.reading}
+            book={data.book}
+            chapter={data.chapter}
+            verse={verse}
+            lang={ctx?.lang ?? "und"}
+            className="rv-piece__text"
+            onActivate={() => setOpenKey(key)}
+          />
           {dots.talk || dots.open || dots.changed ? (
             <span className="rv-dots">
               {dots.talk ? <span className="rv-dot" data-kind="talk" role="img" aria-label={t("rv.dotTalk")} /> : null}
@@ -545,7 +557,7 @@ export function GroupReadingView({ ctxEncoded, onClose, announce }: Props) {
               {dots.changed ? <span className="rv-dot" data-kind="changed" role="img" aria-label={t("gr.dotChanged")} /> : null}
             </span>
           ) : null}
-        </button>
+        </div>
         {isOpen ? (
           <div className="rv-piece__more">
             {sources.some((source) => source.verses[verse]) ? (
@@ -553,16 +565,24 @@ export function GroupReadingView({ ctxEncoded, onClose, announce }: Props) {
                 <dl className="rv-sources">
                   {sources.map((source) =>
                     source.verses[verse] ? (
-                      <div key={source.short} data-support={(own.length > 0 && !own.includes(source)) || undefined}>
-                        <dt>{source.short}</dt>
-                        <dd>{source.verses[verse]}</dd>
+                      <div key={source.reading.short} data-support={(own.length > 0 && !own.includes(source)) || undefined}>
+                        <dt>{source.reading.short}</dt>
+                        <dd>
+                          <ScriptureVerse
+                            source={source.reading}
+                            other={data.sources.find((candidate) => candidate !== source && candidate.verses[verse])?.reading}
+                            book={data.book}
+                            chapter={data.chapter}
+                            verse={verse}
+                          />
+                        </dd>
                       </div>
                     ) : null,
                   )}
                 </dl>
                 {own.length && others.length ? (
                   <button type="button" className="se-peek__more" aria-pressed={support} onClick={() => setSupport(!support)}>
-                    {t(support ? "se.supportHide" : "se.supportShow").replace("{name}", others.map((source) => source.short).join(", "))}
+                    {t(support ? "se.supportHide" : "se.supportShow").replace("{name}", others.map((source) => source.reading.short).join(", "))}
                   </button>
                 ) : null}
               </div>

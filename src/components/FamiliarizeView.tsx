@@ -34,7 +34,7 @@ import { DEFAULT_PM_CONFIG } from "../domain/roles";
 import { decodeSolverLaunchContext, type SolverLaunchContext } from "../domain/solverLaunch";
 import { localizeName } from "../domain/templateNames";
 import { localizeThread } from "../domain/threadNames";
-import { extractDraftVerses, parseSourceUsfm, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
+import { extractDraftVerses, parseSourceUsfm, sourceReadingLines, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
 import { portionRange, type RefRange } from "../domain/usfmEdit";
 import { notesToStudy, studyFoot } from "../domain/studyFoot";
 import { useUiLanguage } from "../i18n/language";
@@ -241,7 +241,7 @@ export function FamiliarizeView({ ctxEncoded, onClose }: Props) {
       if (!range || !pane.usfm.trim()) return null;
       const parsed = parseSourceUsfm(pane.usfm);
       const verses = parsed ? verseTextsFromUsj(parsed.usj, { chapter: range.chapter, from: 1, to: 200 }) : null;
-      return verses ? { short: pane.meta?.short || "", verses, alignments: parsed?.alignments } : null;
+      return verses ? { short: pane.meta?.short || "", verses: sourceReadingLines(pane.usfm, range.chapter, verses), alignments: parsed?.alignments } : null;
     };
     return { ult: of(ult), ust: of(ust) };
   }, [range, ult, ust]);

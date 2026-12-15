@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode, type Ref } from "react";
+import { useId, useEffect, useMemo, useState, type ReactNode, type Ref } from "react";
+import { isNewTestament } from "../domain/sourcePackage";
 import { NotebookPen } from "lucide-react";
 import { keywordAtWord, keywordIndices, notesAtWord, originalOfWord, otherSays, phraseOf, studyVerse, type PlacedHelp, type SourceLine, type StudyHelp, type StudySource, type VerseStudy } from "../domain/passageHelps";
 import type { RefRange } from "../domain/usfmEdit";
@@ -67,10 +68,7 @@ export function StudyPassage<T extends StudyHelp>({ sources, read, onRead, book,
     const rows = [];
     for (let verse = from; verse <= to; verse++)
       if (source.verses[verse]) rows.push(
-        <p key={verse} className="sp-vt">
-          <span className="sp-vn">{verse}</span>
-          {source.verses[verse]!.replace(/[{}]/g, "")}
-        </p>,
+        <ScriptureVerse key={verse} source={source} other={other} book={book} chapter={range.chapter} verse={verse} showNumber asWritten={false} />,
       );
     return rows.length ? <div className="sp-around" lang="en">{rows}</div> : null;
   };
@@ -99,7 +97,43 @@ export function StudyPassage<T extends StudyHelp>({ sources, read, onRead, book,
   );
 }
 
+type VerseDisplay = {
+  className?: string;
+  lang?: string;
+  marked?: readonly number[];
+  only?: readonly number[];
+  showNumber?: boolean;
+  numberControl?: ReactNode;
+  onActivate?: () => void;
+  onInspect?: (word: { verse: number; index: number; word: string }) => void;
+};
+
+/** One verse inside another task. The task owns navigation and verse-level controls, the reader owns word help. */
+export function ScriptureVerse({ source, other = null, book, chapter, verse, notes, keywords, current, currentLine, asWritten = true, ...display }: VerseDisplay & {
+  source: StudySource;
+  other?: StudySource | null;
+  book: string;
+  chapter: number;
+  verse: number;
+  notes?: StudyHelp[];
+  keywords?: StudyHelp[];
+  current?: number;
+  currentLine?: SourceLine;
+  asWritten?: boolean;
+}) {
+  const text = source.verses[verse];
+  if (!text) return null;
+  return (
+    <StudyReading
+      key={`${book}:${chapter}:${verse}:${source.short}:${text}`}
+      source={source} other={other} book={book} range={{ chapter, from: verse, to: verse }}
+      notes={notes ?? []} keywords={keywords ?? []} current={current} currentLine={currentLine} questions={[]} asWritten={asWritten} wordsAsButtons display={display}
+    />
+  );
+}
+
 type ReadingProps<T extends StudyHelp> = {
+  display?: VerseDisplay;
   source: StudySource;
   other: StudySource | null;
   book: string;
@@ -139,7 +173,7 @@ type ReadingProps<T extends StudyHelp> = {
  * The verses of a passage as «Estudiar» reads them: each word touched, the key words marked, and at the end of each
  * verse what it has; one help open at a time, under its verse. «Estudiar» and the editor of the draft read the same way.
  */
-export function StudyReading<T extends StudyHelp>({ source, other, book, range, notes, keywords, questions, onJot, current, currentLine, currentLabel, extra, wordPart, pick, initialOpen, onOpenChange, wordsAsButtons, asWritten }: ReadingProps<T>) {
+export function StudyReading<T extends StudyHelp>({ source, other, book, range, notes, keywords, questions, onJot, current, currentLine, currentLabel, extra, wordPart, pick, initialOpen, onOpenChange, wordsAsButtons, asWritten, display }: ReadingProps<T>) {
   const [open, setOpen] = useState<StudyOpen | null>(initialOpen ?? null);
   const [jotted, setJotted] = useState("");
   useEffect(() => onOpenChange?.(open), [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -165,13 +199,14 @@ export function StudyReading<T extends StudyHelp>({ source, other, book, range, 
           currentLine={currentLine?.verse === verse.verse ? currentLine : undefined}
           extra={extra?.(verse.verse) ?? null}
           wordPart={wordPart}
+          display={display}
           wordsAsButtons={wordsAsButtons}
           asWritten={asWritten}
           pick={pick && pick.verse === verse.verse ? pick : null}
           onToggle={toggle}
           onPage={(page) => setOpen((now) => (now ? { ...now, page } : now))}
           onClose={() => setOpen(null)}
-          card={(at) => ({ source, other, book, chapter: range.chapter, at })}
+          card={(at) => ({ source, other, book, chapter: range.chapter, at, lang: display?.lang, embedded: Boolean(display) })}
           jotted={jotted}
           onJot={
             onJot
@@ -187,7 +222,7 @@ export function StudyReading<T extends StudyHelp>({ source, other, book, range, 
   );
 }
 
-type CardContext = { source: StudySource; other: StudySource | null; book: string; chapter: number; at: number };
+type CardContext = { embedded: boolean; lang?: string; source: StudySource; other: StudySource | null; book: string; chapter: number; at: number };
 
 function Verse<T extends StudyHelp>({
   verse,
@@ -197,6 +232,7 @@ function Verse<T extends StudyHelp>({
   currentLine,
   extra,
   wordPart,
+  display,
   wordsAsButtons,
   asWritten,
   pick,
@@ -207,6 +243,7 @@ function Verse<T extends StudyHelp>({
   jotted,
   onJot,
 }: {
+  display?: VerseDisplay;
   wordsAsButtons?: boolean;
   asWritten?: boolean;
   verse: VerseStudy<T>;
@@ -230,19 +267,24 @@ function Verse<T extends StudyHelp>({
   // while more words are taken for an expression, those words.
   const shown = open ? pageOf(verse, open) : null;
   const lit = new Set(pick ? pick.indices : shown?.kind === "note" ? shown.row.at : open?.kind === "word" ? [open.index] : []);
-  const cardId = `sp-card-${verse.verse}`;
+  const cardId = useId();
+  for (const index of display?.marked ?? []) lit.add(index);
   return (
     <div className={current !== null ? "sp-verse sp-verse--current" : "sp-verse"} data-sv={verse.verse}>
       {current ? <p className="sp-now">{current}</p> : null}
-      <p className="sp-vt" lang="en">
-        <span className="sp-vn">{verse.verse}</span>
+      <p className={display?.className ? `sp-vt ${display.className}` : "sp-vt"} lang={display?.lang ?? "en"}>
+        {display?.numberControl ?? (!display || display.showNumber ? <span className="sp-vn">{verse.verse}</span> : null)}
+        {display?.only?.length && display.only[0] !== 0 ? "… " : null}
         {verse.words.map((word) => {
+          if (display?.only && !display.only.includes(word.index)) return null;
           const touched = open?.kind === "word" && open.index === word.index;
           const inLine = currentLine && word.index >= currentLine.first && word.index <= currentLine.last;
           const className = ["sp-w", inLine ? "sp-w--line" : "", marked.has(word.index) ? "sp-w--key" : "", lit.has(word.index) ? "sp-w--lit" : "", touched ? "sp-w--touched" : "", word.implied ? "sp-w--implied" : ""].filter(Boolean).join(" ");
           // A double click or a drag to select words on a computer also clicks: it selects, and opens nothing.
           const touch = () => {
             if (window.getSelection()?.toString().trim()) return;
+            if (display?.onInspect) return display.onInspect({ verse: verse.verse, index: word.index, word: word.text });
+            display?.onActivate?.();
             if (pick) pick.onTouch(word.index);
             else onToggle({ kind: "word", verse: verse.verse, index: word.index, page: 0 });
           };
@@ -253,19 +295,20 @@ function Verse<T extends StudyHelp>({
                   there without a stop on every word. Where a word leads to more than its notes (the glossary, in the
                   editor) and while words are taken for an expression, every word is a button. */}
               {marked.has(word.index) || wordsAsButtons || pick ? (
-                <button type="button" className={className} aria-expanded={pick ? undefined : touched} aria-pressed={pick ? lit.has(word.index) : undefined} aria-controls={touched ? cardId : undefined} onClick={touch}>
+                <button type="button" className={className} aria-haspopup={display?.onInspect ? "dialog" : undefined} aria-expanded={pick || display?.onInspect ? undefined : touched} aria-pressed={pick ? lit.has(word.index) : undefined} aria-controls={touched ? cardId : undefined} onClick={touch}>
                   {asWritten ? word.written : word.text}
                 </button>
               ) : (
                 <span className={className} onClick={touch}>
                   {asWritten ? word.written : word.text}
                 </span>
-              )}{asWritten && word.breakAfter ? <br /> : " "}
+              )}{word.breakAfter ? <br /> : " "}
             </span>
           );
         })}
+        {display?.only?.length && !display.only.includes(verse.words.length - 1) ? "…" : null}
       </p>
-      {verse.notes.length || verse.questions.length || extra ? (
+      {!display && (verse.notes.length || verse.questions.length || extra) ? (
         <div className="sp-vx">
           {verse.notes.length ? (
             <button type="button" className="sp-vx__b" aria-expanded={open?.kind === "notes"} aria-controls={open?.kind === "notes" ? cardId : undefined} onClick={() => onToggle({ kind: "notes", verse: verse.verse, page: 0 })}>
@@ -381,11 +424,11 @@ function Card<T extends StudyHelp>({
       <>
         <div className="sp-card__head">
           <p className="sp-card__word">
-            <span className="sp-card__w" lang="en">
+            <span className="sp-card__w" lang={context.lang ?? "en"}>
               {word}
             </span>
             {original ? (
-              <bdi className="sp-heb" lang="hbo" dir="rtl">
+              <bdi className="sp-heb" lang={isNewTestament(context.book) ? "grc" : "hbo"} dir="auto">
                 {original}
               </bdi>
             ) : null}
@@ -395,7 +438,7 @@ function Card<T extends StudyHelp>({
         {context.other && (says || verse.words[open.index]!.implied) ? (
           <p className="sp-card__other">
             <span className="sp-tag">{context.other.short}</span>
-            {says ? <span lang="en">{says}</span> : <span>{t("fa.implied").replace("{text}", context.source.short).replace("{other}", context.other.short)}</span>}
+            {says ? <span lang="">{says}</span> : <span>{t("fa.implied").replace("{text}", context.source.short).replace("{other}", context.other.short)}</span>}
           </p>
         ) : null}
         {added?.part ?? null}
@@ -409,7 +452,9 @@ function Card<T extends StudyHelp>({
             </div>
           </details>
         ) : null}
-        {shown ? null : <p className="sp-card__part sp-none">{t("fa.wordNoNotes")}</p>}
+        {!shown && (!context.embedded || (!original && !says && !keyword && !(context.other && verse.words[open.index]!.implied))) ? (
+          <p className="sp-card__part sp-none">{t(context.embedded ? "fa.wordNoData" : "fa.wordNoNotes")}</p>
+        ) : null}
         {shown ? null : jot(`«${word}» (${where}): `)}
       </>
     );
@@ -431,7 +476,7 @@ function Card<T extends StudyHelp>({
         <div className="sp-card__part">
           <p className="sp-card__count">{shown.total > 1 ? t("fa.noteOf").replace("{n}", String(shown.n + 1)).replace("{total}", String(shown.total)) : t("fa.note")}</p>
           {phraseOf(verse, shown.row.at) ? (
-            <p className="sp-card__quote" lang="en">
+            <p className="sp-card__quote" lang={context.lang ?? "en"}>
               {phraseOf(verse, shown.row.at)}
             </p>
           ) : shown.row.help.title && shown.row.help.title !== shown.row.help.quote ? (

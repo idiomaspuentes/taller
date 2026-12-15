@@ -2226,6 +2226,7 @@
   "fa.jotted": "Anotado nas suas anotações",
   "fa.implied": "O {text} acrescenta isto para que se entenda; o {other} não o diz.",
   "fa.keyword": "Palavra-chave",
+  "fa.wordNoData": "Não há informações disponíveis para esta palavra.",
   "fa.wordNoNotes": "Esta palavra não tem notas.",
   "fa.notesOfVerse": "Notas de {ref}",
   "fa.questionsOfVerse": "Perguntas de {ref}",

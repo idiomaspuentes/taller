@@ -14,7 +14,7 @@ import { StudyNotesPanel } from "./StudyNotesPanel";
 import { EditorReading, LooseComments } from "./EditorReading";
 import { glossaryRead, useGlossaryEntries } from "../useGlossary";
 import { notesToStudy } from "../domain/studyFoot";
-import { focusedSourceLine, groupOfWordAt, keywordIndices, notesAtWord, studyVerse, type StudySource } from "../domain/passageHelps";
+import { focusedSourceLine, type StudySource } from "../domain/passageHelps";
 import { completeStepFromTool, stepIsDone } from "../dcs/roundClose";
 import { useStepWork } from "../dcs/stepWork";
 import { goOnAfterStep } from "../dcs/nextStep";
@@ -124,6 +124,7 @@ import {
   Save,
   Unlink2,
 } from "lucide-react";
+import { ScriptureVerse } from "./StudyPassage";
 import { UsfmReferencePane } from "./UsfmReferencePane";
 
 type ScripturePane = {
@@ -1219,33 +1220,45 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const reviewAt = (verse: number) => (range ? commentsOnVerses(reviewComments, range.chapter, verse, verse) : []);
   /** The comments of the review about no verse of this draft (or about a verse it does not have): at the foot of the column. */
   const looseComments = range ? reviewComments.filter((row) => !drafts.some((d) => commentsOnVerses([row], range.chapter, d.from, d.to).length)) : [];
-  /** The key words of the text over the verse being written: marked there as in the column. */
+  /** The source above the field and the one inside the hints use the same reading as the column. */
   const ownSource = sources[own];
+  const supportSource = sources[own === "ult" ? "ust" : "ult"];
+  function draftHints(d: VerseDraft) {
+    const lines = new Map<string, ReturnType<typeof hintsFor>[number]>();
+    for (let verse = d.from; verse <= d.to; verse++) {
+      const text = english.verses[verse];
+      for (const hint of [...decisionsAt(range?.chapter, verse, text), ...hintsFor(text)]) lines.set(hint.id, hint);
+    }
+    return [...lines.values()];
+  }
+  function sourceReading(d: VerseDraft, source: StudySource | null, other: StudySource | null, aboveDraft = false) {
+    if (!range || !ctx?.book || !source) return null;
+    const rows = [];
+    for (let verse = d.from; verse <= d.to; verse++) {
+      if (!source.verses[verse]) continue;
+      rows.push(
+        <ScriptureVerse
+          key={`${source.short}:${range.chapter}:${verse}`}
+          source={source}
+          other={other}
+          book={ctx.book.toUpperCase()}
+          chapter={range.chapter}
+          verse={verse}
+          notes={studyNotes}
+          keywords={aboveDraft ? words : undefined}
+          current={aboveDraft ? activeVerse : undefined}
+          currentLine={aboveDraft ? currentLine : undefined}
+          onInspect={aboveDraft ? setWordSheet : undefined}
+          showNumber={d.from !== d.to}
+        />,
+      );
+    }
+    return rows.length ? <>{rows}</> : null;
+  }
+
   const currentLine = focusedLine && focusedLine.verse === activeVerse
     ? focusedSourceLine((ownSource?.verses ?? english.verses)[focusedLine.verse], focusedLine.verse, focusedLine.line)
     : undefined;
-  const keyWords = useMemo(() => {
-    if (!ownSource || !range || !ctx?.book) return {};
-    const out: Record<number, number[]> = {};
-    for (let verse = range.from; verse <= range.to; verse++) out[verse] = [...keywordIndices(studyVerse({ source: ownSource, book: ctx.book.toUpperCase(), chapter: range.chapter, verse, notes: [], keywords: words, questions: [] }))];
-    return out;
-  }, [ownSource, range, ctx?.book, words]);
-
-  /**
-   * A word touched in the source over the verse being written: its help opens over the editor, the same as in the
-   * column, glossary included. Every word with something of the original under it opens it (it has its glossary, at
-   * least); a word with nothing under it and no note opens nothing.
-   */
-  function openWordSheet(info: { verse: number; word: string; gatewayTokenIndex?: number; wordIndex: number }) {
-    if (!ownSource || !range || !ctx?.book) return;
-    // The pane counts the words of a verse from 1; the reading, from 0.
-    const index = info.gatewayTokenIndex ?? info.wordIndex - 1;
-    const book = ctx.book.toUpperCase();
-    const verse = studyVerse({ source: ownSource, book, chapter: range.chapter, verse: info.verse, notes: studyNotes, keywords: words, questions: [] });
-    const aligned = Boolean(groupOfWordAt({ source: ownSource, book, chapter: range.chapter, verse: info.verse, index }));
-    if (!verse.words[index] || (!aligned && !notesAtWord(verse, index).length)) return;
-    setWordSheet({ verse: info.verse, index, word: info.word });
-  }
 
   function persistLocal(nextDrafts: VerseDraft[], nextBranch: string) {
     if (!ctx) return;
@@ -2005,6 +2018,12 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
               {drafts.map((d, index) => {
                 const key = slotKey(d);
                 const label = slotLabel(d);
+                const hasText = (pane: ScripturePane) => {
+                  for (let verse = d.from; verse <= d.to; verse++) if (pane.verses[verse]) return true;
+                  return false;
+                };
+                const hasOwn = hasText(english);
+                const hasSupport = hasText(supportPane);
                 const next = drafts[index + 1];
                 const prev = index > 0 ? drafts[index - 1] : undefined;
                 const inside = rowInRange(d, range);
@@ -2059,11 +2078,11 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                           ))}
                         </ul>
                       ) : null}
-                      {activeVerse === d.from && (english.verses[d.from] || supportPane.verses[d.from]) ? (
+                      {activeVerse === d.from && (hasOwn || hasSupport) ? (
                         // On a phone the source texts are on another panel: the verse being written brings its own.
                         // Only the text that is translated; the other one is a touch away, for whoever wants it.
                         <div className="se-peek">
-                          {english.verses[d.from] && range ? (
+                          {hasOwn && range ? (
                             // Its words that a note or a key term is about are underlined: touching one opens them.
                             <div className="se-peek__own" data-guide="words">
                               <div className="se-peek__head">
@@ -2071,41 +2090,41 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                                   <span className="se-peek__num">{label}</span>
                                   {tag(own)}
                                 </b>
-                                {supportPane.verses[d.from] ? (
+                                {hasSupport ? (
                                   <button type="button" className="se-peek__more" aria-pressed={support} onClick={() => setSupport(!support)}>
                                     {t(support ? "se.supportHide" : "se.supportShow").replace("{name}", supportTag)}
                                   </button>
                                 ) : null}
                               </div>
-                              <UsfmReferencePane
-                                usfm={english.usfm}
-                                range={{ chapter: range.chapter, from: d.from, to: d.to }}
-                                label={t(own === "ult" ? "se.ultEnglish" : "se.ustEnglish")}
-                                fallbackVerses={ownSource?.verses ?? english.verses}
-                                currentLine={currentLine}
-                                linked={keyWords}
-                                onWordClick={openWordSheet}
-                              />
+                              {sourceReading(d, ownSource, supportSource, true) ?? (
+                                <UsfmReferencePane
+                                  usfm={english.usfm}
+                                  range={{ chapter: range.chapter, from: d.from, to: d.to }}
+                                  label={t(own === "ult" ? "se.ultEnglish" : "se.ustEnglish")}
+                                  fallbackVerses={ownSource?.verses ?? english.verses}
+                                  currentLine={currentLine}
+                                />
+                              )}
                             </div>
                           ) : null}
-                          {support && supportPane.verses[d.from] ? (
+                          {support && hasSupport ? (
                             // In its lines too: shown as one run of text beside a source that is in lines, it read
                             // as if this one had none.
                             <div className="se-peek__support">
                               <b>{supportTag}</b>
-                              {supportPane.usfm && range ? (
+                              {sourceReading(d, supportSource, ownSource) ?? (supportPane.usfm && range ? (
                                 <UsfmReferencePane
                                   usfm={supportPane.usfm}
                                   range={{ chapter: range.chapter, from: d.from, to: d.to }}
                                   label={t(own === "ult" ? "se.ustEnglish" : "se.ultEnglish")}
-                                  fallbackVerses={sources[own === "ult" ? "ust" : "ult"]?.verses ?? supportPane.verses}
+                                  fallbackVerses={supportSource?.verses ?? supportPane.verses}
                                 />
                               ) : (
                                 <p>{supportPane.verses[d.from]}</p>
-                              )}
+                              ))}
                             </div>
                           ) : null}
-                          {!english.verses[d.from] && supportPane.verses[d.from] ? (
+                          {!hasOwn && hasSupport ? (
                             <button type="button" className="se-peek__more" aria-pressed={support} onClick={() => setSupport(!support)}>
                               {t(support ? "se.supportHide" : "se.supportShow").replace("{name}", supportTag)}
                             </button>
@@ -2197,8 +2216,8 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                           <div className="se-row-foot">
                             <Hints
                               lead={t("sa.mind")}
-                              lines={[...decisionsAt(range?.chapter, d.from, english.verses[d.from]), ...hintsFor(english.verses[d.from])]}
-                              context={{ ref: range ? `${bookLabel(ctx?.book ?? "", language)} ${range.chapter}:${label}` : label, sourceName: tag(own), source: english.verses[d.from], translation: d.text }}
+                              lines={draftHints(d)}
+                              context={{ ref: range ? `${bookLabel(ctx?.book ?? "", language)} ${range.chapter}:${label}` : label, sourceName: tag(own), source: sourceReading(d, ownSource, supportSource) ?? english.verses[d.from], translation: d.text }}
                             />
                             <StepArrows
                               onPrev={prev && !recreating ? () => stepTo(prev) : undefined}
