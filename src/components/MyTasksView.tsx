@@ -113,6 +113,7 @@ type Props = {
   pmOrg: string;
   lang: string;
   contentOrg: string;
+  notice: string;
   announce: (msg: string) => void;
   /** Local read cursor (this browser only); drives dots and "Necesitan tu atención". */
   cursor: ReadCursorDoc;
@@ -178,6 +179,7 @@ export function MyTasksView({
   pmOrg,
   lang,
   contentOrg,
+  notice,
   announce,
   cursor,
   changes = 0,
@@ -204,7 +206,10 @@ export function MyTasksView({
   const [loaded, setLoaded] = useState(false);
   /** When the list was last read without an error: said at its foot, beside the way to read it again. */
   const [readAt, setReadAt] = useState<Date | null>(null);
+  // A background refresh can resolve a reading failure, but cannot undo a failed card action.
+  const [readError, setReadError] = useState("");
   const [error, setError] = useState("");
+  const hasError = Boolean(error || readError);
   const [acting, setActing] = useState<number | null>(null);
   /** Free work somebody took a moment before the person pressed: the card says who, until the list is read again. */
   const [takenBy, setTakenBy] = useState<ReadonlyMap<number, string>>(() => new Map());
@@ -308,7 +313,7 @@ export function MyTasksView({
       : undefined;
     const startedAt = new Date();
     setBusy(true);
-    setError("");
+    setReadError("");
     try {
       const [nextProjects, catalog, conflicted, closed] = await Promise.all([
         loadMyTasksProjects({ session, pmOrg, lang, contentOrg, known }),
@@ -334,7 +339,7 @@ export function MyTasksView({
       lastRead.current = { at, projects: nextProjects };
       void keepTasks(keptKey, { at, projects: nextProjects, catalog, conflicted, closed });
     } catch (err) {
-      if (mine === reading.current) setError(explainError(err));
+      if (mine === reading.current) setReadError(explainError(err));
     } finally {
       if (mine === reading.current) {
         setBusy(false);
@@ -364,6 +369,7 @@ export function MyTasksView({
 
   useEffect(() => {
     setLoaded(false);
+    setError("");
     void reload();
   }, [reload]);
 
@@ -868,6 +874,7 @@ export function MyTasksView({
   /** Hands a subtarea in; whether it was. `line`: said where its card was (not when a window says it). */
   async function close(issue: DcsIssue, board: MyTasksProjectBucket["board"], line = true): Promise<boolean> {
     setActing(issue.number);
+    setError("");
     try {
       // Books overlap by phase: whoever coordinates is told when this delivery calls for the next book, unless a
       // later book is open already. It never holds up the delivery.
@@ -895,6 +902,7 @@ export function MyTasksView({
       return;
     }
     setActing(issue.number);
+    setError("");
     try {
       const had = issue.assignee?.login || issue.assignees?.[0]?.login || "";
       const board = projects.find((p) => p.issues.some((i) => i.number === issue.number))?.board;
@@ -936,6 +944,7 @@ export function MyTasksView({
         return;
       }
       setActing(issue.number);
+      setError("");
       try {
         await claimIssue(session, pmOrg, issue.number);
         announce(t("mt.tookIssue").replace("{n}", subtaskName(issue, language)));
@@ -955,11 +964,15 @@ export function MyTasksView({
   const REVEAL_WAIT_MS = 10_000;
   /**
    * Somebody took the free work a moment before: said on its card (`role="status"`, read out too), which leaves once
-   * the list is read again. Not announced as well: on this screen that is a second notice at the top, out of sight.
+   * the list is read again. Avoid a second announcement for the same action.
    */
   function tookMeanwhile(issue: DcsIssue, holder: string) {
-    // «Avisos» has no cards to say it on; nor has the list when the card is not on it (a search hides it).
-    if (mode !== "lista" || !document.querySelector(`.task-card[data-issue="${issue.number}"]`)) setError(t("tb.alreadyTaken").replace("{who}", nameOf(holder)));
+    // The person may have scrolled away, filtered the card out or covered its buttons while waiting.
+    const actions = document.querySelector(`.task-card[data-issue="${issue.number}"] .task-card__actions`);
+    const rect = actions?.getBoundingClientRect();
+    if (!rect || !actions?.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))) {
+      setError(t("tb.alreadyTaken").replace("{who}", nameOf(holder)));
+    }
     setTakenBy((was) => new Map(was).set(issue.number, holder));
     window.clearTimeout(takenTimer.current);
     takenTimer.current = window.setTimeout(() => void reload(), TAKEN_SAID_MS);
@@ -1210,6 +1223,21 @@ export function MyTasksView({
     });
   }, [taskBoard]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Cards can move or disappear after a tap. Keep the result in view without moving the list.
+  // App already announces the normal notice in its polite live region.
+  const feedback = hasError || notice ? (
+    <Alert className="task-feedback" variant={hasError ? "destructive" : "default"} role="group">
+      <AlertDescription>
+        {error ? <div role="alert">{error}</div> : null}
+        {readError && readError !== error ? <div role="alert">{readError}</div> : null}
+        {notice ? <div>{notice}</div> : null}
+      </AlertDescription>
+      <Button type="button" variant="ghost" onClick={() => { setError(""); setReadError(""); announce(""); }}>
+        {t("mt.close")}
+      </Button>
+    </Alert>
+  ) : null;
+
   if (mode === "lista") {
     /** Opens what the card's button says: its tool, its conversation, or the step it asks to join or approve. */
     const openCard = (card: BoardCard) => {
@@ -1317,11 +1345,7 @@ export function MyTasksView({
             {greet ? <p className="task-home__hello">{t("tb.hello").replace("{name}", name)}</p> : null}
           </div>
         </div>
-        {error ? (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        ) : null}
+        {feedback}
         {staging ? (
           <Alert role="status">
             <AlertDescription>{t("mt.staging")}</AlertDescription>
@@ -1371,7 +1395,7 @@ export function MyTasksView({
           // the foot, not a button beside the title that looked like part of it.
           <p className="task-home__fresh">
             <span>{readAt ? t("mt.readAgo").replace("{when}", formatRelativeEs(readAt, now, language)) : ""}</span>
-            <Button type="button" variant="ghost" disabled={busy} onClick={() => { void reload({ whole: true }); onRefreshActivity?.(); }}>
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => { setError(""); void reload({ whole: true }); onRefreshActivity?.(); }}>
               {busy ? t("mt.refreshing") : t("mt.refresh")}
             </Button>
           </p>
@@ -1471,6 +1495,7 @@ export function MyTasksView({
             variant="outline"
             disabled={busy || !pmOrg}
             onClick={() => {
+              setError("");
               void reload();
               onRefreshActivity?.();
             }}
@@ -1480,11 +1505,7 @@ export function MyTasksView({
         </div>
       </div>
 
-      {error ? (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      ) : null}
+      {feedback}
 
 
 
