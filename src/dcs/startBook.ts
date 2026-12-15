@@ -3,6 +3,7 @@ import type { GtSession } from "./auth";
 import { assignOrgTeamToTask, commentOnIssue, listProjectIssues, loadPmConfig, publishWorkOrders } from "./issues";
 import { dcsConfig } from "./config";
 import { listPmOrgTeams, loadAssignmentsFromDcs, saveProjectToDcs, teamCanEdit } from "./persist";
+import { parseChatEvent } from "../domain/chatEvent";
 import { bookName, normalizeProjectId } from "../domain/books";
 import { issueTaskId } from "../domain/myTasks";
 import { coordinatorsOf } from "../domain/levels";
@@ -253,7 +254,7 @@ export async function notifyNextBook(params: { session: GtSession; pmOrg: string
   const { session, pmOrg, board } = params;
   const { issues } = await listProjectIssues(session, pmOrg, board.projectId);
   const hint = reachesNextBook(board, bookWork(board, issues).map((issue) => ({ taskId: issueTaskId(issue), closed: issue.state === "closed", number: issue.number })), params.issueNumber);
-  if (!hint) return [];
+  if (!hint || !hint.total) return [];
   const config = await loadPmConfig(session, pmOrg);
   const who = [...new Set(firstPhaseTeams(board).flatMap((team) => coordinatorsOf(config, team)))];
   if (!who.length) return [];
@@ -264,10 +265,12 @@ export async function notifyNextBook(params: { session: GtSession; pmOrg: string
   // anything else, by whoever handed it in, as before.
   if (processPhase(phase) && BOOKS.some((b) => b.code === code) && who.length <= 12) {
     const datos = { libro: code, fase: phase, hechas: hint.done, total: hint.total, coordinadores: who };
-    await postSystemComment(session, { tipo: "libro-siguiente", org: pmOrg, repo: PM_REPO_NAME, numero: params.issueNumber, datos }, () =>
+    const outcome = await postSystemComment(session, { tipo: "libro-siguiente", org: pmOrg, repo: PM_REPO_NAME, numero: params.issueNumber, datos }, () =>
       nextBookComment({ by: session.username, issue: params.issueNumber, book: code, phase, done: hint.done, total: hint.total, coordinators: who }).body,
     );
-    return who;
+    if (outcome.estado !== "publicado" || !outcome.comentario?.body) return [];
+    const mentioned = parseChatEvent(outcome.comentario.body)?.mentions ?? [];
+    return who.filter((login) => mentioned.includes(login));
   }
   await commentOnIssue(session, pmOrg, params.issueNumber, `${who.map((login) => `@${login}`).join(" ")} ${hint.phase} de ${book} va en ${hint.done} de ${hint.total}. Conviene empezar ya el libro siguiente, para que el equipo lo encuentre listo al terminar este.`);
   return who;

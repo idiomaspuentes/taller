@@ -45,7 +45,11 @@ import { articleMessageKey, termMessageKey, type StudyNote } from "../domain/stu
 import { articleBody, parseArticleTitle, termArticlePath, termWord, snippetAround, compareTermRenderings, firstUnanswered, orderTermUses, renderingsElsewhere, sameRenderingUses, termDefinition, termLabel, type PreferredTerms, type TermItem, type TermOrder } from "../domain/afinacionWords";
 import { referenceExcerpt, selectionFromWords, shownWords, wordSpans, wordsOfSelection } from "../domain/afinacionSelection";
 import { WordPicker } from "./WordPicker";
-import { askRedoAfterCorrection, redoSaid } from "../dcs/redoAfterCorrection";
+import { PM_REPO_NAME } from "../domain/types";
+import { getUiLanguage } from "../i18n/language";
+import { isProcessTask, refinementRedoComment, type SystemData } from "../domain/systemComment";
+import { postSystemComment } from "../dcs/systemComment";
+import { askRedoAfterCorrection } from "../dcs/redoAfterCorrection";
 import { alignedGatewayQuoteForHelpQuote, matchHelpQuoteToTokenIndices, tokenizeVersePlainText } from "../domain/helpQuoteMatch";
 import {
   changesSaid,
@@ -1310,11 +1314,22 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
       }
       // The text changed: the tasks that had delivered their work on this verse are asked to look at it again.
       if (before !== text && ctx.pmOrg && ctx.projectId && ctx.contentOrg) {
-        const ref = `${item.chapter}:${item.verse}`;
-        const said = await askRedoAfterCorrection({ session, pmOrg: ctx.pmOrg, lang: ctx.lang, projectId: ctx.projectId, contentOrg: ctx.contentOrg, corrected: { resource: data.resource, chapter: item.chapter, from: item.verse, to: item.verse, decision: ctx.issueNumber || undefined, by: session.username, ...(ctx.taskId ? { changedIn: ctx.taskId } : {}), changedBy: session.username } })
-          .then((asked) => redoSaid(ref, asked, tNow))
-          .catch((err) => tNow("redo.failed").replace("{ref}", ref).replace("{why}", explainError(err)));
-        if (said && ctx.issueNumber) await commentOnIssue(session, ctx.pmOrg, ctx.issueNumber, refComment(data.book, ref, said)).catch(() => undefined);
+        const asked = await askRedoAfterCorrection({ session, pmOrg: ctx.pmOrg, lang: ctx.lang, projectId: ctx.projectId, contentOrg: ctx.contentOrg, corrected: { resource: data.resource, chapter: item.chapter, from: item.verse, to: item.verse, decision: ctx.issueNumber || undefined, by: session.username, ...(ctx.taskId ? { changedIn: ctx.taskId } : {}), changedBy: session.username } }).catch(() => null);
+        const issue = ctx.issueNumber;
+        if (issue && (!asked || asked.asked.length || asked.open.length)) {
+          const datos: SystemData["revision-afinacion"] = {
+            libro: data.book, capitulo: item.chapter, versiculo: item.verse,
+            // Retries reuse this request, but reapplying the same edit after a revert is a new correction.
+            cambio: uid(),
+            pedidas: (asked?.askedIds ?? []).filter(isProcessTask),
+            subtareas: asked?.issues.map((i) => i.number) ?? [],
+            abiertas: (asked?.openIds ?? []).filter(isProcessTask),
+            ...(!asked ? { fallo: "otro" as const } : {}),
+          };
+          await postSystemComment(session, { tipo: "revision-afinacion", org: ctx.pmOrg, repo: PM_REPO_NAME, numero: issue, datos },
+            () => refinementRedoComment(session.username, issue, getUiLanguage() === "pt" ? "pt" : "es", datos)?.body ?? null,
+          ).catch(() => undefined);
+        }
       }
       // The team had decided this point, and the correction is what it decided: the decision is said again over
       // the text as it is now. It was undone by the very correction it asked for, with everything said about it.

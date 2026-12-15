@@ -150,7 +150,12 @@ await test("with a task left unfinished: «Continúa donde lo dejaste», its nam
   assert.equal(notice.words("es").title, "Continúa donde lo dejaste");
   assert.match(notice.words("es").body, /^Nehemías 1:6–7 · Traducir notas: se abre justo donde quedó\.$/);
   assert.match(notice.words("pt").body, /^Neemias 1:6–7/);
-  assert.equal(notice.tag, "recordatorio");
+});
+
+await test("each reminder gets a distinct tag even when the destination stays the same", () => {
+  const tags = [task, task, null, null].map((item) => reminderOf(kept, "https://taller.example", item, 1000).tag);
+  for (const tag of tags) assert.match(tag, /^recordatorio-[A-Za-z0-9_-]{1,19}$/);
+  assert.equal(new Set(tags).size, tags.length);
 });
 
 await test("without one, the reminder of always, to «Mis tareas»", () => {

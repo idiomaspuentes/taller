@@ -344,6 +344,17 @@ export function isNewTask(doc: ReadCursorDoc, issue: number): boolean {
   return doc.seenSeeded && issue > 0 && !doc.seenIssues[String(issue)];
 }
 
+// Seeing a task while it waits (including the initial seed) says nothing about its later release.
+// Keep a separate key in the same per-person cursor so reads merge across tabs like other notices.
+export function releaseUnread(doc: ReadCursorDoc, issue: number): boolean {
+  return issue > 0 && !doc.seenIssues[`release:${issue}`];
+}
+
+export function markReleaseSeen(doc: ReadCursorDoc, issue: number, now = new Date().toISOString()): ReadCursorDoc {
+  if (!releaseUnread(doc, issue)) return doc;
+  return { ...doc, seenIssues: { ...doc.seenIssues, [`release:${issue}`]: now } };
+}
+
 /**
  * Badge: subtareas with unread messages, not opened yet, or with a pending
  * decision not read yet (each counted once).
@@ -352,13 +363,14 @@ export function countAttention(
   doc: ReadCursorDoc,
   issues: Iterable<number>,
   pendingDecisions: Iterable<number> = [],
+  releases: Iterable<number> = [],
 ): number {
   const deciding = new Set(pendingDecisions);
-  let n = 0;
+  const pending = new Set([...releases].filter((issue) => releaseUnread(doc, issue)));
   for (const issue of new Set([...issues, ...deciding])) {
     if (hasUnread(doc, issue) || isNewTask(doc, issue) || (deciding.has(issue) && hasDecisionUnread(doc, issue))) {
-      n++;
+      pending.add(issue);
     }
   }
-  return n;
+  return pending.size;
 }

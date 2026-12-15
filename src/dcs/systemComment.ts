@@ -113,6 +113,8 @@ async function send(session: Session, req: SystemRequest, lang: string, deps: Sy
   }
   const said = (await res.json().catch(() => ({}))) as { estado?: string; comentario?: DcsIssueComment; error?: string };
   if ((res.status === 503 && said.estado === "sin-cuenta") || res.status === 404) return { kind: "own" };
+  // Only the explicit data-dependent refusal is safe to retry under the caller's name.
+  if (res.status === 422 && said.estado === "sin-datos" && req.tipo === "fusion-porcion") return { kind: "own" };
   if (res.status === 429 || res.status >= 500 || (res.status === 202 && said.estado === "enviando")) return { kind: "later" };
   if (!res.ok) {
     deps.warn(`Taller no publicó «${req.tipo}» (${res.status}): ${said.error ?? ""}`);

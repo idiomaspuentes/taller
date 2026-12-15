@@ -284,7 +284,7 @@ test("el recordatorio de plazo vencido dice lo que de verdad cierra la decisión
   const objection = reminderSaid({ ...base, due: "vencido", kind: "objection", minIndependent: 3 });
   // tallyDecision accepts nothing late for an objection: it waits for whoever coordinates.
   assert.doesNotMatch(objection, /basta con/);
-  assert.match(objection, /^@ana y @carla: ya pasó el plazo para opinar sobre la objeción de @bea sobre NEH 1:1\. Ahora la decide quien coordina el equipo\./);
+  assert.match(objection, /^@ana y @carla: ya pasó el plazo para opinar sobre la objeción de bea sobre NEH 1:1\. Ahora la decide quien coordina el equipo\./);
   assert.match(reminderSaid({ ...base, due: "cerca", kind: "objection", minIndependent: 3 }), /mañana vence el plazo/);
   assert.match(reminderSaid({ ...base, due: null, kind: "proposal", minIndependent: 3 }), /Se decide antes del \d+ de noviembre\.$/);
 });

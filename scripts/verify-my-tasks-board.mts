@@ -1,11 +1,11 @@
 /** «Mis tareas» as cards: which group each subtarea falls in, and the one button it shows. */
-import { correctionsFirst } from "../src/domain/myTasksBoard";
+import { correctionsFirst, personalReleases } from "../src/domain/myTasksBoard";
 import assert from "node:assert/strict";
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import { closedWithin } from "../src/dcs/issues";
 import { buildBoard, shownCount, taskGroups, handInAfterRead, handInOnArrival, nextCard, nextPassage, othersStepLeft, nextStepOfMine, placeOf, type Board, type BoardCard, ownTitleOf } from "../src/domain/myTasksBoard";
 import type { MyTasksProjectBucket } from "../src/domain/myTasks";
-import { emptyCursor } from "../src/domain/readCursor";
+import { countAttention, emptyCursor, markReleaseSeen, markSeen, mergeCursors, parseCursor, releaseUnread, seedSeenIfEmpty } from "../src/domain/readCursor";
 import { encodeTaskProgressMarker } from "../src/domain/taskProgress";
 import { encodeWorkOrderMarker } from "../src/domain/workOrder";
 import { decidesInside } from "../src/domain/processes";
@@ -175,6 +175,48 @@ await test("lo que espera a otra tarea está «En espera», sin botón y con la 
   assert.equal(card.group, "waiting");
   assert.equal(card.action.kind, "none");
   assert.match(card.holdText ?? "", /Espera a «Traducir TPL»/);
+});
+
+await test("el aviso personal solo llega a quien terminó lo suyo y puede entrar en la siguiente tarea", () => {
+  const source = issue({ task: "grupo", title: "NEH 1 · Leer en grupo", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla"] } } });
+  const target = issue({ task: "afinar", title: "NEH 1 · Afinar TPL" });
+  const board = { ...plan, teams: plan.teams.map((task) => task.id === "afinar"
+    ? { ...task, waitsFor: [{ taskId: "grupo", scope: "chapter" as const, perPerson: true }] }
+    : task) };
+  const notices = (next = target, { username = "carla", paused = false, outside = false, observer = false, known = true, prior = [source] } = {}) => {
+    const viewer = { session: { username, canManage: outside, teams: outside ? [] : [{ id: 1, name: "Equipo", organization: { name: PM } }] } as never,
+      pmOrg: PM, myLevel: observer ? "oyente" as const : "habilitada" as const };
+    const issues = [...prior, next];
+    const project = { projectId: "NEH", title: "Nehemías", browseProject: true, board, issues, openIssues: known ? issues : undefined };
+    return personalReleases(buildBoard({ ...viewer, projects: [project], closedIssues: [], decisionIssues: [], cursor: emptyCursor(),
+      priority: { projectOrder: [], paused: paused ? ["NEH"] : [] } }), viewer);
+  };
+  assert.deepEqual(notices().map((card) => [card.issue.number, card.action.kind, card.ahead?.task]), [[target.number, "claimStep", "Leer en grupo"]]);
+  assert.deepEqual(notices(target, { username: "bea" }), []);
+  assert.deepEqual(notices(target, { prior: [] }), [], "el equipo entero ya puede seguir");
+  assert.deepEqual(notices(target, { known: false }), []);
+  assert.deepEqual(notices(target, { paused: true }), []);
+  assert.deepEqual(notices(target, { outside: true }), []);
+  assert.deepEqual(notices(target, { observer: true }), []);
+  const another = issue({ task: "grupo", title: "NEH 1:4 · Leer en grupo" });
+  assert.deepEqual(notices(target, { prior: [source, another] }), [], "todavía espera otra porción");
+  assert.deepEqual(notices({ ...target, state: "closed" }), []);
+  const full = issue({ task: "afinar", title: target.title, progress: { seats: { notas: ["ana", "bea", "eva"] } } });
+  assert.deepEqual(notices(full), []);
+  const joined = issue({ task: "afinar", title: target.title, progress: { seats: { notas: ["carla"] } } });
+  assert.deepEqual(notices(joined).map((card) => card.action.kind), ["continue"]);
+});
+
+await test("ver la tarea antes de liberarse no oculta el aviso, leerlo una vez lo quita incluso al sincronizar", () => {
+  const seeded = seedSeenIfEmpty(emptyCursor(), [12]);
+  assert.equal(countAttention(seeded, [12], [], [12]), 1);
+  assert.equal(countAttention(seeded, [14], [], [14, 14]), 1, "una sola vez aunque sea nueva");
+  const seen = markReleaseSeen(markSeen(seeded, 14), 14);
+  const refreshed = mergeCursors(parseCursor(JSON.stringify(seen)), seeded);
+  assert.equal(releaseUnread(refreshed, 14), false);
+  assert.equal(countAttention(refreshed, [14], [], [14]), 0);
+  assert.equal(releaseUnread(refreshed, 12), true);
+  assert.equal(releaseUnread(emptyCursor(), 14), true, "otra persona conserva su aviso");
 });
 
 await test("una revisión en grupo que otra persona tiene: puedo tomarla desde «Revisiones»", () => {

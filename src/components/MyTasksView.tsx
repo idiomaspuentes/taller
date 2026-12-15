@@ -3,13 +3,14 @@ import { placedPreview } from "../commentPlaceText";
 import { ruleText } from "../domain/teamRules";
 import { answerTeamRule, refreshTeamRules, usePendingTeamRules, useTeamLabel } from "../useTeamRules";
 import { subtaskName } from "../domain/noticeText";
+import { releaseUnread } from "../domain/readCursor";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { waitBlocks, waitReason } from "../domain/waits";
 import { audienceOf, type AudienceHold } from "../domain/audience";
 import type { LevelBook } from "../domain/levels";
 import { listMyClosedIssues, loadPmConfig } from "../dcs/issues";
-import { boardSections, buildBoard, shownCount, taskGroups, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, othersStepLeft, type Board, type BoardCard } from "../domain/myTasksBoard";
+import { boardSections, buildBoard, personalReleases, shownCount, taskGroups, GROUP_ORDER, handInAfterRead, handInOnArrival, nextPassage, othersStepLeft, type Board, type BoardCard } from "../domain/myTasksBoard";
 import { browserPushDeps, openedAnywhere, openedHere, reportReminder, settleOpenedTask } from "../push";
 import { continueAsked, doneContinue, takeReturnTo } from "../domain/returnTo";
 import { continueTarget, latestOpened, type LastOpened } from "../domain/continueTask";
@@ -119,12 +120,12 @@ type Props = {
   /** Reports the "Mías" rows so step-role subtareas also feed the badge poll. */
   onMineIssues?: (issues: DcsIssue[]) => void;
   /** Free subtareas of my teams worth a notice, and the ones held back (waiting / level). */
-  onAudience?: (audience: { free: DcsIssue[]; held: number[] }) => void;
+  onAudience?: (audience: { free: DcsIssue[]; held: number[]; releases: number[] }) => void;
   onRefreshActivity?: () => void;
   /** Pending decisions from the background poll; keeps "decidir" rows current without Actualizar. */
   decisionIssues?: DcsIssue[] | null;
   /** Opening a subtarea (mini-app launch) clears its "nueva" tag. */
-  onMarkSeen?: (issue: number) => void;
+  onMarkSeen?: (issue: number, acknowledgeRelease?: boolean) => void;
   /** The person acted on a subtarea's card: its "nueva" tag and its notices on the phone go (#84). */
   onTaskTouched?: (issue: number) => void;
   /** `effectiveCanManage`: gestor view may open any subtarea's thread. */
@@ -401,6 +402,16 @@ export function MyTasksView({
     onMineIssues?.([...open, ...conflictIssues.filter((issue) => !seen.has(issue.number))]);
   }, [loaded, mineRows, conflictIssues, onMineIssues]);
 
+  const taskBoard = useMemo(
+    () => buildBoard({ session, pmOrg, projects: withIssuesRead(projects, readSince.map((row) => row.issue)), decisionIssues: conflictIssues, closedIssues, cursor, myLevel, priority }),
+    [session, pmOrg, projects, readSince, conflictIssues, closedIssues, cursor, myLevel, priority],
+  );
+  const releases = useMemo(
+    () => loaded && !stale && myLevel ? personalReleases(taskBoard, { session, pmOrg, myLevel }) : [],
+    [loaded, stale, taskBoard, session, pmOrg, myLevel],
+  );
+  const unreadReleases = releases.filter((card) => releaseUnread(cursor, card.issue.number));
+
   // Only the worker's own rows (assigned or step role) can need attention.
   const attentionRows = useMemo<AttentionRow[]>(() => {
     // What «Menciones y respuestas» already says is not listed twice: the same message came here by its subtarea
@@ -408,7 +419,8 @@ export function MyTasksView({
     const mentioned = new Set(mentions.map((row) => row.issue));
     const rows: AttentionRow[] = mineRows
       .map(({ issue, bucket }) => ({ issue, bucket, activity: rowActivity(cursor, issue.number) }))
-      .filter((row) => row.activity.needsAttention && (row.activity.isNew || !mentioned.has(row.issue.number)));
+      .filter((row) => row.activity.needsAttention && (row.activity.isNew || !mentioned.has(row.issue.number)))
+      .filter((row) => row.activity.unread || !releases.some((card) => card.issue.number === row.issue.number));
     const listed = new Set(mineRows.map((row) => row.issue.number));
     const decide: AttentionRow[] = conflictIssues
       .filter((issue) => !listed.has(issue.number))
@@ -422,7 +434,7 @@ export function MyTasksView({
       ...decide.sort((a, b) => attentionRank(a.activity, b.activity)),
       ...rows.sort((a, b) => attentionRank(a.activity, b.activity)),
     ];
-  }, [mineRows, conflictIssues, projects, cursor, mentions]);
+  }, [mineRows, conflictIssues, projects, cursor, mentions, releases]);
 
   // Free subtareas of my teams that are ready to take, and everything held back.
   const freeRows = useMemo(() => {
@@ -438,7 +450,13 @@ export function MyTasksView({
   }, [projects, session, pmOrg, myLevel]);
   const freeReady = useMemo(
     () =>
-      freeRows.filter(({ issue, bucket }) => audienceOf({ issue, project: bucket, session, pmOrg, myLevel }).notify),
+      freeRows.filter(({ issue, bucket }) => {
+        if (!audienceOf({ issue, project: bucket, session, pmOrg, myLevel }).notify) return false;
+        // A personal release is not free work for the team. In particular a full step cannot be taken.
+        const task = bucket.board.teams.find((one) => one.id === issueTaskId(issue));
+        if (!task?.waitsFor?.some((rule) => rule.perPerson)) return true;
+        return Boolean(bucket.openIssues && !waitBlocks(issue, bucket.board, bucket.openIssues, bucket.sourceIssues).length);
+      }),
     [freeRows, session, pmOrg, myLevel],
   );
   /** Every subtarea known, by its number: a mention names only the number of its thread. */
@@ -480,8 +498,8 @@ export function MyTasksView({
   }, [projects, session, pmOrg, myLevel]);
   useEffect(() => {
     if (!loaded) return;
-    onAudience?.({ free: freeReady.map((row) => row.issue), held: heldNumbers });
-  }, [loaded, freeReady, heldNumbers, onAudience]);
+    onAudience?.({ free: freeReady.map((row) => row.issue), held: heldNumbers, releases: releases.map((card) => card.issue.number) });
+  }, [loaded, freeReady, heldNumbers, releases, onAudience]);
 
   useEffect(() => {
     if (!pmOrg) return;
@@ -517,7 +535,7 @@ export function MyTasksView({
       return;
     }
     if (opened.kind !== "tool") return;
-    onMarkSeen?.(issue.number);
+    onMarkSeen?.(issue.number, true);
     setActing(issue.number);
     setError("");
     try {
@@ -816,7 +834,9 @@ export function MyTasksView({
       },
       { thenOpens: opens, onceSteps },
     );
-    if (updated && opens) await resolve(updated, board, { step });
+    if (!updated) return;
+    if (opens) await resolve(updated, board, { step });
+    else onMarkSeen?.(issue.number, true);
   }
 
   async function approveStepOnIssue(
@@ -981,10 +1001,6 @@ export function MyTasksView({
     Boolean(nowDecide || nowMine || nowFree),
   );
 
-  const taskBoard = useMemo(
-    () => buildBoard({ session, pmOrg, projects: withIssuesRead(projects, readSince.map((row) => row.issue)), decisionIssues: conflictIssues, closedIssues, cursor, myLevel, priority }),
-    [session, pmOrg, projects, readSince, conflictIssues, closedIssues, cursor, myLevel, priority],
-  );
   /** The board on screen, for what is done a frame after it is drawn. */
   const boardNow = useRef(taskBoard);
   boardNow.current = taskBoard;
@@ -1607,6 +1623,33 @@ export function MyTasksView({
           </div>
         </section>
       ) : null}
+      {pmOrg && mode === "avisos" && unreadReleases.length ? (
+        <section className="hub-attention mt-1" aria-labelledby="hub-releases-title">
+          <div className="hub-attention__head">
+            <h2 id="hub-releases-title" className="hub-attention__title">{t("mt.releasedForYou")}</h2>
+            <span className="hub-queue-head__count text-xs text-muted-foreground tabular-nums">{unreadReleases.length}</span>
+          </div>
+          {unreadReleases.map(({ issue, bucket, action, ahead, onceSteps }) => (
+            <div key={issue.number} className="hub-free">
+              <span className="hub-free__name">
+                <span className="font-semibold">{subtaskName(issue, language)}</span>
+                <span className="hub-place">{t("tb.ahead").replace("{task}", localizeName(ahead.task, language))}</span>
+              </span>
+              <span className="hub-free__actions">
+                <Button type="button" className="min-h-11" disabled={busy || acting !== null} onClick={() => {
+                  if (action.kind === "claimStep") void claimStepOnIssue(issue, bucket.board, action.step, onceSteps);
+                  else if (action.kind === "begin") void begin(issue, bucket.board, action.step);
+                  else void resolve(issue, bucket.board, { step: action.step });
+                }}>
+                  {t(action.kind === "claimStep" ? "tb.joinShort" : action.kind === "begin" ? "tb.begin" : "tb.continue")}
+                </Button>
+                <Button type="button" className="min-h-11" variant="ghost" onClick={() => onMarkSeen?.(issue.number, true)}>{t("mt.mentionSeen")}</Button>
+              </span>
+            </div>
+          ))}
+        </section>
+      ) : null}
+
       {pmOrg && mode === "avisos" && freeNew.length ? (
         <section className="hub-attention" aria-labelledby="hub-free-title">
           <div className="hub-attention__head">
@@ -1649,7 +1692,7 @@ export function MyTasksView({
         </section>
       ) : null}
 
-      {pmOrg && loaded && !busy && mode === "avisos" && !attentionRows.length && !freeNew.length && !mentions.length && !newRules.length ? (
+      {pmOrg && loaded && !busy && mode === "avisos" && !attentionRows.length && !unreadReleases.length && !freeNew.length && !mentions.length && !newRules.length ? (
         <div className="hub-empty-panel">
           <span className="hub-empty-panel__kicker">{t("nav.alerts")}</span>
           <h2 className="hub-empty-panel__title">{t("empty.alertsTitle")}</h2>
