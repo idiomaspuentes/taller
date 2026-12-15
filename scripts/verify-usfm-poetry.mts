@@ -13,11 +13,25 @@ import { patchTrunkByVerse } from "../src/domain/usfmTrunkPatch";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ScriptureVerse } from "../src/components/StudyPassage";
-import { extractDraftVerses, sourceReadingLines } from "../src/domain/usfmAst";
+import { chapterReadingSource, extractDraftVerses, sourceReadingLines } from "../src/domain/usfmAst";
 import { focusedSourceLine, readingBreaks, studyVerse } from "../src/domain/passageHelps";
 import { applyVerseEdits, buildBookUsfmSkeleton, chunkStarts, draftSlots, listVerseSpans, skeletonUsfm, skeletonUsfmFromSource, textInLines, textLines, verseLeads, withChunkMarksOf, verseLinesText, verseParts } from "../src/domain/usfmEdit";
 
 let passed = 0;
+test("Cached verse lines remain readable with no USFM and no fabricated alignments", () => {
+  const pane = { usfm: "", verses: { 8: "First line\n{Second line}" }, meta: null };
+  const source = chapterReadingSource(pane, 3, "UST")!;
+  assert.equal(source.short, "UST");
+  assert.equal(source.alignments, undefined);
+  const html = renderToStaticMarkup(createElement(ScriptureVerse, {
+    source, book: "NEH", chapter: 3, verse: 8, onInspect: () => {},
+    notes: [{ id: "note", title: "Term", body: "Body", verse: 8 }],
+  }));
+  assert.match(html, /<br/);
+  assert.match(html, /\{Second/);
+  assert.match(html, /aria-haspopup="dialog"/);
+  assert.doesNotMatch(html, /sp-vx__b/);
+});
 function test(name: string, fn: () => void) {
   fn();
   passed++;

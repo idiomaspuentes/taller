@@ -3006,7 +3006,7 @@ export function ChecklistView({ ctxEncoded, kind, texts, onlyLinked, openItem, o
                   const resource = texts.find((id) => id === row?.key);
                   const at = Number(key.split(":")[1]);
                   if (!resource) return (
-                    <ScriptureVerse source={{ short: text.label, verses: { [at]: body }, alignments: text.alignments }} book={data.book} chapter={item.chapter} verse={at} lang={isNewTestament(data.book) ? "grc" : "hbo"} />
+                    <ScriptureVerse showHebrew source={{ short: text.label, verses: { [at]: body }, alignments: text.alignments }} book={data.book} chapter={item.chapter} verse={at} lang={isNewTestament(data.book) ? "grc" : "hbo"} />
                   );
                   const hit = at === item.verse && item.quote ? alignedGatewayQuoteForHelpQuote({ verseText: body, quote: item.quote, occurrence: item.occurrence ?? 1, alignments: data.texts[resource]?.alignments, book: data.book, chapter: item.chapter, verse: item.verse, ...(data.original ? { original: originalTokens(data.original, item.chapter, item.verse) } : {}) }) : null;
                   return <TeamVerse texts={data.texts} resource={resource} label={textLabel} book={data.book} chapter={item.chapter} verse={at} marked={hit?.tokenIndices} notes={kind === "notas" ? data.items : undefined} />;

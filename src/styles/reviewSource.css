@@ -1,0 +1,70 @@
+/* The verse stays on the reading surface. Only the reader's selected help needs a panel. */
+.rv-screen .rv-band:has(> .rv-source) {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 1rem;
+  padding: 0.75rem 0 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.rv-screen .rv-source__bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  min-height: 44px;
+  font-size: calc(1rem * var(--ts, 1));
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.rv-screen .rv-source__switch {
+  display: flex;
+  padding: 3px;
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+}
+
+.rv-screen .rv-source__switch button {
+  min-width: 3.5rem;
+  min-height: 44px;
+  padding: 0.25rem 0.625rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--gray-700);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rv-screen .rv-source__switch button[aria-pressed="true"] {
+  color: var(--primary);
+  background: var(--surface);
+  font-weight: 800;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 14%);
+}
+
+.rv-screen .rv-source__switch button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.rv-screen .rv-source__text {
+  margin: 0.5rem 0 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  font-family: var(--font-scripture);
+  font-size: calc(1.125rem * var(--ts, 1));
+  line-height: 1.65;
+}
+
+.rv-screen .rv-col__text:has(.rv-source__text) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.rv-screen .rv-col__verse:has(.rv-source__text) {
+  white-space: normal;
+}

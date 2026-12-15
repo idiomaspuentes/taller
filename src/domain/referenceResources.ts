@@ -27,6 +27,8 @@ export type EnglishScriptureRef = {
 };
 
 export type ReferenceHelpRow = {
+  articlePath?: string;
+  academyPath?: string;
   kind: "nota" | "pregunta" | "palabra";
   id: string;
   ref: string;
@@ -207,6 +209,7 @@ function notesFromTsvRows(
       ref: item.meta,
       title,
       body: note,
+      academyPath: row.SupportReference || row.supportReference,
       quote,
       occurrence: rowOccurrence(row),
       chapter: parsed?.chapter,
@@ -430,6 +433,7 @@ export async function loadEnglishWordsForRange(
         ref: link.ref,
         title: article.title,
         body: article.body,
+        articlePath: link.path,
         quote: link.quote,
         occurrence: link.occurrence,
         chapter: link.chapter,

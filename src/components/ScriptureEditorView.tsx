@@ -91,7 +91,7 @@ import { chapterShape, expectedLines, lineShapes, shownLines, typedOffset } from
 import { lineOfOffset } from "../domain/verseLines";
 import { VerseLines, lineFieldId } from "./VerseLines";
 import { VerseShown, type ShownPlace } from "./VerseShown";
-import { extractDraftVerses, parseSourceUsfm, sourceReadingLines, verseTextsFromUsj, type VerseTextMap } from "../domain/usfmAst";
+import { extractDraftVerses, parseSourceUsfm, chapterReadingSource, type VerseTextMap } from "../domain/usfmAst";
 import {
   englishScriptureKindRef,
   loadEnglishQuestionsForRange,
@@ -1189,13 +1189,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         : t("se.labLocal");
   /** Each English text as the column reads it: the chapter's verses, and how its words are tied to the original. */
   const sources = useMemo(() => {
-    const of = (pane: ScripturePane): StudySource | null => {
-      if (!range || !pane.usfm.trim()) return null;
-      const parsed = parseSourceUsfm(pane.usfm);
-      const verses = parsed ? verseTextsFromUsj(parsed.usj, { chapter: range.chapter, from: 1, to: 200 }) : null;
-      return verses ? { short: pane.meta?.short || "", verses: sourceReadingLines(pane.usfm, range.chapter, verses), alignments: parsed?.alignments } : null;
-    };
-    return { ult: of(ult), ust: of(ust) };
+    return { ult: chapterReadingSource(ult, range?.chapter, "ULT"), ust: chapterReadingSource(ust, range?.chapter, "UST") };
   }, [range, ult, ust]);
   const read = readKind && sources[readKind] ? readKind : sources[own] ? own : sources.ult ? "ult" : "ust";
   /**
