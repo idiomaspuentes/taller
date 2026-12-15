@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { groupOfWordAt } from "../src/domain/passageHelps";
 import { BOOKS } from "../src/domain/books";
 import { hebrewToOurs } from "../src/domain/parallels";
-import { maculaRows, normalizeReferentFile, referentFiles, referentKey, referentsOf } from "../src/domain/referents";
+import { alignedReferents, maculaRows, normalizeReferentFile, referentFiles, referentKey, referentsOf } from "../src/domain/referents";
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -90,6 +91,34 @@ test("de un verbo se dice quién lo hace y a quién; un pronombre en ese lugar s
 });
 
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public", "referents");
+
+test("el primer «me» de Neh 2:18 se refiere a Nehemías, nombrado en 1:1", () => {
+  const file = normalizeReferentFile(JSON.parse(readFileSync(path.join(OUT, "NEH.json"), "utf8")));
+  const at = { chapter: 2, verse: 18 };
+  const groups = ["עָלַ֔י", "לִי"].map((content, index) => ({
+    sources: [{ content, strong: "", lemma: "", occurrence: 1, occurrences: 1 }],
+    targets: [{ word: "me", occurrence: index + 1, occurrences: 2 }],
+  }));
+  const source = { short: "ULT", verses: { 18: "upon me, and he spoke to me." }, alignments: { "NEH 2:18": groups } };
+  const touched = (index: number) => groupOfWordAt({ source, book: "NEH", ...at, index })?.sources[0];
+  assert.equal(touched(6)?.content, "לִי");
+  assert.equal(touched(2), undefined);
+  const word = touched(1)!;
+  assert.equal(word.content, "עָלַ֔י");
+  const targets = alignedReferents(file, at, word, [word.content]);
+  assert.deepEqual(targets.map(({ kind, strong, chapter, verse }) => [kind, strong, chapter, verse]), [["refers", "H5166", 1, 1]]);
+  assert.deepEqual(alignedReferents(null, at, word, [word.content]), []);
+  assert.deepEqual(alignedReferents(file, at, word, [word.content, "עֲלֵי"]), []);
+});
+
+test("una forma repetida se busca por su posición original aunque solo una aparición tenga datos", () => {
+  const file = normalizeReferentFile({ words: [["Παῦλος", "G3972"]], verses: { "1:1": [["εγω", 1, [["r", "", 0, 0, 0]]]] } });
+  const at = { chapter: 1, verse: 1 };
+  const word = { content: "ἐγώ", occurrence: 1, occurrences: 2 };
+  assert.deepEqual(alignedReferents(file, at, word, ["ἐγώ", "ἐγώ"]), []);
+  assert.equal(alignedReferents(file, at, { ...word, occurrence: 2 }, ["ἐγώ", "ἐγώ"])[0]?.strong, "G3972");
+  assert.deepEqual(alignedReferents(file, at, { ...word, occurrences: 1 }, ["ἐγώ"]), []);
+});
 
 test("los archivos que la app sirve: uno por libro, y en ellos Jonás y Tito dicen lo que se espera", () => {
   assert.equal(existsSync(path.join(OUT, "index.json")), true, "falta public/referents: npm run referents:build");

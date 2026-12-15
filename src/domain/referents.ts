@@ -88,6 +88,19 @@ export function referentsOf(file: ReferentFile | null | undefined, at: { chapter
   return same.every((word) => sameTargets(word.targets, same[0]!.targets)) ? same[0]!.targets : [];
 }
 
+/** Alignment occurrences count identical surfaces from one. MACULA counts accent-folded forms from zero.
+ * A second spelling with the same letters can change the numbering, so do not guess between them. */
+export function alignedReferents(file: ReferentFile | null, at: { chapter: number; verse: number },
+  word: { content: string; occurrence: number; occurrences: number }, surfaces: readonly string[],
+): ReferentTarget[] {
+  const key = referentKey(word.content);
+  if (!key || !file || word.occurrence < 1 || word.occurrence > word.occurrences) return [];
+  if (surfaces.some((surface) => surface !== word.content && referentKey(surface) === key)) return [];
+  const rows = file.verses[`${at.chapter}:${at.verse}`] ?? [];
+  if (rows.some((row) => row.key === key && row.occurrence >= word.occurrences)) return [];
+  return referentsOf(file, at, word.content, word.occurrence - 1);
+}
+
 // ---------------------------------------------------------------- building the files
 
 /** A row of MACULA's tables: a word of the Greek, or a piece of a word of the Hebrew. */

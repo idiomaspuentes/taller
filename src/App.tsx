@@ -130,6 +130,7 @@ import { StepNav, stepEnabled, type StepId } from "./components/StepNav";
 import { ProjectPlanView } from "./components/ProjectPlanView";
 import { ProjectWorkView } from "./components/ProjectWorkView";
 import { landingRoute, useHashRoute } from "./router";
+import { ReadingLexicon } from "./components/WordSheet";
 import { decodeSolverLaunchContext } from "./domain/solverLaunch";
 import { isLabLaunch } from "./domain/solverLab";
 import { askContinue, doneContinue, forgetOpenedFrom, returnFromTool, toolShownFor } from "./domain/returnTo";
@@ -1238,10 +1239,8 @@ export function App() {
     route.name === "solver-publicar" ||
     route.name === "solver-review"
   ) {
+    const launched = solverCtx ? decodeSolverLaunchContext(solverCtx) : null;
     const onSolverClose = () => {
-      const ctxEncoded =
-        "ctx" in route ? route.ctx : "";
-      const launched = ctxEncoded ? decodeSolverLaunchContext(ctxEncoded) : null;
       if (launched && isLabLaunch(launched)) {
         navigate({ name: "solver-lab" });
         return;
@@ -1263,6 +1262,7 @@ export function App() {
         </div>
         {sessionExpiredAlert}
         <GuideOverlay />
+        <ReadingLexicon.Provider value={{ session, workspace: launched?.pmOrg ? workspaceOfOrg(tallerConfig, launched.pmOrg) : workspace }}>
         {route.name === "solver-scripture" ? (
           // Keyed on the task too: another task opens in a new editor, and the one left saves what it had (#204).
           <ScriptureEditorView
@@ -1337,6 +1337,7 @@ export function App() {
             onClose={onSolverClose}
           />
         )}
+        </ReadingLexicon.Provider>
         {/* The study tool and the draft editor have their own notes tab; every other tool gets them here. */}
         {"ctx" in route && route.name !== "solver-scripture" && route.name !== "solver-familiarize" ? <StudyNotesDrawer key={route.ctx} ctxEncoded={route.ctx} /> : null}
         {signInModal}
@@ -1572,6 +1573,7 @@ export function App() {
         />
       ) : null}
 
+      <ReadingLexicon.Provider value={{ session, workspace }}>
       <main
         className={
           route.name === "conversacion" || route.name === "conflicto-prueba" || route.name === "propuestas" || route.name === "sugerencias" ? "app-main app-main--chat" : "app-main"
@@ -2040,6 +2042,7 @@ export function App() {
           />
         ) : null}
       </main>
+      </ReadingLexicon.Provider>
 
       {session ? (
         <WorkspaceDialog
