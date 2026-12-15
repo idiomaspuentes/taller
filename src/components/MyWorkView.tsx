@@ -218,7 +218,7 @@ export function MyWorkView({ session, pmOrg, lang: spaceLang, contentOrg, cursor
       const opened = openTaskTool(space, issue, board, { step, from: "mi-trabajo" }, t, lang);
       if (opened.kind === "proposals") return onOpenProposals(n);
       announce(opened.said);
-      await markStarted(space, issue);
+      if (!card.coordinationDue) await markStarted(space, issue);
     } catch (err) {
       setSaid({ issue: n, text: explainError(err) });
     } finally {

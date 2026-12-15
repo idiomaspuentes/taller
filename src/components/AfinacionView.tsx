@@ -376,6 +376,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
       return;
     }
     setBusy(true);
+    setAnswersRead(false);
     setError("");
     try {
       const board = await loadAssignmentsFromDcs(session, decoded.pmOrg, decoded.lang, decoded.projectId, decoded.contentOrg);
@@ -824,9 +825,14 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
   // those it needs: it went by the points agreed, and read «0 %» until the third person had answered everything.
   const points = data?.items.length ?? 0;
   const counted = (summary?.items ?? []).reduce((sum, point) => sum + (point.state === "agreed" ? thresholds.minAgree : Math.min(point.agree, thresholds.minAgree - 1)), 0);
+  const [savedDecision, setSavedDecision] = useState<ReviewDecision>();
+  const round = useMemo(() => reviewing || !summary ? undefined : { items: summary.items, window: open }, [reviewing, summary, open]);
   useStepWork(session, ctx, reviewing ? answeredByMe : counted, reviewing ? points : points * thresholds.minAgree, {
     stepId: taskStep?.id,
-    on: !stepDone && !closing && !busy,
+    // A partial round could erase deadlines already saved by another reviewer.
+    on: !stepDone && !closing && !busy && answersRead && checkedStep === stepKey,
+    round,
+    savedDecision,
     mine: reviewing || !points ? undefined : answeredByMe >= points,
     // The points still without agreement, which the card names once everybody has answered.
     open: reviewing || !summary ? undefined : summary.items.filter((point) => point.state !== "agreed").length,
@@ -912,6 +918,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
       };
       await appendMyDecision(session, { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, data.book, decision);
       setDecisions((prev) => [...prev, decision]);
+      if (canConfirm && !reviewing) setSavedDecision(decision);
       await tellTeam(`${tNow("af.decisionSaid")} ${text}`);
       announce(t("round.decisionSaved"));
     } catch (err) {

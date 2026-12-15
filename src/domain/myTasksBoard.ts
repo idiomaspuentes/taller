@@ -8,7 +8,7 @@ import { attentionRank, rowActivity, type RowActivity } from "./attention";
 import { audienceOf } from "./audience";
 import { BOOKS } from "./books";
 import { isDecisionIssue } from "./decisionAccess";
-import type { LevelSource } from "./levels";
+import { canConfirmForTeam, type LevelSource } from "./levels";
 import { canClaimIssue, issueProjectId, issueTaskId, listStepClaimOffers, type MyTasksProjectBucket } from "./myTasks";
 import type { ReadCursorDoc } from "./readCursor";
 import { answeredRound, canApproveStep, canChangeReview, canClaimStep, changesPending, isStepActor, stepClaimMode } from "./stepClaim";
@@ -55,6 +55,7 @@ export type CardAction =
   | { kind: "none"; why: "othersAnswer"; step: TaskStep };
 
 export type BoardCard = {
+  coordinationDue?: number;
   issue: DcsIssue;
   bucket?: MyTasksProjectBucket;
   task?: ProjectTask;
@@ -129,6 +130,7 @@ export type BoardCard = {
 };
 
 export type BoardInput = {
+  now?: number;
   session: Pick<GtSession, "username" | "teams" | "canManage">;
   pmOrg: string;
   projects: MyTasksProjectBucket[];
@@ -291,8 +293,15 @@ export function correctionsFirst<T extends Pick<BoardCard, "askedBack" | "redoOf
 }
 
 export function buildBoard(input: BoardInput): Board {
+  return boardWithDeadline(input).board;
+}
+
+/** The earliest pending deadline of this person lets both lists wake without polling the server. */
+export function boardWithDeadline(input: BoardInput) {
+  let nextDeadline = Infinity;
   const { session, pmOrg, projects, cursor, myLevel } = input;
   const login = session.username;
+  const now = input.now ?? Date.now();
   const board: Board = { decide: [], doing: [], todo: [], reviews: [], free: [], later: [], waiting: [], paused: [], done: [] };
   const ranks = projectRanks(projects, input.priority?.projectOrder);
   const rankOf = (bucket: MyTasksProjectBucket | undefined) => (bucket ? (ranks.get(bucket) ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER);
@@ -381,6 +390,29 @@ export function buildBoard(input: BoardInput): Board {
       if (audience.relation === "other" && session.canManage && isIssueUnassigned(issue) && !inProposalList(issue) && !isDecisionIssue(issue) && task) {
         const blocks = bucket.openIssues ? waitBlocks(issue, bucket.board, bucket.openIssues, bucket.sourceIssues, login) : [];
         audience = { relation: "free", notify: false, ...(blocks.length ? { hold: { kind: "espera" as const, text: waitReason(blocks, bucket.board) } } : {}) };
+      }
+      // The final decision belongs to the team's confirmers, even if every seat is taken.
+      // Opening the tool must neither claim a seat nor approve the step.
+      if (task && !audience.hold && issue.body?.includes('"coordinationAt"') && !isDecisionIssue(issue)) {
+        const progress = parseTaskProgressMarker(issue.body);
+        const step = steps.find((s) => !progress.doneStepIds.includes(s.id));
+        const team = task.orgTeamName || bucket.board.teams.find((t) => t.phaseId === task.phaseId && t.orgTeamName)?.orgTeamName;
+        const canDecide = typeof myLevel === "string"
+          ? myLevel === "habilitada" && audience.relation !== "other"
+          : canConfirmForTeam(myLevel, team, login);
+        if (canDecide && step?.openHours && step.solverAppId) {
+          const work = getStepRuntime(progress, step.id).work;
+          let due = 0;
+          for (const at of work?.coordinationAt ?? []) {
+            if (at <= now) due++;
+            else nextDeadline = Math.min(nextDeadline, at);
+          }
+          if (due && work?.open !== 0) {
+            seen.add(issue.number);
+            board.doing.push(card(issue, bucket, "doing", { kind: "continue", step }, { coordinationDue: due }));
+            continue;
+          }
+        }
       }
       const seated = steps.some((s) => (s.claimMode === "exclusive" || s.claimMode === "pool") && isStepActor(login, parseTaskProgressMarker(issue.body ?? ""), s, assigneeOf(issue)));
       const mine = audience.relation === "mine";
@@ -496,7 +528,7 @@ export function buildBoard(input: BoardInput): Board {
   for (const group of GROUP_ORDER) if (group !== "done" && group !== "waiting") board[group] = board[group].map((row) => withAhead(row, login));
   // Last, once every card is in its final group (after the next book and the pause): what each is about.
   for (const group of GROUP_ORDER) board[group] = board[group].map((row) => withSituation(row, login));
-  return board;
+  return { board, nextDeadline };
 }
 
 /**
@@ -752,7 +784,7 @@ export function boardSections(board: Board): BoardSections {
     }
   }
   // A draft nobody opened yet is there only in case it was finished by mistake: after everything there is to do.
-  sections.mine = first(first(first(sections.mine, (card) => card.situation.state !== "unopened"), (card) => card.situation.returned), stateIn("decide"));
+  sections.mine = first(first(first(sections.mine, (card) => card.situation.state !== "unopened"), (card) => card.situation.returned), stateIn("decide", "coordination"));
   sections.waiting = first(sections.waiting, stateIn("answered", "approved", "needsCounted"));
   sections.take = first(first(sections.take, stateIn("groupOffered")), stateIn("reviewOffered"));
   return sections;
@@ -761,7 +793,7 @@ export function boardSections(board: Board): BoardSections {
 export type TaskGroups = Record<TaskGroup, BoardCard[]>;
 
 /** Of the person's move, what is the team's together, and what is somebody else's work that needs the person. */
-const GROUP_STATES: readonly CardState[] = ["group", "groupToDeliver", "decide", "proposals"];
+const GROUP_STATES: readonly CardState[] = ["group", "groupToDeliver", "decide", "coordination", "proposals"];
 const INTERVENE_STATES: readonly CardState[] = ["reviewing", "correctedLook"];
 
 /**

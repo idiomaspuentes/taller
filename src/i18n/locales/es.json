@@ -4603,6 +4603,8 @@
   "tc.line.arrivedAll": "Llegó todo el capítulo.",
   "tc.line.group": "Siga con «{step}» junto a su equipo.",
   "tc.line.answered": "Ya respondió. Faltan las respuestas de su equipo.",
+  "tc.line.coordinationOne": "Un punto espera su decisión.",
+  "tc.line.coordination": "{n} puntos esperan su decisión.",
   "tc.line.noAgreement": "{n} puntos sin acuerdo: revise sus respuestas. Si sigue sin haber acuerdo, decide la coordinación.",
   "tc.line.noAgreementOne": "1 punto sin acuerdo: revise su respuesta. Si sigue sin haber acuerdo, decide la coordinación.",
   "tc.line.noAgreementSome": "Hay puntos sin acuerdo: revise sus respuestas. Si sigue sin haber acuerdo, decide la coordinación.",

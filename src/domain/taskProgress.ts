@@ -67,11 +67,12 @@ export type Brought = { from: string; at: string };
  * level the minimum asks gave hers, Esdras 1:7 on 4 December). They are not a disagreement: someone else must answer.
  */
 /**
+ * `coordinationAt`: epoch milliseconds per unresolved point, including points due at the same time.
  * How far a step is, as its tool counts it. In a step whose verses Taller deals one at a time (see `verseDeal.ts`):
  * `free`, the verses nobody has to align yet, and `turns`, what each person seated has (verses to review, their own
  * half aligned, and, apart, the verses that came aligned to check), for their card to say what is theirs.
  */
-export type StepWork = { done: number; total: number; open?: number; short?: number; openVerses?: number[]; free?: number; turns?: Record<string, { review: number; own: number; check?: number; talk?: number; fix?: number }> };
+export type StepWork = { done: number; total: number; open?: number; short?: number; openVerses?: number[]; coordinationAt?: number[]; free?: number; turns?: Record<string, { review: number; own: number; check?: number; talk?: number; fix?: number }> };
 
 function normalizeTurns(raw: unknown): StepWork["turns"] {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
@@ -168,6 +169,9 @@ function normalizeWork(raw: unknown): StepWork | undefined {
   const short = Math.floor(Number(row.short));
   const kept = typeof row.open === "number" && open >= 0 ? Math.min(open, total) : undefined;
   const verses = Array.isArray(row.openVerses) ? [...new Set(row.openVerses.map(Number).filter((v) => Number.isInteger(v) && v > 0))].sort((a, b) => a - b) : [];
+  const coordinationAt = Array.isArray(row.coordinationAt)
+    ? row.coordinationAt.filter((at) => Number.isSafeInteger(at) && at > 0 && at <= 8.64e15).sort((a, b) => a - b)
+    : [];
   const free = Math.floor(Number(row.free));
   const turns = normalizeTurns(row.turns);
   return {
@@ -175,6 +179,7 @@ function normalizeWork(raw: unknown): StepWork | undefined {
     total,
     ...(kept !== undefined ? { open: kept } : {}),
     ...(kept && typeof row.short === "number" && short > 0 ? { short: Math.min(short, kept) } : {}),
+    ...(coordinationAt.length ? { coordinationAt } : {}),
     ...(verses.length ? { openVerses: verses } : {}),
     ...(typeof row.free === "number" && free >= 0 ? { free: Math.min(free, total) } : {}),
     ...(turns ? { turns } : {}),
@@ -335,8 +340,8 @@ export function withStepWork(marker: TaskProgressMarker, stepId: string, work: S
   const next = normalizeWork(work);
   if (!stepId || !next || marker.doneStepIds.includes(stepId)) return marker;
   const runtime = marker.steps?.[stepId] ?? { assignees: [], approvals: [] };
-  if (runtime.work ? runtime.work.done === next.done && runtime.work.total === next.total && runtime.work.open === next.open && runtime.work.short === next.short && (runtime.work.openVerses ?? []).join() === (next.openVerses ?? []).join() && runtime.work.free === next.free && turnsKey(runtime.work.turns) === turnsKey(next.turns) : next.done === 0 && !next.open && !next.turns) return marker;
-  return { schema: TASK_PROGRESS_SCHEMA, doneStepIds: marker.doneStepIds, steps: { ...(marker.steps ?? {}), [stepId]: { ...runtime, work: next } } };
+  if (runtime.work ? runtime.work.done === next.done && runtime.work.total === next.total && runtime.work.open === next.open && runtime.work.short === next.short && (runtime.work.openVerses ?? []).join() === (next.openVerses ?? []).join() && (runtime.work.coordinationAt ?? []).join() === (next.coordinationAt ?? []).join() && runtime.work.free === next.free && turnsKey(runtime.work.turns) === turnsKey(next.turns) : next.done === 0 && !next.open && !next.coordinationAt && !next.turns) return marker;
+  return { ...marker, steps: { ...(marker.steps ?? {}), [stepId]: { ...runtime, work: next } } };
 }
 
 /**

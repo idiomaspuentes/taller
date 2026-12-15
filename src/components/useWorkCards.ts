@@ -3,7 +3,8 @@ import type { GtSession } from "../dcs/auth";
 import { listMyConflictIssues, loadPmConfig, loadSolversCatalog } from "../dcs/issues";
 import { cardOpensOutside } from "../domain/cardTool";
 import { loadMyTasksProjects } from "../domain/myTasks";
-import { buildBoard, GROUP_ORDER, opensTheTask, type Board, type BoardCard } from "../domain/myTasksBoard";
+import { useTimedBoard } from "./useTimedBoard";
+import { type BoardInput, GROUP_ORDER, opensTheTask, type Board, type BoardCard } from "../domain/myTasksBoard";
 import { keepTasks, keptTasks, keptTasksKey } from "../domain/myTasksCache";
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import type { ReadCursorDoc } from "../domain/readCursor";
@@ -64,7 +65,7 @@ export type WorkCards = { byIssue: Map<number, WorkCard>; catalog: SolversCatalo
 export function useWorkCards({ session, pmOrg, lang, contentOrg, cursor, again = 0 }: Where): WorkCards | null | undefined {
   const t = useT();
   const language = useUiLanguage();
-  const [read, setRead] = useState<{ board: Board; catalog: SolversCatalog; boards: AssignmentsDoc[] } | null | undefined>(undefined);
+  const [read, setRead] = useState<{ input: BoardInput; catalog: SolversCatalog; boards: AssignmentsDoc[] } | null | undefined>(undefined);
 
   useEffect(() => {
     if (!pmOrg) return;
@@ -85,10 +86,10 @@ export function useWorkCards({ session, pmOrg, lang, contentOrg, cursor, again =
         loadPmConfig(session, pmOrg),
         listMyConflictIssues(session, pmOrg).catch(() => [] as DcsIssue[]),
       ]);
-      const board = buildBoard({ session, pmOrg, projects, decisionIssues: conflicted, closedIssues: [], cursor, myLevel: config, priority: { projectOrder: config.projectOrder, paused: config.paused } });
+      const input = { session, pmOrg, projects, decisionIssues: conflicted, closedIssues: [], cursor, myLevel: config, priority: { projectOrder: config.projectOrder, paused: config.paused } };
       // Kept for both screens; what «Mis tareas» had of the finished work stays as it was.
       void keepTasks(key, { at: startedAt, projects, catalog, conflicted, closed: kept?.closed ?? [] }).catch(() => undefined);
-      if (live) setRead({ board, catalog, boards: projects.map((bucket) => bucket.board) });
+      if (live) setRead({ input, catalog, boards: projects.map((bucket) => bucket.board) });
     })().catch(() => live && setRead(null));
     return () => {
       live = false;
@@ -97,17 +98,19 @@ export function useWorkCards({ session, pmOrg, lang, contentOrg, cursor, again =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.host, session.username, session.token, pmOrg, lang, contentOrg, again]);
 
+  const board = useTimedBoard(read?.input);
   const cards = useMemo(() => {
-    if (!read) return [];
+    if (!board) return [];
     const out = new Map<number, BoardCard>();
-    for (const group of GROUP_ORDER) if (group !== "done") for (const card of read.board[group]) if (!out.has(card.issue.number)) out.set(card.issue.number, card);
+    for (const group of GROUP_ORDER) if (group !== "done") for (const card of board[group]) if (!out.has(card.issue.number)) out.set(card.issue.number, card);
     return [...out.values()];
-  }, [read]);
+  }, [board]);
   // The reviewers who have not opened a draft handed in again are named on its card too.
   const nameOf = useDoor43Names(cards.flatMap((card) => [...(card.situation.who ?? []), ...mentionedLogins(card.holdText ?? ""), ...(card.task?.steps ?? []).flatMap((step) => getStepRuntime(parseTaskProgressMarker(card.issue.body ?? undefined), step.id).assignees)]));
 
   return useMemo(() => {
-    if (read === undefined || read === null) return read;
+    if (!read) return read;
+    if (!board) return undefined;
     const now = new Date();
     const out = new Map<number, WorkCard>();
     for (const card of cards) {
@@ -124,6 +127,6 @@ export function useWorkCards({ session, pmOrg, lang, contentOrg, cursor, again =
       }
       out.set(card.issue.number, { card, line: words.line, ...(retake ? { retake } : {}), ...(words.button && opensTheTask(card.action) ? { button: words.button } : {}) });
     }
-    return { byIssue: out, catalog: read.catalog, boards: read.boards, board: read.board };
-  }, [read, cards, t, language, nameOf, session.username]);
+    return { byIssue: out, catalog: read.catalog, boards: read.boards, board };
+  }, [read, board, cards, t, language, nameOf, session.username]);
 }

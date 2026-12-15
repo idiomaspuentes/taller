@@ -205,6 +205,10 @@ export function cardWords(card: BoardCard, opts: { t: T; language: UiLanguage; e
       return say(t("tc.line.dealtNothing"), opensTool ? t("tc.btn.dealtLook") : undefined);
     case "answered":
       return say(t("tc.line.answered"), opensStep ? t("tb.seeMine") : undefined);
+    case "coordination": {
+      const n = card.coordinationDue!;
+      return say(fill(t(n === 1 ? "tc.line.coordinationOne" : "tc.line.coordination"), { n }), t("tc.btn.seePointsShort"));
+    }
     case "noAgreement": {
       const points = step ? pointsWithoutAgreement(parseTaskProgressMarker(card.issue.body ?? ""), step) : undefined;
       // Those only short of answers that count are not a disagreement: the line counts the others.

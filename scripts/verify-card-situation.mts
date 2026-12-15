@@ -66,7 +66,7 @@ type Progress = {
   returned?: Record<string, string>;
   /** Who was seated in the step when the draft went back to its author. */
   seatedAtReturn?: Record<string, string[]>;
-  work?: Record<string, { done: number; total: number; open?: number; short?: number }>;
+  work?: Record<string, { done: number; total: number; open?: number; short?: number; coordinationAt?: number[] }>;
 };
 let n = 0;
 function issue(opts: { task: string; title: string; assignee?: string; started?: boolean; progress?: Progress; state?: "open" | "closed"; closedAt?: string }): DcsIssue {
@@ -549,6 +549,40 @@ await test("puntos sin acuerdo: la tarjeta dice cuántos y qué hacer, y abre lo
   // While somebody still has to answer, it is waiting for them, as before.
   const waiting = issue({ task: "grupo", title: "NEH 4 · Revisión grupal TPL", progress: { seats: { lectura: ["carla", "bea"] }, answered: { lectura: ["carla"] }, work: { lectura: { done: 6, total: 9 } } } });
   assert.equal(words(where(boardFor([waiting]), waiting)).line, "Ya respondió. Faltan las respuestas de su equipo.");
+});
+
+await test("solo quien puede decidir ve el número de puntos vencidos, incluso sin asiento (#240)", () => {
+  const at = Date.parse("2026-12-15T12:00:00Z");
+  const work = { done: 3, total: 12, open: 4, short: 1, coordinationAt: [at, at + 1, at + 1] };
+  const make = (done: string[] = []) => issue({ task: "grupo", title: "NEH 6 · Afinación", started: true, progress: {
+    done, seats: { lectura: ["bea", "ana"] }, answered: { lectura: ["bea", "ana"] }, work: { lectura: work },
+  } });
+  const row = make();
+  function view(now: number, login = "carla", current = row, paused = false) {
+    const project = bucket("NEH", [current]);
+    const step = project.board.teams.find((t) => t.id === "grupo")!.steps![0]!;
+    step.openHours = 72;
+    step.maxAssignees = 2;
+    return buildBoard({
+      session: session(login), pmOrg: PM, projects: [project], decisionIssues: [], closedIssues: [], cursor: emptyCursor(), now,
+      myLevel: { levels: {}, teamLevels: { equipo: { bea: "habilitada" } }, coordinators: { equipo: ["carla"] } },
+      priority: { projectOrder: [], paused: paused ? ["NEH"] : [] },
+    });
+  }
+  const counts = (b: Board) => Object.values(b).flat().filter((c) => c.situation.state === "coordination");
+  assert.equal(counts(view(at - 1)).length, 0);
+  const first = where(view(at), row);
+  is(first, "coordination", "mine");
+  assert.equal(first.action.kind, "continue");
+  assert.equal(taskGroups(view(at)).group[0]?.issue.number, row.number);
+  assert.equal(words(first).line, "Un punto espera su decisión.");
+  assert.equal(words(first).button, "Ver los puntos");
+  assert.equal(words(where(view(at + 1, "bea"), row)).line, "3 puntos esperan su decisión.");
+  assert.equal(counts(view(at + 1, "ana")).length, 0);
+  assert.equal(counts(view(at + 1, "carla", make(["lectura"]))).length, 0);
+  assert.equal(counts(view(at + 1, "carla", row, true)).length, 0);
+  work.open = 0;
+  assert.equal(counts(view(at + 1, "carla", make())).length, 0);
 });
 
 await test("faltan respuestas que cuenten, sin desacuerdo: espera a otra persona habilitada (Esdras #2773, 4-12)", () => {

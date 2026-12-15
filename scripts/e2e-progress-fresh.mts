@@ -25,6 +25,9 @@ import { applyWorkflowToBoard } from "../src/domain/workflows";
 import { workOrderIssueBody, type WorkOrder } from "../src/domain/workOrder";
 import type { AssignmentsDoc, InventoryDoc } from "../src/domain/types";
 import { saveReviewMark } from "../src/dcs/reviewMarks";
+import { appendMyDecision, loadDecisionFiles } from "../src/dcs/afinacionStore";
+import { mergeDecisionFiles, tallyItem, type ReviewDecision } from "../src/domain/reviewRound";
+import { reportStepWork } from "../src/dcs/stepWork";
 import { updateTaskProgress } from "../src/dcs/taskProgressUpdate";
 import { claimStep } from "../src/domain/stepClaim";
 import { emptyTaskProgress, getStepRuntime, isStepDone, parseTaskProgressMarker, reviewMarksOf, upsertTaskProgressInBody, withStepWork } from "../src/domain/taskProgress";
@@ -67,6 +70,93 @@ async function meanwhile(number: number, place: string, done: number) {
 }
 const kept = (progress: Awaited<ReturnType<typeof progressOf>>, places: string[], done: number) =>
   places.every((place) => place in reviewMarksOf(progress, "revisar", "bea")) && getStepRuntime(progress, "revisar").work?.done === done;
+
+await step("la ronda guarda un plazo por punto y retira los resueltos sin perder las marcas", async () => {
+  const issueNumber = await newSubtarea("NEH 1 - Coordinacion");
+  await updateTaskProgress({ session: bea, pmOrg: ORG, issueNumber, change: (progress) => claimStep(progress, review, "bea") });
+  await meanwhile(issueNumber, "1:1", 2);
+  const count = { session: bea, pmOrg: ORG, issueNumber, stepId: review.id, done: 2, total: 9, open: 3, short: 1, openVerses: [1, 2], mine: true };
+  const past = Date.now() - 3600000;
+  const future = past + 7200000;
+  const readWork = async () => getStepRuntime(await progressOf(issueNumber), review.id).work;
+  assert.equal(await reportStepWork({ ...count, coordinationAt: [future, past, past] }), true);
+  const work = { done: 2, total: 9, open: 3, short: 1, openVerses: [1, 2] };
+  assert.deepEqual(await readWork(), { ...work, coordinationAt: [past, past, future] });
+  assert.equal(await reportStepWork({ ...count, coordinationAt: [past, past, future] }), false);
+  assert.equal(await reportStepWork({ ...count, coordinationAt: [past, future] }), true);
+  assert.deepEqual(await readWork(), { ...work, coordinationAt: [past, future] });
+  assert.equal(await reportStepWork({ ...count, coordinationAt: [] }), true);
+  assert.deepEqual(await readWork(), work);
+  assert.equal(await reportStepWork(count), false);
+  const saved = await progressOf(issueNumber);
+  assert.ok(kept(saved, ["1:1"], 2));
+  assert.deepEqual(getStepRuntime(saved, review.id).approvals, ["bea"]);
+});
+
+await step("una decisión guardada sin puesto actualiza la ronda una vez, sin aprobar ni tomar asiento", async () => {
+  const issueNumber = await newSubtarea("NEH 2 - Decision");
+  const target = { owner: ORG, repo: PM_REPO_NAME, branch: "main" };
+  const timestamp = new Date(Date.now() - 7200000).toISOString();
+  const objection: ReviewDecision = {
+    itemId: "n1", sessionId: String(issueNumber), stageId: "afinacion", ref: { start: { chapter: 2, verse: 1 } },
+    reviewer: "bea", status: "rejected", timestamp,
+  };
+  const pending: ReviewDecision = { ...objection, itemId: "n2", status: "approved" };
+  const decision: ReviewDecision = { ...objection, reviewer: "carla", final: true, status: "approved", timestamp: new Date().toISOString() };
+  const window = { hours: 1, seated: [], now: Date.now() };
+  const round = (decisions: ReviewDecision[]) => ({ window, items: ["n1", "n2", "n3"].map((itemId) => tallyItem({
+    itemId, decisions, levels: {}, authors: [], thresholds: { minAgree: 3, minIndependent: 2 }, confirmers: ["carla"], open: window,
+  })) });
+  const count = { session: carla, pmOrg: ORG, issueNumber, stepId: review.id, done: 3, total: 9, open: 2, short: 1, mine: true };
+  const other = { ...objection, itemId: "n3" };
+  const before = round([objection, pending, other]);
+  const at = Date.parse(timestamp) + 3600000;
+  await updateTaskProgress({ session: bea, pmOrg: ORG, issueNumber, change: (progress) =>
+    withStepWork(progress, review.id, { done: 0, total: 9, open: 3, short: 1, coordinationAt: [at, at] }) });
+  assert.equal(await reportStepWork({ ...count, round: before }), false);
+  assert.equal(await reportStepWork({ ...count, round: before, savedDecision: decision }), false);
+  assert.equal(await reportStepWork({ ...count, round: before, savedDecision: objection }), false);
+  await appendMyDecision(carla, target, "NEH", decision);
+  const saved = mergeDecisionFiles(await loadDecisionFiles(carla, target, "NEH"));
+  const after = round([objection, pending, other, ...saved]);
+  assert.equal(await reportStepWork({ ...count, round: after }), false);
+  assert.deepEqual(getStepRuntime(await progressOf(issueNumber), review.id).work?.coordinationAt, [at, at]);
+  assert.equal(await reportStepWork({ ...count, round: after, savedDecision: decision }), true);
+  const runtime = getStepRuntime(await progressOf(issueNumber), review.id);
+  assert.deepEqual(runtime.assignees, []);
+  assert.deepEqual(runtime.approvals, []);
+  assert.deepEqual(runtime.work, { done: 3, total: 9, open: 2, short: 1, coordinationAt: [at] });
+  assert.equal(await reportStepWork({ ...count, round: after, done: 4 }), false);
+});
+
+for (const seated of [true, false]) {
+  await step(`quien coordina y participa por ${seated ? "asiento" : "asignaci\u00f3n"} guarda su aprobaci\u00f3n junto con la decisi\u00f3n`, async () => {
+    const issueNumber = await newSubtarea("NEH 3 - Doble rol");
+    if (seated) {
+      await updateTaskProgress({ session: carla, pmOrg: ORG, issueNumber, change: (progress) => claimStep(progress, review, "carla") });
+    } else {
+      const assigned = await fetch(`${HOST}/api/v1/repos/${ORG}/${PM_REPO_NAME}/issues/${issueNumber}/assignees`, {
+        method: "POST", headers: { Authorization: "token token-ana", "Content-Type": "application/json" }, body: JSON.stringify({ assignees: ["carla"] }),
+      });
+      assert.ok(assigned.ok);
+    }
+    const decision: ReviewDecision = {
+      itemId: `final-${issueNumber}`, sessionId: String(issueNumber), stageId: "afinacion", ref: { start: { chapter: 3, verse: 1 } },
+      reviewer: "carla", final: true, status: "approved", timestamp: new Date().toISOString(),
+    };
+    await appendMyDecision(carla, { owner: ORG, repo: PM_REPO_NAME, branch: "main" }, "NEH", decision);
+    const point = tallyItem({ itemId: decision.itemId, decisions: [decision], levels: {}, authors: [], thresholds: { minAgree: 3, minIndependent: 2 }, confirmers: ["carla"] });
+    const report = { session: carla, pmOrg: ORG, issueNumber, stepId: review.id, done: 3, total: 3, open: 0, mine: true, round: { items: [point] }, savedDecision: decision };
+    assert.equal(await reportStepWork(report), true);
+    const runtime = getStepRuntime(await progressOf(issueNumber), review.id);
+    assert.deepEqual(runtime.work, { done: 3, total: 3, open: 0 });
+    assert.deepEqual(runtime.assignees, seated ? ["carla"] : []);
+    assert.deepEqual(runtime.approvals, ["carla"]);
+    assert.equal(await reportStepWork(report), false);
+    assert.equal(await reportStepWork({ ...report, mine: false }), true);
+    assert.deepEqual(getStepRuntime(await progressOf(issueNumber), review.id).approvals, []);
+  });
+}
 
 await step("así se perdía: escrita la copia que la lista leyó al cargar, la marca «Revisada» del teléfono desaparece", async () => {
   const number = await newSubtarea("NEH 1 · Prueba de la copia vieja");
