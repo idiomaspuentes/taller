@@ -105,7 +105,15 @@ function showNotice(notice, count, silent, url) {
 }
 
 async function handlePush(notice) {
-  const shown = await self.registration.getNotifications();
+  let shown = await self.registration.getNotifications();
+  // A new daily reminder supersedes the previous one without silencing it as a repeat.
+  if (notice.tag?.startsWith("recordatorio-")) {
+    shown = shown.filter((n) => {
+      if (n.tag === notice.tag || !/^recordatorio(?:-|$)/.test(n.tag)) return true;
+      n.close();
+      return false;
+    });
+  }
   const summary = shown.find((n) => n.tag === SUMMARY);
   const same = shown.find((n) => n.tag === notice.tag && n.tag !== SUMMARY);
 

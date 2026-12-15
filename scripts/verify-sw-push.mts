@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { reminderOf } from "../push-worker/src/reminders";
 
 type Shown = { tag: string; title: string; body: string; data: { url: string; count: number }; silent: boolean; closed: boolean; close(): void };
 let passed = 0;
@@ -42,6 +43,16 @@ function worker() {
 
 const sub = (n: number, extra = {}) => ({ title: `Te mencionaron en #${n} Tarea ${n}`, body: "ana: hola", url: `https://taller.example/#/mis-tareas/${n}`, tag: `subtarea-${n}`, grouped: `{n} avisos nuevos en #${n} Tarea ${n}`, ...extra });
 const assigned = (n: number) => ({ title: "Te asignaron una subtarea", body: `#${n} Tarea`, url: `https://taller.example/#/mis-tareas/${n}`, tag: "asignaciones", grouped: "Te asignaron {n} subtareas" });
+
+await test("el recordatorio de hoy no reemplaza en silencio al de ayer", async () => {
+  const w = worker();
+  const kept = { login: "ana", host: "https://example.org", mine: 1, free: 0, tz: "UTC", hour: 19, on: true, seenDay: "2026-12-01", at: Date.UTC(2026, 11, 1) };
+  for (const day of [2, 3, 4, 7, 8, 9]) {
+    const { tag, title, body, url } = reminderOf(kept, "https://taller.example", null, Date.UTC(2026, 11, day, 19));
+    await w.push({ tag, title, body, url });
+    assert.deepEqual(w.visible().map((notice) => [notice.tag, notice.silent]), [[tag, false]]);
+  }
+});
 
 await test("el primer aviso suena y los siguientes de la misma subtarea lo reemplazan en silencio, contando", async () => {
   const w = worker();

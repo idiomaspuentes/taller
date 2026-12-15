@@ -3,10 +3,26 @@ import { Bell, BellOff, BellRing } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useNotificationPermission } from "../browserNotifications";
 import { useT } from "../i18n/messages";
+import { useUiLanguage } from "../i18n/language";
+import { appName } from "../brand";
 import { loadSession } from "../dcs/auth";
 import { browserPushDeps, disablePush, enablePush, pushState, reminderPrefs, setReminderPrefs, usualSlotHere, type PushState, type ReminderPrefs } from "../push";
 import { slotLabel } from "../domain/usualHour";
 import { explainError } from "../dcs/userError";
+
+export function NotificationHelp() {
+  const t = useT();
+  const app = appName(useUiLanguage());
+  return (
+    <details className="notification-help">
+      <summary>{t("bn.help")}</summary>
+      <p>{t("bn.helpDevice").replace("{menu}", t("menu.notifications")).replace("{closed}", t("bn.closedTitle")).replace("{enable}", t("bn.enableDevice"))}</p>
+      <p><strong>Android</strong> · {t("bn.helpAndroid").replace("{app}", app)}</p>
+      <p><strong>Samsung</strong> · {t("bn.helpSamsung").replace("{app}", app)}</p>
+      <p><strong>iPhone</strong> · {t("bn.helpIos").replaceAll("{app}", app)}</p>
+    </details>
+  );
+}
 
 /**
  * The daily reminder (see domain/reminder.ts): on or off, and when: at the half hour the person usually comes in
@@ -176,6 +192,7 @@ export function BrowserNotifyToggle() {
           ) : null}
         </div>
       ) : null}
+      <NotificationHelp />
     </div>
   );
 }

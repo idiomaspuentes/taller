@@ -10,6 +10,7 @@ import {
   cursorStorageKey,
   emptyCursor,
   loadCursor,
+  markReleaseSeen,
   markSeen as markSeenDoc,
   markThreadRead,
   mergeCursors,
@@ -74,13 +75,13 @@ export type ConversationActivity = {
   /** Mis tareas reports its "Mías" rows so step-role subtareas count too. */
   setExtraIssues: (issues: DcsIssue[]) => void;
   /** Mis tareas reports free subtareas of my teams (worth a notice) and the ones held back. */
-  setAudience: (audience: { free: DcsIssue[]; held: number[] }) => void;
+  setAudience: (audience: { free: DcsIssue[]; held: number[]; releases: number[] }) => void;
   /** Free subtareas of my teams: they count and notify as «libre», not as assigned. */
   freeIssues: number[];
   /** Opening one thread with every source loaded: advances that thread only. */
   markRead: (issue: number, maxIds: Partial<Record<CommentSource, number>>) => void;
   /** Opening a thread or launching its mini-app: the subtarea is no longer "nueva". */
-  markSeen: (issue: number) => void;
+  markSeen: (issue: number, acknowledgeRelease?: boolean) => void;
 };
 
 export function useConversationActivity(
@@ -103,6 +104,7 @@ export function useConversationActivity(
   const extraRef = useRef<DcsIssue[]>([]);
   const freeRef = useRef<DcsIssue[]>([]);
   const heldRef = useRef<Set<number>>(new Set());
+  const releasesRef = useRef<Set<number>>(new Set());
   const [audienceVersion, setAudienceVersion] = useState(0);
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -117,6 +119,7 @@ export function useConversationActivity(
     extraRef.current = [];
     freeRef.current = [];
     heldRef.current = new Set();
+    releasesRef.current = new Set();
   }, [key]);
 
   // Other tabs write the same key: pick up their reads and polls.
@@ -248,8 +251,9 @@ export function useConversationActivity(
   const setExtraIssues = useCallback((next: DcsIssue[]) => {
     extraRef.current = next;
   }, []);
-  const setAudience = useCallback((next: { free: DcsIssue[]; held: number[] }) => {
+  const setAudience = useCallback<ConversationActivity["setAudience"]>((next) => {
     freeRef.current = next.free;
+    releasesRef.current = new Set(next.releases);
     heldRef.current = new Set(next.held);
     setAudienceVersion((v) => v + 1);
   }, []);
@@ -265,10 +269,12 @@ export function useConversationActivity(
   );
 
   const markSeen = useCallback(
-    (issue: number) => {
+    (issue: number, acknowledgeRelease = false) => {
       if (!key || issue < 1) return;
       const stored = loadCursor(key);
-      const next = markSeenDoc(stored, issue);
+      const seen = markSeenDoc(stored, issue);
+      // Touching a card alone does not mean joining the step succeeded.
+      const next = acknowledgeRelease && releasesRef.current.has(issue) ? markReleaseSeen(seen, issue) : seen;
       if (next === stored) return;
       saveCursor(key, next);
       setCursor((prev) => mergeCursors(prev, next));
@@ -284,7 +290,7 @@ export function useConversationActivity(
   );
   const unreadCount = useMemo(
     () =>
-      key ? countAttention(cursor, visibleIssues, (decisionIssues ?? []).map((issue) => issue.number)) : 0,
+      key ? countAttention(cursor, visibleIssues, (decisionIssues ?? []).map((issue) => issue.number), releasesRef.current) : 0,
     [key, cursor, visibleIssues, decisionIssues],
   );
   const freeIssues = useMemo(

@@ -64,6 +64,7 @@ export type SystemData = {
   /** The answer to whoever suggested a change from outside, in their issue. */
   "sugerencia-fuera": { estado: "tomada" | "decidida"; decision: number; id: string };
   /** The tasks asked to look at a corrected verse again (the decision's thread). */
+  "revision-afinacion": { libro: string; capitulo: number; versiculo: number; cambio: string; pedidas: string[]; subtareas: number[]; abiertas: string[]; fallo?: "otro" };
   "revisar-de-nuevo": { id: string; pedidas: string[]; subtareas: number[]; abiertas: string[]; fallo?: "sin-proyecto" | "otro" };
   /** A review went to somebody else: the earlier pull request, closed, says where it went. */
   "revision-reemplazada": { nueva: number; subtarea: number; autor: string };
@@ -96,7 +97,7 @@ export type UnitProblemData = { id: UnitCheckId; recurso: string; donde: string[
 export type UnitGroup = { quienes: string[]; tarea?: string; problemas: UnitProblemData[] };
 export type SystemKind = keyof SystemData;
 
-export const SYSTEM_KINDS: SystemKind[] = ["recordatorio-voto", "consenso", "resultado-decision", "propuesta-en-origen", "sugerencia-fuera", "revisar-de-nuevo", "revision-reemplazada", "fusion-porcion", "libro-siguiente", "unidad-sin-validar", "revision-entregada", "conflicto-versos", "correccion-atendida"];
+export const SYSTEM_KINDS: SystemKind[] = ["recordatorio-voto", "consenso", "resultado-decision", "propuesta-en-origen", "sugerencia-fuera", "revisar-de-nuevo", "revision-afinacion", "revision-reemplazada", "fusion-porcion", "libro-siguiente", "unidad-sin-validar", "revision-entregada", "conflicto-versos", "correccion-atendida"];
 
 /** Where a kind is posted: the plan repository, the repository of a text, or the issue of a suggestion. */
 export const SYSTEM_PLACE: Record<SystemKind, "plan" | "texto" | "sugerencia"> = {
@@ -105,6 +106,7 @@ export const SYSTEM_PLACE: Record<SystemKind, "plan" | "texto" | "sugerencia"> =
   "resultado-decision": "plan",
   "propuesta-en-origen": "plan",
   "sugerencia-fuera": "sugerencia",
+  "revision-afinacion": "plan",
   "revisar-de-nuevo": "plan",
   "revision-reemplazada": "texto",
   "fusion-porcion": "texto",
@@ -120,6 +122,12 @@ export type SystemComment = { body: string; key: string };
 
 /** Who asked for it (the login the Worker read from their token, or the person posting it themselves). */
 type By = { by: string };
+
+// A new hand-in after reopening needs its own notification. Older servers may omit closed_at.
+function closureKey(at?: string) {
+  const instant = Date.parse(at ?? "");
+  return Number.isFinite(instant) ? ":" + instant : "";
+}
 
 function comment(event: Omit<ChatEvent, "schema" | "emitter"> & { emitter?: string }, key: string, by: string, visible?: string): SystemComment {
   return { key, body: formatChatEvent({ ...event, emitter: AUTOMATIC_EMITTER, requestedBy: by, key }, visible ? { visible } : {}) };
@@ -331,14 +339,10 @@ export const isProcessTask = (id: string): boolean => Boolean(processTask(id));
 /** The name a process gives a task, in Spanish as the plan has it; the id when no process has it. */
 export const processTaskName = (id: string): string => processTask(id)?.name || id;
 
-/**
- * What is said where the correction was decided: what has to be looked at again, and what is still under way; or
- * that the subtareas could not be made. Null when there is nothing to say. The words are of the language of whoever
- * confirmed the decision, as they were when their app posted them.
- */
-export function redoComment(p: By & { thread: number; card: DecisionEventData; lang: NoticeLang; asked: string[]; issues: number[]; open: string[]; failed?: "sin-proyecto" | "otro" }): SystemComment | null {
-  const ref = `${p.card.chapter}:${p.card.verse}`;
-  const said = p.failed
+type RedoReport = { lang: NoticeLang; asked: string[]; issues: number[]; open: string[]; failed?: "sin-proyecto" | "otro" };
+
+function redoText(p: RedoReport, ref: string): string {
+  return p.failed
     ? p.failed === "sin-proyecto"
       ? say(p.lang, "redo.failed", { ref, why: say(p.lang, "redo.noProject") })
       : say(p.lang, "redo.failedPlain", { ref })
@@ -348,6 +352,24 @@ export function redoComment(p: By & { thread: number; card: DecisionEventData; l
       ]
         .filter(Boolean)
         .join(" ");
+}
+
+export function refinementRedoComment(by: string, issue: number, lang: NoticeLang, d: SystemData["revision-afinacion"]): SystemComment | null {
+  const ref = `${d.capitulo}:${d.versiculo}`;
+  const said = redoText({ lang, asked: d.pedidas, issues: d.subtareas, open: d.abiertas, ...(d.fallo ? { failed: d.fallo } : {}) }, ref);
+  if (!said) return null;
+  const key = `afinacion:${issue}:${d.libro}:${ref}:${d.cambio}`;
+  return comment({ type: "revisar-de-nuevo", issue, summary: said }, key, by, refComment(d.libro, ref, said));
+}
+
+/**
+ * What is said where the correction was decided: what has to be looked at again, and what is still under way; or
+ * that the subtareas could not be made. Null when there is nothing to say. The words are of the language of whoever
+ * confirmed the decision, as they were when their app posted them.
+ */
+export function redoComment(p: By & RedoReport & { thread: number; card: DecisionEventData }): SystemComment | null {
+  const ref = `${p.card.chapter}:${p.card.verse}`;
+  const said = redoText(p, ref);
   if (!said) return null;
   return comment({ type: "revisar-de-nuevo", issue: p.thread, summary: said, data: { decisionId: decisionId(p.card) } }, `rehacer:${p.thread}:${p.card.id}`, p.by);
 }
@@ -475,13 +497,13 @@ function goesSaid(next: NextPlace | undefined, lang: NoticeLang): string {
  * Told to the author in her subtarea, in the language of whoever approved it (as their app said it): who approved
  * and handed it in (`by`, the reviewer), and where it goes, or how many verses clash.
  */
-export function handedInComment(p: By & { issue: number; author: string; conflicts: number; next?: NextPlace; lang: NoticeLang }): SystemComment {
+export function handedInComment(p: By & { issue: number; author: string | undefined; conflicts: number; closedAt?: string; next?: NextPlace; lang: NoticeLang }): SystemComment {
   const goes = goesSaid(p.next, p.lang);
   const note = p.conflicts
     ? say(p.lang, p.conflicts === 1 ? "rv.handedInNoteConflictOne" : "rv.handedInNoteConflictMany", { c: p.conflicts })
     : `${say(p.lang, "rv.handedInNote")}${goes ? ` ${goes}` : ""}`;
-  const said = `@${p.author} ${note.replace("{who}", `@${p.by}`)}`;
-  return comment({ type: "revision-entregada", issue: p.issue, summary: said, mentions: [p.author] }, `entregada:${p.issue}`, p.by);
+  const said = `${p.author ? `@${p.author} ` : ""}${note.replace("{who}", `@${p.by}`)}`;
+  return comment({ type: "revision-entregada", issue: p.issue, summary: said, ...(p.author ? { mentions: [p.author] } : {}) }, `entregada:${p.issue}${closureKey(p.closedAt)}`, p.by);
 }
 
 // ---- 8. verses in conflict: the cards in the conversations ----
@@ -561,7 +583,7 @@ export function correctionAnswer(comments: { body: string; by: string }[]): { te
  * Told where the correction was asked: what was asked (the title of the subtarea that did it) and what was answered,
  * both said inert, and whether the others asked for are back. In the language of whoever closed it.
  */
-export function attendedComment(p: By & { issue: number; closed: number; title: string; answer: { text: string; by: string } | null; left: number; askedBy?: string; lang: NoticeLang }): SystemComment {
+export function attendedComment(p: By & { issue: number; closed: number; closedAt?: string; title: string; answer: { text: string; by: string } | null; left: number; askedBy?: string; lang: NoticeLang }): SystemComment {
   const said = [
     `${p.askedBy ? `@${p.askedBy} ` : ""}${say(p.lang, "cx.attended", { title: inert(p.title.trim() || `#${p.closed}`) })}`,
     p.answer ? say(p.lang, "cx.attendedSaid", { who: p.answer.by, text: inert(p.answer.text) }) : "",
@@ -569,5 +591,5 @@ export function attendedComment(p: By & { issue: number; closed: number; title: 
   ]
     .filter(Boolean)
     .join(" ");
-  return comment({ type: "correccion-atendida", issue: p.issue, summary: said, data: { subtarea: p.closed }, ...(p.askedBy ? { mentions: [p.askedBy] } : {}) }, `atendida:${p.closed}`, p.by);
+  return comment({ type: "correccion-atendida", issue: p.issue, summary: said, data: { subtarea: p.closed }, ...(p.askedBy ? { mentions: [p.askedBy] } : {}) }, `atendida:${p.closed}${closureKey(p.closedAt)}`, p.by);
 }

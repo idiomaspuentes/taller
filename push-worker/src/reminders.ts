@@ -54,17 +54,20 @@ export async function reportSeen(kv: KVNamespace, host: string, login: string, r
 }
 
 /**
- * The notice of a person's reminder, a new one in the place of yesterday's. With a task left unfinished (`seguir.ts`)
+ * The notice of a person's reminder. With a task left unfinished (`seguir.ts`)
  * it names that task and opens `#/seguir`, which opens it where it was left (Abel, 2 December 2026); else it says
  * what waits and opens «Mis tareas».
  */
 export function reminderOf(kept: Kept, appUrl: string, task?: KeptTask | null, now = Date.now()): Notice {
+  // One tag per reminder across devices. Keep it within the 32-character Web Push Topic limit
+  // so neither the push service nor the service worker silently replaces yesterday's notice.
+  const tag = `recordatorio-${crypto.randomUUID().slice(0, 18)}`;
   if (task && kept.mine > 0 && taskFresh(task, now)) {
     const words = (lang: "es" | "pt") => continueNotice(task.names[lang] || task.names.es, lang);
-    return { login: kept.login, url: `${appUrl}/#/seguir`, tag: "recordatorio", words, ...words("es") };
+    return { login: kept.login, url: `${appUrl}/#/seguir`, tag, words, ...words("es") };
   }
   const words = (lang: "es" | "pt") => reminderNotice({ mine: kept.mine, free: kept.free }, lang);
-  return { login: kept.login, url: `${appUrl}/#/mis-tareas`, tag: "recordatorio", words, ...words("es") };
+  return { login: kept.login, url: `${appUrl}/#/mis-tareas`, tag, words, ...words("es") };
 }
 
 /** A person's devices, as the round sees them: how many, and how to tell them (what that took besides sending). */

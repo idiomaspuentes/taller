@@ -87,7 +87,7 @@ export function reminderSaid(params: {
   /** See `daySaid`. */
   zone?: number;
 }): string {
-  const what = `la ${params.kind === "proposal" ? "propuesta" : "objeción"} de @${params.by} sobre ${params.ref}`;
+  const what = `la ${params.kind === "proposal" ? "propuesta" : "objeción"} de ${params.by} sobre ${params.ref}`;
   if (params.due === "vencido") {
     const enough = Math.min(LATE_APPROVALS, Math.max(1, params.minIndependent));
     const rule =

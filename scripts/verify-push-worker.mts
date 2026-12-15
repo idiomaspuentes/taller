@@ -409,7 +409,9 @@ await test("a su hora, un día que no entró, le llega un recordatorio a cada di
   assert.equal(kv.lists - lists, 1, "una sola lista de claves por ronda");
   assert.equal(kv.calls - reads, 4, "la lista, los dispositivos de bea, lo que dejó a medias y marcar que ya se le avisó: a nadie se lo lee para saber si le toca");
   assert.equal(pushes.length, devices, "uno por dispositivo");
-  assert.ok(pushes.every((p) => p.headers.Topic === "recordatorio" || p.headers.topic === "recordatorio"), "el de hoy reemplaza al de ayer en el teléfono");
+  const topics = pushes.map((p) => p.headers.Topic ?? p.headers.topic);
+  assert.match(topics[0]!, /^recordatorio-[A-Za-z0-9_-]{1,19}$/);
+  assert.equal(new Set(topics).size, 1, "un mismo recordatorio usa la misma etiqueta en todos los dispositivos");
   pushes = [];
   assert.equal((await runReminders(env, { fetch: fakeFetch, now: () => clock })).reminded, 0, "nunca dos el mismo día");
   assert.equal(pushes.length, 0);

@@ -144,6 +144,21 @@ export type BoardInput = {
 
 export type Board = Record<BoardGroup, BoardCard[]>;
 
+/** Announce the same personal release the card shows, only while its action is available.
+ * A manager can browse cards outside their team, which does not make those cards theirs. */
+type ReleasedCard = BoardCard & Required<Pick<BoardCard, "bucket" | "ahead">> & {
+  action: Extract<CardAction, { kind: "begin" | "claimStep" | "continue" }>;
+};
+
+export function personalReleases(board: Board, viewer: Pick<BoardInput, "session" | "pmOrg" | "myLevel">): ReleasedCard[] {
+  const { mine, take } = boardSections(board);
+  return [...mine, ...take].filter((card): card is ReleasedCard => {
+    const { issue, bucket, action, ahead } = card;
+    if (!ahead || !bucket || (action.kind !== "begin" && action.kind !== "claimStep" && action.kind !== "continue")) return false;
+    return audienceOf({ ...viewer, issue, project: bucket }).notify;
+  });
+}
+
 /**
  * The place of each project in the order they are worked: first those whoever manages put in order, as they put
  * them; then the rest by when each was started (the first started, the first worked, as before there was an order).

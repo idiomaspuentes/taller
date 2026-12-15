@@ -50,6 +50,7 @@ import {
   outsideComment,
   proposedComment,
   redoComment,
+  refinementRedoComment,
   remindedLately,
   remindedOf,
   reminderComment,
@@ -152,6 +153,17 @@ export function readData(kind: SystemKind, value: unknown): SystemData[SystemKin
     case "sugerencia-fuera": {
       const d = fields(value, ["estado", "decision", "id"]);
       return { estado: oneOf(d.estado, ["tomada", "decidida"] as const), decision: number(d.decision), id: id(d.id) };
+    }
+    case "revision-afinacion": {
+      const d = fields(value, ["libro", "capitulo", "versiculo", "cambio", "pedidas", "subtareas", "abiertas"], ["fallo"]);
+      return {
+        libro: bookCode(d.libro), capitulo: number(d.capitulo), versiculo: number(d.versiculo),
+        cambio: typeof d.cambio === "string" && ID.test(d.cambio) ? d.cambio : refuse(400, "Cambio no válido."),
+        pedidas: many(d.pedidas, 10, processTaskId),
+        subtareas: many(d.subtareas, 20, number),
+        abiertas: many(d.abiertas, 10, processTaskId),
+        ...(d.fallo !== undefined ? { fallo: oneOf(d.fallo, ["otro"] as const) } : {}),
+      };
     }
     case "revisar-de-nuevo": {
       const d = fields(value, ["id", "pedidas", "subtareas", "abiertas"], ["fallo"]);
@@ -386,6 +398,10 @@ async function build(req: Request, d: Door43, by: string, now: Date, bot: string
       if (data.estado === "decidida" && !found.closed) return unneeded();
       return { comment: outsideComment({ by, estado: data.estado, card: found.card, ...(found.closed ? { outcome: found.closed.outcome } : {}), where: { owner: req.owner, repo: req.repo, number: req.number } }) };
     }
+    case "revision-afinacion": {
+      const said = refinementRedoComment(by, req.number, req.lang, req.data as SystemData["revision-afinacion"]);
+      return said ? { comment: said } : unneeded();
+    }
     case "revisar-de-nuevo": {
       const data = req.data as SystemData["revisar-de-nuevo"];
       const { comments, found } = await facts(req.number, data.id);
@@ -422,12 +438,15 @@ async function build(req: Request, d: Door43, by: string, now: Date, bot: string
       const archiveRef = archiveRefName(book, data.subtarea);
       const tag = await readJson<{ commit?: { sha?: string } }>(d, `/repos/${enc(req.owner)}/${enc(req.repo)}/tags/${archiveRef.split("/").map(enc).join("/")}`);
       const workSha = tag?.commit?.sha ?? "";
-      if (!/^[0-9a-f]{7,64}$/i.test(workSha)) return refuse(400, "No hay copia del trabajo de esa subtarea.");
+      if (!/^[0-9a-f]{7,64}$/i.test(workSha)) return refuse(422, "No hay copia del trabajo de esa subtarea.", { estado: "sin-datos" });
       return { comment: mergedComment({ by, pr: req.number, issue: data.subtarea, estado: data.estado, verses: data.versos!, base, head, workSha, archiveRef }) };
     }
     case "libro-siguiente": {
       const data = req.data as SystemData["libro-siguiente"];
-      return { comment: nextBookComment({ by, issue: req.number, book: data.libro, phase: data.fase, done: data.hechas, total: data.total, coordinators: data.coordinadores }) };
+      const coordinators: string[] = [];
+      for (const who of data.coordinadores) if (await isMember(d, req.org, who, known)) coordinators.push(who);
+      if (!coordinators.length) return unneeded();
+      return { comment: nextBookComment({ by, issue: req.number, book: data.libro, phase: data.fase, done: data.hechas, total: data.total, coordinators }) };
     }
     case "unidad-sin-validar": {
       const data = req.data as SystemData["unidad-sin-validar"];
@@ -437,12 +456,12 @@ async function build(req: Request, d: Door43, by: string, now: Date, bot: string
       const data = req.data as SystemData["revision-entregada"];
       // Said once it is true: handing in closed the subtarea.
       type Person = { login?: string };
-      const issue = (await readJson<{ state?: string; assignee?: Person | null; assignees?: Person[] | null }>(d, `/repos/${enc(req.org)}/${enc(pm)}/issues/${req.number}`)) ?? refuse(400, "No existe esa subtarea.");
+      const issue = (await readJson<{ state?: string; closed_at?: string; assignee?: Person | null; assignees?: Person[] | null }>(d, `/repos/${enc(req.org)}/${enc(pm)}/issues/${req.number}`)) ?? refuse(400, "No existe esa subtarea.");
       if (lower(issue.state ?? "") !== "closed") return unneeded();
       // Told to whoever it was assigned to (the app names her so): with nobody assigned, to the author it names.
       const assigned = [issue.assignee, ...(issue.assignees ?? [])].map((one) => lower(one?.login ?? "")).filter(Boolean);
       if (assigned.length && !assigned.includes(lower(data.autor))) return refuse(400, "Esa subtarea no es de esa persona.");
-      return { comment: handedInComment({ by, issue: req.number, author: data.autor, conflicts: data.conflictos, ...(data.siguiente ? { next: data.siguiente } : {}), lang: req.lang }) };
+      return { comment: handedInComment({ by, issue: req.number, closedAt: issue.closed_at, author: (await isMember(d, req.org, data.autor, known)) ? data.autor : undefined, conflicts: data.conflictos, ...(data.siguiente ? { next: data.siguiente } : {}), lang: req.lang }) };
     }
     case "conflicto-versos": {
       const data = req.data as SystemData["conflicto-versos"];
@@ -479,14 +498,14 @@ async function build(req: Request, d: Door43, by: string, now: Date, bot: string
     case "correccion-atendida": {
       const data = req.data as SystemData["correccion-atendida"];
       if (data.cerrada === req.number) return refuse(400, "La corrección no se atiende en sí misma.");
-      const closed = (await readJson<{ state?: string; title?: string }>(d, `/repos/${enc(req.org)}/${enc(pm)}/issues/${data.cerrada}`)) ?? refuse(400, "No existe esa subtarea.");
+      const closed = (await readJson<{ state?: string; closed_at?: string; title?: string }>(d, `/repos/${enc(req.org)}/${enc(pm)}/issues/${data.cerrada}`)) ?? refuse(400, "No existe esa subtarea.");
       if (lower(closed.state ?? "") !== "closed") return unneeded();
       // What was asked and what was answered, read here from Door43 and said inert.
       const comments = await commentsOf(d, req.org, pm, data.cerrada);
       const answer = correctionAnswer(comments.map((c) => ({ body: c.body ?? "", by: c.user?.login ?? "" })));
       if (answer && !LOGIN.test(answer.by)) return refuse(400, "Nombre de usuario no válido.");
       const title = closed.title ?? "";
-      return { comment: attendedComment({ by, issue: req.number, closed: data.cerrada, title, answer, left: data.quedan, ...(data.pidio ? { askedBy: data.pidio } : {}), lang: req.lang }) };
+      return { comment: attendedComment({ by, issue: req.number, closedAt: closed.closed_at, closed: data.cerrada, title, answer, left: data.quedan, ...(data.pidio && await isMember(d, req.org, data.pidio, known) ? { askedBy: data.pidio } : {}), lang: req.lang }) };
     }
   }
 }
@@ -497,8 +516,11 @@ async function guard(comment: SystemComment, d: Door43, org: string, known: Map<
   if (MARKUP.test(text)) refuse(400, "El comentario tendría marcas que Taller no escribe.");
   const named = distinct([...text.matchAll(NAMED)].map((m) => m[1]!.replace(/[.-]+$/, "")));
   if (named.length > MAX_NAMED) refuse(400, "Demasiadas personas en un comentario.");
-  for (const who of named) if (!(await isMember(d, org, who, known))) refuse(400, `@${who} no es de la organización.`);
   for (const address of text.match(ADDRESS) ?? []) if (!address.startsWith(`${d.host}/`)) refuse(400, "Un enlace fuera de Door43.");
+  for (const who of named) {
+    if (await isMember(d, org, who, known)) continue;
+    refuse(400, `@${who} no es de la organización.`);
+  }
 }
 
 // ---- the request ----

@@ -27,6 +27,7 @@ import {
   outsideComment,
   proposedComment,
   redoComment,
+  refinementRedoComment,
   reminderComment,
   replacedComment,
   resultComment,
@@ -84,6 +85,7 @@ let threads = new Map<string, Row[]>();
 let pulls = new Map<string, Pull>();
 /** Tags by «owner/repo:name» (the archive of a delivered subtarea), and the state of subtareas by place. */
 let tags = new Map<string, string>();
+const closedTimes = new Map<string, string>();
 let issueStates = new Map<string, string>();
 const issueTitles = new Map<string, string>();
 const issueAssignees = new Map<string, string[]>();
@@ -141,7 +143,7 @@ const fakeFetch = async (input: string, init?: RequestInit): Promise<Response> =
   if (issue) {
     const state = issueStates.get(placeOf(issue[1]!, issue[2]!, issue[3]!));
     const at = placeOf(issue[1]!, issue[2]!, issue[3]!);
-    return state ? json({ number: Number(issue[3]), state, title: issueTitles.get(at) ?? "", assignees: (issueAssignees.get(at) ?? []).map((login) => ({ login })) }) : json({}, 404);
+    return state ? json({ number: Number(issue[3]), state, closed_at: closedTimes.get(at), title: issueTitles.get(at) ?? "", assignees: (issueAssignees.get(at) ?? []).map((login) => ({ login })) }) : json({}, 404);
   }
   return json({ message: `no route ${input}` }, 500);
 };
@@ -216,6 +218,7 @@ function fresh() {
   threads = new Map();
   pulls = new Map();
   tags = new Map();
+  closedTimes.clear();
   issueStates = new Map();
   posted = [];
   posting = "ok";
@@ -526,6 +529,15 @@ await test("el Worker y la app dicen lo mismo, con la misma clave (es y pt)", as
   for (const lang of ["es", "pt"] as const) {
     fresh();
     close("aceptada");
+    const datos = { libro: "NEH", capitulo: 1, versiculo: 7, cambio: "abcd1234", pedidas: ["tps"], subtareas: [51], abiertas: ["tpl"] };
+    const direct = { tipo: "revision-afinacion", org: ORG, repo: PM, numero: THREAD, lang, datos };
+    assert.equal((await sistema("tok-carla", { ...direct, datos: { ...datos, texto: "extra" } })).status, 400);
+    await same("tok-carla", direct, refinementRedoComment("carla", THREAD, lang, datos));
+    assert.equal((await sistema("tok-carla", direct)).body.estado, "ya-estaba");
+    const repeated = { ...datos, cambio: "def34567" };
+    await same("tok-carla", { ...direct, datos: repeated }, refinementRedoComment("carla", THREAD, lang, repeated));
+    const failure = { ...datos, cambio: "def34568", fallo: "otro" as const };
+    await same("tok-carla", { ...direct, datos: failure }, refinementRedoComment("carla", THREAD, lang, failure));
     await same("tok-carla", { tipo: "revisar-de-nuevo", org: ORG, repo: PM, numero: THREAD, lang, datos: { id: "d1", pedidas: ["tps"], subtareas: [51], abiertas: [], fallo: "otro" } }, redoComment({ by: "carla", thread: THREAD, card, lang, asked: ["tps"], issues: [51], open: [], failed: "otro" }));
   }
   fresh();
@@ -565,7 +577,7 @@ function deliveryPull(merged = false) {
 await test("fusión de una porción: filas o versículos, en el PR del texto; los versículos solo con la copia del trabajo, leída por el Worker", async () => {
   fresh();
   deliveryPull();
-  assert.equal((await sistema("tok-ana", landed("fusionados", { versos: "1:1–8" }))).status, 400, "sin la etiqueta del archivo no se dice");
+  assert.equal((await sistema("tok-ana", landed("fusionados", { versos: "1:1–8" }))).status, 422, "sin la etiqueta del archivo no se dice");
   tags.set(`${ORG}/${TEXT}:archivo/neh/${DELIVERED}`.toLowerCase(), WORK_SHA);
   assert.equal((await sistema("tok-ana", landed("fusionados"))).status, 400, "los versículos siempre van");
   assert.equal((await sistema("tok-ana", landed("filas", { versos: "1:1" }))).status, 400, "las filas no dicen versículos");
@@ -591,10 +603,10 @@ await test("el libro siguiente: una fase del proceso, un libro, y solo coordinad
   assert.equal((await sistema("tok-ana", nextBook({ fase: "inventada" }))).status, 400);
   assert.equal((await sistema("tok-ana", nextBook({ libro: "XYZ" }))).status, 400);
   assert.equal((await sistema("tok-ana", nextBook({ hechas: 11 }))).status, 400, "no más hechas que en total");
-  assert.equal((await sistema("tok-ana", nextBook({ coordinadores: ["eva"] }))).status, 400, "Eva no es de la organización");
+  assert.equal((await sistema("tok-ana", nextBook({ coordinadores: ["eva"] }))).body.estado, "no-hace-falta", "Eva no es de la organización");
   assert.equal((await sistema("tok-ana", nextBook({ coordinadores: [] }))).status, 400);
   assert.equal((await sistema("tok-ana", { ...nextBook(), repo: TEXT })).status, 403);
-  const said = await sistema("tok-ana", nextBook());
+  const said = await sistema("tok-ana", nextBook({ coordinadores: ["eva", "bea"] }));
   assert.equal(said.body.estado, "publicado");
   assert.match(posted[0]!.body, /^@bea Traducción de Nehemías va en 7 de 10\. Conviene empezar ya el libro siguiente/);
   assert.equal((await sistema("tok-carla", nextBook())).body.estado, "ya-estaba", "una vez por libro y fase");
@@ -646,7 +658,12 @@ await test("la revisión entregada: solo con la subtarea cerrada, y adónde pasa
   issueStates.set(placeOf(ORG, PM, DELIVERED), "closed");
   assert.equal((await sistema("tok-bea", handed("es", { siguiente: { tarea: "tpl", paso: "inventado" } }))).status, 400);
   assert.equal((await sistema("tok-bea", handed("es", { siguiente: { fase: "fcr-afinacion", tarea: "tpl" } }))).status, 400, "o un paso o una fase");
-  assert.equal((await sistema("tok-bea", handed("es", { autor: "eva" }))).status, 400);
+  assert.equal((await sistema("tok-bea", handed("es", { autor: "eva" }))).body.estado, "publicado");
+  assert.doesNotMatch(posted[0]!.body.replace(/`[^`]*`/g, ""), /@eva/);
+  assert.ok(!parseChatEvent(posted[0]!.body)?.mentions?.includes("eva"));
+  fresh();
+  threads.set(placeOf(ORG, PM, DELIVERED), []);
+  issueStates.set(placeOf(ORG, PM, DELIVERED), "closed");
   const said = await sistema("tok-bea", handed("es", { siguiente: { tarea: "tpl", paso: "familiarizar", capitulo: 1 } }));
   assert.equal(said.body.estado, "publicado");
   assert.match(posted[0]!.body, /^@ana @bea aprobó su borrador y lo entregó\. Después pasa a «Estudio» del capítulo 1\./);
@@ -752,12 +769,15 @@ await test("se atendió la corrección: el Worker lee de Door43 el título y la 
   correctionPlace("open");
   assert.equal((await sistema("tok-ana", attended("es"))).body.estado, "no-hace-falta", "aún abierta");
   correctionPlace();
-  assert.equal((await sistema("tok-ana", attended("es", { pidio: "eva" }))).status, 400, "Eva no es de la organización");
+  assert.equal((await sistema("tok-ana", attended("es", { pidio: "eva" }))).body.estado, "publicado");
+  assert.doesNotMatch(posted[0]!.body.replace(/`[^`]*`/g, ""), /@eva/);
+  assert.ok(!parseChatEvent(posted[0]!.body)?.mentions?.includes("eva"));
+  correctionPlace();
   assert.equal((await sistema("tok-ana", attended("es", { cerrada: PARENT }))).status, 400);
   const said = await sistema("tok-ana", attended("es"));
   assert.equal(said.body.estado, "publicado", JSON.stringify(said.body));
   const shown = posted[0]!.body.replace(/<!--[\s\S]*?-->/g, "");
-  assert.match(shown, /^@carla Se atendió lo que pidió el comité: «`NEH 1:3 · Corregir \[esto\]\(https:\/\/malo\.example\)`»\. bea respondió: «`Listo, cambié <b>esto<\/b> como pidió @eva`»/);
+  assert.match(shown, /^@carla Se atendió lo que pidió el comité: «`NEH 1:3 · Corregir \[esto\]\(https:\/\/malo\.example\)`»\. bea respondió: «`Listo, cambié <b>esto<\/b> como pidió @eva`»\./);
   assert.doesNotMatch(shown.replace(/`[^`]*`/g, ""), /@eva|malo|<b>/);
   assert.equal(commentToItem(said.body.comentario!, "issue", { owner: ORG, repo: PM }).kind, "sistema");
   for (const lang of ["es", "pt"] as const) {
@@ -873,6 +893,24 @@ function appDeps(answer: (n: number) => Response | Promise<Response>, url = "htt
   };
   return { deps, own, warned, asked, store };
 }
+await test("cada cierre de una corrección o entrega se anuncia una vez aunque se reabra", async () => {
+  for (const correction of [false, true]) {
+    correctionPlace();
+    const at = placeOf(ORG, PM, correction ? 50 : DELIVERED);
+    issueStates.set(at, "closed");
+    threads.set(placeOf(ORG, PM, correction ? PARENT : DELIVERED), []);
+    const post = () => sistema("tok-bea", correction ? attended("es") : handed("es"));
+    for (const day of ["01", "02"]) {
+      closedTimes.set(at, "2026-12-" + day + "T10:00:00Z");
+      assert.equal((await post()).body.estado, "publicado");
+      assert.equal((await post()).body.estado, "ya-estaba");
+      issueStates.set(at, "open");
+      assert.equal((await post()).body.estado, "no-hace-falta");
+      issueStates.set(at, "closed");
+    }
+  }
+});
+
 const fallback = () => "lo mismo, con la cuenta de la persona";
 
 await test("la app: publicado o ya estaba, nada más; la lengua va en la petición", async () => {
@@ -926,13 +964,21 @@ await test("la app nunca publica como la persona si el Worker no respondió: lo 
 });
 
 await test("la app: lo que el Worker rechaza no se publica de ninguna forma; queda una línea en la consola", async () => {
-  for (const status of [400, 401, 403, 409]) {
+  for (const status of [400, 401, 403, 409, 422]) {
     const { deps, own, warned, store } = appDeps(() => json({ error: "no" }, status));
     assert.equal((await postSystemComment(session, request, fallback, deps)).estado, "rechazado");
     assert.equal(own.length, 0);
     assert.equal(store.getItem(PENDING_KEY), null);
     assert.match(warned[0]!, new RegExp(String(status)));
   }
+});
+
+await test("solo un rechazo explícito por datos cambiantes permite volver al aviso de la persona", async () => {
+  const { deps, own } = appDeps(() => json({ estado: "sin-datos" }, 422));
+  const req: SystemRequest = { tipo: "fusion-porcion", org: ORG, repo: TEXT, numero: 7, datos: { subtarea: DELIVERED, estado: "fusionados", versos: "1:1" } };
+  assert.equal((await postSystemComment(session, req, fallback, deps)).estado, "publicado");
+  assert.equal((await postSystemComment(session, request, fallback, deps)).estado, "rechazado");
+  assert.equal(own.length, 1);
 });
 
 await test("lo guardado se olvida a los siete días", async () => {
