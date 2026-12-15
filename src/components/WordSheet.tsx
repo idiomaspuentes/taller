@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import type { AlignmentGroup } from "@usfm-tools/types";
+import { createContext, useContext, useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import type { LexiconRepo, Workspace } from "../config/types";
@@ -7,7 +8,7 @@ import { lexiconRepos, loadLexiconEntry, loadLexiconField, reportLexiconEntry } 
 import { explainError } from "../dcs/userError";
 import { glossOfWord, lexiconReport, otherWordsOfField, sensesOfWord, strongCode, strongParts, type FieldWord, type LexiconField, type LexiconFile, type LexiconSense, type StrongPart } from "../domain/lexicon";
 import { loadReferents } from "../dcs/referents";
-import { REFERENT_ORDER, referentsOf, type ReferentKind, type ReferentTarget } from "../domain/referents";
+import { alignedReferents, REFERENT_ORDER, referentsOf, type ReferentFile, type ReferentKind, type ReferentTarget } from "../domain/referents";
 import { describeMorph, type MorphLabel } from "../domain/morphology";
 import { useT, type MessageKey } from "../i18n/messages";
 import { useUiLanguage } from "../i18n/language";
@@ -74,7 +75,7 @@ function TargetWord({ target, at, session, workspace, onOpen }: { target: Refere
   const hebrew = target.strong.startsWith("H");
   useEffect(() => {
     setGloss("");
-    const part = strongParts(target.strong)[0];
+    const part = strongParts(asTagged(target.strong))[0];
     if (!part || !session) return;
     let alive = true;
     void loadLexiconEntry(session, lexiconRepos(workspace, part.kind), part.number).then((entry) => {
@@ -100,7 +101,6 @@ const REFERENT_ASK: Record<ReferentKind, MessageKey> = { causer: "lx.causer", ag
  * for a word that points to no other.
  */
 function Referents({ word, at, session, workspace, onOpen }: { word: SheetWord; at: { book: string; chapter: number; verse: number }; session: GtSession | null; workspace: Workspace | undefined; onOpen: (target: ReferentTarget) => void }) {
-  const t = useT();
   const [targets, setTargets] = useState<ReferentTarget[]>([]);
   useEffect(() => {
     setTargets([]);
@@ -113,6 +113,45 @@ function Referents({ word, at, session, workspace, onOpen }: { word: SheetWord; 
       alive = false;
     };
   }, [at.book, at.chapter, at.verse, word.surface, word.occurrence]);
+  return <ReferentList targets={targets} at={at} session={session} workspace={workspace} onOpen={onOpen} />;
+}
+
+type ReadingContext = { session: GtSession | null; workspace?: Workspace };
+export const ReadingLexicon = createContext<ReadingContext>({ session: null });
+type Place = { book: string; chapter: number; verse: number };
+
+/** A translated word can be aligned with a phrase. Keep each original's roles attached to that word. */
+export function AlignedReferents({ group, groups, at }: { group: AlignmentGroup; groups: AlignmentGroup[]; at: Place }) {
+  const { session, workspace } = useContext(ReadingLexicon);
+  const [file, setFile] = useState<ReferentFile | null>(null);
+  const [target, setTarget] = useState<ReferentTarget | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void loadReferents(at.book).then((data) => { if (alive) setFile(data); });
+    return () => { alive = false; };
+  }, [at.book]);
+  if (!file) return null;
+  const surfaces = groups.flatMap((row) => row.sources.map((word) => word.content));
+  return (
+    <>
+      {group.sources.map((word, i) => (
+        <ReferentList key={i} targets={alignedReferents(file, at, word, surfaces)} at={at}
+          surface={group.sources.length > 1 ? word.content : undefined}
+          session={session} workspace={workspace} onOpen={setTarget} />
+      ))}
+      {target ? (
+        <WordSheet word={{ surface: target.text, lemma: target.text, strong: asTagged(target.strong) }}
+          at={{ book: at.book, chapter: target.chapter, verse: target.verse }}
+          session={session} workspace={workspace} readOnly onClose={() => setTarget(null)} />
+      ) : null}
+    </>
+  );
+}
+
+function ReferentList({ targets, at, surface, session, workspace, onOpen }: ReadingContext & {
+  targets: ReferentTarget[]; at: Place; surface?: string; onOpen: (target: ReferentTarget) => void;
+}) {
+  const t = useT();
   if (!targets.length) return null;
   // A word of Hebrew may be a verb and its object in one: each piece under its own question.
   const groups = new Map<string, ReferentTarget[]>();
@@ -120,6 +159,7 @@ function Referents({ word, at, session, workspace, onOpen }: { word: SheetWord; 
   const ordered = [...groups.values()].sort((a, b) => REFERENT_ORDER.indexOf(a[0]!.kind) - REFERENT_ORDER.indexOf(b[0]!.kind));
   return (
     <section className="ws-refs">
+      {surface ? <bdi dir="auto">{surface}</bdi> : null}
       {ordered.map((group) => {
         const first = group[0]!;
         return (

@@ -5826,6 +5826,8 @@ dl.rv-sources dt { font-size: 0.75rem; line-height: 2.2; }
 .ws-refs { display: grid; gap: 0.5rem; padding: 0.625rem 0.75rem; border-radius: var(--radius-sm); background: var(--surface-muted); }
 .ws-refs__group { display: grid; gap: 0.125rem; }
 .ws-refs .ws-meta { margin: 0; }
+.sp-card .ws-refs { margin-block: 0.75rem; padding: 0; }
+.sp-card .ws-field__word { min-height: 44px; max-width: 100%; flex-wrap: wrap; overflow-wrap: anywhere; }
 .ws-field__word:disabled { cursor: default; }
 
 /* The other words of a field of meaning, in the sheet of a word: each a place to touch, lemma first. */

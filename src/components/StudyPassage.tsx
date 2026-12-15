@@ -1,7 +1,9 @@
 import { useId, useEffect, useMemo, useState, type ReactNode, type Ref } from "react";
 import { isNewTestament } from "../domain/sourcePackage";
+import { AlignedReferents } from "./WordSheet";
+import { alignmentGroupsForVerse } from "../domain/helpQuoteMatch";
 import { NotebookPen } from "lucide-react";
-import { keywordAtWord, keywordIndices, notesAtWord, originalOfWord, otherSays, phraseOf, studyVerse, type PlacedHelp, type SourceLine, type StudyHelp, type StudySource, type VerseStudy } from "../domain/passageHelps";
+import { keywordAtWord, keywordIndices, notesAtWord, groupOfWordAt, otherSays, phraseOf, studyVerse, type PlacedHelp, type SourceLine, type StudyHelp, type StudySource, type VerseStudy } from "../domain/passageHelps";
 import type { RefRange } from "../domain/usfmEdit";
 import { useT } from "../i18n/messages";
 import { HelpMarkdownView } from "./HelpMarkdownView";
@@ -127,7 +129,7 @@ export function ScriptureVerse({ source, other = null, book, chapter, verse, not
     <StudyReading
       key={`${book}:${chapter}:${verse}:${source.short}:${text}`}
       source={source} other={other} book={book} range={{ chapter, from: verse, to: verse }}
-      notes={notes ?? []} keywords={keywords ?? []} current={current} currentLine={currentLine} questions={[]} asWritten={asWritten} wordsAsButtons display={display}
+      notes={notes ?? []} keywords={keywords ?? []} current={current} currentLine={currentLine} questions={[]} asWritten={asWritten} display={display}
     />
   );
 }
@@ -157,11 +159,6 @@ type ReadingProps<T extends StudyHelp> = {
   initialOpen?: StudyOpen | null;
   onOpenChange?: (open: StudyOpen | null) => void;
   /**
-   * Every word a button, not only the key words: where touching any word leads to something that is nowhere else (its
-   * glossary, in the editor), the keyboard and a screen reader reach every word too.
-   */
-  wordsAsButtons?: boolean;
-  /**
    * The words as the text writes them, braces included. The editor of the draft reads the source this way: the
    * team copies the braces of the simple text into its own, and the source under the verse being written shows them.
    * «Estudiar» leaves them out, as it was decided on 16 October.
@@ -173,7 +170,7 @@ type ReadingProps<T extends StudyHelp> = {
  * The verses of a passage as «Estudiar» reads them: each word touched, the key words marked, and at the end of each
  * verse what it has; one help open at a time, under its verse. «Estudiar» and the editor of the draft read the same way.
  */
-export function StudyReading<T extends StudyHelp>({ source, other, book, range, notes, keywords, questions, onJot, current, currentLine, currentLabel, extra, wordPart, pick, initialOpen, onOpenChange, wordsAsButtons, asWritten, display }: ReadingProps<T>) {
+export function StudyReading<T extends StudyHelp>({ source, other, book, range, notes, keywords, questions, onJot, current, currentLine, currentLabel, extra, wordPart, pick, initialOpen, onOpenChange, asWritten, display }: ReadingProps<T>) {
   const [open, setOpen] = useState<StudyOpen | null>(initialOpen ?? null);
   const [jotted, setJotted] = useState("");
   useEffect(() => onOpenChange?.(open), [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -200,7 +197,6 @@ export function StudyReading<T extends StudyHelp>({ source, other, book, range, 
           extra={extra?.(verse.verse) ?? null}
           wordPart={wordPart}
           display={display}
-          wordsAsButtons={wordsAsButtons}
           asWritten={asWritten}
           pick={pick && pick.verse === verse.verse ? pick : null}
           onToggle={toggle}
@@ -233,7 +229,6 @@ function Verse<T extends StudyHelp>({
   extra,
   wordPart,
   display,
-  wordsAsButtons,
   asWritten,
   pick,
   onToggle,
@@ -244,7 +239,6 @@ function Verse<T extends StudyHelp>({
   onJot,
 }: {
   display?: VerseDisplay;
-  wordsAsButtons?: boolean;
   asWritten?: boolean;
   verse: VerseStudy<T>;
   open: StudyOpen | null;
@@ -290,19 +284,9 @@ function Verse<T extends StudyHelp>({
           };
           return (
             <span key={word.index}>
-              {/* A key word is a button of its own; any other word is touched with the finger or the mouse, and what
-                  it opens is also in «Notas» at the end of the verse, so the keyboard and a screen reader reach it
-                  there without a stop on every word. Where a word leads to more than its notes (the glossary, in the
-                  editor) and while words are taken for an expression, every word is a button. */}
-              {marked.has(word.index) || wordsAsButtons || pick ? (
-                <button type="button" className={className} aria-haspopup={display?.onInspect ? "dialog" : undefined} aria-expanded={pick || display?.onInspect ? undefined : touched} aria-pressed={pick ? lit.has(word.index) : undefined} aria-controls={touched ? cardId : undefined} onClick={touch}>
-                  {asWritten ? word.written : word.text}
-                </button>
-              ) : (
-                <span className={className} onClick={touch}>
-                  {asWritten ? word.written : word.text}
-                </span>
-              )}{word.breakAfter ? <br /> : " "}
+              <button type="button" className={className} aria-haspopup={display?.onInspect ? "dialog" : undefined} aria-expanded={pick || display?.onInspect ? undefined : touched} aria-pressed={pick ? lit.has(word.index) : undefined} aria-controls={touched ? cardId : undefined} onClick={touch}>
+                {asWritten ? word.written : word.text}
+              </button>{word.breakAfter ? <br /> : " "}
             </span>
           );
         })}
@@ -414,7 +398,9 @@ function Card<T extends StudyHelp>({
         </div>
       );
     }
-    const original = originalOfWord({ source: context.source, book: context.book, chapter: context.chapter, verse: verse.verse, index: open.index });
+    const at = { book: context.book, chapter: context.chapter, verse: verse.verse };
+    const group = groupOfWordAt({ source: context.source, ...at, index: open.index });
+    const original = group?.sources.map((source) => source.content).join(" ") ?? "";
     // What the other text says: for the note's words when the word has one (a single word of a phrase seldom has its
     // own counterpart), else for the word.
     const indices = shown?.kind === "note" && shown.row.at.length ? shown.row.at : [open.index];
@@ -435,6 +421,10 @@ function Card<T extends StudyHelp>({
           </p>
           {close}
         </div>
+        {group && original ? (
+          <AlignedReferents key={`${at.book}:${at.chapter}:${at.verse}:${open.index}:${original}`} at={at} group={group}
+            groups={alignmentGroupsForVerse(context.source.alignments, at.book, at.chapter, at.verse) ?? []} />
+        ) : null}
         {context.other && (says || verse.words[open.index]!.implied) ? (
           <p className="sp-card__other">
             <span className="sp-tag">{context.other.short}</span>
