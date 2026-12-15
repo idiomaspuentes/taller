@@ -1420,6 +1420,7 @@ export function App() {
     );
   }
 
+  const taskList = (route.name === "mis-tareas" || route.name === "avisos") && session;
   return (
     <div className="app-shell">
       <header className="app-header">
@@ -1585,7 +1586,7 @@ export function App() {
         {hydrating && route.name === "proyecto" ? (
           <LoadingState shape="list" label={t("app.loadingProject")} />
         ) : null}
-        {live ? (
+        {live && !taskList ? (
           <Alert className="mb-3">
             <AlertDescription>{live}</AlertDescription>
           </Alert>
@@ -1667,6 +1668,7 @@ export function App() {
         ) : null}
         {(route.name === "mis-tareas" || route.name === "avisos") && session ? (
           <MyTasksView
+            notice={live}
             mode={route.name === "mis-tareas" ? "lista" : route.name}
             session={session}
             pmOrg={pmOrg}

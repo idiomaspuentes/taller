@@ -6768,6 +6768,29 @@ html[data-text] .my-work__month-step { font-size: calc(1.25rem * var(--ts)); }
 }
 
 /* ---- «Mis tareas» as cards (TaskCard / MyTasksBoard) ---- */
+.task-feedback {
+  position: fixed;
+  z-index: 39;
+  inset-inline: 0;
+  bottom: 1rem;
+  margin-inline: auto;
+  width: min(32rem, calc(100% - 1.5rem));
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  box-shadow: var(--shadow-modal);
+}
+.task-feedback .alert-description {
+  max-height: 35dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.task-feedback button { min-height: 44px; }
+@media (max-width: 719px) {
+  .task-feedback { bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); }
+}
 .task-home {
   display: flex;
   flex-direction: column;
