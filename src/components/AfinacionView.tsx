@@ -48,7 +48,10 @@ import { WordPicker } from "./WordPicker";
 import { PM_REPO_NAME } from "../domain/types";
 import { getUiLanguage } from "../i18n/language";
 import { isProcessTask, refinementRedoComment, type SystemData } from "../domain/systemComment";
-import { postSystemComment } from "../dcs/systemComment";
+import { browserSystemDeps, postSystemComment } from "../dcs/systemComment";
+import { RETRY_MS, savedDeadline, watchCoordination, watchSavedAnswers } from "../dcs/coordinationWatch";
+import { activeScope } from "../domain/scope";
+import { clockAheadMs } from "../useNow";
 import { askRedoAfterCorrection } from "../dcs/redoAfterCorrection";
 import { alignedGatewayQuoteForHelpQuote, matchHelpQuoteToTokenIndices, tokenizeVersePlainText } from "../domain/helpQuoteMatch";
 import {
@@ -681,61 +684,92 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
   /** The points closed already, by the team or in translationCore: nobody is taken to them to answer. */
   const settled = useMemo(() => new Set((summary?.items ?? []).filter((point) => point.decided).map((point) => point.itemId)), [summary]);
 
-  /**
-   * The points that went to the coordination are told to those who give the final decision, once per point and text:
-   * whoever opens the tool after the time writes the notice and a mark (`coord:<point>`) that the others read.
-   */
-  const toldCoordination = useRef(new Set<string>());
-  useEffect(() => {
-    // The task names the team whose people decide; and a point without objections goes only once everybody seated
-    // answered it, so nothing is told while the people seated are not known yet (or could not be read).
-    if (!session || !data || !summary || !open || !task || stepDone || !ctx?.pmOrg || !ctx.issueNumber) return;
-    const pointOf = (id: string) => data.items.find((row) => row.id === id);
-    const hashOf = (id: string) => textFingerprint(data.draftVerses[pointOf(id)?.verse ?? 0] ?? "");
-    const due = summary.items.filter((point) => {
-      const key = `${point.itemId}|${hashOf(point.itemId)}`;
-      return (
-        withCoordination({ ...point, window: open }) &&
-        !toldCoordination.current.has(key) &&
-        !decisions.some((d) => d.itemId === `coord:${point.itemId}` && d.textHash === hashOf(point.itemId))
-      );
+  const [checkedStep, setCheckedStep] = useState("");
+  const stepKey = JSON.stringify([ctx?.pmOrg, ctx?.issueNumber, taskStep?.id]);
+  const scope = activeScope();
+  const watchTarget = useMemo(() => {
+    if (!ctx?.pmOrg || !ctx.issueNumber || !data || !taskStep || stepDone) return;
+    return {
+      org: ctx.pmOrg, issue: ctx.issueNumber, scope, project: ctx.projectId, task: ctx.taskId, step: taskStep.id,
+      book: data.book, draft: data.draft, lang: language === "pt" ? "pt" as const : "es" as const,
+    };
+  }, [ctx, data, scope, taskStep, stepDone, language]);
+
+  const watchPoints = useCallback((items: ReturnType<typeof tallyItem>[], savingAnswers = false) => {
+    if (!data || !open) return [];
+    const rows = new Map(data.items.map((row) => [row.id, row]));
+    return items.flatMap((point) => {
+      const row = rows.get(point.itemId);
+      const deadline = savingAnswers ? savedDeadline(point, open) : toCoordinationAt({ ...point, window: open });
+      if (!row || !deadline || row.id.length > 512) return [];
+      const hash = textFingerprint(data.draftVerses[row.verse] ?? "");
+      if (decisions.some((d) => d.itemId === `coord:${row.id}` && d.textHash === hash)) return [];
+      return [{ id: row.id, chapter: row.chapter, verse: row.verse, hash, at: Date.parse(deadline) }];
     });
+  }, [data, open, decisions]);
+
+  function scheduleSaved(batch: ReviewDecision[]) {
+    if (!session || !watchTarget || !open) return;
+    const next = [...decisions, ...batch];
+    const points = watchPoints(batch.map((d) => tallyItem({
+      itemId: d.itemId, decisions: next, currentHash: d.textHash, levels: teamLevels, authors: [], thresholds, confirmers, open,
+    })), true);
+    if (points.length) void watchSavedAnswers(session, { ...watchTarget, points }, browserSystemDeps()).catch(console.warn);
+  }
+
+  useEffect(() => {
+    if (!session || !answersRead || busy || !data || !summary || !watchTarget || checkedStep !== stepKey || !ctx) return;
+    const points = watchPoints(summary.items);
+    if (!points.length) return;
     const who = confirmers.filter((login) => login.trim().toLowerCase() !== me);
-    if (!due.length || !who.length) return;
-    for (const point of due) toldCoordination.current.add(`${point.itemId}|${hashOf(point.itemId)}`);
-    const refs = [...new Set(due.map((point) => pointOf(point.itemId)).filter((row) => row).map((row) => `${row!.chapter}:${row!.verse}`))];
-    const said = (due.length === 1 ? tNow("round.toCoordinationOne") : tNow("round.toCoordinationMany").replace("{n}", String(due.length))).replace("{refs}", refs.join(", "));
-    const at = new Date().toISOString();
-    const marks: ReviewDecision[] = due.map((point) => ({
-      itemId: `coord:${point.itemId}`,
-      ref: { start: { chapter: pointOf(point.itemId)?.chapter ?? data.chapter, verse: pointOf(point.itemId)?.verse ?? 0 } },
-      sessionId: String(ctx.issueNumber),
-      stageId: "afinacion",
-      status: "approved",
-      reviewer: session.username,
-      timestamp: at,
-      textHash: hashOf(point.itemId),
-    }));
-    // The mark first: when it cannot be written, nobody is told, and the next one to open the tool tries again. Told
-    // first, a failed mark had everybody told again by each person who opened it.
-    void appendMyDecisions(session, { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, data.book, marks)
-      .then(() => setDecisions((prev) => [...prev, ...marks]))
-      .then(() => commentOnIssue(session, ctx.pmOrg!, ctx.issueNumber!, namedLast(said, who)))
-      .catch(() => undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [summary, open, task, stepDone, confirmers, me]);
+    let current = true;
+    const deps = browserSystemDeps();
+    deps.now = () => Date.now() + clockAheadMs;
+    const send = () => watchCoordination(session, { ...watchTarget, points }, deps, {
+      current: () => current && who.length > 0,
+      comment: async (due) => {
+        const refs = [...new Set(due.map((p) => `${p.chapter}:${p.verse}`))];
+        const said = (due.length === 1 ? tNow("round.toCoordinationOne") : tNow("round.toCoordinationMany").replace("{n}", String(due.length))).replace("{refs}", refs.join(", "));
+        await commentOnIssue(session, ctx.pmOrg, ctx.issueNumber, namedLast(said, who));
+      },
+      mark: async (due) => {
+        const timestamp = new Date().toISOString();
+        const marks: ReviewDecision[] = due.map(({ id, chapter, verse, hash }) => ({
+          itemId: `coord:${id}`, ref: { start: { chapter, verse } }, sessionId: String(ctx.issueNumber),
+          stageId: "afinacion", status: "approved", reviewer: session.username, timestamp, textHash: hash,
+        }));
+        await appendMyDecisions(session, data.draft, data.book, marks);
+        if (current) setDecisions((prev) => [...prev, ...marks]);
+      },
+    }).catch(deps.warn);
+    void send();
+    const timer = window.setInterval(send, RETRY_MS);
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+    };
+  }, [session, answersRead, busy, data, summary, watchTarget, watchPoints, checkedStep, stepKey, ctx, confirmers, me]);
 
   // Was this step already closed in the subtarea?
   useEffect(() => {
     if (!session || !ctx?.pmOrg || !ctx.issueNumber || !taskStep) return;
     let cancelled = false;
-    void stepIsDone({ session, pmOrg: ctx.pmOrg, issueNumber: ctx.issueNumber, stepId: taskStep.id })
-      .then((done) => !cancelled && setStepDone(done))
-      .catch(() => undefined);
+    let retry: number | undefined;
+    const check = () => stepIsDone({ session, pmOrg: ctx.pmOrg, issueNumber: ctx.issueNumber, stepId: taskStep.id })
+      .then((done) => {
+        if (cancelled) return;
+        setStepDone(done);
+        setCheckedStep(stepKey);
+      })
+      .catch(() => {
+        if (!cancelled) retry = window.setTimeout(check, RETRY_MS);
+      });
+    void check();
     return () => {
       cancelled = true;
+      window.clearTimeout(retry);
     };
-  }, [session, ctx?.pmOrg, ctx?.issueNumber, taskStep?.id]);
+  }, [session, ctx?.pmOrg, ctx?.issueNumber, taskStep?.id, stepKey]);
 
   const arriving = useRef(false);
   // The tool opens on the first item this person has not answered, not on the first of the list: in a round that
@@ -1120,6 +1154,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
         ...(study ? { challenge: study } : {}),
       };
       await appendMyDecision(session, { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, data.book, decision);
+      scheduleSaved([decision]);
       setDecisions((prev) => [...prev, decision]);
       if (status !== "approved") await tellTeam(told ?? (said === undefined && status === "revise" ? `${stanceLabel(status)}: ${words}` : words));
       // With this answer everything is agreed, and this person may not close the review: whoever coordinates is
@@ -1241,6 +1276,7 @@ export function AfinacionView({ ctxEncoded, step: stepProp = "notas", onClose, a
         ...alike.map((row) => make(row.use, row.selectedText, data.draftVerses[row.use.verse] ?? "")),
       ];
       await appendMyDecisions(session, { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch }, data.book, batch);
+      scheduleSaved(batch);
       setDecisions((prev) => [...prev, ...batch]);
       announce(t("af.savedAlike").replace("{n}", String(batch.length)));
       guideDid("af:answered");

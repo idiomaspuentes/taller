@@ -74,6 +74,25 @@ Traducir notas: se abre justo donde quedó.») y abre `#/seguir`, que abre esa t
   se repite, cuando ya hay cinco días. Mientras tanto, la hora elegida.
 - Cuesta, por recordatorio, una lectura más; por tarea abierta (cuando cambia), una escritura.
 
+**Desacuerdos de afinación** (#242). Al guardar respuestas o abrir un paso pendiente, la app registra en
+`POST /coordinacion` la referencia al trabajo, los puntos, las huellas del texto y los vencimientos. El Worker
+comprueba la pertenencia a la organización. En las claves `coord:` de KV no guarda el token de la persona,
+el texto bíblico ni una lista de destinatarios. Un desacuerdo anterior a esta versión se registra al volver a
+abrir su paso.
+
+Cada cinco minutos, en una ejecución independiente del recordatorio diario, el Worker comprueba la tarea
+más antigua que ya venció y agrupa hasta cuatro lotes compatibles. Son 288 consultas diarias a la lista de KV.
+La cola y los reintentos pueden retrasar el aviso. La cuenta Taller necesita leer el plan, la configuración y
+la rama del borrador, y poder comentar en la subtarea. El Worker comprueba las respuestas guardadas antes de
+avisar, recalcula el plazo desde la última respuesta y descarta los puntos resueltos. Si falla una lectura o
+el envío, vuelve a intentarlo con esperas crecientes. Si hay más de 25 archivos de decisiones de un libro,
+la lectura se considera incompleta para respetar el límite de llamadas.
+
+Cada comentario de Taller contiene una huella por punto y versión del texto. Si se pierde la respuesta de
+Door43 después de publicar, esa huella permite reconocer el aviso. Sin servicio configurado o sin cuenta,
+la app conserva el aviso al abrir la tarea y escribe la marca después de comentar. Para probarlo con datos
+simulados, ejecuta `npm run verify:coordination-queue` desde la raíz.
+
 No avisa todavía de:
 - el recordatorio de plazo de una decisión **cuando nadie abre la app** (hoy lo hace la app misma; con el Worker se
   podría hacer con una cuenta de servicio de Door43).

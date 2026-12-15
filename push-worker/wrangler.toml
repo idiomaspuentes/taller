@@ -27,7 +27,8 @@ BOT_DISABLED = ""
 # one run would be cut off. Every two minutes was 720 lists of the keys a day, of the 1 000 writes, deletes and lists
 # the free plan allows: Cloudflare warned of half the limit every afternoon (22–25 October 2026).
 [triggers]
-crons = ["*/30 * * * *"]
+# Check one due coordination batch every five minutes, offset from the daily round (288 KV lists/day).
+crons = ["*/30 * * * *", "1,6,11,16,21,26,31,36,41,46,51,56 * * * *"]
 
 # The lines the Worker logs (each push and how the push service answered; each round of reminders) are kept a few
 # days in Workers Logs, free plan included, so a notice someone did not get can be looked up afterwards (#83).

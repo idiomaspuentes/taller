@@ -106,6 +106,7 @@
     "verify:audience": "tsx scripts/verify-audience.mts",
     "verify:waits": "tsx scripts/verify-waits.mts",
     "verify:per-person": "tsx scripts/verify-per-person.mts",
+    "verify:coordination-queue": "tsx --tsconfig tsconfig.scripts.json scripts/verify-coordination-queue.mts && tsx --tsconfig tsconfig.scripts.json scripts/verify-coordination-watch.mts && tsx --tsconfig tsconfig.scripts.json scripts/verify-coordination-check.mts",
     "verify:coordination": "tsx scripts/verify-coordination.mts",
     "verify:regroup-by-chapter": "tsx scripts/verify-regroup-by-chapter.mts",
     "regroup-by-chapter": "tsx --tsconfig tsconfig.scripts.json scripts/regroup-by-chapter.mts",
