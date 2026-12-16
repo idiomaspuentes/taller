@@ -1414,7 +1414,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       above={(index, box) => (commentsOn(text, index, true).length ? <ul className="rv-comments">{commentsOn(text, index, true).map((row) => commentRow(row, false, { box }))}</ul> : null)}
       known={known}
       // First what the glossary decided about the words this piece says: it answers before the reminders ask.
-      hints={(row) => <Hints lead={t("sa.mind")} lines={[...decisionsIn(row.source), ...hintsFor(row.source)]} />}
+      hints={(row) => <Hints compact={isNotes && !text.item.intro} lead={t("sa.mind")} lines={[...decisionsIn(row.source), ...hintsFor(row.source)]} />}
       address={address}
       checks={checksKind}
       {...extra}
@@ -1474,6 +1474,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
           {verseOf(item) ? firstOfVerse.get(verseOf(item)) === item.id && !oneAtATime ? <h2 className="he-note__ref">{verseOf(item)}</h2> : null : <p className="scripture-editor__source">{item.meta}</p>}
           {commentsOfVerse(item, true).length ? <ul className="rv-comments">{commentsOfVerse(item, true).map((row) => commentRow(row, false, { item }))}</ul> : null}
           {piecesOf(main, {
+            notePanel: isNotes,
             plain: !isNotes,
             // What the note is about in each source text goes with the note being written: over every note
             // of a passage it was most of what the screen held. A question gets its verse the same way (C7).

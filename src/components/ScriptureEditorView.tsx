@@ -139,7 +139,7 @@ type ScripturePane = {
 import { tNow, useT } from "../i18n/messages";
 import { shorterVerses, versesLeft } from "../domain/draftFinish";
 import { commentsOnVerses } from "../domain/commentPlace";
-import { StepArrows } from "./StepArrows";
+import { WorkStep } from "./WorkPanel";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useSaveOnLeave } from "./useSaveOnLeave";
 import { useUiLanguage } from "../i18n/language";
@@ -2075,14 +2075,14 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                       {activeVerse === d.from && (hasOwn || hasSupport) ? (
                         // On a phone the source texts are on another panel: the verse being written brings its own.
                         // Only the text that is translated; the other one is a touch away, for whoever wants it.
-                        <div className="se-peek">
+                        <div className="se-peek work-source">
                           {hasOwn && range ? (
                             // Its words that a note or a key term is about are underlined: touching one opens them.
                             <div className="se-peek__own" data-guide="words">
                               <div className="se-peek__head">
                                 <b>
                                   <span className="se-peek__num">{label}</span>
-                                  {tag(own)}
+                                  {t("sa.sourceNamed").replace("{name}", tag(own))}
                                 </b>
                                 {hasSupport ? (
                                   <button type="button" className="se-peek__more" aria-pressed={support} onClick={() => setSupport(!support)}>
@@ -2207,18 +2207,14 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                           {!recreating ? <HelpChecksHint key={key} text={d.text} kind="verse" doubleSpace quiet settle={1000} onFix={(next) => updateVerse(key, next)} /> : null}
                           {/* The arrows go at the end of this line, by the box: floating in the margins, on a phone
                               they covered the text being written (B4). */}
-                          <div className="se-row-foot">
-                            <Hints
+                          <div className="se-row-foot work-actions">
+                            {prev && !recreating && <WorkStep back editing label={t("se.prevVerse").replace("{ref}", prev ? (range ? `${range.chapter}:${slotLabel(prev)}` : slotLabel(prev)) : "")} onClick={() => stepTo(prev)} />}
+                            <Hints compact
                               lead={t("sa.mind")}
                               lines={draftHints(d)}
                               context={{ ref: range ? `${bookLabel(ctx?.book ?? "", language)} ${range.chapter}:${label}` : label, sourceName: tag(own), source: sourceReading(d, ownSource, supportSource) ?? english.verses[d.from], translation: d.text }}
                             />
-                            <StepArrows
-                              onPrev={prev && !recreating ? () => stepTo(prev) : undefined}
-                              onNext={next && !recreating ? () => stepTo(next) : undefined}
-                              prevLabel={t("se.prevVerse").replace("{ref}", prev ? (range ? `${range.chapter}:${slotLabel(prev)}` : slotLabel(prev)) : "")}
-                              nextLabel={t("se.nextVerse").replace("{ref}", next ? (range ? `${range.chapter}:${slotLabel(next)}` : slotLabel(next)) : "")}
-                            />
+                            {next && !recreating && <WorkStep editing label={t("se.nextVerse").replace("{ref}", next ? (range ? `${range.chapter}:${slotLabel(next)}` : slotLabel(next)) : "")} onClick={() => stepTo(next)} />}
                           </div>
                         </>
                       ) : null}

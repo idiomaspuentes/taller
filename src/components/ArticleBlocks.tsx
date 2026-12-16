@@ -1,3 +1,4 @@
+import { WorkSource, WorkStep } from "./WorkPanel";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, MessageSquare, Link2 } from "lucide-react";
 import { articleProgress, articleRows, rowPending, rowsMarkdown, translatedWords, vocabularyOf, type ArticleRow } from "../domain/articleBlocks";
@@ -23,6 +24,7 @@ type Props = {
   onChange?: (markdown: string) => void;
   /** The article is read, not written: the open piece shows the source and what was written for it, as text. */
   readOnly?: boolean;
+  notePanel?: boolean;
   book?: string;
   /** The piece being written, when it is one of this text's. The screen has one piece open at a time. */
   open: number | null;
@@ -151,7 +153,7 @@ const Piece = memo(function Piece({ id, index, content, pending, marks, place, d
  * keeps what it had; «Copiar el original» puts the source in the box for whoever prefers to write over it (it keeps
  * its links and its bold).
  */
-export function ArticleBlocks({ id, source, value, onChange, readOnly, book, open, onOpen, onProgress, make, hasNext, onNext, onDone, hasPrev, onPrev, arrows, stepRow, part, below, marksOf, placeOf, dotsOf, markedOf, above, beside, plain, known, hints, address, checks }: Props) {
+export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel, book, open, onOpen, onProgress, make, hasNext, onNext, onDone, hasPrev, onPrev, arrows, stepRow, part, below, marksOf, placeOf, dotsOf, markedOf, above, beside, plain, known, hints, address, checks }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const vocabulary = useMemo(() => vocabularyOf(source), [source]);
@@ -291,7 +293,13 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, book, ope
         const keep = { onPointerDown: (event: React.SyntheticEvent) => event.preventDefault(), onMouseDown: (event: React.SyntheticEvent) => event.preventDefault() };
         const footer =
           arrows && stepRow && !readOnly && (hasNext || hasPrev || done || stepRow.start) ? (
-            <div className="ab-row">
+            notePanel ? (
+              <div className="ab-row work-actions">
+                {hasPrev && onPrev && <WorkStep back editing className="ab-row__prev" label={arrows.prev} onClick={() => onPrev(index)} />}
+                <div className="ab-row__start">{stepRow.start}</div>
+                {hasNext && onNext ? <WorkStep editing className="ab-row__next" guide="ab-next" label={arrows.next} onClick={() => onNext(index)} /> : done}
+              </div>
+            ) : <div className="ab-row">
               <div className="ab-row__start">{stepRow.start}</div>
               <span className="ab-row__steps">
                 {hasPrev && onPrev ? (
@@ -348,19 +356,34 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, book, ope
         });
         return (
           <div key={index} id={rowId} className="ab-open" data-slide>
-            {over ? <div className="ab-over">{over}</div> : null}
-            {ours ? (
-              // The source and what the team has for it read together, on the same side of the box.
-              <div className="ab-source" data-guide="he-source">
-                <HelpMarkdownView className="ab-peek" content={row.source} />
-                {ours}
-              </div>
-            ) : (
-              <div data-guide="he-source">
-                <HelpMarkdownView className="ab-peek" content={row.source} />
-              </div>
-            )}
-            {hints?.(row)}
+            {notePanel && !ours ? (
+              <>
+                <WorkSource title={t("rv.helpEnNote")} tools={hints?.(row)}>
+                  {over && <div className="ab-over">{over}</div>}
+                  <div data-guide="he-source">
+                    <HelpMarkdownView className="ab-peek" content={row.source} />
+                  </div>
+                </WorkSource>
+                <div className="work-heading">
+                  <strong>{t("ab.result")}</strong>
+                  {!shown.trim() && <button type="button" className="ab-act" onClick={() => copy(index)}>{words.copy}</button>}
+                </div>
+              </>
+            ) : <>
+              {over ? <div className="ab-over">{over}</div> : null}
+              {ours ? (
+                // The source and what the team has for it read together, on the same side of the box.
+                <div className="ab-source" data-guide="he-source">
+                  <HelpMarkdownView className="ab-peek" content={row.source} />
+                  {ours}
+                </div>
+              ) : (
+                <div data-guide="he-source">
+                  <HelpMarkdownView className="ab-peek" content={row.source} />
+                </div>
+              )}
+              {hints?.(row)}
+            </>}
             {ours && !hand ? null : (
               <MarkdownEditor
                 ref={(handle) => {
@@ -377,7 +400,7 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, book, ope
                 placeholder={words.placeholder}
                 onChange={(markdown) => put(index, markdown)}
                 aside={
-                  shown.trim() ? undefined : (
+                  (notePanel && !ours) || shown.trim() ? undefined : (
                     <button type="button" className="ab-act" onClick={() => copy(index)}>
                       {words.copy}
                     </button>

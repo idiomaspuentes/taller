@@ -3667,6 +3667,7 @@
   "rv.nextNote": "Siguiente: nota {n} ›",
   "rv.nextQuestion": "Siguiente: pregunta {n} ›",
   "rv.nextIntro": "Siguiente: introducción ›",
+  "rv.markAndGo": "Marcar y seguir",
   "rv.markReviewed": "Revisada · siguiente ›",
   "rv.markReviewedLast": "Revisada",
   "rv.reviewedDone": "Revisada",
