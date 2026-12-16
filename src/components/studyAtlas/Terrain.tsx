@@ -1,4 +1,3 @@
-import type { Place } from "./match";
 import * as React from "react";
 import roads from "./roads.json?raw";
 import geo from "./terrain.json";
@@ -28,7 +27,7 @@ const {
 } = JSON.parse(roads);
 const { hypothesis } = geo;
 
-export default function Terrain({ place }: { place: Place }) {
+export default function Terrain({ place }: { place: string }) {
   const t = useAtlasText();
   const cities = React.useMemo(
     () => geo.cities.filter((c) => c.sure).map((c) => ({ ...c, name: t(c.key) })),
@@ -40,10 +39,11 @@ export default function Terrain({ place }: { place: Place }) {
     [names, label] = React.useState(true);
   const layers = { shade, names };
   const [mode, setMode] = React.useState("history");
+  const route = hypothesis.features[0]?.id === place;
   if (!origin) return null;
   return (
     <div className="routeMode">
-      {place === "susa" && (
+      {route && (
         <label>
           {t("type")}
           <select value={mode} onChange={(e) => setMode(e.target.value)}>
@@ -61,9 +61,9 @@ export default function Terrain({ place }: { place: Place }) {
           <input type="checkbox" checked={names} onChange={(e) => label(e.target.checked)} /> {t("mountains")}
         </label>
       </div>
-      {place !== "susa" || mode === "roman" ? (
+      {!route || mode === "roman" ? (
         <RegionalMap
-          locationOnly={place !== "susa"}
+          locationOnly={!route}
           key={t("locale")}
           cities={cities}
           layers={layers}

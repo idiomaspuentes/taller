@@ -1,7 +1,9 @@
-import places from "./places.json";
+import { BOOKS } from "../../domain/books";
 import { strongKey } from "../../domain/termStrong";
 import { groupOfWordAt, type StudySource } from "../../domain/passageHelps";
-import { tokenizeVersePlainText } from "../../domain/helpQuoteMatch";
+import { alignmentGroupsForVerse, tokenizeVersePlainText } from "../../domain/helpQuoteMatch";
+import { refCards, selectedPronoun } from "../../domain/refCard";
+import type { ReferentFile } from "../../domain/referents";
 
 export type AtlasProps = {
   at: { book: string; chapter: number; verse: number };
@@ -10,47 +12,60 @@ export type AtlasProps = {
   word: string;
 };
 
-const clean = (s: string) =>
-  s
-    .normalize("NFD")
-    .replace(/[^\p{L}]/gu, "")
-    .toLowerCase();
+export type Relation = "parents" | "children" | "siblings" | "partners";
+type Kin = [string, [number, number]];
+export type Entity = {
+  names: string[];
+  strong: string[];
+  point?: { lat: number; lon: number; sure: number; form: number };
+  terrain?: string;
+  primary?: string;
+  personalNames?: string[];
+  gender?: number;
+  family?: Partial<Record<Relation, Kin[]>>;
+};
+export type Atlas = {
+  records: Record<string, Entity>;
+  byBook: Record<string, Record<number, string[]>>;
+};
 
-export type Place = keyof typeof places;
-export function isPlace(id: string): id is Place {
-  return Object.prototype.hasOwnProperty.call(places, id);
-}
+const clean = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+  .replace(/['’]s\b/g, "").replace(/[^\p{L}]/gu, "");
 
-// An aligned group can cover more than one noun. Require both the selected name and its lexicon key.
-const cities = (Object.keys(places) as Place[]).map(id => ({
-  id, names: places[id].names.map(clean), strong: places[id].strong,
-}));
-
-export function atlasMatch({ at, source, index, word }: AtlasProps) {
+export function atlasMatch(atlas: Atlas, { at, source, index, word }: AtlasProps, refs?: ReferentFile | null) {
   const book = at.book.trim().toUpperCase();
-  if (!word || !source.alignments?.[`${book} ${at.chapter}:${at.verse}`]) return;
-  const form = clean(word);
-  if (clean(tokenizeVersePlainText(source.verses[at.verse] ?? "")[index] ?? "") !== form) return;
+  const verses = atlas.byBook[book];
   const group = groupOfWordAt({ source, ...at, index });
-  if (!group) return;
-  const has = (code: string) => group.sources.some((s) => s.strong.split(":").includes(code));
-  const matches = cities.filter(city => city.names.includes(form) &&
-    group.sources.some(source => city.strong.includes(strongKey(source.strong) ?? "")));
-  if (matches.length === 1) return matches[0]!.id;
-  if (book !== "NEH") return;
-  // A preposition can share a single alignment with the proper noun.
-  if (at.chapter === 1 && at.verse === 1) {
-    if (has("H5166") && ["nehemiah", "nehemias", "neemias"].includes(form)) return "per:nehemiah-neh-1-1";
-    if (has("H2446") && ["hacaliah", "hacalias", "hakalya", "jacalias"].includes(form)) return "per:hacaliah";
+  const form = clean(word);
+  if (!verses || !group || !form || clean(tokenizeVersePlainText(source.verses[at.verse] ?? "")[index] ?? "") !== form) return;
+
+  // Resolve homonyms within the verse before checking whether the entity has a map or relatives.
+  function unique(chapter: number, verse: number, keys: (string | null)[], name?: string) {
+    const candidates = (verses[chapter * 1000 + verse] ?? []).filter(id => {
+      const entity = atlas.records[id];
+      if (!entity || !entity.strong.some(s => {
+        const key = strongKey(s);
+        return key && keys.includes(key);
+      })) return false;
+      // Some topics represent both a patriarch and a nation. Require a personal alias or a cited family link.
+      if (entity.personalNames && !entity.personalNames.some(n => clean(n) === name)) {
+        const ref = BOOKS.findIndex(b => b.code === book) + 1;
+        const at = ref * 1000000 + chapter * 1000 + verse;
+        if (!Object.values(entity.family ?? {}).some(links => links.some(([, [a, z]]) => a <= at && at <= z))) return false;
+      }
+      // Pronouns have no name check. Only accept the person's primary key, never a related topic's alias.
+      if (!name) return !!entity.primary && keys.includes(strongKey(entity.primary));
+      return entity.names.some(n => clean(n) === name ||
+        n.split(/[\s-]+/).some(part => /^\p{Lu}/u.test(part) && clean(part) === name && name.length >= 3));
+    });
+    return candidates.length === 1 ? candidates[0] : undefined;
   }
-  if (at.chapter === 1 && at.verse === 2 && has("H2607") && ["hanani", "janani"].includes(form))
-    return "per:hanani-neh-1-2";
-  // Only the narrator's singular forms, excluding the people's reply.
-  if (
-    at.chapter === 2 &&
-    at.verse === 18 &&
-    ["i", "me", "my", "yo", "mi", "eu", "mim", "meu"].includes(form) &&
-    group.sources.some((s) => ["ואגיד", "אלהי", "עלי", "לי"].includes(clean(s.content)))
-  )
-    return "per:nehemiah-neh-1-1";
+  const direct = unique(at.chapter, at.verse, group.sources.map(s => strongKey(s.strong)), form);
+  if (direct || !refs || !selectedPronoun(word)) return direct;
+  const groups = alignmentGroupsForVerse(source.alignments, book, at.chapter, at.verse) ?? [];
+  const cards = refCards(refs, at, group, groups, word, group.targets.map(w => w.word));
+  if (cards.length !== 1 || cards[0].targets.length !== 1) return;
+  const target = cards[0].targets[0];
+  if (!target.strong) return;
+  return unique(target.chapter, target.verse, [strongKey(target.strong)]);
 }
