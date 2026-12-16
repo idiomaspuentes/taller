@@ -1,3 +1,4 @@
+import { ResourceBoundary } from "./ResourceBoundary";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus, type LucideIcon } from "lucide-react";
 
@@ -31,6 +32,6 @@ export function ConsultBlock({ title, icon: Icon, count, initial = false, hidden
       {!!count && <small>{count}</small>}
       {expanded ? <Minus size={18} aria-hidden /> : <Plus size={18} aria-hidden />}
     </button>
-    <div className="consultBody" id={id} hidden={!expanded}>{(visited || hidden !== undefined) && children}</div>
+    <div className="consultBody" id={id} hidden={!expanded}>{(visited || hidden !== undefined) && <ResourceBoundary>{children}</ResourceBoundary>}</div>
   </section>;
 }

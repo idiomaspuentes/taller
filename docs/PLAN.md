@@ -60,6 +60,10 @@ npm run deploy -- --dry-run   # además compila, y no publica nada
 npm run deploy -- --publish   # publica (los dos guiones sueltos hacen falta)
 ```
 
+Ambos modos de compilación ejecutan `npm run verify:release-safety` en un navegador local antes de publicar. La prueba usa Edge en Windows o Chrome en otros sistemas. Para elegir otro ejecutable de Chromium, define `CHROME_PATH`. Usa el editor de propuestas con datos de prueba, simula cuatro publicaciones y comprueba que el texto siga editable aunque falle una consulta.
+
+Cada publicación conserva los archivos estáticos de hasta tres versiones anteriores. El manifiesto `release.json` identifica los archivos por nombre y SHA-256. Solo se reutilizan los recursos compilados. La aplicación guarda los de su versión en caché cuando hay espacio y conexión. En «Mis tareas» se puede aplazar el aviso de actualización hasta la próxima versión o hasta cerrar la pestaña. Guarda el trabajo antes de confirmar una recarga.
+
 **Siempre se publica `origin/main`**, desde cualquier carpeta o rama. En una carpeta temporal el comando trae ese commit, clona `usfm-ast` en el commit fijado en `scripts/setup-workspace.mjs`, instala y compila: nada de lo que haya sin guardar en esta máquina llega al sitio. Tarda unos minutos y necesita Bun. Para publicar algo, primero se fusiona. No uses `wrangler pages deploy` a mano: Cloudflare sirve la última carpeta que se sube, y el 12 de noviembre una publicación desde una rama atrasada sacó de producción dos PR ya fusionados.
 
 El comando no sigue, y dice por qué, si:

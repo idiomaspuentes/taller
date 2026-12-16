@@ -49,6 +49,10 @@ else start();
 // Installable app: the worker only keeps the shell; it is off in dev so HMR is untouched.
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).then(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      const bundle = document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.src;
+      if (bundle?.startsWith(reg.scope)) reg.active?.postMessage({ type: "shell-ready", bundle: bundle.slice(reg.scope.length) });
+    }).catch(() => {});
   });
 }

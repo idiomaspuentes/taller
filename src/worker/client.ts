@@ -5,6 +5,7 @@
  * e.g. a book that fails to download).
  */
 
+import { tNow } from "../i18n/messages";
 import type { InventoryDoc } from "../domain/types";
 import { isInventoryDoc, normalizeInventory } from "../domain/store";
 import type { GenerateRequest, WorkerResponse } from "./protocol";
@@ -26,6 +27,19 @@ export function generateInventory(
   const requestId = crypto.randomUUID();
 
   return new Promise((resolve, reject) => {
+    function cleanup() {
+      w.removeEventListener("message", handleMessage);
+      w.removeEventListener("error", failed);
+      w.removeEventListener("messageerror", failed);
+    }
+    function failed() {
+      cleanup();
+      if (worker === w) {
+        worker = null;
+        w.terminate();
+      }
+      reject(new Error(tNow("release.inventory")));
+    }
     function handleMessage(event: MessageEvent<WorkerResponse>) {
       const msg = event.data;
       if (msg.requestId !== requestId) return;
@@ -34,7 +48,7 @@ export function generateInventory(
         onProgress(msg.message);
         return;
       }
-      w.removeEventListener("message", handleMessage);
+      cleanup();
       if (msg.type === "error") {
         reject(new Error(msg.message));
         return;
@@ -48,6 +62,8 @@ export function generateInventory(
 
     w.addEventListener("message", handleMessage);
     const request: GenerateRequest = { type: "generate", requestId, ...params };
-    w.postMessage(request);
+    w.addEventListener("error", failed);
+    w.addEventListener("messageerror", failed);
+    try { w.postMessage(request); } catch { failed(); }
   });
 }

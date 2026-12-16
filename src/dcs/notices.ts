@@ -1,5 +1,5 @@
-import type { DcsIssue } from "@ip-lms/dcs-client";
-import type { Ask } from "../domain/askNotices";
+import { listIssueComments, type DcsIssue } from "@ip-lms/dcs-client";
+import { afterStep, afterClose, afterRelease, afterDecision, afterPublish, type Ask } from "../domain/askNotices";
 import { projectFromMilestone } from "../domain/scope";
 import { parseTaskProgressMarker } from "../domain/taskProgress";
 import { PM_REPO_NAME, type AssignmentsDoc } from "../domain/types";
@@ -46,7 +46,6 @@ export function noticesAfterProgress(session: GtSession, org: string, before: Dc
   later(async () => {
     const board = boardOf(session, org, after);
     if (!board) return;
-    const { afterStep } = await import("../domain/askNotices");
     send(session, org, afterStep(after, board, parseTaskProgressMarker(before.body), parseTaskProgressMarker(after.body)));
   });
 }
@@ -60,7 +59,7 @@ async function tellWhoAsked(session: GtSession, org: string, board: AssignmentsD
   const [{ parseWorkOrderMarker }, { askedFrom, extraWorkOf }] = await Promise.all([import("../domain/workOrder"), import("../domain/extraWork")]);
   const row = extraWorkOf(board.settings, parseWorkOrderMarker(closed.body ?? "")?.itemIds);
   if (!row?.askedIn) return;
-  const [{ listIssueComments }, { dcsConfig }, { listProjectOpenIssues }] = await Promise.all([import("@ip-lms/dcs-client"), import("./config"), import("./issues")]);
+  const [{ dcsConfig }, { listProjectOpenIssues }] = await Promise.all([import("./config"), import("./issues")]);
   const comments = await listIssueComments(dcsConfig(session.host), org, PM_REPO_NAME, closed.number, session.token).catch(() => []);
   const open = (await listProjectOpenIssues(session, org, board.projectId).catch(() => [])).filter((issue) => issue.number !== closed.number);
   const left = askedFrom(board.settings, row.askedIn, open.flatMap((issue) => parseWorkOrderMarker(issue.body ?? "")?.itemIds ?? [])).filter((asked) => asked.open).length;
@@ -80,7 +79,7 @@ export function noticesAfterClose(session: GtSession, org: string, closed: DcsIs
     if (!board) return;
     await tellWhoAsked(session, org, board, closed).catch(() => undefined);
     if (!board.teams.some((task) => task.waitsFor?.length)) return;
-    const [{ afterClose }, { listProjectOpenIssues }] = await Promise.all([import("../domain/askNotices"), import("./issues")]);
+    const { listProjectOpenIssues } = await import("./issues");
     const stillOpen = await listProjectOpenIssues(session, org, board.projectId);
     send(session, org, afterClose(closed, board, [...stillOpen.filter((issue) => issue.number !== closed.number), { ...closed, state: "open" }]));
   });
@@ -90,7 +89,6 @@ export function noticesAfterRelease(session: GtSession, org: string, released: D
   later(async () => {
     const board = boardOf(session, org, released);
     if (!board) return;
-    const { afterRelease } = await import("../domain/askNotices");
     send(session, org, afterRelease(released, board));
   });
 }
@@ -99,7 +97,6 @@ export function noticesAfterDecision(session: GtSession, org: string, opened: Dc
   later(async () => {
     const board = boardOf(session, org, opened);
     if (!board) return;
-    const { afterDecision } = await import("../domain/askNotices");
     send(session, org, afterDecision(opened, board));
   });
 }
@@ -107,7 +104,6 @@ export function noticesAfterDecision(session: GtSession, org: string, opened: Dc
 export function noticesAfterPublish(session: GtSession, org: string, board: AssignmentsDoc, created: DcsIssue[], open: DcsIssue[]): void {
   later(async () => {
     if (!created.length) return;
-    const { afterPublish } = await import("../domain/askNotices");
     send(session, org, afterPublish(created, board, open));
   });
 }
