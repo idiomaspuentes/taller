@@ -39,8 +39,7 @@
 .sp-reader .sp-card__body { margin-top: .625rem; }
 .sp-reader .sp-resource { background: var(--accent-50); padding: .625rem .875rem; margin-top: 1rem; gap: .65rem; text-align: start; max-width: 100%; }
 .sp-resource strong { display: block; font-size: 1.075em; }
-.sp-related, .sp-article { margin-top: 1.5rem; }
-.sp-related { display: flex; flex-direction: column; align-items: start; }
+.sp-article { margin-top: 1.5rem; }
 .sp-reader .sp-article h4 { margin: 0 0 .5rem; font-size: 1.125em; }
 .sp-preview { max-height: 4.65em; overflow: hidden; line-height: 1.55; mask-image: linear-gradient(black 38%, transparent); }
 .sp-reader .sp-foldArticle { padding-inline: 0; }

@@ -13,7 +13,7 @@ import { useReadingHelps } from "./useReadingHelps";
 import { Academy, Article, Comparison, Phrase } from "./ReadingDetails";
 import { bookLabel } from "../domain/books";
 import { useUiLanguage } from "../i18n/language";
-import { NotebookPen, BookOpen, ChevronRight, ChevronLeft, X, StickyNote } from "lucide-react";
+import { NotebookPen, BookOpen, X, StickyNote } from "lucide-react";
 import { alignedPhrases, articlesAtWord, keywordMarked, readingArticles, keywordIndices, notesAtWord, groupOfWordAt, phraseOf, studyVerse, type PlacedHelp, type SourceLine, type StudyHelp, type StudySource, type VerseStudy } from "../domain/passageHelps";
 import type { RefRange } from "../domain/usfmEdit";
 import { useT } from "../i18n/messages";
@@ -23,7 +23,7 @@ import { HelpMarkdownView } from "./HelpMarkdownView";
  * What is open under a verse: what a touched word is about, all the verse's notes, its questions, or what the screen
  * that reads the passage adds to a verse (the review's comments, in the editor of the draft).
  */
-export type StudyOpen = { verse: number; page: number; back?: StudyOpen; returnPage?: number } & ({ kind: "word"; index: number } | { kind: "words" } | { kind: "notes" } | { kind: "questions" } | { kind: "extra" });
+export type StudyOpen = { verse: number; page: number } & ({ kind: "word"; index: number } | { kind: "words" } | { kind: "notes" } | { kind: "questions" } | { kind: "extra" });
 
 /** What a screen adds at the end of a verse besides its notes and questions: a button with a count, and what it opens. */
 export type VerseExtra = { label: string; title: string; count: number; body: ReactNode };
@@ -227,7 +227,7 @@ export function StudyReading<T extends StudyHelp>({ source, other, book, range, 
           pick={pick && pick.verse === verse.verse ? pick : null}
           onToggle={toggle}
           onPage={(page) => setOpen((now) => (now ? { ...now, page } : now))}
-          onDismiss={() => setOpen(null)} onClose={() => setOpen(open?.back ?? null)}
+          onDismiss={() => setOpen(null)} onClose={() => setOpen(null)}
           card={(at) => ({ source, other, book, chapter: range.chapter, at, asWritten, showHebrew: display?.showHebrew, emphasizeHebrew: display?.emphasizeHebrew, lang: display?.lang, embedded: Boolean(display) })}
           jotted={jotted}
           onJot={
@@ -294,33 +294,24 @@ function Verse<T extends StudyHelp>({
   const cardId = useId();
   const opener = useRef<HTMLButtonElement | null>(null);
   const requested = useRef(false);
-  const returnArticle = useRef<number | null>(null);
   const activate = (button: HTMLButtonElement, next: StudyOpen) => {
     opener.current = button;
     requested.current = true;
     onToggle(next);
   };
   useEffect(() => {
-    if (returnArticle.current !== null) {
-      const link = document.getElementById(cardId)?.querySelector<HTMLButtonElement>(`[data-article-page="${returnArticle.current}"]`);
-      returnArticle.current = null;
-      link?.focus({ preventScroll: true });
-      link?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
     // Only an explicit activation moves the pane. Paging, async data and editor dialogs leave it alone.
     if (!requested.current) return;
     requested.current = false;
     const button = opener.current;
     const card = document.getElementById(cardId);
     if (open && button && card) {
-      if (open.back) card.querySelector<HTMLButtonElement>(".sp-quiet")?.focus({ preventScroll: true });
       revealReading(card, button);
     }
   }, [open, cardId]);
   const close = () => {
-    if (open?.back) returnArticle.current = open.returnPage ?? null;
     onClose();
-    if (open?.back || !opener.current) return;
+    if (!opener.current) return;
     const button = opener.current;
     button.focus({ preventScroll: true });
     requestAnimationFrame(() => {
@@ -390,7 +381,7 @@ function Verse<T extends StudyHelp>({
           ) : null}
         </div>
       ) : null}
-      {open ? <Card key={open.kind === "word" ? open.index : open.kind} onToggle={next => { requested.current = true; onToggle(next); }} id={cardId} verse={verse} open={open} where={where} extra={extra} wordPart={wordPart} onPage={onPage} onDismiss={onDismiss} onClose={close} context={card(open.kind === "word" ? open.index : -1)} jotted={jotted} onJot={onJot} /> : null}
+      {open ? <Card key={open.kind === "word" ? open.index : open.kind} id={cardId} verse={verse} open={open} where={where} extra={extra} wordPart={wordPart} onPage={onPage} onDismiss={onDismiss} onClose={close} context={card(open.kind === "word" ? open.index : -1)} jotted={jotted} onJot={onJot} /> : null}
     </div>
   );
 }
@@ -415,7 +406,6 @@ export const bareWord = (text: string) => text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\
 function Card<T extends StudyHelp>({
   onDismiss,
   id,
-  onToggle,
   verse,
   open,
   where,
@@ -428,7 +418,6 @@ function Card<T extends StudyHelp>({
   onJot,
 }: {
   id: string;
-  onToggle: (open: StudyOpen) => void;
   verse: VerseStudy<T>;
   open: StudyOpen;
   where: string;
@@ -454,7 +443,6 @@ function Card<T extends StudyHelp>({
   const total = shown?.total ?? articles.length;
   const note = shown?.kind === "note" ? shown.row : null;
 
-  const back = open.back;
   const leave = onClose;
   const label = word || (open.kind === "extra" && extra ? extra.title : open.kind === "words" ? t("reader.title") :
     t(open.kind === "questions" ? "fa.questionsOfVerse" : "fa.notesOfVerse").replace("{ref}", where));
@@ -468,13 +456,20 @@ function Card<T extends StudyHelp>({
   const tokens = verse.words.map(w => context.asWritten ? w.written : w.text);
   // A note covers a phrase, but a word lookup offers only articles for the selected term.
   const matching = word ? articlesAtWord(verse, selected) : [];
-  const related = articles.map((rows, page) => {
-    const matches = rows.some(row => !word && keywordMarked(verse, row).some(i => note?.at.includes(i)));
-    return matches ? <button key={page} data-article-page={page} className="sp-resource" type="button"
-      onClick={() => onToggle({ kind: "words", page, verse: verse.verse, returnPage: page, back: open })}>
-      <BookOpen size={18} aria-hidden /><strong>{rows[0]!.help.title}</strong><ChevronRight size={18} aria-hidden />
-    </button> : null;
-  }).filter(Boolean);
+  function translationWord(rows: PlacedHelp<T>[]) {
+    const first = rows[0]!;
+    const quotes = rows.filter(row => row.at.length);
+    const term = word || keywordMarked(verse, first).map(i => bareWord(tokens[i] ?? "")).join(" ") || first.help.title;
+    return <ConsultBlock key={first.help.id} icon={BookOpen} initial={!word}
+      title={t("reader.term").replace("{word}", term)}>
+      {!!quotes.length && <h3 className="sp-readerQuote" lang={context.lang ?? "en"}>
+        <span className="sp-tag">{context.source.short}</span>{" "}
+        {quotes.map((row, i) => <span key={i}>{i > 0 && " · "}«<Phrase tokens={tokens} indices={row.at}
+          selected={word ? [selected] : keywordMarked(verse, row)} written={context.asWritten} />»</span>)}
+      </h3>}
+      <Article help={first.help} />
+    </ConsultBlock>;
+  }
   const jot = (text: string) => onJot && (
     <button type="button" className="pe-link sp-jot" onClick={() => onJot(text)}>
       <NotebookPen size={15} aria-hidden /> {jotted === text ? t("fa.jotted") : t("fa.jot")}
@@ -501,7 +496,7 @@ function Card<T extends StudyHelp>({
           )}
         </p>}
       action={<button type="button" className="sp-quiet" onClick={leave}>
-          {back ? <><ChevronLeft size={18} />{t("reader.back")}</> : <><X size={16} />{t("fa.close")}</>}
+          <X size={16} />{t("fa.close")}
         </button>}>
       {pair ? <ConsultBlock icon={Columns2} title={t("reader.compare").replace("{a}", pair[0]!.source.short).replace("{b}", pair[1]!.source.short)}>
         <Comparison pair={pair} written={context.asWritten} />
@@ -525,23 +520,11 @@ function Card<T extends StudyHelp>({
           <Academy note={note.help} />
           {jot(`${phraseOf(verse, note.at) ? `«${phraseOf(verse, note.at)}» ` : ""}(${where}): `)}
         </div>
-        {!!related.length && <div className="sp-related"><strong>{t("reader.related")}</strong>{related}</div>}
       </ConsultBlock>}
-      {word && matching.map(row => <ConsultBlock key={row.help.id} icon={BookOpen}
-        title={t("reader.term").replace("{word}", word)}>
-        <h3 className="sp-readerQuote"><span className="sp-tag">{context.source.short}</span> «<Phrase tokens={tokens} indices={row.at} selected={[selected]} written={context.asWritten} />»</h3>
-        <Article help={row.help} />
-      </ConsultBlock>)}
+      {word && matching.map(row => translationWord([row]))}
       {(shown?.kind === "question" || article) && pager}
-        {article?.length ? <div key={articlePage}>
-          <h3 className="sp-readerQuote" lang={context.lang ?? "en"}>
-            <span className="sp-tag">{context.source.short}</span>{" "}
-            {article.filter(row => row.at.length).map((row, i) =>
-              <span key={i}>{i > 0 && " · "}«<Phrase tokens={tokens} indices={row.at} selected={keywordMarked(verse, row)} written={context.asWritten} />»</span>)}
-          </h3>
-          <Article help={article[0]!.help} />
-        </div> : null}
-        {shown?.kind === "question" && <>
+      {!!article?.length && translationWord(article)}
+      {shown?.kind === "question" && <>
           <p className="sp-card__q">{shown.row.title}</p>
           {shown.row.body && shown.row.body !== shown.row.title && (
             <details className="sp-ans" key={shown.row.id}>
