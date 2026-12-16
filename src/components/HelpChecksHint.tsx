@@ -1,3 +1,4 @@
+import { NoteSuggestions, type NotePreview } from "./NoteSuggestions";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { HelpsAddress } from "../domain/formalAddress";
 import { applyFixes, caretAfterFixes, checksOf, type HelpCheck, type HelpKind } from "../domain/helpChecks";
@@ -31,6 +32,7 @@ export function HelpChecksHint({
   address,
   doubleSpace,
   quiet,
+  preview,
   settle,
   onFix,
 }: {
@@ -41,6 +43,7 @@ export function HelpChecksHint({
   address?: HelpsAddress;
   doubleSpace?: boolean;
   quiet?: boolean;
+  preview?: NotePreview;
   settle?: number;
   onFix?: (next: string) => void;
 }) {
@@ -72,7 +75,7 @@ export function HelpChecksHint({
     [shownText, kind, before, past, address, doubleSpace, language],
   );
   // An emptied box shows nothing at once, without the findings of the last pause.
-  if ((!checks.length && !undoable) || !text.trim()) return null;
+  if ((!preview && !checks.length && !undoable) || !text.trim()) return null;
   const fixable = checks.some((check) => check.fix === "auto");
   const shown = all ? checks : checks.slice(0, SHOWN);
   const messageOf = (check: HelpCheck) =>
@@ -103,6 +106,11 @@ export function HelpChecksHint({
     setSettled(undo.before);
     setUndo(null);
   };
+
+  if (preview && onFix) {
+    return <NoteSuggestions {...preview} text={text} checks={shownText === text ? checks : []}
+      messageOf={messageOf} change={next => { setSettled(next); onFix(next); }} />;
+  }
 
   // The number gets its own color in the discreet form; the phrase is split around it so any language reads right.
   let label: ReactNode;
@@ -136,7 +144,7 @@ export function HelpChecksHint({
             {t("hc.undo")}
           </button>
         ) : fixable && onFix ? (
-          <button type="button" className="hc-hint__fix" onMouseDown={(event) => event.preventDefault()} onClick={fix}>
+          <button type="button" className="hc-hint__fix" onMouseDown={(event) => event.preventDefault()} onClick={() => fix()}>
             {t("hc.fix")}
           </button>
         ) : null}

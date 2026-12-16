@@ -1,0 +1,59 @@
+// Run with node scripts/verify-note-editor.mjs. Use the installed Edge on Windows.
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+import { createServer } from "vite";
+
+const server = await createServer({ server: { host: "127.0.0.1", port: 0, hmr: false, open: false }, logLevel: "error" });
+let browser;
+try {
+  await server.listen();
+  const base = server.resolvedUrls.local[0];
+  browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || (process.platform === "win32" ? "msedge" : undefined) });
+  const body = await server.transformIndexHtml("/test.html", `<!doctype html><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <div id="root"></div>
+    <script type="module">
+      import React from "react";
+      import { createRoot } from "react-dom/client";
+      import { MarkdownEditor } from "/src/components/MarkdownEditor.tsx";
+      function Demo() {
+        const [value, onChange] = React.useState("Vea [Nehemías 2:19](../02/19.md). [[rc://*/ta/man/translate/figs-metaphor]]");
+        return React.createElement("main", null,
+          React.createElement(MarkdownEditor, {value, onChange, book:"NEH", compact:true, linkBlocks:true}),
+          React.createElement("output", null, value));
+      }
+      createRoot(document.querySelector("#root")).render(React.createElement(Demo));
+    </script>`);
+  for (const width of [375, 1280]) {
+    const page = await browser.newPage({ viewport: { width, height: 760 }, hasTouch: true });
+    page.setDefaultTimeout(12000);
+    page.on("pageerror", e => console.error(e.message));
+    await page.route(base + "test.html", route => route.fulfill({ contentType: "text/html", body }));
+    await page.goto(base + "test.html");
+    const chips = page.locator(".note-link-chip");
+    const dialog = page.locator(".note-link-dialog");
+    const output = page.locator("output");
+    const open = chip => width === 375 ? chip.tap() : chip.click();
+    await open(chips.first());
+    assert.equal(await chips.first().getAttribute("contenteditable"), "false");
+    await dialog.locator("input").nth(1).fill("20");
+    await dialog.locator("[type=submit]").click();
+    const expected = "Vea [Nehemías 2:20](../02/20.md). [[rc://*/ta/man/translate/figs-metaphor]]";
+    assert.equal(await output.textContent(), expected);
+    assert.equal(await chips.first().innerText(), "Nehemías 2:20");
+    await open(chips.last());
+    await dialog.locator("input").fill("figs-simile");
+    await page.keyboard.press("Escape");
+    assert.equal(await output.textContent(), expected);
+    await chips.last().focus();
+    await page.keyboard.press("Enter");
+    await dialog.locator("input").fill("figs-simile");
+    await dialog.locator("[type=submit]").click();
+    assert.equal(await output.textContent(), expected.replace("figs-metaphor", "figs-simile"));
+    console.log("ok", width, "verse, resource, cancel, keyboard, Markdown round trip");
+    await page.close();
+  }
+} finally {
+  await browser?.close();
+  await server.close();
+}

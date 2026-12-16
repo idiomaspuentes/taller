@@ -1,3 +1,4 @@
+import { NoteLinkDialog, type NoteLink } from "./NoteLinkDialog";
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { Bold, BookOpen, Code2, Heading2, Italic, Link2, List, ListOrdered, Quote } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,8 @@ type Props = {
    * only the ones a paragraph needs (bold, italics, a link), shown under it while it is being written.
    */
   compact?: boolean;
+  linkBlocks?: boolean;
+  onLinkPlace?: (place: string) => void;
   /** What an empty box starts as: a heading, a quote, an item of a list. What is typed in it then is one. */
   emptyAs?: Block;
   /** Shown beside the tools of a compact box: what is to be said about the piece, and done with it. */
@@ -36,14 +39,14 @@ type Props = {
 const esc = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** How a resource link reads where it is shown: the kind of resource and what it points at. */
-function chipLabel(href: string, names: { academia: string; palabra: string }): string {
+function chipLabel(href: string, names: { academia: string; palabra: string; blocks?: boolean }): string {
   const what = describeRc(href);
   if (what.kind === "academia") return `${names.academia}: ${KNOWN_ARTICLES.find((row) => row.slug === what.slug)?.label ?? what.slug}`;
   if (what.kind === "palabra") return `${names.palabra}: ${what.slug}`;
   return what.slug;
 }
 
-function inlineHtml(nodes: Inline[], names: { academia: string; palabra: string }): string {
+function inlineHtml(nodes: Inline[], names: { academia: string; palabra: string; blocks?: boolean }): string {
   return nodes
     .map((node) => {
       if (node.t === "text") return esc(node.v);
@@ -52,13 +55,15 @@ function inlineHtml(nodes: Inline[], names: { academia: string; palabra: string 
       if (node.t === "b") return `<strong>${inlineHtml(node.c, names)}</strong>`;
       if (node.t === "i") return `<em>${inlineHtml(node.c, names)}</em>`;
       // A resource link is one piece: it is put in and taken out whole, never typed into.
+      const attrs = names.blocks ? ' class="note-link-chip" role="button" tabindex="0" contenteditable="false"' : "";
+      if (node.t === "rc" && names.blocks) return `<span${attrs} data-rc="${esc(node.href)}">${esc(chipLabel(node.href, names))}</span>`;
       if (node.t === "rc") return `<span class="mde-chip" contenteditable="false" data-rc="${esc(node.href)}">${esc(chipLabel(node.href, names))}</span>`;
-      return `<a data-href="${esc(node.href)}" title="${esc(node.href)}">${inlineHtml(node.c, names)}</a>`;
+      return `<a${attrs} data-href="${esc(node.href)}" title="${esc(node.href)}">${inlineHtml(node.c, names)}</a>`;
     })
     .join("");
 }
 
-function blocksHtml(blocks: Block[], names: { academia: string; palabra: string }): string {
+function blocksHtml(blocks: Block[], names: { academia: string; palabra: string; blocks?: boolean }): string {
   return blocks
     .map((block) => {
       if (block.t === "h") return `<h${Math.min(6, block.level)}>${inlineHtml(block.c, names)}</h${Math.min(6, block.level)}>`;
@@ -192,7 +197,7 @@ function charBeside(box: HTMLElement, container: Node, offset: number, back: boo
   return "";
 }
 
-function shapeHtml(shape: Block | undefined, names: { academia: string; palabra: string }): string {
+function shapeHtml(shape: Block | undefined, names: { academia: string; palabra: string; blocks?: boolean }): string {
   return shape && shape.t !== "p" ? blocksHtml([shape], names) : "";
 }
 
@@ -203,14 +208,15 @@ export type MarkdownEditorHandle = {
    * own link tool does: typing then goes on after it, outside the link. False when there is no such place (the box
    * was never touched, shows its source, or was drawn again since), for the screen to do it its own way.
    */
-  insertAtCursor: (markdown: string) => boolean;
+  insertAtCursor: (markdown: string, expectedPlace?: string) => boolean;
 };
 
-export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor({ id, value, onChange, placeholder, book, rows = 6, compact, emptyAs, aside, trailing, footer, plain, guide }, ref) {
+export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor({ id, value, onChange, placeholder, book, rows = 6, compact, linkBlocks, onLinkPlace, emptyAs, aside, trailing, footer, plain, guide }, ref) {
   const t = useT();
-  const names = useMemo(() => ({ academia: t("mde.academy"), palabra: t("mde.word") }), [t]);
+  const names = useMemo(() => ({ academia: t("mde.academy"), palabra: t("mde.word"), blocks: linkBlocks }), [t, linkBlocks]);
   const safe = useMemo(() => roundTrips(value), [value]);
   const [source, setSource] = useState(!safe);
+  const [editing, setEditing] = useState<{ node: HTMLElement; link: NoteLink } | null>(null);
   const [linking, setLinking] = useState<LinkKind | null>(null);
   const [fields, setFields] = useState({ slug: "", kind: "kt", chapter: "", verse: "", label: "", book: "", url: "" });
   const box = useRef<HTMLDivElement | null>(null);
@@ -221,9 +227,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
   useEffect(() => {
     if (source || !box.current) return;
     if (said.current === value) return;
+    setEditing(null);
     box.current.innerHTML = value.trim() ? blocksHtml(parseMarkdown(value), names) : shapeHtml(emptyAs, names);
     // The cursor kept was in what was just replaced: the browser moves it to the start of the box, where nobody put it.
     range.current = null;
+    if (marker.current) marker.current.hidden = true;
     said.current = value;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, source, names]);
@@ -257,9 +265,69 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     if (next !== normalizeMarkdown(value) && next !== serializeMarkdown(tidyEmphasis(parseMarkdown(value)))) onChange(next);
   }
 
+  // Only offer insertion at a caret, never over a selection or inside an existing link.
+  function linkPlace(el: HTMLElement, at: Range) {
+    const node = at.startContainer;
+    const parent = node instanceof Element ? node : node.parentElement;
+    if (!at.collapsed || !el.contains(node) || parent?.closest("a, [contenteditable=false]")) return null;
+    const left = document.createRange();
+    left.selectNodeContents(el);
+    left.setEnd(node, at.startOffset);
+    return String(left.toString().length);
+  }
+
+  const marker = useRef<HTMLSpanElement | null>(null);
+  function markPlace() {
+    const bar = marker.current, el = box.current, at = range.current;
+    if (!bar || !el) return;
+    bar.hidden = true;
+    if (!at || !linkPlace(el, at)) return;
+    const rect = at.getBoundingClientRect();
+    if (!rect.height) return;
+    const area = el.parentElement!.getBoundingClientRect();
+    bar.style.left = (rect.left - area.left) + "px";
+    bar.style.top = (rect.top - area.top) + "px";
+    bar.style.height = rect.height + "px";
+    bar.hidden = false;
+  }
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !onLinkPlace) return;
+    el.scrollIntoView({block: "nearest"});
+    const observer = new ResizeObserver(() => { if (drag.current !== null) markPlace(); });
+    observer.observe(el);
+    observer.observe(el.parentElement!);
+    return () => { observer.disconnect(); drag.current = null; };
+  }, [onLinkPlace, source]);
+
+  const drag = useRef<number | null>(null);
+  function pointAt(e: React.PointerEvent<HTMLDivElement>) {
+    const el = e.currentTarget;
+    const rect = el.getBoundingClientRect();
+    if (marker.current) marker.current.hidden = true;
+    const x = e.clientX, y = e.clientY;
+    if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null;
+    const pos = document.caretPositionFromPoint?.(x, y);
+    const at = pos ? document.createRange() : document.caretRangeFromPoint?.(x, y);
+    if (!at) return null;
+    if (pos) at.setStart(pos.offsetNode, pos.offset);
+    at.collapse(true);
+    const place = linkPlace(el, at);
+    if (place !== null) {
+      range.current = at;
+      markPlace();
+    }
+    return place;
+  }
+
   function keepSelection() {
+    if (drag.current !== null) return;
     const sel = window.getSelection();
-    if (sel?.rangeCount && box.current?.contains(sel.anchorNode)) range.current = sel.getRangeAt(0).cloneRange();
+    if (sel?.rangeCount && box.current?.contains(sel.anchorNode)) {
+      range.current = sel.getRangeAt(0).cloneRange();
+
+    }
   }
 
   function backToSelection() {
@@ -293,17 +361,60 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
   function insert(markdown: string, { before = false, after = true }: { before?: boolean; after?: boolean } = {}) {
     const html = inlineHtml(parseMarkdown(markdown).flatMap((b) => (b.t === "p" ? b.c : [])), names);
     backToSelection();
-    document.execCommand("insertHTML", false, `${before ? "&nbsp;" : ""}${html}${after ? "&nbsp;" : ""}`);
+    const markup = (before ? "&nbsp;" : "") + html + (after ? "&nbsp;" : "");
+    const editor = box.current;
+    if (!editor) return false;
+    const previous = editor.innerHTML;
+    if (!document.execCommand("insertHTML", false, markup) && editor.innerHTML === previous) {
+      const at = range.current;
+      if (!at || !editor.contains(at.commonAncestorContainer)) return false;
+      const fragment = at.createContextualFragment(markup);
+      const last = fragment.lastChild;
+      if (!last) return false;
+      at.deleteContents();
+      at.insertNode(fragment);
+      at.setStartAfter(last);
+      at.collapse(true);
+      backToSelection();
+    }
+    // Chromium can extend a data-href anchor even with the caret at offset 0 of
+    // the following text. Protect the boundary only until typing or repositioning.
+    const el = box.current;
+    const selection = window.getSelection();
+    const node = selection?.focusNode;
+    const link = (node instanceof Element ? node : node?.parentElement)?.closest("a[data-href]");
+    if (!linkBlocks && el && selection && link && el.contains(link)) {
+      link.setAttribute("contenteditable", "false");
+      const caret = document.createRange();
+      caret.setStartAfter(link);
+      caret.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(caret);
+      const events = new AbortController();
+      const release = () => {
+        link.removeAttribute("contenteditable");
+        events.abort();
+      };
+      for (const event of ["input", "pointerdown", "blur"]) {
+        el.addEventListener(event, release, { signal: events.signal });
+      }
+      el.addEventListener("keydown", event => {
+        if (/^(Arrow|Home|End|Backspace|Delete)/.test(event.key)) release();
+      }, { signal: events.signal });
+    }
+    keepSelection();
     emit();
     setLinking(null);
     setFields({ slug: "", kind: "kt", chapter: "", verse: "", label: "", book: "", url: "" });
+    return true;
   }
 
   useImperativeHandle(ref, () => ({
-    insertAtCursor(markdown) {
+    insertAtCursor(markdown, expectedPlace) {
       const el = box.current;
       const at = range.current;
       if (source || !el || !at || !el.contains(at.startContainer) || !el.contains(at.endContainer)) return false;
+      if (expectedPlace !== undefined && linkPlace(el, at) !== expectedPlace) return false;
       // What is beside the cursor on its line, across bold words and links.
       const before = charBeside(el, at.startContainer, at.startOffset, true);
       let after = charBeside(el, at.endContainer, at.endOffset, false);
@@ -313,8 +424,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
         at.setEnd(end, at.endOffset + 1);
         after = charBeside(el, end, at.endOffset, false);
       }
-      insert(markdown, { before: /[^\s(«“‘]/u.test(before), after: !/[.,;:!?)»”’]/u.test(after) });
-      return true;
+      return insert(markdown, { before: /[^\s(«“‘]/u.test(before), after: !/[.,;:!?)»”’]/u.test(after) });
     },
   }));
 
@@ -324,7 +434,34 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     const onChange = () => keepSelection();
     document.addEventListener("selectionchange", onChange);
     return () => document.removeEventListener("selectionchange", onChange);
-  }, [source]);
+  }, [source, onLinkPlace]);
+
+  function openLink(target: EventTarget) {
+    if (!linkBlocks || onLinkPlace || !(target instanceof Element)) return false;
+    const node = target.closest<HTMLElement>(".note-link-chip");
+    if (!node || !box.current?.contains(node)) return false;
+    const link: NoteLink = node.dataset.rc ? { t: "rc", href: node.dataset.rc } :
+      { t: "link", href: node.dataset.href!, c: inlineOf(node) };
+    setLinking(null);
+    setEditing({ node, link });
+    return true;
+  }
+
+  function saveLink(next: NoteLink) {
+    if (!editing || !box.current?.contains(editing.node)) return;
+    // Replacing the last noneditable span with insertHTML can split its paragraph.
+    const template = document.createElement("template");
+    template.innerHTML = inlineHtml([next], names);
+    const replacement = template.content.firstElementChild!;
+    editing.node.replaceWith(replacement);
+    setEditing(null);
+    const at = document.createRange();
+    at.setStartAfter(replacement);
+    at.collapse(true);
+    range.current = at;
+    backToSelection();
+    emit();
+  }
 
   function addLink() {
     const chapter = Number(fields.chapter);
@@ -352,6 +489,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
 
   return (
     <div className={compact ? `mde mde--compact${value.trim() ? "" : " mde--empty"}` : "mde"} data-guide={guide}>
+      {editing && <NoteLinkDialog link={editing.link} book={book} close={() => setEditing(null)} save={saveLink} />}
+      {onLinkPlace && <span ref={marker} hidden aria-hidden className="note-caret" />}
       <div className="mde-bar" role="toolbar" aria-label={t("mde.toolbar")}>
         {compact && aside ? <div className="mde-aside">{aside}</div> : null}
         {source || plain ? null : (
@@ -462,7 +601,35 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
         <div
           id={id}
           ref={box}
-          className="mde-box scripture-editor__help-md"
+          className={"mde-box scripture-editor__help-md" + (onLinkPlace ? " is-placing-link" : "")}
+          onPointerDown={onLinkPlace ? e => {
+            if (!e.isPrimary || e.button !== 0) return;
+            e.preventDefault();
+            drag.current = e.pointerId;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            pointAt(e);
+          } : undefined}
+          onPointerMove={onLinkPlace ? e => { if (drag.current === e.pointerId) pointAt(e); } : undefined}
+          onPointerUp={onLinkPlace ? e => {
+            if (drag.current !== e.pointerId) return;
+            const place = pointAt(e);
+            drag.current = null;
+            if (place !== null) onLinkPlace(place);
+          } : undefined}
+          onPointerCancel={() => {
+            drag.current = null;
+            if (marker.current) marker.current.hidden = true;
+          }}
+          onClick={e => { if (openLink(e.target)) e.preventDefault(); }}
+          onKeyDown={onLinkPlace ? e => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            keepSelection();
+            const place = range.current && linkPlace(e.currentTarget, range.current);
+            if (place !== null) onLinkPlace(place);
+          } : e => {
+            if ((e.key === "Enter" || e.key === " ") && openLink(e.target)) e.preventDefault();
+          }}
           contentEditable
           suppressContentEditableWarning
           role="textbox"

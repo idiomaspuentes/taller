@@ -1,3 +1,4 @@
+import { ReviewSourceBar, ReviewSourceVerse } from "./ReviewSource";
 import { readRaw } from "../dcs/afinacionLoad";
 import { loadAssignmentsFromDcs } from "../dcs/persist";
 import { tsvRowId, type HelpsDraftItem } from "../domain/helpsDraft";
@@ -81,8 +82,10 @@ export function noteHeading(sources: HelpSource[], book: string, chapter: number
  * `noVerse`: the chapter is read beside it (`ChapterColumn`), with the phrase marked; the verse one tap away is not
  * repeated, and a question has nothing over it.
  */
-export function NoteQuote({ sources, book, chapter, verse, quote, occurrence, verseOnly, noVerse }: { sources: HelpSource[]; book: string; chapter: number; verse: number; quote: string; occurrence: number; verseOnly?: boolean; noVerse?: boolean }) {
+export function NoteQuote({ chapterAction, reader, sources, book, chapter, verse, quote, occurrence, verseOnly, noVerse }: { chapterAction?: React.ReactNode; reader?: boolean; sources: HelpSource[]; book: string; chapter: number; verse: number; quote: string; occurrence: number; verseOnly?: boolean; noVerse?: boolean }) {
   const t = useT();
+  const [selected, select] = useState("");
+  const [whole, showWhole] = useState(false);
   if (verseOnly && noVerse) return null;
   const hits = sources.map((source) => {
     const text = source.verses[verse] ?? "";
@@ -90,18 +93,38 @@ export function NoteQuote({ sources, book, chapter, verse, quote, occurrence, ve
     return { source, text, hit };
   });
   if (!hits.length) return <p className="hs-wait">{t("hs.loading")}</p>;
+  const available = hits.filter(row => row.text);
+  const active = available.find(row => row.source.short === selected) ?? available[0];
+  const parallel = (
+    <dl className="hs-phrases">
+      {hits.map(({ source, hit }) => (
+        <div key={source.short}>
+          <dt>{source.short}</dt>
+          <dd>{hit.writtenText ? '«' + hit.writtenText + '»' : <span className="hs-none">{t(quote ? "hs.notFound" : "hs.wholeVerse")}</span>}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+  if (reader && active) {
+    const excerpt = active.hit.tokenIndices.length ? active.hit.tokenIndices : undefined;
+    const compact = !whole && !!excerpt;
+    return (
+      <section className="work-reader note-reader" aria-label={t("he.reference")}>
+        <ReviewSourceBar label={t("he.reference")} selected={active.source} sources={available.map(row => row.source)}
+          onSelect={row => select(row.short)} />
+        <ReviewSourceVerse source={active.source} other={available.find(row => row !== active)?.source}
+          book={book} chapter={chapter} verse={verse} marked={excerpt} excerpt={compact ? excerpt : undefined}
+          verseActions={<>{excerpt ? (
+            <button type="button" className="sp-vx__b note-context" aria-expanded={!compact} onClick={() => showWhole(!whole)}>
+              {compact ? t("hs.seeVerse").replace("{ref}", chapter + ":" + verse) : t("he.colNoteQuotes")}
+            </button>
+          ) : null}{chapterAction}</>} />
+      </section>
+    );
+  }
   return (
     <div className="hs-quote">
-      {verseOnly ? null : (
-        <dl className="hs-phrases">
-          {hits.map(({ source, hit }) => (
-            <div key={source.short}>
-              <dt>{source.short}</dt>
-              <dd>{hit.writtenText ? `«${hit.writtenText}»` : <span className="hs-none">{t(quote ? "hs.notFound" : "hs.wholeVerse")}</span>}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      {!verseOnly && parallel}
       {noVerse ? null : (
         <details className="hs-verse">
           <summary>{t("hs.seeVerse").replace("{ref}", `${chapter}:${verse}`)}</summary>
