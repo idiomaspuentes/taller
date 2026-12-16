@@ -41,6 +41,9 @@ export function ReviewSourceVerse({ guide, defer, notes: existing, ...props }: {
   book: string;
   chapter: number;
   verse: number;
+  marked?: readonly number[];
+  excerpt?: readonly number[];
+  lang?: string;
   guide?: boolean;
   defer?: boolean;
   notes?: StudyHelp[];

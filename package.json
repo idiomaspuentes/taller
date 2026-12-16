@@ -176,6 +176,7 @@
     "verify:group-reading": "tsx --tsconfig tsconfig.scripts.json scripts/verify-group-reading.mts",
     "verify:group-reading-close": "tsx --tsconfig tsconfig.scripts.json scripts/verify-group-reading-close.mts",
     "verify:checklist-ready": "tsx --tsconfig tsconfig.scripts.json scripts/verify-checklist-ready.mts",
+    "verify:note-editor": "node scripts/verify-note-editor.mjs",
     "verify:help-markup": "tsx --tsconfig tsconfig.scripts.json scripts/verify-help-markup.mts",
     "verify:review-items": "tsx --tsconfig tsconfig.scripts.json scripts/verify-review-items.mts",
     "verify:review-changes": "tsx --tsconfig tsconfig.scripts.json scripts/verify-review-changes.mts",

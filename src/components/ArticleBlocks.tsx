@@ -1,6 +1,7 @@
+import { createPortal } from "react-dom";
 import { WorkSource, WorkStep } from "./WorkPanel";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, MessageSquare, Link2 } from "lucide-react";
+import { Check, Copy, ChevronDown, ChevronLeft, ChevronRight, MessageSquare, Link2 } from "lucide-react";
 import { articleProgress, articleRows, rowPending, rowsMarkdown, translatedWords, vocabularyOf, type ArticleRow } from "../domain/articleBlocks";
 import { addSourceLink, linkName, withSourceLinks } from "../domain/passageLinks";
 import { normalizeMarkdown } from "../domain/helpMarkup";
@@ -25,6 +26,10 @@ type Props = {
   /** The article is read, not written: the open piece shows the source and what was written for it, as text. */
   readOnly?: boolean;
   notePanel?: boolean;
+  beforeFinish?: React.MutableRefObject<(() => boolean) | null>;
+  finishAction?: React.ReactNode;
+  saveStatus?: React.ReactNode;
+  actionHost?: HTMLElement | null;
   book?: string;
   /** The piece being written, when it is one of this text's. The screen has one piece open at a time. */
   open: number | null;
@@ -153,7 +158,7 @@ const Piece = memo(function Piece({ id, index, content, pending, marks, place, d
  * keeps what it had; «Copiar el original» puts the source in the box for whoever prefers to write over it (it keeps
  * its links and its bold).
  */
-export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel, book, open, onOpen, onProgress, make, hasNext, onNext, onDone, hasPrev, onPrev, arrows, stepRow, part, below, marksOf, placeOf, dotsOf, markedOf, above, beside, plain, known, hints, address, checks }: Props) {
+export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel, beforeFinish, finishAction, saveStatus, actionHost, book, open, onOpen, onProgress, make, hasNext, onNext, onDone, hasPrev, onPrev, arrows, stepRow, part, below, marksOf, placeOf, dotsOf, markedOf, above, beside, plain, known, hints, address, checks }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const vocabulary = useMemo(() => vocabularyOf(source), [source]);
@@ -165,6 +170,8 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel
   /** What the pieces were last made from, or last said: another text or another source comes from outside. */
   const made = useRef({ text: normalizeMarkdown(value), source });
   /** The open boxes, by piece: a link of the source is put where the person left the cursor (#87). */
+  const [placement, setPlacement] = useState<{ target: string; commit: (position: string) => void } | null>(null);
+  useEffect(() => setPlacement(null), [open, id, value]);
   const editors = useRef(new Map<number, MarkdownEditorHandle>());
   const latest = useRef(rows);
   latest.current = rows;
@@ -232,6 +239,20 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel
 
   // Leaving a piece: what its source links and the translation shows with the same words («1:1–2») is linked
   // again. Nobody types a link on a phone, and the reference was being saved as plain text without a word.
+  // Finishing from the last note or the summary does not close the active piece.
+  useEffect(() => {
+    if (!beforeFinish || open == null || readOnly) return;
+    const flush = () => {
+      const row = latest.current[open];
+      if (!row || row.made || !row.draft.trim()) return false;
+      const { text } = withSourceLinks(row.source, row.draft);
+      if (text === row.draft) return false;
+      put(open, text);
+      return true;
+    };
+    beforeFinish.current = flush;
+    return () => { if (beforeFinish.current === flush) beforeFinish.current = null; };
+  }, [beforeFinish, open, readOnly, put]);
   const left = useRef<number | null | undefined>(open);
   useEffect(() => {
     const prev = left.current;
@@ -266,11 +287,11 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel
         }
         if (open !== index) return <Piece key={index} id={rowId} index={index} content={pending || !row.draft.trim() ? row.source : row.draft} pending={pending || !row.draft.trim()} marks={marksOf?.(index) ?? 0} place={placeOf?.(index)} dots={dotsOf?.(index)} marked={markedOf?.(index)} onOpen={openPiece} />;
         const done =
-          onDone && !readOnly && !(hasNext && onNext) ? (
+          onDone && !readOnly && !(hasNext && onNext) ? finishAction ?? (
             // The last piece: the press takes the cursor out on purpose, so the keyboard goes down and the bar with
             // what to do next comes back.
             <button type="button" className="ab-next ab-next--done" data-guide="ab-next" onClick={onDone}>
-              <Check size={16} aria-hidden /> {words.done}
+              <Check size={16} aria-hidden /> {notePanel ? t("he.summary") : words.done}
             </button>
           ) : null;
         const next =
@@ -354,67 +375,13 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel
           next,
           goOn: () => (hasNext && onNext ? onNext(index) : onDone?.()),
         });
-        return (
-          <div key={index} id={rowId} className="ab-open" data-slide>
-            {notePanel && !ours ? (
-              <>
-                <WorkSource title={t("rv.helpEnNote")} tools={hints?.(row)}>
-                  {over && <div className="ab-over">{over}</div>}
-                  <div data-guide="he-source">
-                    <HelpMarkdownView className="ab-peek" content={row.source} />
-                  </div>
-                </WorkSource>
-                <div className="work-heading">
-                  <strong>{t("ab.result")}</strong>
-                  {!shown.trim() && <button type="button" className="ab-act" onClick={() => copy(index)}>{words.copy}</button>}
-                </div>
-              </>
-            ) : <>
-              {over ? <div className="ab-over">{over}</div> : null}
-              {ours ? (
-                // The source and what the team has for it read together, on the same side of the box.
-                <div className="ab-source" data-guide="he-source">
-                  <HelpMarkdownView className="ab-peek" content={row.source} />
-                  {ours}
-                </div>
-              ) : (
-                <div data-guide="he-source">
-                  <HelpMarkdownView className="ab-peek" content={row.source} />
-                </div>
-              )}
-              {hints?.(row)}
-            </>}
-            {ours && !hand ? null : (
-              <MarkdownEditor
-                ref={(handle) => {
-                  if (handle) editors.current.set(index, handle);
-                  else editors.current.delete(index);
-                }}
-                id={`${id}-${index}`}
-                guide="he-box"
-                compact
-                plain={plain}
-                emptyAs={row.shape}
-                value={shown}
-                book={book}
-                placeholder={words.placeholder}
-                onChange={(markdown) => put(index, markdown)}
-                aside={
-                  (notePanel && !ours) || shown.trim() ? undefined : (
-                    <button type="button" className="ab-act" onClick={() => copy(index)}>
-                      {words.copy}
-                    </button>
-                  )
-                }
-                trailing={footer ? undefined : next}
-                footer={footer}
-              />
-            )}
-            {ours && !hand ? null : stepRow?.under}
+        const lost = shown.trim() ? withSourceLinks(row.source, row.draft).missing : [];
+        const suggestions = (
+          <>
             {(() => {
               // A link of the source whose words are not in the translation (the name of an article): offered by a
               // touch, for the person to put it where the original has it.
-              const lost = shown.trim() ? withSourceLinks(row.source, row.draft).missing : [];
+              if (notePanel && !ours && checks) return null;
               return lost.length ? (
                 <p className="ab-links">
                   <span>{t(lost.length === 1 ? "ab.linkMissingOne" : "ab.linkMissingMany")}</span>
@@ -441,11 +408,92 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel
                   .map((earlier) => earlier.draft.trim() || earlier.source)
                   .join("\n\n")}
                 address={address}
+                preview={notePanel && !ours ? {
+                  lost,
+                  picking: placement?.target ?? null,
+                  pick: (target, commit) => setPlacement(target && commit ? { target, commit } : null),
+                  insert: (link, position) => {
+                    setPlacement(null);
+                    if (editors.current.get(index)?.insertAtCursor(link.raw, position)) return latest.current[index]?.draft;
+                  },
+                } : undefined}
                 quiet
                 settle={1000}
                 onFix={(markdown) => put(index, markdown)}
               />
             ) : null}
+          </>
+        );
+        const field = ours && !hand ? null : (
+          <MarkdownEditor
+            ref={(handle) => {
+              if (handle) editors.current.set(index, handle);
+              else editors.current.delete(index);
+            }}
+            id={`${id}-${index}`}
+            linkBlocks={notePanel && !ours}
+            onLinkPlace={notePanel && !ours && lost.length ? placement?.commit : undefined}
+            guide="he-box"
+            compact
+            plain={plain}
+            emptyAs={row.shape}
+            value={shown}
+            book={book}
+            placeholder={words.placeholder}
+            onChange={(markdown) => put(index, markdown)}
+            aside={
+              notePanel && !ours ? (
+                <div className="work-heading">
+                  <strong>{t("ab.result")}</strong>
+                  {!shown.trim() && <button type="button" className="note-copy" aria-label={words.copy} title={words.copy} onClick={() => copy(index)}>
+                    <Copy size={16} aria-hidden />{t("ab.copyShort")}
+                  </button>}
+                </div>
+              ) : shown.trim() ? undefined : (
+                <button type="button" className="ab-act" onClick={() => copy(index)}>
+                  {words.copy}
+                </button>
+              )
+            }
+            trailing={footer ? undefined : next}
+            footer={actionHost ? undefined : footer}
+          />
+        );
+        return (
+          <div key={index} id={rowId} className="ab-open" data-slide>
+            {notePanel && !ours ? (
+              <>
+                {over}
+                <section className="he-translation">
+                  <WorkSource title={t("he.translateThisNote")} tools={hints?.(row)}>
+                    <div data-guide="he-source">
+                      <HelpMarkdownView className="ab-peek" content={row.source} />
+                    </div>
+                  </WorkSource>
+                  {field}
+                  {saveStatus}
+                  {suggestions}
+                </section>
+              </>
+            ) : <>
+              {over ? <div className="ab-over">{over}</div> : null}
+              {ours ? (
+                // The source and what the team has for it read together, on the same side of the box.
+                <div className="ab-source" data-guide="he-source">
+                  <HelpMarkdownView className="ab-peek" content={row.source} />
+                  {ours}
+                </div>
+              ) : (
+                <div data-guide="he-source">
+                  <HelpMarkdownView className="ab-peek" content={row.source} />
+                </div>
+              )}
+              {hints?.(row)}
+              {field}
+            </>}
+            {actionHost && footer ? createPortal(footer, actionHost) : null}
+            {ours && !hand ? null : stepRow?.under}
+            {(!notePanel || ours) && suggestions}
             {under ? <div className="ab-under">{under}</div> : null}
           </div>
         );

@@ -119,6 +119,7 @@ type VerseDisplay = {
   lang?: string;
   marked?: readonly number[];
   only?: readonly number[];
+  excerpt?: readonly number[];
   showNumber?: boolean;
   renderLine?: (index: number, source: ReactNode) => ReactNode;
   numberControl?: ReactNode;
@@ -327,6 +328,8 @@ function Verse<T extends StudyHelp>({
         {first && (display?.numberControl ?? (!display || display.showNumber ? <span className="sp-vn">{verse.verse}</span> : null))}
         {first && display?.only?.length && display.only[0] !== 0 ? "… " : null}
         {words.map((word) => {
+          const excerpt = display?.excerpt;
+          if (excerpt && !excerpt.includes(word.index)) return null;
           if (display?.only && !display.only.includes(word.index)) return null;
           const touched = open?.kind === "word" && open.index === word.index;
           const inLine = currentLine && word.index >= currentLine.first && word.index <= currentLine.last;
@@ -342,6 +345,7 @@ function Verse<T extends StudyHelp>({
           return (
             <span key={word.index} className={!pick && lit.has(word.index) && lit.has(word.index + 1) && !word.breakAfter ? "sp-linked" : undefined}>
               <button type="button" className={className} aria-haspopup={display?.onInspect ? "dialog" : undefined} aria-expanded={pick || display?.onInspect ? undefined : touched} aria-pressed={pick ? lit.has(word.index) : undefined} aria-controls={touched ? cardId : undefined} onClick={event => touch(event.currentTarget)}>
+                {excerpt && word.index !== excerpt[0] && !excerpt.includes(word.index - 1) ? "… " : null}
                 {asWritten ? word.written : word.text}
               </button>{word.breakAfter ? (renderLine ? null : <br />) : " "}
             </span>

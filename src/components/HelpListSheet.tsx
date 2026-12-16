@@ -7,6 +7,7 @@ import { useT } from "../i18n/messages";
  * any other. The one in hand is marked, those still to be translated say so, and touching one goes to it.
  */
 export function HelpListSheet({
+  footer,
   open,
   entries,
   current,
@@ -17,6 +18,7 @@ export function HelpListSheet({
   onPick,
   onClose,
 }: {
+  footer?: React.ReactNode;
   open: boolean;
   entries: HelpEntry[];
   current: string;
@@ -41,7 +43,7 @@ export function HelpListSheet({
       <DialogContent className="fix-sheet hl-sheet" aria-describedby={undefined}>
         <div className="fx-head">
           <DialogTitle className="fx-title">{t("he.listTitle")}</DialogTitle>
-          {left ? <p className="hl-left">{t(left === 1 ? "he.listLeftOne" : "he.listLeftMany").replace("{n}", String(left))}</p> : null}
+          {!footer && left ? <p className="hl-left">{t(left === 1 ? "he.listLeftOne" : "he.listLeftMany").replace("{n}", String(left))}</p> : null}
         </div>
         {(() => {
           const row = (entry: HelpEntry) => {
@@ -76,6 +78,7 @@ export function HelpListSheet({
             </div>
           );
         })()}
+        {footer}
       </DialogContent>
     </Dialog>
   );
