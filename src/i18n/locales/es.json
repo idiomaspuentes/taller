@@ -3281,6 +3281,7 @@
   "rv.resolvedFoldOne": "{n} comentario resuelto · Ver",
   "rv.resolvedFoldMany": "{n} comentarios resueltos · Ver",
   "rv.backChoose": "‹ Volver",
+  "rv.tips": "Pistas",
   "rv.nextVerse": "Siguiente: versículo {ref} ›",
   "rv.nextPiece": "Siguiente: {ref} ›",
   "rv.verseRef": "Versículo {ref}",

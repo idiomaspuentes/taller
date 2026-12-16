@@ -38,6 +38,7 @@ export function ReviewSourceVerse({ guide, defer, notes: existing, ...props }: {
   guide?: boolean;
   defer?: boolean;
   notes?: StudyHelp[];
+  verseActions?: ReactNode;
   showNumber?: boolean;
   numberControl?: ReactNode;
 }) {

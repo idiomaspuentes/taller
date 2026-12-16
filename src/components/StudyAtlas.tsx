@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from "react";
 import { MapPin, Network } from "lucide-react";
 import { ConsultBlock } from "./ConsultBlock";
 import { useAtlasText } from "./studyAtlas/text";
-import { atlasMatch, type AtlasProps } from "./studyAtlas/match";
+import { atlasMatch, isPlace, type AtlasProps } from "./studyAtlas/match";
 import data from "./studyAtlas/families.json";
 
 const Terrain = lazy(() => import("./studyAtlas/Terrain"));
@@ -13,12 +13,12 @@ export function StudyAtlas(props: AtlasProps) {
   const id = atlasMatch(props);
   const t = useAtlasText();
   if (!id) return null;
-  if (id === "susa")
+  if (isPlace(id))
     return (
-      <ConsultBlock title={t("map") + " · " + t("susa")} icon={MapPin} initial>
+      <ConsultBlock key={id} title={t("map") + " · " + t(id)} icon={MapPin} initial>
         <div className="studyAtlas">
           <Suspense fallback={<p role="status">{t("loading")}</p>}>
-            <Terrain />
+            <Terrain place={id} />
           </Suspense>
         </div>
       </ConsultBlock>

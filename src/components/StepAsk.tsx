@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
-import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Lightbulb, Plus, Trash2 } from "lucide-react";
 import type { AlignmentMap } from "@usfm-tools/types";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { GtSession } from "../dcs/auth";
@@ -78,17 +78,23 @@ export type HintContext = { ref?: string; sourceName?: string; source?: string |
  * and its source together. A touch opens them over the work, with what they are read against: the source, the
  * translation as it stands, and the list.
  */
-function ItemHints({ lines, lead, context }: { lines: HintLine[]; lead: string; context?: HintContext }) {
+function ItemHints({ lines, lead, context, compact }: { compact?: boolean; lines: HintLine[]; lead: string; context?: HintContext }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   return (
-    <div className="step-hints" data-item="true">
-      <button type="button" className="step-hints__open" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        <span className="step-hints__lead">{lead}</span>
-        <span className="step-hints__n">{lines.length}</span>
-        <span className="step-hints__brief">{lines[0]!.text}</span>
-        <ChevronRight size={14} aria-hidden />
-      </button>
+    <div className={compact ? "rv-tips" : "step-hints"} data-item="true">
+      {compact ? (
+        <button type="button" className="sp-vx__b" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+          <Lightbulb size={16} aria-hidden />{t("rv.tips")} <span className="sp-vx__n">{lines.length}</span>
+        </button>
+      ) : (
+        <button type="button" className="step-hints__open" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+          <span className="step-hints__lead">{lead}</span>
+          <span className="step-hints__n">{lines.length}</span>
+          <span className="step-hints__brief">{lines[0]!.text}</span>
+          <ChevronRight size={14} aria-hidden />
+        </button>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="fix-sheet hint-sheet" aria-label={lead}>
           <header className="fx-head">
@@ -118,9 +124,9 @@ function ItemHints({ lines, lead, context }: { lines: HintLine[]; lead: string; 
   );
 }
 
-export function Hints({ lines, lead, context }: { lines: HintLine[]; lead?: string; context?: HintContext }) {
+export function Hints({ lines, lead, context, compact }: { compact?: boolean; lines: HintLine[]; lead?: string; context?: HintContext }) {
   if (!lines.length) return null;
-  if (lead) return <ItemHints lines={lines} lead={lead} context={context} />;
+  if (lead) return <ItemHints compact={compact} lines={lines} lead={lead} context={context} />;
   return (
     <div className="step-hints">
       <HintList lines={lines} />

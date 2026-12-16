@@ -1,0 +1,10 @@
+{
+  "susa": { "names": ["Susa", "Susan", "Shushan"], "strong": ["H7800"] },
+  "jerusalem": { "names": ["Jerusalem", "Jerusalén"], "strong": ["H3389", "H3390", "G2414"] },
+  "babylon": { "names": ["Babylon", "Babilonia", "Babel"], "strong": ["H894", "H895", "G897"] },
+  "nineveh": { "names": ["Nineveh", "Nínive"], "strong": ["H5210"] },
+  "damascus": { "names": ["Damascus", "Damasco"], "strong": ["H1834", "G1154"] },
+  "jericho": { "names": ["Jericho", "Jericó"], "strong": ["H3405", "G2410"] },
+  "joppa": { "names": ["Joppa", "Jope", "Jaffa", "Jafa"], "strong": ["H3305", "G2445"] },
+  "tyre": { "names": ["Tyre", "Tiro"], "strong": ["H6865", "G5184"] }
+}
