@@ -68,3 +68,45 @@
 .rv-screen .rv-col__verse:has(.rv-source__text) {
   white-space: normal;
 }
+
+/* Keep the sheet's scroll allowance after the work, never between a verse and its actions. */
+.rv-screen [data-reading-pane] .sp-with-sheet::after { display: none; }
+.rv-screen [data-reading-pane]:has(.sp-with-sheet)::after {
+  content: "";
+  height: var(--reading-overlap, 0px);
+}
+.rv-screen [data-draft-review] .sp-vx { gap: .125rem .25rem; align-items: center; }
+.rv-screen [data-draft-review] .sp-vx__b { padding-inline: .375rem; gap: .25rem; }
+.rv-screen [data-draft-review] .rv-say { margin-top: .375rem; }
+.rv-screen [data-draft-review] .rv-say__row {
+  width: 100%;
+  gap: .5rem;
+  justify-content: space-between;
+}
+.rv-screen [data-draft-review] .rv-notquite { padding-inline: .75rem; }
+.rv-screen [data-draft-review] .rv-next {
+  padding: .625rem .875rem;
+  border-radius: 999px;
+  background: var(--accent-700);
+  color: white;
+}
+.rv-screen [data-draft-review] .rv-next:hover { background: var(--accent-800, var(--accent-700)); }
+.rv-screen [data-draft-review] > .rv-say:has(> .rv-say__row:only-child) {
+  background: var(--surface);
+  padding-block: .5rem;
+  border-top: 1px solid var(--border);
+}
+.rv-screen [data-dock-actions] [data-draft-review]:has(.sp-with-sheet) > .rv-say:has(> .rv-say__row:only-child),
+.rv-screen [data-draft-review]:has(.sp-reader:not(.sp-sheet)) > .rv-say:has(> .rv-say__row:only-child) {
+  position: sticky;
+  bottom: var(--reading-overlap, 0px);
+  z-index: 1;
+}
+
+.rv-screen [data-reading-pane]:has(.sp-with-sheet, [data-draft-review] .sp-reader) { padding-bottom: 0; }
+@media (max-width: 420px) {
+  .rv-screen [data-draft-review] .sp-vx { justify-content: space-between; gap: 0; }
+  .rv-screen [data-draft-review] .sp-vx__b { padding-inline: .125rem; }
+  .rv-screen [data-draft-review] .sp-vx__b > svg { display: none; }
+  .rv-screen [data-draft-review] .rv-notquite, .rv-screen [data-draft-review] .rv-next { padding-inline: .625rem; }
+}

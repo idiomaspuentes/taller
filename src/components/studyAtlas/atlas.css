@@ -398,3 +398,6 @@
   max-width: 100%;
   box-sizing: border-box;
 }
+
+.studyAtlas .ancestry > div { flex-wrap: wrap; }
+.studyAtlas .ancestry :is(button, strong) { min-width: 0; overflow-wrap: anywhere; }

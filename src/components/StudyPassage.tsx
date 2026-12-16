@@ -112,6 +112,7 @@ export function StudyPassage<T extends StudyHelp>({ sources, read, onRead, book,
 
 type VerseDisplay = {
   notesGuide?: string;
+  verseActions?: ReactNode;
   showHebrew?: boolean;
   emphasizeHebrew?: boolean;
   className?: string;
@@ -353,7 +354,7 @@ function Verse<T extends StudyHelp>({
         })}
         {display?.only?.length && !display.only.includes(verse.words.length - 1) ? "…" : null}
       </p>
-      {!display?.onInspect && !display?.only && (articles.length || verse.notes.length || verse.questions.length || extra) ? (
+      {!display?.onInspect && !display?.only && (articles.length || verse.notes.length || verse.questions.length || extra || display?.verseActions) ? (
         <div className="sp-vx">
           {verse.notes.length ? (
             <button type="button" data-guide={display?.notesGuide} className="sp-vx__b" aria-expanded={open?.kind === "notes"} aria-controls={open?.kind === "notes" ? cardId : undefined} onClick={event => activate(event.currentTarget, { kind: "notes", verse: verse.verse, page: 0 })}>
@@ -379,6 +380,7 @@ function Verse<T extends StudyHelp>({
               <span className="sr-only"> {t("fa.ofVerse").replace("{ref}", where)}</span>
             </button>
           ) : null}
+          {display?.verseActions}
         </div>
       ) : null}
       {open ? <Card key={open.kind === "word" ? open.index : open.kind} id={cardId} verse={verse} open={open} where={where} extra={extra} wordPart={wordPart} onPage={onPage} onDismiss={onDismiss} onClose={close} context={card(open.kind === "word" ? open.index : -1)} jotted={jotted} onJot={onJot} /> : null}
@@ -502,6 +504,7 @@ function Card<T extends StudyHelp>({
         <Comparison pair={pair} written={context.asWritten} />
       </ConsultBlock> : implied && context.other ?
         <p>{t("fa.implied").replace("{text}", context.source.short).replace("{other}", context.other.short)}</p> : null}
+      {word && group && <StudyAtlas {...details} />}
       {added?.part}
       {word && !wordPart && group && <ReadingGlossary {...details} />}
       {group && original && <ConsultBlock title={t("reader.participants")} icon={Users} hidden={!hasRefs}>
@@ -539,7 +542,6 @@ function Card<T extends StudyHelp>({
       )}
       {word && !shown && jot(`«${word}» (${where}): `)}
       {word && group && <WordGrammar {...details} />}
-      {word && group && <StudyAtlas {...details} />}
       {open.kind !== "extra" && <PassageContext {...details} />}
     </ReadingPanel>
   );

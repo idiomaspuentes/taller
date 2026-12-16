@@ -1,0 +1,80 @@
+[
+  {
+    "key": "susa",
+    "lat": 32.19,
+    "lon": 48.26,
+    "peak": false
+  },
+  {
+    "key": "jerusalem",
+    "lat": 31.78,
+    "lon": 35.23,
+    "peak": false
+  },
+  {
+    "key": "babylon",
+    "lat": 32.54,
+    "lon": 44.42,
+    "peak": false
+  },
+  {
+    "key": "nineveh",
+    "lat": 36.36,
+    "lon": 43.15,
+    "peak": false
+  },
+  {
+    "key": "damascus",
+    "lat": 33.51,
+    "lon": 36.31,
+    "peak": false
+  },
+  {
+    "key": "jericho",
+    "lat": 31.85,
+    "lon": 35.44,
+    "peak": false
+  },
+  {
+    "key": "joppa",
+    "lat": 32.05,
+    "lon": 34.75,
+    "peak": false
+  },
+  {
+    "key": "tyre",
+    "lat": 33.27,
+    "lon": 35.2,
+    "peak": false
+  },
+  {
+    "key": "hermon",
+    "lat": 33.41379,
+    "lon": 35.85741,
+    "peak": true
+  },
+  {
+    "key": "carmel",
+    "lat": 32.72852,
+    "lon": 35.05411,
+    "peak": true
+  },
+  {
+    "key": "tabor",
+    "lat": 32.68728,
+    "lon": 35.39065,
+    "peak": true
+  },
+  {
+    "key": "nebo",
+    "lat": 31.76546,
+    "lon": 35.7223,
+    "peak": true
+  },
+  {
+    "key": "zagros",
+    "lat": 34.01391,
+    "lon": 48.40231,
+    "peak": true
+  }
+]

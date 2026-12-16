@@ -1,0 +1,60 @@
+.atlas-location {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.atlas-location__map {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #eef1f5;
+  color: #153246;
+}
+.atlas-location__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 8px;
+}
+.atlas-location__bar strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.125em;
+}
+.atlas-location__bar button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  padding: 0;
+  border: 1px solid #bfd1ec;
+  border-radius: 12px;
+  background: #fff;
+  color: #074bbc;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.atlas-location__bar button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.atlas-location__bar button:enabled:hover {
+  background: #edf4ff;
+}
+.atlas-location__bar button:focus-visible {
+  outline: 2px solid #074bbc;
+  outline-offset: 2px;
+}
+.atlas-location small {
+  display: block;
+  margin-top: 12px;
+  color: #435774;
+  font-size: 0.875em;
+}
+.atlas-location a {
+  color: #074bbc;
+  text-decoration: underline;
+}

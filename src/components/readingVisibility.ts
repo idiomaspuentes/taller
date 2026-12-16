@@ -28,9 +28,14 @@ export function revealReading(card: HTMLElement, trigger: HTMLElement) {
   }
   const word = trigger.getBoundingClientRect();
   if (card.classList.contains("sp-sheet")) {
-    const bottom = Math.min(view.bottom, card.getBoundingClientRect().top) - 12;
+    const actions = card.closest("[data-draft-review]")?.querySelector<HTMLElement>(".rv-say");
+    const bar = actions && getComputedStyle(actions).position === "sticky" ? actions.offsetHeight : 0;
+    const bottom = Math.min(view.bottom, card.getBoundingClientRect().top) - bar - 12;
     if (bottom - view.top < word.height) return;
-    const delta = word.top < view.top ? word.top - view.top - 8 : Math.max(0, word.bottom - bottom);
+    // Show the end of a short verse and its tools if the selected word can remain in view.
+    const toolsEnd = bar ? card.parentElement?.querySelector(".sp-vx")?.getBoundingClientRect().bottom : undefined;
+    const end = toolsEnd && toolsEnd - word.top + 8 <= bottom - view.top ? toolsEnd : word.bottom;
+    const delta = word.top < view.top ? word.top - view.top - 8 : Math.max(0, end - bottom);
     if (delta) (scroller ?? window).scrollBy({ top: delta, behavior: "instant" });
     return;
   }

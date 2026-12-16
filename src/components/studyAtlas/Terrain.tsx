@@ -16,35 +16,43 @@ type Leg = {
 };
 
 // Avoid asking TypeScript to infer a type for every coordinate.
-const { land, paths, legs }: {
+const {
+  land,
+  paths,
+  legs,
+}: {
   land: { paths: { layer: number; points: number[][] }[] };
   paths: number[][][];
   legs: Record<string, Leg>;
 } = JSON.parse(roads);
 const { hypothesis } = geo;
 
-export default function Terrain() {
+export default function Terrain({ place }: { place: string }) {
   const t = useAtlasText();
   const cities = React.useMemo(
     () => geo.cities.filter((c) => c.sure).map((c) => ({ ...c, name: t(c.key) })),
     [t("locale")],
   );
-  const origin = cities.find((c) => c.key === "susa")!;
+  const origin = cities.find((c) => c.key === place);
 
   const [shade, tint] = React.useState(true),
     [names, label] = React.useState(true);
   const layers = { shade, names };
   const [mode, setMode] = React.useState("history");
+  const route = hypothesis.features[0]?.id === place;
+  if (!origin) return null;
   return (
     <div className="routeMode">
-      <label>
-        {t("type")}
-        <select value={mode} onChange={(e) => setMode(e.target.value)}>
-          <option value="history">{t("history")}</option>
-          <option value="roman">{t("roman")}</option>
-          <option value="direct">{t("direct")}</option>
-        </select>
-      </label>
+      {route && (
+        <label>
+          {t("type")}
+          <select value={mode} onChange={(e) => setMode(e.target.value)}>
+            <option value="history">{t("history")}</option>
+            <option value="roman">{t("roman")}</option>
+            <option value="direct">{t("direct")}</option>
+          </select>
+        </label>
+      )}
       <div className="layerbar">
         <label>
           <input type="checkbox" checked={shade} onChange={(e) => tint(e.target.checked)} /> {t("shade")}
@@ -53,8 +61,14 @@ export default function Terrain() {
           <input type="checkbox" checked={names} onChange={(e) => label(e.target.checked)} /> {t("mountains")}
         </label>
       </div>
-      {mode === "roman" ? (
-        <Roman key={t("locale")} cities={cities} layers={layers} origin={origin} />
+      {!route || mode === "roman" ? (
+        <RegionalMap
+          locationOnly={!route}
+          key={t("locale")}
+          cities={cities}
+          layers={layers}
+          origin={origin}
+        />
       ) : (
         <Proposed layers={layers} key={mode} direct={mode === "direct"} />
       )}
@@ -205,13 +219,23 @@ function Proposed({ direct, layers }: { direct: boolean; layers: Layers }) {
   );
 }
 
-function Roman({ origin, layers, cities }: { origin: City; layers: Layers; cities: City[] }) {
+function RegionalMap({
+  origin,
+  layers,
+  cities,
+  locationOnly,
+}: {
+  locationOnly: boolean;
+  origin: City;
+  layers: Layers;
+  cities: City[];
+}) {
   const t = useAtlasText();
   const shading = React.useId();
   const jerusalem = cities.find((c) => c.key === "jerusalem")!;
   const damascus = cities.find((c) => c.key === "damascus")!;
-  const [stops, change] = React.useState([origin, jerusalem]),
-    [roads, show] = React.useState(true);
+  const [stops, change] = React.useState(locationOnly ? [] : [origin, jerusalem]),
+    [roads, show] = React.useState(!locationOnly);
   const [point, focus] = React.useState(origin);
   const active = stops.length > 1;
   const segments = stops.slice(1).map((c, i) => legs[stops[i].key + "-" + c.key]);
@@ -239,12 +263,14 @@ function Roman({ origin, layers, cities }: { origin: City; layers: Layers; citie
   const numbered = active && stops.some((c) => !regional(c)) && stops.filter(regional).length > 1;
   return (
     <div className="geo travel">
-      <div className="tripbar">
-        <b>{t("trip")}</b>
-        <label>
-          <input type="checkbox" checked={roads} onChange={(e) => show(e.target.checked)} /> {t("roads")}
-        </label>
-      </div>
+      {!locationOnly && (
+        <div className="tripbar">
+          <b>{t("trip")}</b>
+          <label>
+            <input type="checkbox" checked={roads} onChange={(e) => show(e.target.checked)} /> {t("roads")}
+          </label>
+        </div>
+      )}
       <svg role="img" aria-label={t("map") + " · " + point.name} viewBox="0 0 320 228">
         <Hills id={shading} kind={close ? "local" : "wide"} />{" "}
         {land.paths.map(({ layer, points }, i) => (
@@ -314,87 +340,102 @@ function Roman({ origin, layers, cities }: { origin: City; layers: Layers; citie
           );
         })}
       </svg>
-      <Heights rows={stops} index={stops.lastIndexOf(point)} pick={(i) => focus(stops[i])} />
-      <div className="keyRoad">
-        {roads && <span>{t("network")}</span>}
-        {segments.some((l) => l.onRoad) && <span className="solid">{t("road")}</span>}
-        {segments.some((l) => !l.onRoad) && <span className="dash">{t("gap")}</span>}
-      </div>
-      {active && (
-        <p className="era">
-          {segments.some((l) => !l.onRoad) && t("missing")} {t("period")}
-        </p>
-      )}
-      {active && (
-        <div className="totals" aria-live="polite">
-          <div>
-            {t("distance")}
-            <b>{Math.round(sum("km") + 1e-8).toLocaleString(t("locale"))} km</b>
+      {!locationOnly && (
+        <>
+          <Heights rows={stops} index={stops.lastIndexOf(point)} pick={(i) => focus(stops[i])} />
+          <div className="keyRoad">
+            {roads && <span>{t("network")}</span>}
+            {segments.some((l) => l.onRoad) && <span className="solid">{t("road")}</span>}
+            {segments.some((l) => !l.onRoad) && <span className="dash">{t("gap")}</span>}
           </div>
-          <div>
-            {t("walk")}
-            <b>{days(30)}</b>
-          </div>
-          <div>
-            {t("horse")}
-            <b>{days(56)}</b>
-          </div>
-        </div>
-      )}
-      <ol>
-        {stops.map((c, i) => (
-          <li key={i}>
-            <span>{i + 1}</span>
-            <div>
-              <b>{c.name}</b>
-              {i > 0 && (
-                <small>
-                  {Math.round(segments[i - 1].km + 1e-8)} km ·{" "}
-                  {segments[i - 1].onRoad ? (segments[i - 1].roadSure === 3 ? t("sure") : t("uncertain")) : t("apart")}
-                </small>
-              )}
+          {active && (
+            <p className="era">
+              {segments.some((l) => !l.onRoad) && t("missing")} {t("period")}
+            </p>
+          )}
+          {active && (
+            <div className="totals" aria-live="polite">
+              <div>
+                {t("distance")}
+                <b>{Math.round(sum("km") + 1e-8).toLocaleString(t("locale"))} km</b>
+              </div>
+              <div>
+                {t("walk")}
+                <b>{days(30)}</b>
+              </div>
+              <div>
+                {t("horse")}
+                <b>{days(56)}</b>
+              </div>
             </div>
-            {active && (
-              <button
-                type="button"
-                aria-label={t("remove") + " " + c.name}
-                onClick={() => pick(stops.filter((_, j) => i !== j).filter((c, j, a) => c !== a[j - 1]))}
-              >
-                ×
+          )}
+          <ol>
+            {stops.map((c, i) => (
+              <li key={i}>
+                <span>{i + 1}</span>
+                <div>
+                  <b>{c.name}</b>
+                  {i > 0 && (
+                    <small>
+                      {Math.round(segments[i - 1].km + 1e-8)} km ·{" "}
+                      {segments[i - 1].onRoad
+                        ? segments[i - 1].roadSure === 3
+                          ? t("sure")
+                          : t("uncertain")
+                        : t("apart")}
+                    </small>
+                  )}
+                </div>
+                {active && (
+                  <button
+                    type="button"
+                    aria-label={t("remove") + " " + c.name}
+                    onClick={() => pick(stops.filter((_, j) => i !== j).filter((c, j, a) => c !== a[j - 1]))}
+                  >
+                    ×
+                  </button>
+                )}
+              </li>
+            ))}
+          </ol>
+          <label className="addstop">
+            {t("add")}
+            <select value="" onChange={(e) => pick([...stops, cities.find((c) => c.key === e.target.value)!])}>
+              <option disabled value="">
+                {t("choose")}
+              </option>
+              {cities
+                .filter((c) => c !== stops.at(-1))
+                .map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <div className="actions">
+            <button type="button" onClick={() => pick([jerusalem, damascus])}>
+              {t("example")}
+            </button>
+            {(active || stops[0] !== origin) && (
+              <button type="button" onClick={() => pick([origin])}>
+                {t("reset")}
               </button>
             )}
-          </li>
-        ))}
-      </ol>
-      <label className="addstop">
-        {t("add")}
-        <select value="" onChange={(e) => pick([...stops, cities.find((c) => c.key === e.target.value)!])}>
-          <option disabled value="">
-            {t("choose")}
-          </option>
-          {cities
-            .filter((c) => c !== stops.at(-1))
-            .map((c) => (
-              <option key={c.key} value={c.key}>
-                {c.name}
-              </option>
-            ))}
-        </select>
-      </label>
-      <div className="actions">
-        <button type="button" onClick={() => pick([jerusalem, damascus])}>
-          {t("example")}
-        </button>
-        {(active || stops[0] !== origin) && (
-          <button type="button" onClick={() => pick([origin])}>
-            {t("reset")}
-          </button>
-        )}
-      </div>
+          </div>
+        </>
+      )}
       <details open>
         <summary>{t("places")}</summary>
         <div aria-live="polite">
           <b>{point.name}</b> · {point.lat / 100}° N, {point.lon / 100}° E<br />
+          {locationOnly && (
+            <p>
+              {t(point.height < 0 ? "below" : "above")
+                .replace("{name}", point.name)
+                .replace("{meters}", String(Math.abs(point.height)))}
+            </p>
+          )}
           {t("certainty")} {t(["", "low", "medium", "high"][point.sure])}
         </div>
         <div className="cities">

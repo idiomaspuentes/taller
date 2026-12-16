@@ -1596,7 +1596,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const colSource = colRead === "other" && otherSource ? otherSource : ownSource;
   const sourceAt = (verse: number) => colSource?.verses[verse] ? colSource : sources.find((source) => source.verses[verse]);
   const chooseSource = (source: typeof sources[number]) => setColRead(source === ownSource ? "own" : "other");
-  const sourceBand = (item: ReviewItem, guide: boolean) => {
+  const sourceBand = (item: ReviewItem, guide: boolean, verseActions: React.ReactNode) => {
     const source = sourceAt(item.verse);
     if (!source || (withColumn && marker)) return null;
     return (
@@ -1604,7 +1604,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         <ReviewSourceBar label={`${bookLabel(book, language)} ${item.ref}`} selected={source}
           sources={sources.filter((one) => one.verses[item.verse])} onSelect={chooseSource} />
         <ReviewSourceVerse source={source} other={source === ownSource ? otherSource : ownSource}
-          book={book} chapter={item.chapter} verse={item.verse} guide={guide} />
+          book={book} chapter={item.chapter} verse={item.verse} guide={guide} verseActions={verseActions} />
       </div>
     );
   };
@@ -1768,17 +1768,18 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       return <p className={`rv-item__text${item.chapter ? "" : " rv-item__text--raw"}`}>{item.state === "changed" && teamMarks ? marked(item.before, item.now) : item.state === "removed" ? <del>{item.before}</del> : (item.chapter ? textAt?.(place)?.text : undefined) || item.now}</p>;
     };
 
+    const inlineSource = text && item.chapter && !help && !(withColumn && marker) ? sourceAt(item.verse) : undefined;
+    const hintSource = inlineSource ?? primary;
     const checks =
       (own.length || decided.length) && item.state !== "removed" && item.state !== "empty" && !pending ? (
-        <div className="rv-checks">
-          <Hints
+          <Hints compact={!!inlineSource}
             lead={t("sa.mind")}
             context={{
               ref: item.ref,
-              source: text && primary && itemSource
-                ? <ReviewSourceVerse source={primary} other={otherSource} book={book} chapter={item.chapter} verse={item.verse} />
+              source: text && hintSource && (inlineSource || itemSource)
+                ? <ReviewSourceVerse source={hintSource} other={hintSource === ownSource ? otherSource : ownSource} book={book} chapter={item.chapter} verse={item.verse} />
                 : itemSource,
-              sourceName: text ? primary?.short : undefined,
+              sourceName: text ? hintSource?.short : undefined,
               translation: help ? help.text : item.now,
             }}
             lines={[
@@ -1791,8 +1792,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               }),
             ]}
           />
-        </div>
       ) : null;
+    const separateChecks = !inlineSource && checks ? <div className="rv-checks">{checks}</div> : null;
 
     // A note or a question is read alone, in the order its translator had it: what it is about, the English, what she
     // wrote, and then what was said. All on white; the groups apart by space (see `.rv-one`).
@@ -1845,7 +1846,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 <Check size={14} aria-hidden /> {t("rv.reviewedDone")}
               </p>
             ) : null}
-            {checks}
+            {separateChecks}
           </div>
           {commentList(about, `v:${item.key}`, (row) => commentRow(row, itemSource, { chapter: item.chapter, verse: item.verse, text }))}
           <div className="rv-say" data-slot="not-quite">
@@ -1907,11 +1908,11 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           ) : null}
         </div>
         {isOpen ? (
-          <div className="rv-piece__more">
+          <div className="rv-piece__more" data-draft-review={(text && !help) || undefined}>
             {/* What the piece is read against, and what helps to read it: one band, the only box of the piece. */}
             <div className="rv-band">
             {text && item.chapter ? (
-              sourceBand(item, item.key === guideItem)
+              sourceBand(item, item.key === guideItem, inlineSource && checks)
             ) : (
               versesOf(item.verse)
             )}
@@ -1933,7 +1934,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 </ul>
               </details>
             ) : null}
-            {checks}
+            {separateChecks}
             </div>
             {commentList(about, `v:${item.key}`, (row) => commentRow(row, itemSource, { chapter: item.chapter, verse: item.verse, text }))}
             {/* «Comentar»: other words for this piece, or a comment. */}
@@ -2369,7 +2370,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           )
         ) : null}
         <div className="rv-main">
-        <div className="fam__body" id="rv-work" ref={pieces.pane} data-seen={seen.size} data-open-piece={openPiece ?? undefined}>
+        <div className="fam__body" id="rv-work" data-reading-pane ref={pieces.pane} data-seen={seen.size} data-open-piece={openPiece ?? undefined}>
           {!marker ? (
             <div className="rv-empty">
               <p>{t(article ? "rv.noDraftYetArticle" : "rv.noDraftYet")}</p>
