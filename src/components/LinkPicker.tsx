@@ -113,7 +113,7 @@ export function useChipTitles(box: React.RefObject<HTMLElement>, value: string, 
       const title = (academy ? ta : tw)?.find(dict => dict?.has(id))?.get(id);
       if (title) {
         const text = (academy ? names.academia : names.palabra) + ": " + title;
-        if (node.textContent !== text) node.textContent = text;
+        if (node.firstChild instanceof Text && node.firstChild.data !== text) node.firstChild.data = text;
       }
     }
   }, [ta, tw, value, box, names, enabled]);

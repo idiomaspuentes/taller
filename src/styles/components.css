@@ -13446,3 +13446,21 @@ html[data-text] .al-read__left { font-size: calc(0.9375rem * var(--ts)); }
 .link-search .link-options button { text-align: start; border-radius: .5rem; overflow-wrap: anywhere; }
 .link-options button:is(:hover,:focus-visible) { background: var(--accent-100); }
 .link-options small { display: block; color: var(--text-muted); font-weight: 400; }
+
+.mde:has(.note-caret) { position: relative; }
+.note-link-chip .note-grip {
+  display: inline-block;
+  vertical-align: middle;
+  width: 1.75rem;
+  height: 1.65rem;
+  margin-inline: .35rem -.35em;
+  border-inline-start: 1px solid var(--accent-200);
+  background: radial-gradient(circle, currentColor 1.4px, transparent 1.6px) center / 6px 6px;
+  background-clip: content-box;
+  padding: 4px 7px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.note-link-chip.is-moving { opacity: .6; outline: 2px dashed var(--accent-700); }
