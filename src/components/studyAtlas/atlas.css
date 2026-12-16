@@ -1,0 +1,400 @@
+.studyAtlas {
+  --answer: 16px;
+  --label: 14px;
+  --rule: #dae5f5;
+  --secondary: #435774;
+  --font-sans: system-ui, sans-serif;
+  min-width: 0;
+  line-height: 1.45;
+}
+.studyAtlas .ancestry > div {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  position: relative;
+}
+.studyAtlas .ancestry .linked {
+  padding-top: 28px;
+}
+.studyAtlas .ancestry .linked:before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: 14px;
+  border-left: 2px solid #95b2dc;
+}
+.studyAtlas .ancestry .linked:after {
+  content: "";
+  position: absolute;
+  top: 13px;
+  left: calc(25% - 3px);
+  right: calc(25% - 3px);
+  height: 14px;
+  border: 2px solid #95b2dc;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+}
+.studyAtlas .ancestry button,
+.studyAtlas .ancestry strong {
+  background: white;
+  border: 1px solid #9bb9ec;
+  border-radius: 12px;
+  flex: 0 1 calc(50% - 6px);
+  text-align: center;
+  color: #074ab1;
+  display: grid;
+  align-content: center;
+  padding: 9px 3px;
+  font: 700 var(--answer) / 1.45 var(--font-sans);
+}
+.studyAtlas .geo button {
+  cursor: pointer;
+}
+.studyAtlas .ancestry button:hover {
+  background: #eff5ff;
+}
+.studyAtlas .ancestry strong {
+  background: #124fa9;
+  color: white;
+}
+.studyAtlas .ancestry small,
+.studyAtlas .ancestry span {
+  font-size: 13px;
+  font-weight: 500;
+}
+.studyAtlas .ancestry button small,
+.studyAtlas .ancestry span {
+  color: #415674;
+}
+.studyAtlas .geo > small {
+  display: block;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  color: var(--secondary);
+  font-size: 13px;
+}
+.studyAtlas .geo p {
+  font-size: var(--label);
+  margin: 14px 0 6px;
+}
+.studyAtlas .geo svg {
+  width: 100%;
+  display: block;
+  border-radius: 10px;
+  background: #c8e5f6;
+  margin-bottom: 12px;
+}
+.studyAtlas .cities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.studyAtlas .cities button {
+  border: 0;
+  background: #edf4ff;
+  color: #124fa9;
+  border-radius: 10px;
+  min-height: 44px;
+  font: 700 var(--label) var(--font-sans);
+  padding: 0 10px;
+}
+.studyAtlas .cities button[aria-pressed="true"] {
+  background: #124fa9;
+  color: white;
+}
+.studyAtlas .travel .tripbar,
+.studyAtlas .travel .actions,
+.studyAtlas .travel .keyRoad,
+.studyAtlas .travel li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.studyAtlas .travel .tripbar label,
+.studyAtlas .travel .actions button,
+.studyAtlas .travel summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: #124fa9;
+  font: 700 var(--label) var(--font-sans);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.studyAtlas .travel summary {
+  display: list-item;
+  line-height: 44px;
+}
+.studyAtlas .travel .tripbar input {
+  accent-color: #124fa9;
+  width: 17px;
+  height: 17px;
+  margin-right: 6px;
+}
+.studyAtlas .travel .keyRoad {
+  justify-content: start;
+  gap: 6px 12px;
+  font-size: 13px;
+}
+.studyAtlas .travel .keyRoad span:before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  vertical-align: middle;
+  margin-right: 6px;
+  border-top: 2px solid #94572c;
+}
+.studyAtlas .travel .keyRoad .solid:before {
+  border-color: #1154c2;
+}
+.studyAtlas .travel .keyRoad .dash:before {
+  border-top: 2px dashed #1154c2;
+}
+.studyAtlas .travel .era {
+  margin: 10px 0 16px;
+  color: #485670;
+}
+.studyAtlas .travel .totals {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  background: #edf4ff;
+  padding: 12px 8px;
+  border-radius: 10px;
+  text-align: center;
+  font-size: 13px;
+}
+.studyAtlas .travel .totals b {
+  display: block;
+  font-size: 15px;
+}
+.studyAtlas .travel ol {
+  padding: 0;
+  margin: 10px 0;
+}
+.studyAtlas .travel li {
+  justify-content: start;
+  min-height: 44px;
+  padding: 6px 0;
+  flex-wrap: nowrap;
+}
+.studyAtlas .travel li span {
+  flex: none;
+  width: 24px;
+  line-height: 24px;
+  border-radius: 50%;
+  text-align: center;
+  background: #074bbc;
+  color: white;
+  font-size: 14px;
+}
+.studyAtlas .travel li small {
+  display: block;
+  font-size: 14px;
+  color: #405471;
+}
+.studyAtlas .travel li button {
+  margin-left: auto;
+  min-width: 44px;
+  height: 44px;
+  font-size: 22px;
+  border: none;
+  border-radius: 8px;
+  color: #164a96;
+  background: #f1f5fc;
+}
+.studyAtlas .travel .addstop {
+  font-weight: 700;
+  font-size: 14px;
+}
+.studyAtlas .travel select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  font: 16px var(--font-sans);
+  background: white;
+  border: 1px solid #93b8ee;
+  border-radius: 9px;
+  color: #154890;
+  min-height: 46px;
+}
+.studyAtlas .travel details {
+  border-top: 1px solid #dae5f5;
+  margin-top: 10px;
+}
+.studyAtlas .travel .cities {
+  margin-top: 12px;
+}
+.studyAtlas .routeMode > label {
+  font-size: 14px;
+  font-weight: 700;
+  display: block;
+  margin-bottom: 14px;
+}
+.studyAtlas .routeMode > label select {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+  min-height: 46px;
+  border: 1px solid #91b4e9;
+  border-radius: 9px;
+  background: white;
+  color: #104697;
+  padding: 0 8px;
+  font: 700 15px var(--font-sans);
+}
+.studyAtlas .travel .keyRoad .bib:before {
+  background: #074abc;
+  border: 0;
+  border-radius: 50%;
+  width: 9px;
+  height: 9px;
+}
+.studyAtlas .travel .keyRoad .hyp:before {
+  border-top: 2px dashed #9c5111;
+}
+.studyAtlas .measure {
+  background: #edf4ff;
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 14px;
+}
+.studyAtlas .measure b {
+  font-size: 18px;
+  margin-right: 4px;
+}
+.studyAtlas .proposed li:not(:first-child):not(:last-child) span {
+  background: #90470a;
+}
+@media (max-width: 390px) {
+  .studyAtlas .routeMode > label select {
+    font-size: 14px;
+  }
+  .studyAtlas .proposed .keyRoad {
+    font-size: 12px;
+  }
+}
+.studyAtlas .layerbar {
+  display: flex;
+  gap: 20px;
+  margin: -10px 0 4px;
+}
+.studyAtlas .layerbar label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.studyAtlas .layerbar input {
+  width: 17px;
+  height: 17px;
+  accent-color: #1259be;
+  margin: 0;
+}
+.studyAtlas .heights {
+  border: 1px solid #d8e4ef;
+  border-radius: 12px;
+  padding: 10px;
+  margin: 12px 0 16px;
+}
+.studyAtlas .altTitle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 15px;
+}
+.studyAtlas .altTitle strong {
+  color: #0755b0;
+  font-size: 14px;
+}
+.studyAtlas .bars {
+  display: flex;
+  position: relative;
+  margin: 10px 0 6px;
+  overflow-x: auto;
+}
+.studyAtlas .bars button {
+  flex: 1;
+  min-width: 31px;
+  position: relative;
+  display: block;
+  height: 144px;
+  background: none;
+  border: none;
+  padding: 0;
+  color: #264866;
+  font: 600 12px var(--font-sans);
+  border-radius: 7px;
+}
+.studyAtlas .bars button:after {
+  content: "";
+  position: absolute;
+  top: 80px;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: #849db6;
+}
+.studyAtlas .bars button:hover,
+.studyAtlas .bars button[aria-pressed="true"] {
+  background: #eaf3ff;
+  color: #064eac;
+}
+.studyAtlas .bars button:focus-visible {
+  outline: 2px solid #115bbb;
+  outline-offset: -2px;
+}
+.studyAtlas .bars button i,
+.studyAtlas .bars button span,
+.studyAtlas .bars button b {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+  line-height: 16px;
+}
+.studyAtlas .bars button b {
+  bottom: 4px;
+}
+.studyAtlas .bars button i {
+  width: 52%;
+  max-width: 42px;
+  margin: auto;
+  background: #578579;
+  border-radius: 3px;
+}
+.studyAtlas .bars button[aria-pressed="true"] i {
+  background: #105dcc;
+}
+.studyAtlas .heights small,
+.studyAtlas .credits {
+  display: block;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #435774;
+}
+.studyAtlas .credits {
+  margin-top: 12px;
+}
+.studyAtlas .heights .insight {
+  font: 500 14px/1.45 var(--font-sans);
+  margin: 8px 0;
+  color: #173c59;
+}
+
+.studyAtlas select {
+  max-width: 100%;
+  box-sizing: border-box;
+}

@@ -19,7 +19,10 @@ type Word = Extract<GlossaryTarget, { kind: "word" }>;
 /** The heading of what took the help's place: the focus goes to it, as the button that opened it is gone. */
 function useTakesFocus() {
   const ref = useRef<HTMLParagraphElement>(null);
-  useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    ref.current?.focus({ preventScroll: true });
+    ref.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   return ref;
 }
 
@@ -86,6 +89,7 @@ export function GlossaryAsk({
   target,
   original,
   draft,
+  fromReader = false,
   example,
   place,
   onBack,
@@ -96,6 +100,7 @@ export function GlossaryAsk({
   original: string;
   /** What the person wrote in this verse: its words are what is touched. */
   draft: string;
+  fromReader?: boolean;
   /** Where the word was found, kept with a new entry: «NEH 2:3». */
   example: string;
   place: GlossaryPlace;
@@ -187,9 +192,9 @@ export function GlossaryAsk({
             </div>
           </>
         ) : (
-          <p className="gw-hint">{t("gl.askNoDraft")}</p>
+          !fromReader && <p className="gw-hint">{t("gl.askNoDraft")}</p>
         )}
-        <p className="gw-hint">{t("gl.askMore")}</p>
+        {!fromReader && <p className="gw-hint">{t("gl.askMore")}</p>}
         {typed === null ? (
           <button type="button" className="pe-link gw-type" onClick={() => setTyped(rendering)}>
             {t("gl.askType")}

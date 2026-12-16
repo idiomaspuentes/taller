@@ -190,6 +190,13 @@ export function alignedPhrases(from: StudySource, to: StudySource, book: string,
 }
 
 /** TW links have one id per occurrence, but the reader pages by article. */
+export function articlesAtWord<T extends StudyHelp>(verse: VerseStudy<T>, index: number) {
+  return readingArticles(verse).flatMap(rows => {
+    const row = rows.find(item => keywordMarked(verse, item).includes(index));
+    return row ? [row] : [];
+  });
+}
+
 export function readingArticles<T extends StudyHelp>(verse: VerseStudy<T>) {
   const unique = new Map<string, PlacedHelp<T>[]>();
   for (const row of verse.keywords) {
