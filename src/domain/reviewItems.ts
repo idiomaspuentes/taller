@@ -116,6 +116,12 @@ function verseItems(now: string, before: string, range: RefRange): ReviewItem[] 
   return items;
 }
 
+/** A bridge, a segment or an empty line has no safe positional pairing. */
+export function canPairReviewLines(item: ReviewItem, lines: string[], sourceCount: number): boolean {
+  return lines.length > 1 && lines.length === sourceCount && lines.every(line => !!line.trim())
+    && item.ref === `${item.chapter}:${item.verse}` && item.state !== "removed" && item.state !== "empty";
+}
+
 export type Row = { id: string; chapter: number; verse: number; text: string; said: string; answer?: string; quote?: string; occurrence?: number };
 
 /** The rows of a help file (TSV with a `Reference` column) that are about the passage. */

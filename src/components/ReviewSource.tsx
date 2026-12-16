@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { StudyHelp, StudySource } from "../domain/passageHelps";
+import { readingBreaks, type StudyHelp, type StudySource } from "../domain/passageHelps";
 import { useT } from "../i18n/messages";
 import { ScriptureVerse } from "./StudyPassage";
 import { useReadingHelps } from "./useReadingHelps";
@@ -29,6 +29,12 @@ export function ReviewSourceBar({ label, sources, selected, onSelect }: {
   );
 }
 
+/** Blank lines and a trailing break do not create a source paragraph. */
+export function reviewLineCount(source: StudySource, verse: number): number {
+  const text = source.verses[verse]?.trim();
+  return text ? 1 + readingBreaks(text).size : 0;
+}
+
 export function ReviewSourceVerse({ guide, defer, notes: existing, ...props }: {
   source: StudySource;
   other?: StudySource;
@@ -40,6 +46,7 @@ export function ReviewSourceVerse({ guide, defer, notes: existing, ...props }: {
   notes?: StudyHelp[];
   verseActions?: ReactNode;
   showNumber?: boolean;
+  renderLine?: (index: number, source: ReactNode) => ReactNode;
   numberControl?: ReactNode;
 }) {
   const { notes, keywords } = useReadingHelps(props.book, props.chapter, props.verse, !defer);

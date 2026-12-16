@@ -152,16 +152,18 @@ export function ReadingGuide({ ready, watch, open }: { ready: boolean; watch: st
 }
 
 /** The review of a draft: touch a piece to open it, «Comentar» inside it, and the button at the foot. */
-export function ReviewGuide({ ready, watch, open, mine }: { ready: boolean; watch: string; open: boolean; mine: boolean }) {
+export function ReviewGuide({ ready, watch, open, mine, focused, decision }: { decision?: boolean; focused?: boolean; ready: boolean; watch: string; open: boolean; mine: boolean }) {
   const t = useT();
   const fill = useFill();
   const steps: GuideStep[] = [
+    { id: "comparison", seenKey: "review:comparison", target: "rv-compare", when: !!focused, text: t("rv.focusGuide") },
     // «Comentar» lives inside an open piece: the guide first has a piece touched, and waits for it.
     { id: "item", seenKey: "review:item", target: "rv-item", kind: "tap", when: !open, done: open, text: t("guide.reviewItem") },
     // The notes of an open verse are in its band, one at a time; a passage without notes skips the step.
     { id: "notes", seenKey: "review:notes", target: "rv-notes", flow: true, text: t("guide.reviewNotes") },
     { id: "comment", seenKey: "review:comment", target: "rv-comment", flow: true, text: fill(mine ? "guide.reviewCommentMine" : "guide.reviewComment", { button: t(mine ? "rv.reply" : "rv.notQuite") }) },
-    { id: "foot", seenKey: "review:foot", target: "rv-foot", text: fill(mine ? "guide.reviewFootMine" : "guide.reviewFoot", { button: t(mine ? "rv.correct" : "rv.iAgree") }) },
+    { id: "advance", seenKey: "review:advance", target: "rv-advance", when: !!focused && !!decision, text: t("rv.focusEnd") },
+    { id: "foot", seenKey: "review:foot", target: "rv-foot", when: !focused || !!decision, text: focused ? t("rv.focusDecision") : fill(mine ? "guide.reviewFootMine" : "guide.reviewFoot", { button: t(mine ? "rv.correct" : "rv.iAgree") }) },
   ];
   return <GuideScreen steps={steps} ready={ready} watch={watch} />;
 }

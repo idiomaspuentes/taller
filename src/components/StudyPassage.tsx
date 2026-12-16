@@ -4,7 +4,7 @@ import { ReadingPanel } from "./ReadingPanel";
 import { PassageContext, WordGrammar } from "./StudyPassageContext";
 import { StudyAtlas } from "./StudyAtlas";
 import { Columns2, Users } from "lucide-react";
-import { useId, useRef, useEffect, useMemo, useState, type ReactNode, type Ref } from "react";
+import { Fragment, useId, useRef, useEffect, useMemo, useState, type ReactNode, type Ref } from "react";
 import { revealReading } from "./readingVisibility";
 import { isNewTestament } from "../domain/sourcePackage";
 import { AlignedReferents } from "./WordSheet";
@@ -120,6 +120,7 @@ type VerseDisplay = {
   marked?: readonly number[];
   only?: readonly number[];
   showNumber?: boolean;
+  renderLine?: (index: number, source: ReactNode) => ReactNode;
   numberControl?: ReactNode;
   onActivate?: () => void;
   onInspect?: (word: { verse: number; index: number; word: string }) => void;
@@ -320,18 +321,12 @@ function Verse<T extends StudyHelp>({
     });
   };
   for (const index of display?.marked ?? []) lit.add(index);
-  return (
-    <div onKeyDown={event => {
-      if (event.key === "Escape" && open && event.target === opener.current) {
-        event.stopPropagation();
-        close();
-      }
-    }} className={current !== null ? "sp-verse sp-verse--current" : "sp-verse"} data-sv={verse.verse}>
-      {current ? <p className="sp-now">{current}</p> : null}
+  const renderLine = display?.renderLine;
+  const paragraph = (words: typeof verse.words, first: boolean, last: boolean) => (
       <p className={display?.className ? `sp-vt ${display.className}` : "sp-vt"} lang={display?.lang ?? "en"}>
-        {display?.numberControl ?? (!display || display.showNumber ? <span className="sp-vn">{verse.verse}</span> : null)}
-        {display?.only?.length && display.only[0] !== 0 ? "… " : null}
-        {verse.words.map((word) => {
+        {first && (display?.numberControl ?? (!display || display.showNumber ? <span className="sp-vn">{verse.verse}</span> : null))}
+        {first && display?.only?.length && display.only[0] !== 0 ? "… " : null}
+        {words.map((word) => {
           if (display?.only && !display.only.includes(word.index)) return null;
           const touched = open?.kind === "word" && open.index === word.index;
           const inLine = currentLine && word.index >= currentLine.first && word.index <= currentLine.last;
@@ -348,12 +343,35 @@ function Verse<T extends StudyHelp>({
             <span key={word.index} className={!pick && lit.has(word.index) && lit.has(word.index + 1) && !word.breakAfter ? "sp-linked" : undefined}>
               <button type="button" className={className} aria-haspopup={display?.onInspect ? "dialog" : undefined} aria-expanded={pick || display?.onInspect ? undefined : touched} aria-pressed={pick ? lit.has(word.index) : undefined} aria-controls={touched ? cardId : undefined} onClick={event => touch(event.currentTarget)}>
                 {asWritten ? word.written : word.text}
-              </button>{word.breakAfter ? <br /> : " "}
+              </button>{word.breakAfter ? (renderLine ? null : <br />) : " "}
             </span>
           );
         })}
-        {display?.only?.length && !display.only.includes(verse.words.length - 1) ? "…" : null}
+        {last && display?.only?.length && !display.only.includes(verse.words.length - 1) ? "…" : null}
       </p>
+  );
+  // Split only the presentation. Alignment, highlights and the help panel use verse-wide indices.
+  const lines: ReactNode[] = [];
+  if (renderLine) {
+    let start = 0;
+    for (const word of verse.words) {
+      const end = word.index + 1;
+      const last = end === verse.words.length;
+      if (!word.breakAfter && !last) continue;
+      const source = paragraph(verse.words.slice(start, end), start === 0, last);
+      lines.push(<Fragment key={start}>{renderLine(lines.length, source)}</Fragment>);
+      start = end;
+    }
+  }
+  return (
+    <div onKeyDown={event => {
+      if (event.key === "Escape" && open && event.target === opener.current) {
+        event.stopPropagation();
+        close();
+      }
+    }} className={current !== null ? "sp-verse sp-verse--current" : "sp-verse"} data-sv={verse.verse}>
+      {current ? <p className="sp-now">{current}</p> : null}
+      {renderLine ? lines : paragraph(verse.words, true, true)}
       {!display?.onInspect && !display?.only && (articles.length || verse.notes.length || verse.questions.length || extra || display?.verseActions) ? (
         <div className="sp-vx">
           {verse.notes.length ? (
