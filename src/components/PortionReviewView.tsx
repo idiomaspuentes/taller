@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { holdAt } from "./pieceMotion";
 import type { DcsIssue } from "@ip-lms/dcs-client";
-import { Check, ChevronDown, MessageSquare } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, MessageSquare } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { loadSession, type GtSession } from "../dcs/auth";
@@ -1394,6 +1394,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const focused = textResource && !mine && !!marker && items.length > 0 && items.every(item => item.chapter && !item.help);
   const currentVerse = focused ? items.find(item => placeOf(item) === openItem)
     ?? items.find(item => item.ref === ctx?.focus) ?? items[0] : undefined;
+  const verseIndex = currentVerse ? items.indexOf(currentVerse) : -1;
+  const previousVerse = verseIndex > 0 ? items[verseIndex - 1] : undefined;
   const atEnd = currentVerse === items[items.length - 1];
   const unsentPlace = (key: string) => (key.startsWith("v:") || key.startsWith("line:") ? (itemForBox(key)?.ref ?? "") : key.slice(2));
   const unsentProposals = unsent.filter(([, , kind]) => kind === "proposal").length;
@@ -2547,11 +2549,17 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               <>
               {currentVerse ? (
                 <div className="rv-position" tabIndex={-1} role="group" aria-label={currentVerse.ref}>
+                  {previousVerse ? (
+                    <button type="button" className="rv-previous" onClick={() => openPiece_(previousVerse)}>
+                      <ChevronLeft size={16} aria-hidden />
+                      {t("rv.previousVerse").replace("{ref}", previousVerse.ref)}
+                    </button>
+                  ) : null}
+                  <span aria-live="polite">{t("rv.verseProgress").replace("{n}", String(verseIndex + 1)).replace("{total}", String(items.length))}</span>
                   <button type="button" aria-controls={contextOpen ? "rv-context" : undefined} aria-expanded={contextOpen} onClick={() => setContextOpen(!contextOpen)}>
                     {t("rv.context")} <ChevronDown size={16} aria-hidden />
                   </button>
-                  {seeOpen && holdDecision ? seeOpen : null}
-                  <span aria-live="polite">{t("rv.verseProgress").replace("{n}", String(items.indexOf(currentVerse) + 1)).replace("{total}", String(items.length))}</span>
+                  {seeOpen && holdDecision ? <div className="rv-position-comments">{seeOpen}</div> : null}
                 </div>
               ) : null}
               {currentVerse && contextOpen ? (
