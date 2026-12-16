@@ -4,7 +4,7 @@ import { loadAssignmentsFromDcs } from "../dcs/persist";
 import { tsvRowId, type HelpsDraftItem } from "../domain/helpsDraft";
 import { helpsTsvFilename, type HelpsTarget } from "../domain/helpsTarget";
 import type { SolverLaunchContext } from "../domain/solverLaunch";
-import { resolveSourcePackage, sourcePackageLang } from "../domain/sourcePackage";
+import { DEFAULT_SOURCE_PACKAGE, resolveSourcePackage, sourcePackageLang } from "../domain/sourcePackage";
 import { parseTsvTable } from "../prep/tsv";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { StudySource } from "../domain/passageHelps";
@@ -258,7 +258,8 @@ export type SourceHelp = { text: string; secondary?: string };
  * Each help as the source package has it (the English note, question or article being translated), by the id of
  * the item in hand. A table file is read once for all its rows; an article, each from its own file.
  */
-export function useSourceHelps(session: GtSession | undefined, ctx: SolverLaunchContext | null, target: HelpsTarget | null, items: HelpsDraftItem[]): { helps: Record<string, SourceHelp>; lang: string; owner: string; loaded: boolean } {
+export function useSourceHelps(session: GtSession | undefined, ctx: SolverLaunchContext | null, target: HelpsTarget | null, items: HelpsDraftItem[]): { helps: Record<string, SourceHelp>; lang: string; owner: string; pkg: typeof DEFAULT_SOURCE_PACKAGE; loaded: boolean } {
+  const [sourcePkg, setSourcePkg] = useState(DEFAULT_SOURCE_PACKAGE);
   const [helps, setHelps] = useState<Record<string, SourceHelp>>({});
   const [lang, setLang] = useState("");
   /** Whose package it is: what else of it a screen reads (its Bible stories) is beside these helps. */
@@ -275,6 +276,7 @@ export function useSourceHelps(session: GtSession | undefined, ctx: SolverLaunch
       if (alive) {
         setLang(sourcePackageLang(pkg));
         setOwner(pkg.owner);
+        setSourcePkg(pkg);
       }
       const out: Record<string, SourceHelp> = {};
       if (target.kind === "tsv") {
@@ -304,5 +306,5 @@ export function useSourceHelps(session: GtSession | undefined, ctx: SolverLaunch
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.token, session?.host, ctx?.projectId, target?.resource, target?.kind, paths]);
-  return { helps, lang, owner, loaded: readFor === paths };
+  return { helps, lang, owner, pkg: sourcePkg, loaded: readFor === paths };
 }

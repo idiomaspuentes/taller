@@ -8760,6 +8760,7 @@ body:has(.af--round .af-nav) .snd-panel { bottom: 7.75rem; }
 .mde--compact .mde-bar { position: sticky; bottom: 0; z-index: 3; padding-top: 0.25rem; background: var(--surface); }
 .mde--compact .mde-link { order: 3; }
 .mde--compact .mde-tools { display: none; align-items: center; gap: 0.125rem; }
+.mde--compact:has(.mde-link) .mde-tools,
 .mde--compact:focus-within .mde-tools { display: inline-flex; }
 /* Nothing written yet: there is nothing to make bold or to link. */
 .mde--compact.mde--empty:focus-within .mde-tools { display: none; }
@@ -13435,3 +13436,13 @@ html[data-text] .al-read__left { font-size: calc(0.9375rem * var(--ts)); }
 .release-banner__title svg { flex-shrink: 0; color: var(--primary); }
 .release-banner__actions { flex-wrap: wrap; justify-content: end; margin-left: auto; }
 .release-banner__actions .btn { min-height: 44px; }
+
+.note-link-dialog .note-link-ref { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.link-book { grid-column: 1 / -1; }
+.link-book select, .link-search input { width: 100%; min-width: 0; font-size: 1rem; }
+.link-search, .link-options { display: grid; min-width: 0; gap: .25rem; }
+.link-options { grid-auto-rows: max-content; max-height: min(30dvh, 14rem); overflow: auto; overscroll-behavior: contain; }
+.link-search button { min-height: 44px; background: transparent; border: 0; padding: .5rem; color: var(--accent-800); cursor: pointer; font-weight: 600; }
+.link-search .link-options button { text-align: start; border-radius: .5rem; overflow-wrap: anywhere; }
+.link-options button:is(:hover,:focus-visible) { background: var(--accent-100); }
+.link-options small { display: block; color: var(--text-muted); font-weight: 400; }

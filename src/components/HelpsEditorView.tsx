@@ -1,3 +1,6 @@
+import { Catalogs, type CatalogRepo } from "./LinkPicker";
+import { resolveResourceRepo } from "../domain/roles";
+import { DEFAULT_HOST } from "../dcs/config";
 import { Check, LoaderCircle, BookOpen, ChevronLeft, ChevronDown, MessageSquare } from "lucide-react";
 import { HelpMessages } from "./HelpMessages";
 import { helpMessageAbout } from "../domain/studyNotes";
@@ -184,6 +187,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [noteActions, setNoteActions] = useState<HTMLDivElement | null>(null);
   const [session, setSession] = useState<GtSession | undefined>(() => loadSession());
   const [ctx, setCtx] = useState<SolverLaunchContext | null>(null);
+  const [catalog, setCatalog] = useState<CatalogRepo>();
   const [target, setTarget] = useState<HelpsTarget | null>(null);
   const [items, setItems] = useState<HelpsDraftItem[]>([]);
   const [files, setFiles] = useState<Record<string, FileMeta>>({});
@@ -336,6 +340,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       setError(resolved.error);
       return;
     }
+    setCatalog({ owner: resolved.owner, ta: resolveResourceRepo("academia", decoded.lang, pmConfig), tw: resolveResourceRepo("palabras", decoded.lang, pmConfig) });
     setTarget(resolved);
 
     if (!sess?.token) {
@@ -1004,7 +1009,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   const isNotes = target?.resource === "notas";
   const wantsSources = target?.kind === "tsv";
   const range = ctx ? portionRange(ctx.ref, ctx.chapter) : null;
-  const { helps: sourceHelps, lang: sourceLang, owner: sourceOwner, loaded: sourceRead } = useSourceHelps(session, ctx, target, items);
+  const { helps: sourceHelps, lang: sourceLang, owner: sourceOwner, pkg: sourcePkg, loaded: sourceRead } = useSourceHelps(session, ctx, target, items);
   // Without a session nothing is read: the article is then edited whole, as before.
   const sourceReady = sourceRead || !session;
 
@@ -1680,6 +1685,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   );
 
   return (
+    <Catalogs.Provider value={{ host: session?.host || DEFAULT_HOST, lang: ctx?.lang, repos: catalog ? [catalog, sourcePkg] : [sourcePkg] }}>
     <div className="scripture-editor fam he-screen" data-note-draft={noteDraft || undefined} data-pane={withColumn ? pane : undefined}>
       <ToolHeader
         title={title}
@@ -1915,5 +1921,6 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       </Dialog> : null}
       <ConfirmDialog open={leaveFailed} safe title={t("sl.title")} text={t(localFailed ? "he.unsafeExit" : "sl.text")} yes={t("sl.leave")} no={t("sl.stay")} onYes={onClose} onNo={() => setLeaveFailed(false)} />
     </div>
+    </Catalogs.Provider>
   );
 }

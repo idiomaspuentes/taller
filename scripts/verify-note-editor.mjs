@@ -1,3 +1,4 @@
+import { zipSync, strToU8 } from "fflate";
 // Run with node scripts/verify-note-editor.mjs. Use the installed Edge on Windows.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
@@ -13,6 +14,7 @@ try {
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <div id="root"></div>
     <script type="module">
+      import "/src/index.css";
       import React from "react";
       import { createRoot } from "react-dom/client";
       import { MarkdownEditor } from "/src/components/MarkdownEditor.tsx";
@@ -29,6 +31,10 @@ try {
     page.setDefaultTimeout(12000);
     page.on("pageerror", e => console.error(e.message));
     await page.route(base + "test.html", route => route.fulfill({ contentType: "text/html", body }));
+    await page.route("**/archive/*.zip", route => {
+      const file = route.request().url().includes("_tw/") ? "tw/bible/kt/grace.md" : "ta/translate/figs-simile/title.md";
+      return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, body: Buffer.from(zipSync({ [file]: strToU8(file.startsWith("tw") ? "# Gracia" : "Símil") })) });
+    });
     await page.goto(base + "test.html");
     const chips = page.locator(".note-link-chip");
     const dialog = page.locator(".note-link-dialog");
@@ -47,9 +53,25 @@ try {
     assert.equal(await output.textContent(), expected);
     await chips.last().focus();
     await page.keyboard.press("Enter");
-    await dialog.locator("input").fill("figs-simile");
+    await dialog.locator("input").fill("simil");
+    await dialog.locator(".link-options button").filter({hasText:/símil/i}).first().click();
     await dialog.locator("[type=submit]").click();
     assert.equal(await output.textContent(), expected.replace("figs-metaphor", "figs-simile"));
+    await open(chips.first());
+    await dialog.locator("select").selectOption({label:"Tito"});
+    await dialog.locator("[type=submit]").click();
+    assert.ok((await output.textContent()).includes("[Tito 2:20](../../tit/02/20.md)"));
+    await page.locator(".mde-box").focus();
+    await page.locator(".mde-tool[aria-expanded]").click();
+    await page.getByRole("tab").nth(1).click();
+    await page.locator(".link-search input").fill("grac");
+    await page.locator(".link-options button").filter({hasText:/gracia/i}).first().click();
+    await page.locator(".mde-link .mde-row button").first().click();
+    assert.ok((await output.textContent()).includes("[[rc://*/tw/dict/bible/kt/grace]]"));
+    assert.equal(await dialog.count(), 0);
+    await open(chips.first());
+    assert.equal(await dialog.locator("select option").count(), 66);
+    await page.keyboard.press("Escape");
     console.log("ok", width, "verse, resource, cancel, keyboard, Markdown round trip");
     await page.close();
   }
