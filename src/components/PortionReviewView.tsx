@@ -131,7 +131,7 @@ function Composer({
   const setText = onText ?? setOwn;
   return (
     <div className="rv-composer">
-      <textarea className="af-textarea" rows={2} autoFocus={focus} data-box={box} value={text} placeholder={placeholder} aria-label={placeholder} onChange={(e) => setText(e.target.value)} />
+      <textarea className="af-textarea" name={box ?? "comment"} rows={2} autoFocus={focus} data-box={box} value={text} placeholder={placeholder} aria-label={placeholder} onChange={(e) => setText(e.target.value)} />
       <div className="rv-composer__row">
         {cancel ? (
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={cancel.run}>
@@ -1850,7 +1850,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     const renderLine = (i: number, sourceText: React.ReactNode) => (
       <section key={i} className="rv-line">
         <div className="rv-line-head">
-          <h3>{lineName(i)}</h3>
+          <h2>{lineName(i)}</h2>
           {!boxes.has(lineKey(i)) ? (
             <button type="button" aria-label={t("rv.onLine").replace("{n}", String(i + 1))} onClick={() => {
               const key = lineKey(i);
@@ -1873,7 +1873,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     );
     const draft = (
       <div className="rv-focus-draft">
-        <h3>{t("rv.draftName").replace("{name}", ctx?.resource.toUpperCase() ?? "")}</h3>
+        <h2>{t("rv.draftName").replace("{name}", ctx?.resource.toUpperCase() ?? "")}</h2>
         {readText()}
       </div>
     );
@@ -2011,7 +2011,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 <div className={compare ? "rv-lines" : "rv-whole"}>
                   {compare ? null : draft}
                   <div className="rv-source">
-                    {compare ? null : <h3>{t("rv.focusSource").replace("{name}", inlineSource.short)}</h3>}
+                    {compare ? null : <h2>{t("rv.focusSource").replace("{name}", inlineSource.short)}</h2>}
                     <ReviewSourceVerse source={inlineSource} other={inlineSource === ownSource ? otherSource : ownSource}
                       book={book} chapter={item.chapter} verse={item.verse} guide verseActions={checks}
                       renderLine={compare ? renderLine : undefined} />
@@ -2546,8 +2546,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               ) : (
               <>
               {currentVerse ? (
-                <div className="rv-position" tabIndex={-1}>
-                  <button type="button" aria-expanded={contextOpen} onClick={() => setContextOpen(!contextOpen)}>
+                <div className="rv-position" tabIndex={-1} role="group" aria-label={currentVerse.ref}>
+                  <button type="button" aria-controls={contextOpen ? "rv-context" : undefined} aria-expanded={contextOpen} onClick={() => setContextOpen(!contextOpen)}>
                     {t("rv.context")} <ChevronDown size={16} aria-hidden />
                   </button>
                   {seeOpen && holdDecision ? seeOpen : null}
@@ -2555,7 +2555,16 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 </div>
               ) : null}
               {currentVerse && contextOpen ? (
-                <nav className="rv-context" aria-label={passageName}>
+                <nav className="rv-context" id="rv-context" aria-label={passageName}>
+                  {!general.length && !boxes.has(GENERAL_BOX) ? (
+                    <button type="button" onClick={() => {
+                      setContextOpen(false);
+                      openBox(GENERAL_BOX);
+                      requestAnimationFrame(() => pieces.pane.current?.querySelector(".rv-general")?.scrollIntoView({ block: "center" }));
+                    }}>
+                      <MessageSquare size={16} aria-hidden /> {t("rv.sayGeneral")}
+                    </button>
+                  ) : null}
                   {items.map(other => (
                     <button type="button" key={other.key} aria-current={other === currentVerse || undefined} onClick={() => openPiece_(other)}>
                       <b>{other.ref}</b> <span>{textAt?.(other.ref)?.text || other.now || t("rv.notWritten")}
@@ -2648,9 +2657,9 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               )}
 
               {/* With one note at a time, what is about the whole passage waits under the last. */}
-              <section className="rv-general" hidden={helpMode && (summing || currentId !== lastShown?.id)}>
+              <section className="rv-general" hidden={focused ? !general.length && !boxes.has(GENERAL_BOX) : helpMode && (summing || currentId !== lastShown?.id)}>
                 {/* What was said about the whole passage, under its own title, before the way to add to it. */}
-                {general.length ? <h3 className="rv-general__title">{t(article ? "rv.generalTitleArticle" : "rv.generalTitle")}</h3> : null}
+                {general.length || focused ? <h3 className="rv-general__title">{t(article ? "rv.generalTitleArticle" : "rv.generalTitle")}</h3> : null}
                 {commentList(general, "g:", (row) => commentRow(row, undefined, undefined, row.ref || undefined))}
                 {boxes.has(GENERAL_BOX) ? (
                   <Composer
