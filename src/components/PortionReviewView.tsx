@@ -33,6 +33,7 @@ import { canEditComment, canResolveComment, commentWords, openComments } from ".
 import { pieceTextAt, type PieceFile } from "../domain/pieceTextAt";
 import { proposalUsed, samePiece, type PieceText, type Proposal } from "../domain/reviewProposals";
 import { ProposalMarked } from "./ProposalMarked";
+import { VerseProposalActions, VerseProposalEditor, VerseProposalSource } from "./VerseProposalEditor";
 import { ProposalBox, type ProposalDraft } from "./ProposalBox";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -268,7 +269,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   /** A proposal that differs from the piece or says why: an untouched, pre-filled one does not count as text. */
   const proposalTouched = (key: string) => {
     const draft = proposals.get(key);
-    return Boolean(draft && (draft.why?.trim() || !samePiece(draft.over ?? draft.words, draft.words)));
+    return Boolean(draft && (draft.why?.trim() || (textResource && draft.over ? draft.over.text !== draft.words.text : !samePiece(draft.over ?? draft.words, draft.words))));
   };
   const setProposal = (key: string, draft: ProposalDraft) => setProposals((now) => (now.has(key) ? new Map(now).set(key, draft) : now));
   const closeProposal = (key: string) =>
@@ -1396,6 +1397,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const focused = textResource && !mine && !!marker && items.length > 0 && items.every(item => item.chapter && !item.help);
   const currentVerse = focused ? items.find(item => placeOf(item) === openItem)
     ?? items.find(item => item.ref === ctx?.focus) ?? items[0] : undefined;
+  const verseBox = currentVerse ? `v:${currentVerse.key}` : "";
+  const proposingVerse = currentVerse && (!boxes.has(verseBox) || shown.get(verseBox) === "proposal")
+    ? proposals.get(verseBox) : undefined;
+  const verseDraft = proposingVerse?.over ? { ...proposingVerse, over: proposingVerse.over } : undefined;
   const verseIndex = currentVerse ? items.indexOf(currentVerse) : -1;
   const previousVerse = verseIndex > 0 ? items[verseIndex - 1] : undefined;
   const atEnd = currentVerse === items[items.length - 1];
@@ -1832,7 +1837,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     const lines = (textAt?.(place)?.text ?? item.now).split(/\r?\n/);
     const count = inlineSource && focused ? reviewLineCount(inlineSource, item.verse) : 0;
     const paired = focused && canPairReviewLines(item, lines, count);
-    const compare = paired && byLine;
+    const editingVerse = item === currentVerse ? verseDraft : undefined;
+    const compare = paired && byLine && !editingVerse;
     const lineName = (i: number) => t("rv.lineName").replace("{n}", String(i + 1));
     const lineKey = (i: number) => `line:${i}:${item.key}`;
     const lineComment = (i: number) => {
@@ -1875,12 +1881,20 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         {lineComment(i)}
       </section>
     );
-    const draft = (
+    const draft = editingVerse ? (
+      <VerseProposalEditor box={verseBox} draft={editingVerse} busy={acting}
+        onChange={value => setProposal(verseBox, value)} />
+    ) : (
       <div className="rv-focus-draft">
         <h2>{t("rv.draftName").replace("{name}", ctx?.resource.toUpperCase() ?? "")}</h2>
         {readText()}
       </div>
     );
+    const sourceVerse = focused && inlineSource ? (
+      <ReviewSourceVerse source={inlineSource} other={inlineSource === ownSource ? otherSource : ownSource}
+        book={book} chapter={item.chapter} verse={item.verse} guide verseActions={checks}
+        renderLine={compare ? renderLine : undefined} />
+    ) : null;
     const separateChecks = !inlineSource && checks ? <div className="rv-checks">{checks}</div> : null;
 
     // A note or a question is read alone, in the order its translator had it: what it is about, the English, what she
@@ -1999,7 +2013,14 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           <div className="rv-piece__more" data-draft-review={(text && !help) || undefined}>
             {/* What the piece is read against, and what helps to read it: one band, the only box of the piece. */}
             <div className="rv-band">
-            {focused && inlineSource ? (
+            {editingVerse && inlineSource ? (
+              <div className="rv-whole">
+                {draft}
+                <VerseProposalSource selected={inlineSource} sources={sources.filter(one => one.verses[item.verse])} onSelect={chooseSource}>
+                  {sourceVerse}
+                </VerseProposalSource>
+              </div>
+            ) : focused && inlineSource ? (
               <>
                 <div className="rv-compare-bar" data-guide="rv-compare">
                   {paired ? (
@@ -2016,9 +2037,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                   {compare ? null : draft}
                   <div className="rv-source">
                     {compare ? null : <h2>{t("rv.focusSource").replace("{name}", inlineSource.short)}</h2>}
-                    <ReviewSourceVerse source={inlineSource} other={inlineSource === ownSource ? otherSource : ownSource}
-                      book={book} chapter={item.chapter} verse={item.verse} guide verseActions={checks}
-                      renderLine={compare ? renderLine : undefined} />
+                    {sourceVerse}
                   </div>
                 </div>
               </>
@@ -2050,28 +2069,36 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             {focused && !compare ? lines.map((_, i) => lineComment(i)) : null}
             {commentList(about, `v:${item.key}`, (row) => commentRow(row, itemSource, { chapter: item.chapter, verse: item.verse, text }))}
             {/* «Comentar»: other words for this piece, or a comment. */}
-            <div className="rv-say" data-slot="not-quite">
-              {sayUnder({
-                key: `v:${item.key}`,
-                ref: place,
-                initial: item.state === "removed" || item.state === "empty" || pending ? undefined : textAt?.(place),
-                placeholder: t("rv.commentOn").replace("{ref}", item.ref),
-                guide: item.key === guideItem,
-                label: compare ? t("rv.commentVerse") : undefined,
-                previous: previousVerse ? (
-                  <button type="button" className="rv-previous" aria-label={t("rv.previousVerse").replace("{ref}", previousVerse.ref)} onClick={() => openPiece_(previousVerse)}>
-                    <ChevronLeft size={16} aria-hidden /> {t("rv.previousShort")}
-                  </button>
-                ) : null,
-                next: nextItem ? (
-                  <button type="button" className="rv-next" data-guide={focused ? "rv-advance" : undefined}
-                    aria-label={focused ? t("rv.forwardVerse").replace("{ref}", nextItem.ref) : undefined}
-                    onClick={() => openPiece_(nextItem)}>
-                    {focused ? <>{t("rv.nextShort")} <ChevronRight size={16} aria-hidden /></> : t(text ? "rv.nextVerse" : "rv.nextPiece").replace("{ref}", text ? String(nextItem.verse) : nextItem.ref)}
-                  </button>
-                ) : null,
-              })}
-            </div>
+            {editingVerse ? (
+              <div className="rv-say rv-edit-actions">
+                <VerseProposalActions draft={editingVerse} busy={acting}
+                  onCancel={() => closeProposal(verseBox)}
+                  onSend={() => void propose(verseBox, place, editingVerse.over, editingVerse.words, editingVerse.why?.trim() || undefined)} />
+              </div>
+            ) : (
+              <div className="rv-say" data-slot="not-quite">
+                {sayUnder({
+                  key: `v:${item.key}`,
+                  ref: place,
+                  initial: item.state === "removed" || item.state === "empty" || pending ? undefined : textAt?.(place),
+                  placeholder: t("rv.commentOn").replace("{ref}", item.ref),
+                  guide: item.key === guideItem,
+                  label: compare ? t("rv.commentVerse") : undefined,
+                  previous: previousVerse ? (
+                    <button type="button" className="rv-previous" aria-label={t("rv.previousVerse").replace("{ref}", previousVerse.ref)} onClick={() => openPiece_(previousVerse)}>
+                      <ChevronLeft size={16} aria-hidden /> {t("rv.previousShort")}
+                    </button>
+                  ) : null,
+                  next: nextItem ? (
+                    <button type="button" className="rv-next" data-guide={focused ? "rv-advance" : undefined}
+                      aria-label={focused ? t("rv.forwardVerse").replace("{ref}", nextItem.ref) : undefined}
+                      onClick={() => openPiece_(nextItem)}>
+                      {focused ? <>{t("rv.nextShort")} <ChevronRight size={16} aria-hidden /></> : t(text ? "rv.nextVerse" : "rv.nextPiece").replace("{ref}", text ? String(nextItem.verse) : nextItem.ref)}
+                    </button>
+                  ) : null,
+                })}
+              </div>
+            )}
           </div>
         ) : null}
       </li>
@@ -2717,7 +2744,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               </button>
             </div>
           ) : null}
-          {hasFoot && !holdDecision && !summing ? (
+          {hasFoot && !holdDecision && !summing && !verseDraft ? (
             <div className="tool-foot rv-foot">
               <p className="rv-foot__line">
                 {statusLine} {seeOpen}

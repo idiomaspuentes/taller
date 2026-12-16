@@ -279,3 +279,77 @@
   .rv-main[data-focused] [data-draft-review] > .rv-say > .rv-say__row > button { flex-direction: column; padding-inline: .25rem; border-radius: 1rem; }
   .rv-main[data-focused] .rv-next svg { order: -1; }
 }
+
+/* Keep the original reading pane available while proposing a whole verse. */
+.rv-verse-editor { min-width: 0; }
+.rv-verse-tools, .rv-verse-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.rv-verse-tools label { margin-right: auto; color: var(--primary); font-weight: 800; }
+.rv-verse-editor button, .rv-verse-source .rv-verse-tools > button {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  padding: 0;
+  font-size: calc(.9375rem * var(--ts, 1));
+  font-weight: 700;
+  cursor: pointer;
+}
+.rv-verse-editor button:disabled { opacity: .45; cursor: default; }
+.rv-verse-editor .af-textarea { width: 100%; display: block; padding: .625rem .75rem; border-radius: var(--radius-md); }
+.rv-screen .rv-verse-editor [data-part=text], .rv-verse-diff p, .rv-verse-preview p:first-child {
+  font: calc(1.1875rem * var(--ts, 1))/1.55 var(--font-scripture);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rv-screen .rv-verse-editor [data-part=text] { resize: none; border: 1px solid var(--accent-500); margin-block: .375rem; }
+.rv-verse-editor textarea:focus { outline: 2px solid var(--primary); outline-offset: 2px; }
+.rv-verse-reason span, .rv-verse-actions small { font-size: calc(.875rem * var(--ts, 1)); color: var(--text); font-weight: 500; }
+.rv-verse-diff { background: var(--surface-muted); padding: .75rem; margin-top: .75rem; border-radius: var(--radius-md); }
+.rv-verse-diff p { margin: .25rem 0 0; }
+.rv-verse-preview { overflow-y: auto; max-height: 46dvh; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rv-verse-preview p { margin: 0 0 .75rem; }
+.rv-verse-source .rv-verse-tools {
+  padding: .375rem .75rem;
+  background: var(--surface-muted);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+.rv-verse-source .rv-verse-tools:has(> button[aria-expanded=false]) { border-radius: var(--radius-md); }
+.rv-verse-source .rv-verse-tools > button[aria-expanded=true] svg { transform: rotate(180deg); }
+.rv-verse-source .rv-source__bar { gap: 0; margin: 0; }
+.rv-screen .rv-main[data-focused] [data-draft-review] > .rv-edit-actions {
+  position: sticky;
+  z-index: 1;
+  bottom: max(var(--reading-overlap, 0px), var(--keyboard, 0px));
+  margin-top: auto;
+  padding: .625rem 0 max(.625rem, env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+.rv-verse-actions { width: 100%; }
+.rv-verse-actions button { min-height: 44px; }
+.rv-verse-actions small { flex: 1; text-align: end; padding-inline: .5rem; }
+@media (max-width: 42rem) {
+  .rv-verse-actions small { order: -1; flex-basis: 100%; text-align: center; }
+  .rv-verse-actions button { padding-inline: .75rem; }
+  .rv-verse-tools { gap: .25rem; }
+}
+:root[data-typing=true] .rv-main[data-focused] > .fam__body:has(.rv-edit-actions) { padding-bottom: var(--keyboard, 0px); }
+@media (max-height: 30rem) {
+  .rv-verse-actions small { display: none; }
+  /* Leave room for the caret above the action row. */
+  .rv-screen .rv-verse-editor [data-part=text] {
+    max-height: max(5rem, 100dvh - 18rem);
+    scroll-margin-block: .5rem;
+  }
+}
