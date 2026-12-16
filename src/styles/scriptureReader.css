@@ -72,17 +72,30 @@
 .sp-reader .consultTitle:is(:hover,[aria-expanded="true"]) { background: color-mix(in srgb, var(--accent-600) 11%, var(--surface)); }
 .sp-reader .consultTitle:focus-visible { outline-offset: -3px; }
 .sp-reader .consultTitle svg:last-child { margin-inline-start: auto; }
-.sp-reader .consultTitle small { font: inherit; font-size: .85em; padding: .125rem .4rem; border-radius: 1rem; background: var(--surface); }
+.sp-reader .consultTitle small { font: inherit; font-size: .85em; padding: .125rem .4rem; border-radius: 1rem; background: color-mix(in srgb, var(--accent-600) 15%, var(--surface)); }
 .sp-reader .consultBody {
   border: 1px solid var(--border);
   border-top: 0;
   border-radius: 0 0 .8rem .8rem;
-  padding: 1rem clamp(.75rem, 3vw, 1.25rem);
+  padding: 1.125rem 1rem;
+  line-height: 1.55;
   background: var(--surface);
 }
-.sp-reader .consultBody .sp-readerQuote { margin-bottom: .875rem; }
+/* Keep the reader's text scale through both Markdown and its plain-text fallback. */
+.sp-reader .consultBody :is(.scripture-editor__help-md, .scripture-editor__help-body, .sp-preview),
+.sp-reader .consultBody .scripture-editor__help-md p {
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+.sp-reader .consultBody .sp-readerQuote { margin-bottom: .875rem; font-size: 1.125em; line-height: 1.5; }
+.sp-reader .consultBody .sp-article { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+.sp-reader .consultBody .sp-article h4 { line-height: 1.35; }
+@container (max-width: 22rem) {
+  .sp-reader .consultBody { padding: 1rem .8125rem; }
+}
 .sp-reader .sp-readerQuote .sp-tag { font-size: .8em; margin-inline-end: .3rem; }
-.sp-reader .consultBody .sp-pager { margin-bottom: .75rem; }
+.sp-reader .consultBody .sp-pager { margin: 0 0 .75rem; }
 .sp-reader .sp-passage-context > .consultBlock > .consultBody { padding: .5rem; }
 .sp-reader .sp-size, .sp-reader .sp-grip { display: none; }
 .sp-reader.sp-sheet {
