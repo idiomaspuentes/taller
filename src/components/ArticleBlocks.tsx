@@ -170,8 +170,6 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel
   /** What the pieces were last made from, or last said: another text or another source comes from outside. */
   const made = useRef({ text: normalizeMarkdown(value), source });
   /** The open boxes, by piece: a link of the source is put where the person left the cursor (#87). */
-  const [placement, setPlacement] = useState<{ target: string; commit: (position: string) => void } | null>(null);
-  useEffect(() => setPlacement(null), [open, id, value]);
   const editors = useRef(new Map<number, MarkdownEditorHandle>());
   const latest = useRef(rows);
   latest.current = rows;
@@ -410,11 +408,11 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel
                 address={address}
                 preview={notePanel && !ours ? {
                   lost,
-                  picking: placement?.target ?? null,
-                  pick: (target, commit) => setPlacement(target && commit ? { target, commit } : null),
-                  insert: (link, position) => {
-                    setPlacement(null);
-                    if (editors.current.get(index)?.insertAtCursor(link.raw, position)) return latest.current[index]?.draft;
+                  insert: link => {
+                    if (editors.current.get(index)?.insertAtCursor(link.raw)) return latest.current[index]?.draft;
+                    const next = [row.draft.trimEnd(), link.raw].filter(Boolean).join(" ");
+                    put(index, next);
+                    return next;
                   },
                 } : undefined}
                 quiet
@@ -432,7 +430,6 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel
             }}
             id={`${id}-${index}`}
             linkBlocks={notePanel && !ours}
-            onLinkPlace={notePanel && !ours && lost.length ? placement?.commit : undefined}
             guide="he-box"
             compact
             plain={plain}

@@ -6,9 +6,7 @@ import { useT } from "../i18n/messages";
 
 export type NotePreview = {
   lost: SourceLink[];
-  picking: string | null;
-  pick: (target: string | null, commit?: (position: string) => void) => void;
-  insert: (link: SourceLink, position: string) => string | undefined;
+  insert: (link: SourceLink) => string | undefined;
 };
 
 type Props = NotePreview & {
@@ -34,7 +32,7 @@ function shiftIgnored(before: string, after: string, ignored: Ignored[]) {
   });
 }
 
-export function NoteSuggestions({ text, lost, picking, pick, insert, checks, messageOf, change }: Props) {
+export function NoteSuggestions({ text, lost, insert, checks, messageOf, change }: Props) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
   const [ignoredLinks, setIgnoredLinks] = useState<string[]>([]);
@@ -64,19 +62,14 @@ export function NoteSuggestions({ text, lost, picking, pick, insert, checks, mes
     </div>}
     {(expanded ? links : links.slice(0, 2)).map((link, index) => {
       const name = linkName(link);
-      const choosing = picking === link.target;
       return <div className="note-suggestion note-option" key={link.target + index}>
         <strong><Link2 size={17} aria-hidden />{t("ab.preview.missing").replace("{link}", name)}</strong>
-        {choosing && <p role="status">{t("ab.preview.place")}</p>}
         <div className="note-actions">
-          <button type="button" className="note-ignore" onClick={() => { pick(null); setIgnoredLinks([...ignoredLinks, link.target]); }}>{t("ab.preview.ignore")}</button>
-          <button type="button" onClick={() => {
-            if (choosing) return pick(null);
-            pick(link.target, position => {
-              const after = insert(link, position);
-              if (after && after !== text) remember(t("ab.preview.inserted").replace("{link}", name), after);
-            });
-          }}>{t(choosing ? "ab.preview.cancel" : "mde.insert")}</button>
+          <button type="button" className="note-ignore" onClick={() => { setIgnoredLinks([...ignoredLinks, link.target]); }}>{t("ab.preview.ignore")}</button>
+          <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => {
+            const after = insert(link);
+            if (after && after !== text) remember(t("ab.preview.inserted").replace("{link}", name), after);
+          }}>{t("mde.insert")}</button>
         </div>
       </div>;
     })}

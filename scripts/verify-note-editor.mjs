@@ -19,9 +19,11 @@ try {
       import { createRoot } from "react-dom/client";
       import { MarkdownEditor } from "/src/components/MarkdownEditor.tsx";
       function Demo() {
+        const ref = React.useRef();
         const [value, onChange] = React.useState("Vea [Nehemías 2:19](../02/19.md). [[rc://*/ta/man/translate/figs-metaphor]]");
         return React.createElement("main", null,
-          React.createElement(MarkdownEditor, {value, onChange, book:"NEH", compact:true, linkBlocks:true}),
+          React.createElement(MarkdownEditor, {ref, value, onChange, book:"NEH", compact:true, linkBlocks:true}),
+          React.createElement("button",{id:"missing",onMouseDown:e=>e.preventDefault(),onClick:()=>ref.current.insertAtCursor("[final](../02/21.md)")},"Insert"),
           React.createElement("output", null, value));
       }
       createRoot(document.querySelector("#root")).render(React.createElement(Demo));
@@ -72,6 +74,56 @@ try {
     await open(chips.first());
     assert.equal(await dialog.locator("select option").count(), 66);
     await page.keyboard.press("Escape");
+    await page.reload();
+    // Direct insertion from the missing-link action must work before the editor receives focus.
+    const direct = page.locator("#missing");
+    await direct.click();
+    assert.match((await output.textContent()).trimEnd(), /\[final\]\(\.\.\/02\/21\.md\)$/);
+    const endChip = chips.last();
+    await page.locator(".mde-box").evaluate(el => {
+      el.focus();
+      const text = el.querySelector("p").firstChild;
+      getSelection().collapse(text, 0);
+    });
+    await direct.press("Enter");
+    assert.match(await output.textContent(), /^\[final\]\(\.\.\/02\/21\.md\) Vea/);
+    const beforeMove = await output.textContent();
+    const grip = endChip.locator(".note-grip");
+    const client = await page.context().newCDPSession(page);
+    async function dragTo(x,y) {
+      const bounds = await grip.boundingBox();
+      const start = {x:bounds.x + bounds.width/2,y:bounds.y + bounds.height/2};
+      if (width === 375) {
+        const touch = (type,touchPoints) => client.send("Input.dispatchTouchEvent",{type,touchPoints});
+        await touch("touchStart",[start]);
+        await touch("touchMove",[{x,y}]);
+        await touch("touchEnd",[]);
+      } else {
+        await page.mouse.move(start.x,start.y);
+        await page.mouse.down();
+        await page.mouse.move(x,y,{steps:6});
+        await page.mouse.up();
+      }
+    }
+    await dragTo(20,700);
+    assert.equal(await output.textContent(), beforeMove);
+    const point = await page.locator(".mde-box").evaluate(el => {
+      const text = Array.from(el.querySelector("p").childNodes).find(n => n.nodeType === 3 && n.data.includes("Vea"));
+      const range = document.createRange();
+      range.setStart(text, text.data.indexOf("Vea")+3);
+      range.collapse(true);
+      const rect = range.getBoundingClientRect();
+      return {x:rect.x,y:rect.y+rect.height/2};
+    });
+    await dragTo(point.x,point.y);
+    assert.ok((await output.textContent()).includes("Vea [final](../02/21.md) [Nehemías"),await output.textContent());
+    assert.equal((await output.textContent()).split("[final]").length,3);
+    assert.equal(await dialog.count(),0);
+    await page.keyboard.press("Control+z");
+    assert.equal(await output.textContent(), beforeMove);
+    await dragTo(point.x,point.y);
+    await page.keyboard.type("!");
+    assert.ok((await output.textContent()).includes("[final](../02/21.md)!"));
     console.log("ok", width, "verse, resource, cancel, keyboard, Markdown round trip");
     await page.close();
   }
