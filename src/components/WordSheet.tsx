@@ -255,8 +255,7 @@ export function AlignedReferents({ group, groups, at, selectedWord = "", aligned
         const question = !selected ? t(REFERENT_ASK[role])
           : joint ? t("refCard.joint").replace("{word}", selected)
           : uncertain ? t("refCard.possible").replace("{word}", selected)
-          : role === "refers" ? t("refCard.refers").replace("{word}", selected)
-          : t(REFERENT_ASK[role]);
+          : t("refCard.refers").replace("{word}", selected);
         return (
           <section key={role} className="ref-card__group">
             <h3>{question}</h3>
