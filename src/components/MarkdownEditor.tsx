@@ -1,3 +1,4 @@
+import { ArticlePicker, BookSelect, useBookName, useChipTitles } from "./LinkPicker";
 import { NoteLinkDialog, type NoteLink } from "./NoteLinkDialog";
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { Bold, BookOpen, Code2, Heading2, Italic, Link2, List, ListOrdered, Quote } from "lucide-react";
@@ -218,7 +219,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
   const [source, setSource] = useState(!safe);
   const [editing, setEditing] = useState<{ node: HTMLElement; link: NoteLink } | null>(null);
   const [linking, setLinking] = useState<LinkKind | null>(null);
-  const [fields, setFields] = useState({ slug: "", kind: "kt", chapter: "", verse: "", label: "", book: "", url: "" });
+  const bookName = useBookName();
+  const [article, setArticle] = useState("");
+  const [fields, setFields] = useState({ chapter: "", verse: "", label: "", book: "", url: "" });
   const box = useRef<HTMLDivElement | null>(null);
   /** What this editor last said the text is: a different `value` came from outside, and is shown. */
   const said = useRef<string | null>(null);
@@ -235,6 +238,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     said.current = value;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, source, names]);
+  useChipTitles(box, value, !!linkBlocks && !source, names);
 
   // In a piece that is a quote, Enter is the next line of the same quote: a poem is written a line at a time. The
   // browser makes another quote of it instead, which is saved as a quote of its own with an empty line before it,
@@ -405,7 +409,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     keepSelection();
     emit();
     setLinking(null);
-    setFields({ slug: "", kind: "kt", chapter: "", verse: "", label: "", book: "", url: "" });
+    setArticle("");
+    setFields({ chapter: "", verse: "", label: "", book: "", url: "" });
     return true;
   }
 
@@ -443,6 +448,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     const link: NoteLink = node.dataset.rc ? { t: "rc", href: node.dataset.rc } :
       { t: "link", href: node.dataset.href!, c: inlineOf(node) };
     setLinking(null);
+    setArticle("");
     setEditing({ node, link });
     return true;
   }
@@ -466,12 +472,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
   function addLink() {
     const chapter = Number(fields.chapter);
     const verse = Number(fields.verse);
-    if (linking === "academia" && fields.slug.trim()) {
-      const known = KNOWN_ARTICLES.find((row) => row.label.toLowerCase() === fields.slug.trim().toLowerCase());
-      insert(academyLink(known?.slug ?? fields.slug));
-    } else if (linking === "palabra" && fields.slug.trim()) insert(wordLink(fields.kind, fields.slug));
-    else if (linking === "versiculo" && chapter > 0 && verse > 0) insert(referenceLink({ chapter, verse, label: fields.label, book: fields.book, inBook: book }));
-    else if (linking === "web" && fields.url.trim()) insert(`[${fields.label.trim() || fields.url.trim()}](${fields.url.trim()})`);
+    const [group, slug] = article.split("/");
+    if (linking === "academia" && slug) insert(academyLink(slug, group));
+    else if (linking === "palabra" && group && slug) insert(wordLink(group, slug));
+    else if (linking === "versiculo" && chapter > 0 && verse > 0) {
+      const label = fields.label.trim() || (fields.book && bookName(fields.book) ? bookName(fields.book) + " " + chapter + ":" + verse : "");
+      insert(referenceLink({ chapter, verse, label, book: fields.book, inBook: book }));
+    } else if (linking === "web" && fields.url.trim()) insert(`[${fields.label.trim() || fields.url.trim()}](${fields.url.trim()})`);
   }
 
   const tool = (label: string, icon: React.ReactNode, onPress: () => void) => (
@@ -514,7 +521,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
                 e.preventDefault();
                 keepSelection();
               }}
-              onClick={() => setLinking(linking ? null : "academia")}
+              onClick={() => { setArticle(""); setLinking(linking ? null : "academia"); }}
             >
               <Link2 size={16} aria-hidden /> {t("mde.link")}
             </button>
@@ -540,38 +547,19 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
         <div className="mde-link">
           <div className="mde-kinds" role="tablist" aria-label={t("mde.linkTo")}>
             {(["academia", "palabra", "versiculo", "web"] as const).map((kind) => (
-              <button key={kind} type="button" role="tab" aria-selected={linking === kind} className="mde-kind" onClick={() => setLinking(kind)}>
+              <button key={kind} type="button" role="tab" aria-selected={linking === kind} className="mde-kind" onClick={() => { setArticle(""); setLinking(kind); }}>
                 {t(`mde.kind.${kind}`)}
               </button>
             ))}
           </div>
-          {linking === "academia" ? (
-            <>
-              {field("slug", t("mde.article"), { list: "mde-articles", placeholder: t("mde.articleHint") })}
-              <datalist id="mde-articles">
-                {KNOWN_ARTICLES.map((row) => (
-                  <option key={row.slug} value={row.label} />
-                ))}
-              </datalist>
-            </>
-          ) : linking === "palabra" ? (
-            <div className="mde-row">
-              <label className="mde-field">
-                <span>{t("mde.wordKind")}</span>
-                <select className="af-input" value={fields.kind} onChange={(e) => setFields({ ...fields, kind: e.target.value })}>
-                  <option value="kt">{t("mde.wordKt")}</option>
-                  <option value="names">{t("mde.wordNames")}</option>
-                  <option value="other">{t("mde.wordOther")}</option>
-                </select>
-              </label>
-              {field("slug", t("mde.wordSlug"), { placeholder: "grace" })}
-            </div>
+          {linking === "academia" || linking === "palabra" ? (
+            <ArticlePicker key={linking} kind={linking === "academia" ? "ta" : "tw"} value={article} change={setArticle} />
           ) : linking === "versiculo" ? (
             <>
+              <BookSelect book={book} value={fields.book} change={book => setFields({ ...fields, book })} />
               <div className="mde-row">
                 {field("chapter", t("mde.chapter"), { inputMode: "numeric" })}
                 {field("verse", t("mde.verse"), { inputMode: "numeric" })}
-                {field("book", t("mde.otherBook"), { placeholder: t("mde.otherBookHint"), maxLength: 3 })}
               </div>
               {field("label", t("mde.linkText"), { placeholder: fields.chapter && fields.verse ? `${fields.chapter}:${fields.verse}` : "" })}
             </>
@@ -582,7 +570,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
             </>
           )}
           <div className="mde-row">
-            <Button type="button" size="sm" onClick={addLink}>
+            <Button type="button" size="sm" disabled={(linking === "academia" || linking === "palabra") && !article} onClick={addLink}>
               {t("mde.insert")}
             </Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => setLinking(null)}>
