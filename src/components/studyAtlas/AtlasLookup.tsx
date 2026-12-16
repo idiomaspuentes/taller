@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactElement } from "react";
 import { MapPin, Network } from "lucide-react";
 import { loadReferents } from "../../dcs/referents";
 import { selectedPronoun } from "../../domain/refCard";
@@ -9,11 +9,13 @@ import { ConsultBlock } from "../ConsultBlock";
 import { useAtlasText } from "./text";
 import { atlasMatch, type Atlas, type AtlasProps, type Relation } from "./match";
 import raw from "./entities.json?raw";
+import LocationMap from "./LocationMap";
 
 const atlas: Atlas = JSON.parse(raw);
 const { records } = atlas;
-const Terrain = lazy(() => import("./Terrain"));
-const LocationMap = lazy(() => import("./LocationMap"));
+// Keep the regional map with the atlas so it works even if the relief chunk is gone.
+const Terrain = lazy<ComponentType<{ place: string; fallback: ReactElement }>>(() =>
+  import("./Terrain").catch(() => ({ default: ({ fallback }) => fallback })));
 const neighbors = Object.values(records).flatMap(({ names, point }) =>
   point && point.sure === 3 ? [{ name: names[0], lat: point.lat / 100, lon: point.lon / 100 }] : []);
 
@@ -33,12 +35,12 @@ export default function AtlasLookup(props: AtlasProps) {
   const { point, terrain, names, family } = records[id];
   if (point) {
     const name = terrain ? t(terrain) : names[0];
+    const regional = <LocationMap name={name} lat={point.lat / 100} lon={point.lon / 100} sure={point.sure} neighbors={neighbors} />;
     return <ConsultBlock key={id} title={t("map") + " · " + name} icon={MapPin} initial>
       <div className="studyAtlas">
         {point.form !== 1 && point.form !== 5 && <p>{t("representative")}</p>}
         <Suspense fallback={<p role="status">{t("loading")}</p>}>
-          {terrain ? <Terrain place={terrain} /> :
-            <LocationMap name={name} lat={point.lat / 100} lon={point.lon / 100} sure={point.sure} neighbors={neighbors} />}
+          {terrain ? <Terrain place={terrain} fallback={regional} /> : regional}
         </Suspense>
         <Credits />
       </div>

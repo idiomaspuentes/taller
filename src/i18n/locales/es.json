@@ -2271,6 +2271,7 @@
   "atlas.representative": "El punto indica una ubicación de referencia dentro de una zona más amplia.",
   "atlas.map": "Mapa",
   "atlas.loading": "Cargando mapa…",
+  "atlas.unavailable": "No se pudo cargar el atlas. Guarde sus cambios antes de recargar la página.",
   "atlas.family": "Árbol genealógico",
   "atlas.father": "Padre",
   "atlas.brother": "Hermano",
