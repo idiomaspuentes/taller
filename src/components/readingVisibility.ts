@@ -27,6 +27,13 @@ export function revealReading(card: HTMLElement, trigger: HTMLElement) {
     if (!scroller && node.scrollHeight > node.clientHeight) scroller = node;
   }
   const word = trigger.getBoundingClientRect();
+  if (card.classList.contains("sp-sheet")) {
+    const bottom = Math.min(view.bottom, card.getBoundingClientRect().top) - 12;
+    if (bottom - view.top < word.height) return;
+    const delta = word.top < view.top ? word.top - view.top - 8 : Math.max(0, word.bottom - bottom);
+    if (delta) (scroller ?? window).scrollBy({ top: delta, behavior: "instant" });
+    return;
+  }
   const shift = readingShift(view, card.getBoundingClientRect(), word);
   if (Math.abs(shift) < 1) return;
   if (word.top - shift < view.top && document.activeElement === trigger) {

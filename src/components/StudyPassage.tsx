@@ -1,3 +1,9 @@
+import { ReadingGlossary } from "./ReadingGlossary";
+import { ConsultBlock } from "./ConsultBlock";
+import { ReadingPanel } from "./ReadingPanel";
+import { PassageContext, WordGrammar } from "./StudyPassageContext";
+import { StudyAtlas } from "./StudyAtlas";
+import { Columns2, Users } from "lucide-react";
 import { useId, useRef, useEffect, useMemo, useState, type ReactNode, type Ref } from "react";
 import { revealReading } from "./readingVisibility";
 import { isNewTestament } from "../domain/sourcePackage";
@@ -8,7 +14,7 @@ import { Academy, Article, Comparison, Phrase } from "./ReadingDetails";
 import { bookLabel } from "../domain/books";
 import { useUiLanguage } from "../i18n/language";
 import { NotebookPen, BookOpen, ChevronRight, ChevronLeft, X, StickyNote } from "lucide-react";
-import { alignedPhrases, keywordMarked, readingArticles, keywordIndices, notesAtWord, groupOfWordAt, phraseOf, studyVerse, type PlacedHelp, type SourceLine, type StudyHelp, type StudySource, type VerseStudy } from "../domain/passageHelps";
+import { alignedPhrases, articlesAtWord, keywordMarked, readingArticles, keywordIndices, notesAtWord, groupOfWordAt, phraseOf, studyVerse, type PlacedHelp, type SourceLine, type StudyHelp, type StudySource, type VerseStudy } from "../domain/passageHelps";
 import type { RefRange } from "../domain/usfmEdit";
 import { useT } from "../i18n/messages";
 import { HelpMarkdownView } from "./HelpMarkdownView";
@@ -17,7 +23,7 @@ import { HelpMarkdownView } from "./HelpMarkdownView";
  * What is open under a verse: what a touched word is about, all the verse's notes, its questions, or what the screen
  * that reads the passage adds to a verse (the review's comments, in the editor of the draft).
  */
-export type StudyOpen = { verse: number; page: number; back?: StudyOpen; returnPage?: number; readingNotes?: boolean } & ({ kind: "word"; index: number } | { kind: "words" } | { kind: "notes" } | { kind: "questions" } | { kind: "extra" });
+export type StudyOpen = { verse: number; page: number; back?: StudyOpen; returnPage?: number } & ({ kind: "word"; index: number } | { kind: "words" } | { kind: "notes" } | { kind: "questions" } | { kind: "extra" });
 
 /** What a screen adds at the end of a verse besides its notes and questions: a button with a count, and what it opens. */
 export type VerseExtra = { label: string; title: string; count: number; body: ReactNode };
@@ -221,7 +227,7 @@ export function StudyReading<T extends StudyHelp>({ source, other, book, range, 
           pick={pick && pick.verse === verse.verse ? pick : null}
           onToggle={toggle}
           onPage={(page) => setOpen((now) => (now ? { ...now, page } : now))}
-          onClose={() => setOpen(open?.back ?? null)}
+          onDismiss={() => setOpen(null)} onClose={() => setOpen(open?.back ?? null)}
           card={(at) => ({ source, other, book, chapter: range.chapter, at, asWritten, showHebrew: display?.showHebrew, emphasizeHebrew: display?.emphasizeHebrew, lang: display?.lang, embedded: Boolean(display) })}
           jotted={jotted}
           onJot={
@@ -241,6 +247,7 @@ export function StudyReading<T extends StudyHelp>({ source, other, book, range, 
 type CardContext = { asWritten?: boolean; showHebrew?: boolean; emphasizeHebrew?: boolean; embedded: boolean; lang?: string; source: StudySource; other: StudySource | null; book: string; chapter: number; at: number };
 
 function Verse<T extends StudyHelp>({
+  onDismiss,
   verse,
   open,
   where,
@@ -270,6 +277,7 @@ function Verse<T extends StudyHelp>({
   pick: ReadingProps<T>["pick"];
   onToggle: (open: StudyOpen) => void;
   onPage: (page: number) => void;
+  onDismiss: () => void;
   onClose: () => void;
   card: (at: number) => CardContext;
   jotted: string;
@@ -382,7 +390,7 @@ function Verse<T extends StudyHelp>({
           ) : null}
         </div>
       ) : null}
-      {open ? <Card key={open.kind === "word" ? open.index : open.kind} onToggle={next => { requested.current = true; onToggle(next); }} id={cardId} verse={verse} open={open} where={where} extra={extra} wordPart={wordPart} onPage={onPage} onClose={close} context={card(open.kind === "word" ? open.index : -1)} jotted={jotted} onJot={onJot} /> : null}
+      {open ? <Card key={open.kind === "word" ? open.index : open.kind} onToggle={next => { requested.current = true; onToggle(next); }} id={cardId} verse={verse} open={open} where={where} extra={extra} wordPart={wordPart} onPage={onPage} onDismiss={onDismiss} onClose={close} context={card(open.kind === "word" ? open.index : -1)} jotted={jotted} onJot={onJot} /> : null}
     </div>
   );
 }
@@ -405,6 +413,7 @@ function pageOf<T extends StudyHelp>(verse: VerseStudy<T>, open: StudyOpen): { k
 export const bareWord = (text: string) => text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 
 function Card<T extends StudyHelp>({
+  onDismiss,
   id,
   onToggle,
   verse,
@@ -426,6 +435,7 @@ function Card<T extends StudyHelp>({
   extra: VerseExtra | null;
   wordPart?: ReadingProps<T>["wordPart"];
   onPage: (page: number) => void;
+  onDismiss: () => void;
   onClose: () => void;
   context: CardContext;
   jotted: string;
@@ -435,7 +445,6 @@ function Card<T extends StudyHelp>({
   const shown = pageOf(verse, open);
   const language = useUiLanguage();
   const [hasRefs, setRefs] = useState(false);
-  const [notesOpen, setNotesOpen] = useState(!!open.readingNotes);
   const selected = open.kind === "word" ? open.index : -1;
   const word = bareWord(verse.words[selected]?.text ?? "");
   const articles = readingArticles(verse);
@@ -444,9 +453,9 @@ function Card<T extends StudyHelp>({
   const n = shown?.n ?? articlePage;
   const total = shown?.total ?? articles.length;
   const note = shown?.kind === "note" ? shown.row : null;
-  const folded = hasRefs && note && !notesOpen;
-  const back = open.back || (notesOpen && hasRefs);
-  const leave = () => notesOpen && hasRefs ? setNotesOpen(false) : onClose();
+
+  const back = open.back;
+  const leave = onClose;
   const label = word || (open.kind === "extra" && extra ? extra.title : open.kind === "words" ? t("reader.title") :
     t(open.kind === "questions" ? "fa.questionsOfVerse" : "fa.notesOfVerse").replace("{ref}", where));
   const added = open.kind === "word" ? wordPart?.({ verse, index: selected, word }) : null;
@@ -457,10 +466,12 @@ function Card<T extends StudyHelp>({
   const pair = selected >= 0 && context.other ? alignedPhrases(context.source, context.other, at.book, at.chapter, at.verse, selected) : null;
   const implied = context.other && verse.words[selected]?.implied;
   const tokens = verse.words.map(w => context.asWritten ? w.written : w.text);
+  // A note covers a phrase, but a word lookup offers only articles for the selected term.
+  const matching = word ? articlesAtWord(verse, selected) : [];
   const related = articles.map((rows, page) => {
-    const matches = rows.some(row => row.at.includes(selected) || (!folded && keywordMarked(verse, row).some(i => note?.at.includes(i))));
+    const matches = rows.some(row => !word && keywordMarked(verse, row).some(i => note?.at.includes(i)));
     return matches ? <button key={page} data-article-page={page} className="sp-resource" type="button"
-      onClick={() => onToggle({ kind: "words", page, verse: verse.verse, returnPage: page, back: { ...open, readingNotes: notesOpen } })}>
+      onClick={() => onToggle({ kind: "words", page, verse: verse.verse, returnPage: page, back: open })}>
       <BookOpen size={18} aria-hidden /><strong>{rows[0]!.help.title}</strong><ChevronRight size={18} aria-hidden />
     </button> : null;
   }).filter(Boolean);
@@ -470,54 +481,66 @@ function Card<T extends StudyHelp>({
     </button>
   );
   if (added?.replace) return <div className="sp-card" id={id} role="region" aria-label={label}>{added.replace}</div>;
-  return (
-    <div className="sp-card sp-reader" id={id} role="region" aria-label={label}
-      onKeyDown={e => { if (e.key === "Escape" && !e.defaultPrevented) { e.stopPropagation(); leave(); } }}>
-      <div className="sp-card__head">
-        <p className="sp-card__word">
-          <strong className="sp-card__w" lang={word ? context.lang ?? "en" : undefined}>{label}</strong>
-          {original && (greek || context.showHebrew) && (
-            <bdi className={context.emphasizeHebrew ? "sp-heb" : "sp-heb sp-small"} lang={greek ? "grc" : "hbo"} dir="auto">{original}</bdi>
-          )}
-        </p>
-        <button type="button" className="sp-quiet" onClick={leave}>
-          {back ? <><ChevronLeft size={18} />{t("reader.back")}</> : <><X size={16} />{t("fa.close")}</>}
-        </button>
-      </div>
-      {pair ? <Comparison pair={pair} written={context.asWritten} /> : implied && context.other ?
-        <p>{t("fa.implied").replace("{text}", context.source.short).replace("{other}", context.other.short)}</p> : null}
-      {added?.part}
-      {group && original && <div hidden={notesOpen}>
-        <AlignedReferents at={at} group={group} groups={alignmentGroupsForVerse(context.source.alignments, at.book, at.chapter, at.verse) ?? []}
-          selectedWord={word} alignedWords={group.targets.map(target => target.word)} showHebrew={!!context.showHebrew}
-          emphasizeHebrew={context.emphasizeHebrew} onAvailabilityChange={setRefs} />
-      </div>}
-      {open.kind === "extra" && extra && <div className="sp-card__part">{extra.body}</div>}
-      {folded ? <button type="button" className="sp-resource" onClick={() => setNotesOpen(true)}>
-        <StickyNote size={16} />{t("reader.see").replace("{word}", word)}<ChevronRight size={18} />
-      </button> : <>
-        {(shown || article) && <div className="sp-pager">
-          <span aria-live="polite"><strong>{word ? t("reader.notes").replace("{word}", word) : bookLabel(context.book, language) + " " + where}</strong>
+  const details = { at, source: context.source, index: selected, word, tokens, showHebrew: !!context.showHebrew };
+  const pager = (
+        <div className="sp-pager">
+          <span aria-live="polite">{!note && <strong>{bookLabel(context.book, language)} {where}</strong>}
             {total > 1 && " " + t("reader.count").replace("{n}", String(n + 1)).replace("{total}", String(total))}</span>
           {total > 1 && <div>
             <button type="button" className="sp-pg" disabled={n === 0} onClick={() => onPage(n - 1)}>{t("fa.prev")}</button>
             <button type="button" className="sp-pg" disabled={n === total - 1} onClick={() => onPage(n + 1)}>{t("fa.next")}</button>
           </div>}
-        </div>}
+        </div>
+  );
+  return (
+    <ReadingPanel id={id} label={label} onLeave={leave} dismiss={onDismiss} inline={open.kind === "extra"}
+      title={<p className="sp-card__word">
+          <strong className="sp-card__w" lang={word ? context.lang ?? "en" : undefined}>{label}</strong>
+          {original && (greek || context.showHebrew) && (
+            <bdi className={context.emphasizeHebrew ? "sp-heb" : "sp-heb sp-small"} lang={greek ? "grc" : "hbo"} dir="auto">{original}</bdi>
+          )}
+        </p>}
+      action={<button type="button" className="sp-quiet" onClick={leave}>
+          {back ? <><ChevronLeft size={18} />{t("reader.back")}</> : <><X size={16} />{t("fa.close")}</>}
+        </button>}>
+      {pair ? <ConsultBlock icon={Columns2} title={t("reader.compare").replace("{a}", pair[0]!.source.short).replace("{b}", pair[1]!.source.short)}>
+        <Comparison pair={pair} written={context.asWritten} />
+      </ConsultBlock> : implied && context.other ?
+        <p>{t("fa.implied").replace("{text}", context.source.short).replace("{other}", context.other.short)}</p> : null}
+      {added?.part}
+      {word && !wordPart && group && <ReadingGlossary {...details} />}
+      {group && original && <ConsultBlock title={t("reader.participants")} icon={Users} hidden={!hasRefs}>
+        <AlignedReferents at={at} group={group} groups={alignmentGroupsForVerse(context.source.alignments, at.book, at.chapter, at.verse) ?? []}
+          selectedWord={word} alignedWords={group.targets.map(target => target.word)} showHebrew={!!context.showHebrew}
+          emphasizeHebrew={context.emphasizeHebrew} onAvailabilityChange={setRefs} />
+      </ConsultBlock>}
+      {open.kind === "extra" && extra && <div className="sp-card__part">{extra.body}</div>}
+      {note && <ConsultBlock icon={StickyNote} count={total} initial={!word}
+        title={word ? t("reader.notes").replace("{word}", word) : t("fa.verseNotes")}>
+        {total > 1 && pager}
+        <div key={note.help.id}>
+          {note.at.length ? <h3 className="sp-readerQuote" lang={context.lang ?? "en"}><span className="sp-tag">{context.source.short}</span> «<Phrase tokens={tokens} indices={note.at} selected={[selected]} written={context.asWritten} />»</h3> :
+            note.help.title && note.help.title !== note.help.quote && <h3 className="sp-readerQuote">{note.help.title}</h3>}
+          {note.help.body && <div className="sp-card__body"><HelpMarkdownView content={note.help.body} /></div>}
+          <Academy note={note.help} />
+          {jot(`${phraseOf(verse, note.at) ? `«${phraseOf(verse, note.at)}» ` : ""}(${where}): `)}
+        </div>
+        {!!related.length && <div className="sp-related"><strong>{t("reader.related")}</strong>{related}</div>}
+      </ConsultBlock>}
+      {word && matching.map(row => <ConsultBlock key={row.help.id} icon={BookOpen}
+        title={t("reader.term").replace("{word}", word)}>
+        <h3 className="sp-readerQuote"><span className="sp-tag">{context.source.short}</span> «<Phrase tokens={tokens} indices={row.at} selected={[selected]} written={context.asWritten} />»</h3>
+        <Article help={row.help} />
+      </ConsultBlock>)}
+      {(shown?.kind === "question" || article) && pager}
         {article?.length ? <div key={articlePage}>
           <h3 className="sp-readerQuote" lang={context.lang ?? "en"}>
+            <span className="sp-tag">{context.source.short}</span>{" "}
             {article.filter(row => row.at.length).map((row, i) =>
               <span key={i}>{i > 0 && " · "}«<Phrase tokens={tokens} indices={row.at} selected={keywordMarked(verse, row)} written={context.asWritten} />»</span>)}
           </h3>
           <Article help={article[0]!.help} />
         </div> : null}
-        {note && <div key={note.help.id}>
-          {note.at.length ? <h3 className="sp-readerQuote" lang={context.lang ?? "en"}>«<Phrase tokens={tokens} indices={note.at} selected={[selected]} written={context.asWritten} />»</h3> :
-            note.help.title && note.help.title !== note.help.quote && <h3 className="sp-readerQuote">{note.help.title}</h3>}
-          {note.help.body && <div className="sp-card__body"><HelpMarkdownView content={note.help.body} /></div>}
-          <Academy note={note.help} />
-          {jot(`${phraseOf(verse, note.at) ? `«${phraseOf(verse, note.at)}» ` : ""}(${where}): `)}
-        </div>}
         {shown?.kind === "question" && <>
           <p className="sp-card__q">{shown.row.title}</p>
           {shown.row.body && shown.row.body !== shown.row.title && (
@@ -527,13 +550,14 @@ function Card<T extends StudyHelp>({
             </details>
           )}
         </>}
-        {!shown && word && <>
-          {!hasRefs && !related.length && !pair && !implied && !(original && (greek || context.showHebrew)) &&
-            <p className="sp-none">{t(context.embedded ? "fa.wordNoData" : "fa.wordNoNotes")}</p>}
-          {jot(`«${word}» (${where}): `)}
-        </>}
-      </>}
-      {related.length > 0 && <div className="sp-related"><strong>{t(note && !folded ? "reader.related" : "reader.title")}</strong>{related}</div>}
-    </div>
+
+      {word && !shown && !group && !pair && !implied && !matching.length && !added?.part && (
+        <p className="sp-none">{t("fa.wordNoData")}</p>
+      )}
+      {word && !shown && jot(`«${word}» (${where}): `)}
+      {word && group && <WordGrammar {...details} />}
+      {word && group && <StudyAtlas {...details} />}
+      {open.kind !== "extra" && <PassageContext {...details} />}
+    </ReadingPanel>
   );
 }

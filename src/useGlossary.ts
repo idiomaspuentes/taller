@@ -11,6 +11,7 @@ import { upsertGlossaryEntry, type GlossaryEntry } from "./domain/glossary";
  */
 
 const entries = new Map<string, GlossaryEntry[]>();
+const failed = new Set<string>();
 const loading = new Set<string>();
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((fn) => fn());
@@ -22,12 +23,13 @@ function read(where: Where): void {
   const key = keyOf(where);
   if (loading.has(key)) return;
   loading.add(key);
+  if (failed.delete(key)) changed();
   void loadGlossary(where.session, where.owner, where.lang)
     .then((glossary) => {
       entries.set(key, glossary.entries);
       changed();
     })
-    .catch(() => undefined)
+    .catch(() => { failed.add(key); changed(); })
     .finally(() => loading.delete(key));
 }
 
@@ -66,4 +68,8 @@ export function glossaryEntrySaved(session: GtSession, owner: string, lang: stri
   if (!known) return;
   entries.set(key, upsertGlossaryEntry(known, entry));
   changed();
+}
+
+export function glossaryRetry(where: Where) {
+  return failed.has(keyOf(where)) ? () => read(where) : null;
 }

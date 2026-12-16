@@ -1,3 +1,6 @@
+import { isNewTestament } from "../domain/sourcePackage";
+import { BookMarked } from "lucide-react";
+import { ConsultBlock } from "./ConsultBlock";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ReviewComment } from "../dcs/reviewComments";
 import type { GlossaryEntry } from "../domain/glossary";
@@ -175,7 +178,7 @@ export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead,
                       replace: (
                         <GlossaryAsk
                           target={target}
-                          original={original}
+                          original={isNewTestament(book) ? original : ""}
                           draft={draftAt(verse.verse)}
                           example={`${book.toUpperCase()} ${range.chapter}:${verse.verse}`}
                           place={glossary}
@@ -186,7 +189,11 @@ export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead,
                     };
                   }
                   const target = targetOf(verse.verse, [index], words);
-                  return { part: <GlossaryPart target={target} onAdd={() => setAdding({ verse: verse.verse, index, indices: [index] })} /> };
+                  return target.kind === "little" ? null : {
+                    part: <ConsultBlock title={t("gl.title")} icon={BookMarked}>
+                      <GlossaryPart target={target} onAdd={() => setAdding({ verse: verse.verse, index, indices: [index] })} />
+                    </ConsultBlock>,
+                  };
                 }
               : undefined
           }

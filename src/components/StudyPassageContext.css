@@ -1,0 +1,45 @@
+.sp-passage-context, .sp-grammar {
+  overflow-wrap: anywhere;
+  line-height: 1.52;
+}
+.sp-passage-context .consultBlock .consultBlock { margin: 0 0 8px; }
+.sp-passage-context small, .sp-grammar small {
+  display: block;
+  font: 500 .85em/1.5 var(--font-sans, sans-serif);
+}
+.sp-syntax ul { margin: 8px 0; padding: 0; list-style: none; }
+.sp-syntax ul ul {
+  margin-inline-start: 4px;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid #afc6da;
+}
+.sp-syntax li { position: relative; margin: 6px 0; }
+.sp-syntax li li::before {
+  content: "";
+  position: absolute;
+  top: 1em;
+  inset-inline-start: -12px;
+  width: 12px;
+  border-top: 1px solid #afc6da;
+}
+.sp-syntax li > div {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #f3f6fa;
+  color: #102c50;
+  font: 1.06em/1.4 Georgia, serif;
+}
+.sp-syntax li > .is-selected { background: #ffefbf; }
+.sp-syntax li b, .sp-syntax li em { display: block; font: 700 .82em/1.4 var(--font-sans, sans-serif); }
+.sp-syntax li em { font-weight: 400; }
+.sp-syntax u { font-weight: 700; text-underline-offset: .18em; }
+.sp-grammar h3 { font: 700 1.18em/1.45 Georgia, serif; margin: 3px 0 14px; }
+.sp-grammar h4, .sp-grammar p { margin: 8px 0; }
+.sp-grammar .sp-form-line::first-letter { text-transform: uppercase; }
+.sp-lex-entry, .sp-grammar section + section {
+  border-top: 1px solid #dbe5f8;
+  padding-top: 16px;
+  margin-top: 20px;
+}
+.sp-sense + .sp-sense { margin-top: 16px; }
+.sp-grammar summary { font-weight: 600; cursor: pointer; padding: 10px 0; }

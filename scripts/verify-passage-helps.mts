@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readingShift } from "../src/components/readingVisibility";
 import type { AlignmentGroup } from "@usfm-tools/types";
-import { alignedPhrases, readingArticles, keywordAtWord, keywordIndices, notesAtWord, originalOfWord, otherSays, phraseOf, studyVerse, type StudyHelp, type StudySource } from "../src/domain/passageHelps";
+import { alignedPhrases, articlesAtWord, readingArticles, keywordAtWord, keywordIndices, notesAtWord, originalOfWord, otherSays, phraseOf, studyVerse, type StudyHelp, type StudySource } from "../src/domain/passageHelps";
 
 let passed = 0;
 function test(name: string, fn: () => void) {
@@ -96,6 +96,8 @@ test("solo las palabras clave llevan marca, y se encuentran por la alineación",
   assert.deepEqual(keywordAtWord(verse, index(verse, "the"))?.help.id, "kw1", "«the king» va junto en la alineación: tocar «the» también la abre");
   assert.deepEqual([...keywordIndices(verse)], [index(verse, "king")], "pero la marca va solo en «king», el término del artículo");
   assert.equal(keywordAtWord(verse, index(verse, "king"))?.help.id, "kw1");
+  assert.deepEqual(articlesAtWord(verse, index(verse, "the")), [], "La consulta de una palabra no ofrece artículos de las demás palabras del grupo");
+  assert.deepEqual(articlesAtWord(verse, index(verse, "king")).map(row => row.help.id), ["kw1"]);
   assert.equal(keywordAtWord(verse, index(verse, "face")), null);
   // An article whose title is not in the text («face» said as «your face» for «presence»): the little words go.
   const other = studyVerse({ source: ult, book: "NEH", chapter: 2, verse: 2, notes: [], keywords: [{ id: "kw2", title: "presence", body: "", quote: "פָּנֶיךָ", occurrence: 1, verse: 2 }], questions: [] });

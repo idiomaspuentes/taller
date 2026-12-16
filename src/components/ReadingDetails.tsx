@@ -19,19 +19,12 @@ export function Phrase({ tokens, indices, selected, written }: {
 }
 
 export function Comparison({ pair, written }: { pair: NonNullable<ReturnType<typeof alignedPhrases>>; written?: boolean }) {
-  const t = useT();
-  const [expanded, setExpanded] = useState(true);
+
   const rows = pair[0]!.source.short.toLowerCase() === "ust" ? [...pair].reverse() : pair;
-  const label = t("reader.compare").replace("{a}", rows[0]!.source.short).replace("{b}", rows[1]!.source.short);
-  return <>
-    {expanded && <div className="sp-pair">{rows.map(({ source, tokens, indices, selected }, i) =>
+  return <div className="sp-pair">{rows.map(({ source, tokens, indices, selected }, i) =>
       <p key={i}><span className="sp-tag">{source.short}</span>
         <span lang=""><Phrase tokens={tokens} indices={indices} selected={[selected]} written={written} /></span>
-      </p>)}</div>}
-    <button type="button" className="sp-fold" aria-expanded={expanded} aria-label={expanded ? t("reader.hide") : label} onClick={() => setExpanded(!expanded)}>
-      {expanded ? <ChevronUp size={18} /> : <>{label}<ChevronDown size={18} /></>}
-    </button>
-  </>;
+      </p>)}</div>;
 }
 
 export function Academy({ note }: { note: StudyHelp }) {
