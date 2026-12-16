@@ -167,6 +167,9 @@
   font-size: calc(.875rem * var(--ts,1));
   font-weight: 750;
 }
+.rv-position-comments { flex-basis: 100%; }
+.rv-position .rv-previous { gap: .125rem; min-width: 0; overflow-wrap: anywhere; }
+.rv-position > span { white-space: nowrap; }
 .rv-position button, .rv-line-head button, .rv-context button {
   background: none;
   border: none;

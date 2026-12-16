@@ -3307,6 +3307,7 @@
   "rv.noPair": "As divisões não coincidem. O versículo inteiro é exibido.",
   "rv.focusSource": "Fonte · {name}",
   "rv.commentVerse": "Comentar versículo",
+  "rv.previousVerse": "Anterior · {ref}",
   "rv.forwardVerse": "Próximo · {ref} ›",
   "rv.focusGuide": "Compare o rascunho com a fonte. Se as linhas coincidirem, você pode vê-las juntas e comentar cada uma. Em Contexto, você pode ir a outro versículo.",
   "rv.focusDecision": "A decisão vale para toda a passagem. Confira os comentários antes de continuar.",
