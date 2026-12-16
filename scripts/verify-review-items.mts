@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { articleItems, changedSince, filesThen, diffWords, lastPieceToSee, secondRoundFor, introItems, parseRefComment, pendingParts, refComment, reviewItems, reviewedFilename, reviewedTexts, articlesToReview, wordsKnownFrom } from "../src/domain/reviewItems";
+import { canPairReviewLines, articleItems, changedSince, filesThen, diffWords, lastPieceToSee, secondRoundFor, introItems, parseRefComment, pendingParts, refComment, reviewItems, reviewedFilename, reviewedTexts, articlesToReview, wordsKnownFrom } from "../src/domain/reviewItems";
 import { introPieceRef, pieceRef } from "../src/domain/articleBlocks";
 import { commentPlace, commentsOnVerses, helpRowRef, placedMessage, plainLine } from "../src/domain/commentPlace";
 import { commentNotice, placedLine } from "../src/domain/noticeText";
@@ -390,3 +390,15 @@ test("segunda vuelta: un archivo que no se lee en la versión devuelta cuenta co
 });
 
 console.log(`\nverify-review-items: ${passed} checks passed.`);
+
+{
+  const item = { key: "3:2", ref: "3:2", chapter: 3, verse: 2, state: "new" as const, now: "Uno. Dos.", before: "" };
+  const lines = ["Uno.", "Dos."];
+  assert.ok(canPairReviewLines(item, lines, 2));
+  for (const count of [0, 1, 3]) assert.ok(!canPairReviewLines(item, lines, count));
+  for (const ref of ["3:2–3", "3:2a"]) assert.ok(!canPairReviewLines({ ...item, ref }, lines, 2));
+  assert.ok(!canPairReviewLines(item, ["Uno.", " "], 2));
+  assert.ok(!canPairReviewLines({ ...item, state: "removed" }, lines, 2));
+  const text = "Renglón 2 · «Dos.»\nVerifique la traducción.";
+  assert.deepEqual(parseRefComment(refComment("NEH", item.ref, text)), { ref: item.ref, text });
+}

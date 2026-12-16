@@ -42,7 +42,7 @@ import { explainError } from "../dcs/userError";
 import { bookLabel } from "../domain/books";
 import { parsePortionPrMarker, stepNeedsOpenPortionPr, translatorLoginFromHead, type PortionPrMarker } from "../domain/portionPr";
 import { loadEnglishHelpsForRange, loadNotesForRange, type ReferenceHelpRow } from "../domain/referenceResources";
-import { articleItems, changedSince, diffWords, filesThen, helpRowRef, introItems, pendingParts, refComment, lastPieceToSee, articlesToReview, reviewItems, reviewedFilename, reviewedTexts, secondRoundFor, wordsKnownFrom, type IntroItem, type ReviewItem } from "../domain/reviewItems";
+import { canPairReviewLines, articleItems, changedSince, diffWords, filesThen, helpRowRef, introItems, pendingParts, refComment, lastPieceToSee, articlesToReview, reviewItems, reviewedFilename, reviewedTexts, secondRoundFor, wordsKnownFrom, type IntroItem, type ReviewItem } from "../domain/reviewItems";
 import { selectTsvRowsForPortion, tsvRowId } from "../domain/helpsDraft";
 import { introOnlyIds, introOptions, introsApart } from "../domain/intros";
 import { helpsTsvFilename } from "../domain/helpsTarget";
@@ -79,7 +79,7 @@ import { articleFilesOf, introPieceRef, pieceRef, rowsPossible, untranslated, vo
 import { knownWords } from "../domain/helpTexts";
 import { LoadingState } from "./LoadingState";
 import { ScriptureVerse } from "./StudyPassage";
-import { ReviewSourceBar, ReviewSourceVerse } from "./ReviewSource";
+import { reviewLineCount, ReviewSourceBar, ReviewSourceVerse } from "./ReviewSource";
 import { useReadingNotes } from "./useReadingHelps";
 import { useWide } from "./useWide";
 
@@ -202,6 +202,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const pieces = usePieces((id) => `rv-${id}`);
   const firstOpened = useRef(false);
   /** The place of the piece open among the verses and rows (an article's own pieces are `pieces.active`). */
+  const [byLine, setByLine] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   const [openItem, setOpenItem] = useState<string | null>(null);
   /** The places that were on the screen at some moment: what the foot counts as read. */
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
@@ -347,6 +349,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       setSourceTsv("");
       setThenFiles(null);
       setOpenItem(null);
+      setContextOpen(false);
       setSeen(new Set());
       pieces.reset();
       firstOpened.current = false;
@@ -1253,7 +1256,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
    * proposal can be made; without it «Comentar» goes straight to the comment. The author does not comment on her own
    * draft: she has her «Responder». The box sends with «Enviar comentario», so the screen never shows «Comentar» twice.
    */
-  const sayUnder = (params: { key: string; ref: string; initial?: PieceText; placeholder: string; guide?: boolean; next?: React.ReactNode }) => {
+  const sayUnder = (params: { key: string; ref: string; initial?: PieceText; placeholder: string; guide?: boolean; label?: string; next?: React.ReactNode }) => {
     const { key, ref, initial, placeholder, guide, next } = params;
     const proposing = proposals.get(key);
     const choose = (on: boolean) => setChoosing((now) => { const next = new Set(now); if (on) next.add(key); else next.delete(key); return next; });
@@ -1313,7 +1316,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             show(key, "comment");
           }}
         >
-          <MessageSquare size={16} aria-hidden /> {t("rv.notQuite")}
+          <MessageSquare size={16} aria-hidden /> {params.label ?? t("rv.notQuite")}
         </button>
         {busyHere ? null : next}
         </div>
@@ -1386,7 +1389,13 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     // A proposal counts once something in it differs from the piece's own words.
     ...[...proposals].filter(([key]) => proposalTouched(key)).map(([key]): [string, string, "comment" | "proposal"] => [key, "", "proposal"]),
   ];
-  const unsentPlace = (key: string) => (key.startsWith("v:") ? (items.find((item) => item.key === key.slice(2))?.ref ?? "") : key.slice(2));
+  const itemForBox = (key: string) => items.find((item) => item.key === key.replace(/^(?:v:|line:\d+:)/, ""));
+  // A reader moves through the draft one verse at a time. The author keeps the correction view.
+  const focused = textResource && !mine && !!marker && items.length > 0 && items.every(item => item.chapter && !item.help);
+  const currentVerse = focused ? items.find(item => placeOf(item) === openItem)
+    ?? items.find(item => item.ref === ctx?.focus) ?? items[0] : undefined;
+  const atEnd = currentVerse === items[items.length - 1];
+  const unsentPlace = (key: string) => (key.startsWith("v:") || key.startsWith("line:") ? (itemForBox(key)?.ref ?? "") : key.slice(2));
   const unsentProposals = unsent.filter(([, , kind]) => kind === "proposal").length;
   const unsentSaid =
     unsent.length !== 1
@@ -1398,8 +1407,17 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
    * Whether to go on: at once without words unsent; otherwise as the person answers. `leaving`: the screen closes and
    * the words with it, so the way on says «Salir»; approving or asking for changes leaves the boxes as they are.
    */
+  // Existing comment edits live in their editor. Keep it mounted until saved or cancelled.
+  const editingHere = () => {
+    if (!focused || !editing) return false;
+    const editor = pieces.pane.current?.querySelector<HTMLElement>(".rv-comment--editing");
+    if (!editor) return false;
+    editor.scrollIntoView({ block: "center" });
+    announce(t("rv.finishEdit"));
+    return true;
+  };
   const confirmUnsent = (leaving = false, sending?: string) =>
-    new Promise<boolean>((resolve) => (unsent.some(([key]) => key !== sending) ? setUnsentAsk({ answer: resolve, leaving }) : resolve(true)));
+    editingHere() ? Promise.resolve(false) : new Promise<boolean>((resolve) => (unsent.some(([key]) => key !== sending) ? setUnsentAsk({ answer: resolve, leaving }) : resolve(true)));
   const whenSent = (run: () => void, leaving = false) => void confirmUnsent(leaving).then((go) => go && run());
   const answerUnsent = (go: boolean) => {
     unsentAsk?.answer(go);
@@ -1410,6 +1428,11 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     // The box that holds the words may be the one hidden by the other of the piece: it is shown first.
     if (first && unsent[0]![2] !== undefined && first !== GENERAL_BOX) show(first, unsent[0]![2]);
     // With notes one at a time the box may be of another: its note is brought back first.
+    if (focused && first && first !== GENERAL_BOX) {
+      setContextOpen(false);
+      const item = itemForBox(first);
+      if (item) setOpenItem(placeOf(item));
+    }
     if (helpMode && first?.startsWith("v:")) goEntry(first.slice(2));
     // The box about the whole passage lives under the last one.
     if (helpMode && first === GENERAL_BOX && entries.length) goEntry((lastShown ?? entries[entries.length - 1])!.id);
@@ -1438,7 +1461,9 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const changedEntries = roundSha && changedRefs?.length ? entries.filter((entry) => changedRefs.some((ref) => entryAt(ref)?.id === entry.id)) : [];
   // What changed may be only rows the author removed, which have no entry: then every entry counts, as in a first round.
   const roundEntries = changedEntries.length ? changedEntries : entries;
-  const readToEnd = helpMode ? roundEntries.length > 0 && roundEntries.every((entry) => visited.has(entry.id) || reviewedIds.has(entry.id)) : readingKeys.length > 0 && Boolean(lastKey) && seen.has(lastKey!);
+  const changedVerses = focused && roundSha ? items.filter(item => changedSet.has(item.ref)) : [];
+  const unreadVerse = focused && (changedVerses.length ? changedVerses : items).find(item => !seen.has(item.ref));
+  const readToEnd = focused ? !unreadVerse : helpMode ? roundEntries.length > 0 && roundEntries.every((entry) => visited.has(entry.id) || reviewedIds.has(entry.id)) : readingKeys.length > 0 && Boolean(lastKey) && seen.has(lastKey!);
   // The helps with something asked: an open comment about them, or (second round) a change since the draft went back.
   const openAtIds = new Set(open.flatMap((row) => (row.ref ? [entryAt(row.ref)?.id ?? ""] : [])).filter(Boolean));
   const group = askedGroup(entries, openAtIds, new Set(changedEntries.map((entry) => entry.id)), keptAsked.current);
@@ -1586,13 +1611,20 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const book = (ctx?.book || "").toUpperCase();
   /** Open a piece and bring it to the top of what scrolls (the next one, from the foot of the one open). */
   const openPiece_ = (item: ReviewItem) => {
+    if (editingHere()) return;
     flushSync(() => {
       pieces.setActive(null);
       setOpenItem(placeOf(item));
+      setContextOpen(false);
     });
+    if (focused) {
+      pieces.pane.current?.scrollTo(0, 0);
+      pieces.pane.current?.querySelector<HTMLElement>(".rv-position")?.focus({ preventScroll: true });
+      return;
+    }
     pieces.pane.current?.querySelector(`.rv-item[data-place="${CSS.escape(placeOf(item))}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
-  const withColumn = wide && textResource && Boolean(ownSource) && !articleFiles.length && items.some((item) => item.chapter && !item.help);
+  const withColumn = !focused && wide && textResource && Boolean(ownSource) && !articleFiles.length && items.some((item) => item.chapter && !item.help);
   const colSource = colRead === "other" && otherSource ? otherSource : ownSource;
   const sourceAt = (verse: number) => colSource?.verses[verse] ? colSource : sources.find((source) => source.verses[verse]);
   const chooseSource = (source: typeof sources[number]) => setColRead(source === ownSource ? "own" : "other");
@@ -1679,7 +1711,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
 
   /** One piece of what is reviewed that is not an article shown by its own pieces: a verse, a row of a help, a whole file. */
   // The guide points at one verse: the first that changed, where there is one to read.
-  const guideItem = (items.find((item) => item.state === "changed") ?? items[0])?.key;
+  const guideItem = currentVerse?.key ?? (items.find((item) => item.state === "changed") ?? items[0])?.key;
   const itemRow = (item: ReviewItem) => {
     const verseNotes = notesOf(item.verse);
     // What this item's own source calls for. A verse is matched against the English text it translates;
@@ -1706,7 +1738,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     const about = comments.filter((row) => (row.ref === place || (place !== item.ref && firstOfVerse && row.ref === item.ref)) && !(row.proposal && item.state === "removed"));
     const saidByMe = about.some((row) => !row.resolved && row.by.toLowerCase() === me.toLowerCase());
     // One piece open at a time; one with words written in its box stays open (A1).
-    const isOpen = openItem === place || Boolean(boxes.get(`v:${item.key}`)?.trim()) || proposalTouched(`v:${item.key}`);
+    const isOpen = item === currentVerse || openItem === place || Boolean(boxes.get(`v:${item.key}`)?.trim()) || proposalTouched(`v:${item.key}`);
     const openHere = about.filter((row) => open.includes(row)).length;
     const dots = { talk: about.length > 0, open: openHere > 0 };
     // The piece after this one, to go on to from the foot of what is open here.
@@ -1793,6 +1825,58 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             ]}
           />
       ) : null;
+    const lines = (textAt?.(place)?.text ?? item.now).split(/\r?\n/);
+    const count = inlineSource && focused ? reviewLineCount(inlineSource, item.verse) : 0;
+    const paired = focused && canPairReviewLines(item, lines, count);
+    const compare = paired && byLine;
+    const lineName = (i: number) => t("rv.lineName").replace("{n}", String(i + 1));
+    const lineKey = (i: number) => `line:${i}:${item.key}`;
+    const lineComment = (i: number) => {
+      const key = lineKey(i);
+      if (!boxes.has(key)) return null;
+      const quote = `${lineName(i)} · «${lines[i]}»`;
+      return (
+        <div key={key} className="rv-line-comment">
+          <strong>{quote}</strong>
+          <Composer focus busy={acting} box={key} text={boxes.get(key)}
+            onText={value => setBoxText(key, value)}
+            placeholder={t("rv.commentOn").replace("{ref}", lineName(i))}
+            cancel={{ label: t("rv.cancelEdit"), run: () => closeBox(key) }}
+            actions={[{ label: t("rv.comment"), primary: true,
+              run: value => comment(place, `${quote}\n${value}`, false, key) }]} />
+        </div>
+      );
+    };
+    const renderLine = (i: number, sourceText: React.ReactNode) => (
+      <section key={i} className="rv-line">
+        <div className="rv-line-head">
+          <h3>{lineName(i)}</h3>
+          {!boxes.has(lineKey(i)) ? (
+            <button type="button" aria-label={t("rv.onLine").replace("{n}", String(i + 1))} onClick={() => {
+              const key = lineKey(i);
+              openBox(key);
+              requestAnimationFrame(() => {
+                const box = pieces.pane.current?.querySelector<HTMLTextAreaElement>(`textarea[data-box="${CSS.escape(key)}"]`);
+                box?.closest(".rv-line-comment")?.scrollIntoView({ block: "center" });
+              });
+            }}>
+              <MessageSquare size={16} aria-hidden /> {t("rv.notQuite")}
+            </button>
+          ) : null}
+        </div>
+        <div className="rv-line-pair">
+          <div><b>{ctx?.resource.toUpperCase()}</b><p>{lines[i]}</p></div>
+          <div><b>{inlineSource?.short}</b>{sourceText}</div>
+        </div>
+        {lineComment(i)}
+      </section>
+    );
+    const draft = (
+      <div className="rv-focus-draft">
+        <h3>{t("rv.draftName").replace("{name}", ctx?.resource.toUpperCase() ?? "")}</h3>
+        {readText()}
+      </div>
+    );
     const separateChecks = !inlineSource && checks ? <div className="rv-checks">{checks}</div> : null;
 
     // A note or a question is read alone, in the order its translator had it: what it is about, the English, what she
@@ -1868,7 +1952,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       <li key={item.key} className="rv-item rv-piece" data-guide={item.key === guideItem ? "rv-item" : undefined} data-piece="" data-ref={item.ref} data-place={place} data-row={help ? item.key : undefined} data-state={pending ? "same" : item.state} data-open={isOpen ? "true" : undefined} data-changed={round ? "true" : undefined}>
         {/* Closed, a piece is its place and its text: touching it opens what goes with it, under. Not a <button>: the
             text is blocks (paragraphs, an article), which a button may not hold (#70). */}
-        {isOpen ? (
+        {isOpen && !focused ? (
           <div className="rv-piece__head">
             <span className="rv-piece__name">{text ? t("rv.verseRef").replace("{ref}", item.ref) : item.ref}</span>
             {/* Held open by words written in its box, a piece closes once they are sent or cancelled. */}
@@ -1880,7 +1964,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           </div>
         ) : null}
         {/* Open, the text is only read (and its words can be selected): «Cerrar» over it closes it. */}
-        <div
+        {!focused ? <div
           role={isOpen ? undefined : "button"}
           tabIndex={isOpen ? undefined : 0}
           className="rv-piece__read"
@@ -1906,12 +1990,35 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               {dots.open ? <span className="rv-piece__open">{t(openHere === 1 ? "rv.metaOpenOne" : "rv.metaOpenMany").replace("{n}", String(openHere))}</span> : null}
             </p>
           ) : null}
-        </div>
+        </div> : null}
         {isOpen ? (
           <div className="rv-piece__more" data-draft-review={(text && !help) || undefined}>
             {/* What the piece is read against, and what helps to read it: one band, the only box of the piece. */}
             <div className="rv-band">
-            {text && item.chapter ? (
+            {focused && inlineSource ? (
+              <>
+                <div className="rv-compare-bar" data-guide="rv-compare">
+                  {paired ? (
+                    <div className="rv-source__switch" role="group" aria-label={t("rv.compareMode")}>
+                      <button type="button" aria-pressed={!compare} onClick={() => setByLine(false)}>{t("rv.whole")}</button>
+                      <button type="button" aria-pressed={compare} onClick={() => setByLine(true)}>{t("rv.byLine")}</button>
+                    </div>
+                  ) : null}
+                  <ReviewSourceBar label="" selected={inlineSource} sources={sources.filter(one => one.verses[item.verse])} onSelect={chooseSource} />
+                </div>
+                {!paired && Math.max(count, lines.length) > 1 ? <p className="rv-unpaired">{t("rv.noPair")}</p> : null}
+                {compare && (round || (teamMarks && item.state === "changed")) ? draft : null}
+                <div className={compare ? "rv-lines" : "rv-whole"}>
+                  {compare ? null : draft}
+                  <div className="rv-source">
+                    {compare ? null : <h3>{t("rv.focusSource").replace("{name}", inlineSource.short)}</h3>}
+                    <ReviewSourceVerse source={inlineSource} other={inlineSource === ownSource ? otherSource : ownSource}
+                      book={book} chapter={item.chapter} verse={item.verse} guide verseActions={checks}
+                      renderLine={compare ? renderLine : undefined} />
+                  </div>
+                </div>
+              </>
+            ) : focused ? draft : text && item.chapter ? (
               sourceBand(item, item.key === guideItem, inlineSource && checks)
             ) : (
               versesOf(item.verse)
@@ -1936,6 +2043,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             ) : null}
             {separateChecks}
             </div>
+            {focused && !compare ? lines.map((_, i) => lineComment(i)) : null}
             {commentList(about, `v:${item.key}`, (row) => commentRow(row, itemSource, { chapter: item.chapter, verse: item.verse, text }))}
             {/* «Comentar»: other words for this piece, or a comment. */}
             <div className="rv-say" data-slot="not-quite">
@@ -1945,9 +2053,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 initial: item.state === "removed" || item.state === "empty" || pending ? undefined : textAt?.(place),
                 placeholder: t("rv.commentOn").replace("{ref}", item.ref),
                 guide: item.key === guideItem,
+                label: compare ? t("rv.commentVerse") : undefined,
                 next: nextItem ? (
-                  <button type="button" className="rv-next" onClick={() => openPiece_(nextItem)}>
-                    {t(text ? "rv.nextVerse" : "rv.nextPiece").replace("{ref}", text ? String(nextItem.verse) : nextItem.ref)}
+                  <button type="button" className="rv-next" data-guide={focused ? "rv-advance" : undefined} onClick={() => openPiece_(nextItem)}>
+                    {focused ? t("rv.forwardVerse").replace("{ref}", nextItem.ref) : t(text ? "rv.nextVerse" : "rv.nextPiece").replace("{ref}", text ? String(nextItem.verse) : nextItem.ref)}
                   </button>
                 ) : null,
               })}
@@ -1973,7 +2082,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   // What is said about a piece is shown with the piece; the rest is about the whole draft.
   // A proposal about a row that is no longer in the draft has no piece to be read under: it goes here, with its place.
   const general = comments.filter((row) => !row.ref || !(items.some((item) => (item.ref === row.ref || placeOf(item) === row.ref) && !(row.proposal && item.state === "removed")) || pieceRefs.has(row.ref)));
-  const openPiece = openItem || pieces.active ? (placeInView() ?? null) : null;
+  const openPiece = currentVerse?.ref ?? (openItem || pieces.active ? (placeInView() ?? null) : null);
 
   // Whoever comes to review finds the first piece open: where to start, and how the rest is opened.
   useEffect(() => {
@@ -2012,6 +2121,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       if (entry) goEntry(entry.id);
       return;
     }
+    if (focused) setContextOpen(false);
     const item = items.find((other) => placeOf(other) === ref) ?? items.find((other) => other.ref === ref);
     if (!item) return;
     flushSync(() => {
@@ -2022,6 +2132,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   /** Bring a comment to the middle of the part that scrolls, so the foot does not cover it. */
   const scrollClearOfFoot = (element: Element) => element.scrollIntoView({ block: "center", behavior: "smooth" });
   const toOpenComment = () => {
+    if (editingHere()) return;
     if (!open.length) return;
     openAt.current = (openAt.current + 1) % open.length;
     const row = open[openAt.current]!;
@@ -2029,7 +2140,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     const shown = pane?.querySelector(`.rv-comment[data-comment="${row.id}"]`);
     if (shown) return scrollClearOfFoot(shown);
     // A comment is kept under a piece's place, or under the verse of a help row (drawn under that row).
-    if (row.ref && (helpMode ? entryAt(row.ref)?.kind === "help" : pane?.querySelector(`.rv-item[data-place="${CSS.escape(row.ref)}"], .rv-item[data-ref="${CSS.escape(row.ref)}"]`))) {
+    if (row.ref && (focused ? items.some(item => item.ref === row.ref) : helpMode ? entryAt(row.ref)?.kind === "help" : pane?.querySelector(`.rv-item[data-place="${CSS.escape(row.ref)}"], .rv-item[data-ref="${CSS.escape(row.ref)}"]`))) {
       // A closed verse or row: open it, and reach the comment once it is drawn.
       openItemAt(row.ref);
       const reach = (tries: number) =>
@@ -2059,6 +2170,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
 
   /** Bring a piece to the screen by its place: a verse or a row is scrolled to, a paragraph is opened. */
   const goToPiece = (ref: string) => {
+    const target = focused && items.find(item => item.ref === ref);
+    if (target) return openPiece_(target);
     const pane = pieces.pane.current;
     const entry = helpMode ? entryAt(ref) : undefined;
     if (entry?.kind === "help") return goEntry(entry.id);
@@ -2089,11 +2202,11 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     );
     const found = Array.from(root.querySelectorAll<HTMLElement>("[data-piece][data-place]"));
     found.forEach((element) => watch.observe(element));
-    const keys = [...new Set(found.map((element) => element.dataset.place!))];
+    const keys = focused ? items.map(placeOf) : [...new Set(found.map((element) => element.dataset.place!))];
     setReadingKeys((prev) => (prev.length === keys.length && prev.every((key, at) => key === keys[at]) ? prev : keys));
     return () => watch.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, intros, articleFiles, pieces.counts, pieces.active, openItem, busy, marker, sourcesRead]);
+  }, [items, intros, articleFiles, pieces.counts, pieces.active, openItem, busy, marker, sourcesRead, focused]);
 
   // Once a piece was opened, the line over the passage that says how has done its work. The column of the source
   // brings the verse in hand into view; it never moves the draft.
@@ -2108,7 +2221,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   // Opened from a comment about a verse: its row is brought to the top.
   const rowFocused = useRef(false);
   useEffect(() => {
-    if (helpMode || rowFocused.current || busy || !ctx?.focus || !items.length || !commentsRead) return;
+    if (focused || helpMode || rowFocused.current || busy || !ctx?.focus || !items.length || !commentsRead) return;
     const find = () => pieces.pane.current?.querySelector(`.rv-item[data-place="${CSS.escape(ctx.focus!)}"]`) ?? pieces.pane.current?.querySelector(`.rv-item[data-ref="${CSS.escape(ctx.focus!)}"]`);
     if (!find()) return;
     rowFocused.current = true;
@@ -2328,13 +2441,14 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   // Without a draft there is nothing to read yet: the empty state says so, and a second line saying "you can read it" contradicted it.
   // A reviewer going through helps keeps the count of the whole in view, even with nothing to decide yet.
   const hasFoot = Boolean(statusLine && marker && (fixButton || decideButtons || decidesApart));
+  const holdDecision = focused && !atEnd && canApprove && !approved && !stepDone;
   const stateOver = Boolean(statusLine && marker && !hasFoot);
   const endGroup = Boolean(marker && !hasFoot);
 
   return (
     <div className="scripture-editor fam rv-screen" data-pane={helpColumn ? pane : undefined}>
       <ToolHeader
-        title={passageName}
+        title={currentVerse ? `${bookLabel(book, language)} ${currentVerse.ref}` : passageName}
         onBack={() => whenSent(onClose, true)}
         meta={
           <>
@@ -2347,7 +2461,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         <StepAsk session={session} ctx={ctx ? { ...ctx, stepId: stepId || ctx.stepId } : ctx} forAuthor={isAuthor && step?.closing === "approval" && author ? { readers: readersOfMyDraft(progress, step, author) } : undefined} />
       </div>
       {/* A draft found later in this screen brings the steps about reading it. */}
-      <ReviewGuide open={openItem !== null} mine={mine} ready={!busy && Boolean(issue && range)} watch={`${marker ? "draft" : ""}:${items.length}`} />
+      <ReviewGuide focused={focused} decision={canApprove && Boolean(decideButtons)} open={focused || openItem !== null} mine={mine} ready={!busy && Boolean(issue && range)} watch={`${marker ? "draft" : ""}:${items.length}`} />
 
       {error ? (
         <Alert variant="destructive" className="mx-4 mt-3">
@@ -2369,7 +2483,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             sourceColumn()
           )
         ) : null}
-        <div className="rv-main">
+        <div className="rv-main" data-focused={focused || undefined}>
         <div className="fam__body" id="rv-work" data-reading-pane ref={pieces.pane} data-seen={seen.size} data-open-piece={openPiece ?? undefined}>
           {!marker ? (
             <div className="rv-empty">
@@ -2386,7 +2500,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 </p>
               ) : null}
               {summing ? null : roundLine}
-              {!everOpened && items.length > 0 && !articleFiles.length && !helpMode ? <p className="rv-tap">{t("rv.tapToSee").replace("{piece}", t(pieceWord))}</p> : null}
+              {!focused && !everOpened && items.length > 0 && !articleFiles.length && !helpMode ? <p className="rv-tap">{t("rv.tapToSee").replace("{piece}", t(pieceWord))}</p> : null}
               {articleFiles.length ? (
                 // An article is read as an article: each piece opens against its source, with what is said about it.
                 !sourcesRead ? (
@@ -2431,6 +2545,25 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 )
               ) : (
               <>
+              {currentVerse ? (
+                <div className="rv-position" tabIndex={-1}>
+                  <button type="button" aria-expanded={contextOpen} onClick={() => setContextOpen(!contextOpen)}>
+                    {t("rv.context")} <ChevronDown size={16} aria-hidden />
+                  </button>
+                  {seeOpen && holdDecision ? seeOpen : null}
+                  <span aria-live="polite">{t("rv.verseProgress").replace("{n}", String(items.indexOf(currentVerse) + 1)).replace("{total}", String(items.length))}</span>
+                </div>
+              ) : null}
+              {currentVerse && contextOpen ? (
+                <nav className="rv-context" aria-label={passageName}>
+                  {items.map(other => (
+                    <button type="button" key={other.key} aria-current={other === currentVerse || undefined} onClick={() => openPiece_(other)}>
+                      <b>{other.ref}</b> <span>{textAt?.(other.ref)?.text || other.now || t("rv.notWritten")}
+                      {dotsAt(other.ref).talk ? <MessageSquare size={16} aria-label={t("rv.generalTitle")} /> : null}</span>
+                    </button>
+                  ))}
+                </nav>
+              ) : null}
               {showChangesToggle ? (
                 <div className="rv-bar">
                   <label className="rv-toggle">
@@ -2509,7 +2642,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               {!items.length && !intros.length ? <p className="pe-hint">{t("rv.noText")}</p> : null}
 
               <ol className="rv-list">
-                {(helpMode ? items.filter((item) => item.help && item.key === currentId && !summing) : items).map(itemRow)}
+                {(currentVerse ? [currentVerse] : helpMode ? items.filter((item) => item.help && item.key === currentId && !summing) : items).map(itemRow)}
               </ol>
               </>
               )}
@@ -2564,7 +2697,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               </button>
             </div>
           ) : null}
-          {hasFoot && !summing ? (
+          {hasFoot && !holdDecision && !summing ? (
             <div className="tool-foot rv-foot">
               <p className="rv-foot__line">
                 {statusLine} {seeOpen}
@@ -2606,7 +2739,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       <ConfirmDialog
         open={agreeAsk}
         safe
-        title={t("rv.agreeEarlyTitle")}
+        title={t(focused ? "rv.skipped" : "rv.agreeEarlyTitle")}
         text={t("rv.agreeEarlyText")}
         yes={t("rv.agreeEarlyYes")}
         no={t("rv.agreeEarlyKeep")}
@@ -2614,7 +2747,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           setAgreeAsk(false);
           whenSent(() => void approve());
         }}
-        onNo={() => setAgreeAsk(false)}
+        onNo={() => { setAgreeAsk(false); if (unreadVerse) openPiece_(unreadVerse); }}
       />
       <StageWindow
         open={askedWindow}
@@ -2662,7 +2795,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 <div className="rv-menu__list">
                   {facts.editable ? (
                     <>
-                      <button type="button" className="rv-menu__item" onClick={() => { setMenuFor(0); setEditing(row.id); }}>
+                      <button type="button" className="rv-menu__item" onClick={() => { setMenuFor(0); if (!editingHere()) setEditing(row.id); }}>
                         {t("rv.editComment")}
                       </button>
                       <button type="button" className="rv-menu__item" onClick={() => { setMenuFor(0); setDeleting(row); }}>
