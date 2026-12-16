@@ -1,3 +1,4 @@
+import { WorkSource, WorkStep } from "./WorkPanel";
 import { isOfTeam, Hints, StepAsk, useTextDecisions, useVerseDecisions } from "./StepAsk";
 import { backWord } from "./backWord";
 import { readRaw } from "../dcs/afinacionLoad";
@@ -1291,6 +1292,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           {box}
           {box ? null : (
             <div className="rv-say__row">
+              {params.previous}
               <button type="button" className="rv-notquite" data-guide={guide ? "rv-comment" : undefined} onClick={() => openBox(key)}>
                 <MessageSquare size={16} aria-hidden /> {t("rv.reply")}
               </button>
@@ -1706,6 +1708,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         if (!marking) goEntry(after.id);
       } else if (finish) openFinish();
     };
+    if (isNotes && entry.kind !== "intro" && after) {
+      return <WorkStep className="rv-next" label={marking ? t("rv.markAndGo") : nextWord}
+        caption={marking ? t("rv.markAndGo") : undefined} onClick={run} />;
+    }
     return (
       <button type="button" className="rv-next" data-mark={marking || undefined} onClick={run}>
         {marking ? t(after ? "rv.markReviewed" : finish ? "rv.markReviewedFinish" : "rv.markReviewedLast") : after ? nextWord : t("rv.finishReview")}
@@ -1813,7 +1819,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     const hintSource = inlineSource ?? primary;
     const checks =
       (own.length || decided.length) && item.state !== "removed" && item.state !== "empty" && !pending ? (
-          <Hints compact={!!inlineSource}
+          <Hints compact={!!inlineSource || Boolean(isNotes && help && helpMode)}
             lead={t("sa.mind")}
             context={{
               ref: item.ref,
@@ -1897,42 +1903,51 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     ) : null;
     const separateChecks = !inlineSource && checks ? <div className="rv-checks">{checks}</div> : null;
 
-    // A note or a question is read alone, in the order its translator had it: what it is about, the English, what she
-    // wrote, and then what was said. All on white; the groups apart by space (see `.rv-one`).
     if (help && helpMode) {
       const entry = entries.find((row) => row.id === item.key);
       const reviewed = reviewedIds.has(item.key);
-      return (
-        <li key={item.key} className="rv-item rv-piece rv-one" data-guide={item.key === guideItem ? "rv-item" : undefined} data-piece="" data-ref={item.ref} data-place={place} data-row={item.key} data-state={pending ? "same" : item.state} data-open="true" data-changed={round ? "true" : undefined}>
-          <div className="rv-one__group">
-            {item.chapter && item.verse ? <NoteQuote sources={helpSources} book={book} chapter={item.chapter} verse={item.verse} quote={isNotes ? (help.quote ?? "") : ""} occurrence={help.occurrence ?? 1} verseOnly={!isNotes} noVerse={helpColumn} /> : null}
-            {source ? (
-              <>
+      const prior = isNotes && entry ? inView[inView.indexOf(entry) - 1] : undefined;
+      const translation = (
+        <div className="rv-help__part rv-help__part--draft">
+          <p className="rv-help__label">{t("rv.helpOf").replace("{who}", who)}</p>
+          <div className="rv-help__es" lang={ctx?.lang || undefined}>
+            {readText()}
+          </div>
+        </div>
+      );
+      const original = (
+        <>
+          {item.chapter && item.verse ? <NoteQuote sources={helpSources} book={book} chapter={item.chapter} verse={item.verse} quote={isNotes ? (help.quote ?? "") : ""} occurrence={help.occurrence ?? 1} verseOnly={!isNotes} noVerse={helpColumn} /> : null}
+          {source ? (
+            <>
+              <div className="rv-help__part">
+                {!isNotes && <p className="rv-help__label">{t("rv.helpEnQuestion")}</p>}
+                <div className="rv-help__en" lang="en">
+                  <HelpMarkdownView content={source.text} />
+                </div>
+              </div>
+              {source.secondary ? (
                 <div className="rv-help__part">
-                  <p className="rv-help__label">{t(isNotes ? "rv.helpEnNote" : "rv.helpEnQuestion")}</p>
+                  <p className="rv-help__label">{t("rv.helpEnAnswer")}</p>
                   <div className="rv-help__en" lang="en">
-                    <HelpMarkdownView content={source.text} />
+                    <HelpMarkdownView content={source.secondary} />
                   </div>
                 </div>
-                {source.secondary ? (
-                  <div className="rv-help__part">
-                    <p className="rv-help__label">{t("rv.helpEnAnswer")}</p>
-                    <div className="rv-help__en" lang="en">
-                      <HelpMarkdownView content={source.secondary} />
-                    </div>
-                  </div>
-                ) : null}
-              </>
-            ) : null}
-          </div>
+              ) : null}
+            </>
+          ) : null}
+        </>
+      );
+      return (
+        <li key={item.key} className="rv-item rv-piece rv-one" data-note-review={isNotes || undefined} data-guide={item.key === guideItem ? "rv-item" : undefined} data-piece="" data-ref={item.ref} data-place={place} data-row={item.key} data-state={pending ? "same" : item.state} data-open="true" data-changed={round ? "true" : undefined}>
+          {isNotes ? (
+            <>
+              {translation}
+              <WorkSource title={t("rv.helpEnNote")} tools={separateChecks}>{original}</WorkSource>
+            </>
+          ) : <div className="rv-one__group">{original}</div>}
           <div className="rv-one__group">
-            {/* What is reviewed carries the rule of what is in hand: told at a glance from the source over it (Abel, 2 December). */}
-            <div className="rv-help__part rv-help__part--draft">
-              <p className="rv-help__label">{t("rv.helpOf").replace("{who}", who)}</p>
-              <div className="rv-help__es" lang={ctx?.lang || undefined}>
-                {readText()}
-              </div>
-            </div>
+            {!isNotes && translation}
             {/* Said by a touch: there is nothing else to say about a note nobody translated. */}
             {pending && !mine && !saidByMe ? (
               <button type="button" className="rv-help__say" disabled={acting} onClick={() => comment(place, t("rv.missingSaid"))}>
@@ -1948,7 +1963,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 <Check size={14} aria-hidden /> {t("rv.reviewedDone")}
               </p>
             ) : null}
-            {separateChecks}
+            {!isNotes && separateChecks}
           </div>
           {commentList(about, `v:${item.key}`, (row) => commentRow(row, itemSource, { chapter: item.chapter, verse: item.verse, text }))}
           <div className="rv-say" data-slot="not-quite">
@@ -1958,6 +1973,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               initial: item.state === "removed" || item.state === "empty" || pending ? undefined : textAt?.(place),
               placeholder: t("rv.commentOn").replace("{ref}", item.ref),
               guide: item.key === guideItem,
+              previous: prior ? <WorkStep back label={t("rv.previousShort")} onClick={() => goEntry(prior.id)} /> : null,
               next: entry ? wayOn(entry) : null,
             })}
           </div>
