@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { holdAt } from "./pieceMotion";
 import type { DcsIssue } from "@ip-lms/dcs-client";
-import { Check, ChevronDown, ChevronLeft, MessageSquare } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, MessageSquare } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { loadSession, type GtSession } from "../dcs/auth";
@@ -1256,7 +1256,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
    * proposal can be made; without it «Comentar» goes straight to the comment. The author does not comment on her own
    * draft: she has her «Responder». The box sends with «Enviar comentario», so the screen never shows «Comentar» twice.
    */
-  const sayUnder = (params: { key: string; ref: string; initial?: PieceText; placeholder: string; guide?: boolean; label?: string; next?: React.ReactNode }) => {
+  const sayUnder = (params: { key: string; ref: string; initial?: PieceText; placeholder: string; guide?: boolean; label?: string; previous?: React.ReactNode; next?: React.ReactNode }) => {
     const { key, ref, initial, placeholder, guide, next } = params;
     const proposing = proposals.get(key);
     const choose = (on: boolean) => setChoosing((now) => { const next = new Set(now); if (on) next.add(key); else next.delete(key); return next; });
@@ -1305,8 +1305,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     return (
       <>
         <div className="rv-say__row">
+        {busyHere ? null : params.previous}
         <button
           type="button"
+          aria-label={params.label}
           className="rv-notquite"
           data-guide={guide ? "rv-comment" : undefined}
           aria-expanded={initial ? choosingNow : undefined}
@@ -1316,7 +1318,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             show(key, "comment");
           }}
         >
-          <MessageSquare size={16} aria-hidden /> {params.label ?? t("rv.notQuite")}
+          <MessageSquare size={16} aria-hidden /> {t("rv.notQuite")}
         </button>
         {busyHere ? null : next}
         </div>
@@ -2056,9 +2058,16 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 placeholder: t("rv.commentOn").replace("{ref}", item.ref),
                 guide: item.key === guideItem,
                 label: compare ? t("rv.commentVerse") : undefined,
+                previous: previousVerse ? (
+                  <button type="button" className="rv-previous" aria-label={t("rv.previousVerse").replace("{ref}", previousVerse.ref)} onClick={() => openPiece_(previousVerse)}>
+                    <ChevronLeft size={16} aria-hidden /> {t("rv.previousShort")}
+                  </button>
+                ) : null,
                 next: nextItem ? (
-                  <button type="button" className="rv-next" data-guide={focused ? "rv-advance" : undefined} onClick={() => openPiece_(nextItem)}>
-                    {focused ? t("rv.forwardVerse").replace("{ref}", nextItem.ref) : t(text ? "rv.nextVerse" : "rv.nextPiece").replace("{ref}", text ? String(nextItem.verse) : nextItem.ref)}
+                  <button type="button" className="rv-next" data-guide={focused ? "rv-advance" : undefined}
+                    aria-label={focused ? t("rv.forwardVerse").replace("{ref}", nextItem.ref) : undefined}
+                    onClick={() => openPiece_(nextItem)}>
+                    {focused ? <>{t("rv.nextShort")} <ChevronRight size={16} aria-hidden /></> : t(text ? "rv.nextVerse" : "rv.nextPiece").replace("{ref}", text ? String(nextItem.verse) : nextItem.ref)}
                   </button>
                 ) : null,
               })}
@@ -2549,16 +2558,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               <>
               {currentVerse ? (
                 <div className="rv-position" tabIndex={-1} role="group" aria-label={currentVerse.ref}>
-                  {previousVerse ? (
-                    <button type="button" className="rv-previous" onClick={() => openPiece_(previousVerse)}>
-                      <ChevronLeft size={16} aria-hidden />
-                      {t("rv.previousVerse").replace("{ref}", previousVerse.ref)}
-                    </button>
-                  ) : null}
-                  <span aria-live="polite">{t("rv.verseProgress").replace("{n}", String(verseIndex + 1)).replace("{total}", String(items.length))}</span>
                   <button type="button" aria-controls={contextOpen ? "rv-context" : undefined} aria-expanded={contextOpen} onClick={() => setContextOpen(!contextOpen)}>
                     {t("rv.context")} <ChevronDown size={16} aria-hidden />
                   </button>
+                  <span aria-live="polite">{t("rv.verseProgress").replace("{n}", String(verseIndex + 1)).replace("{total}", String(items.length))}</span>
                   {seeOpen && holdDecision ? <div className="rv-position-comments">{seeOpen}</div> : null}
                 </div>
               ) : null}
