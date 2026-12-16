@@ -10,6 +10,8 @@
     "dev:lan": "vite --host 0.0.0.0 --port 5177 --strictPort",
     "lan": "node scripts/lan-url.mjs",
     "build": "tsc -b && vite build",
+    "postbuild": "node scripts/prepare-release.mjs",
+    "verify:release-safety": "node scripts/verify-release.mjs",
     "preview": "vite preview --port 4175 --strictPort",
     "deploy": "node scripts/publish.mjs",
     "verify:publish-guard": "tsx scripts/verify-publish-guard.mts",
@@ -224,6 +226,7 @@
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.3",
+    "playwright-core": "^1.66.0",
     "tsx": "^4.19.2",
     "typescript": "^5.6.3",
     "vite": "^5.4.11"

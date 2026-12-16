@@ -16,6 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isInMain, lastPublishedCommit, parseEnvFile, parsePublishArgs, publishBlockers, retrying } from "./publish-guard.mjs";
+import { retainReleases } from "./release-assets.mjs";
 
 const PROJECT = "taller";
 const SITE = "https://taller.idiomaspuentes.org/";
@@ -56,7 +57,7 @@ async function readLive(cwd, env, commitToPublish) {
     if (!commit) return unknown("la última publicación no dice su commit");
     const [site, newest] = await Promise.all([bundleAt(SITE), bundleAt(rows[0].Deployment)]);
     if (!site || !newest) return unknown("no pude leer el sitio");
-    return { commit, inMain: isInMain(root, commit, commitToPublish), serving: site === newest };
+    return { commit, deployment: rows[0].Deployment, bundle: site, inMain: isInMain(root, commit, commitToPublish), serving: site === newest };
   } catch (error) {
     return unknown(error.message);
   }
@@ -92,7 +93,7 @@ function isRunning(pid) {
 /** Whether the command running now is the one in the commit to publish: an old branch has an old guard. */
 function guardMatches(commit) {
   const plain = (text) => text.replace(/\r\n/g, "\n").trim();
-  return ["publish.mjs", "publish-guard.mjs"].every((file) => {
+  return ["publish.mjs", "publish-guard.mjs", "release-assets.mjs"].every((file) => {
     try {
       return plain(fs.readFileSync(path.join(here, file), "utf8")) === plain(git(["show", `${commit}:scripts/${file}`], root));
     } catch {
@@ -102,7 +103,7 @@ function guardMatches(commit) {
 }
 
 async function confirmLive(bundle) {
-  for (let attempt = 0; attempt < 10; attempt += 1) {
+  for (let attempt = 0; attempt < 25; attempt += 1) {
     if ((await bundleAt(SITE).catch(() => null)) === bundle) return true;
     await new Promise((done) => setTimeout(done, 3000));
   }
@@ -138,6 +139,8 @@ async function buildAndPublish({ mode, commit, live, blockersFor, productionEnv,
     console.log("Compilando…");
     shell("npm run build", { cwd: checkout, env: { ...shellEnv, ...productionEnv, NODE_ENV: "production" } });
 
+    shell("npm run verify:release-safety", { cwd: checkout, env: shellEnv });
+
     const dist = path.join(checkout, "dist");
     const bundle = bundleIn(fs.readFileSync(path.join(dist, "index.html"), "utf8"));
     if (!bundle) throw new Error("La compilación no dejó un index con su paquete.");
@@ -146,10 +149,15 @@ async function buildAndPublish({ mode, commit, live, blockersFor, productionEnv,
       return;
     }
 
+    if (live.bundle) {
+      if (!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.pages\.dev\/?$/.test(live.deployment)) throw new Error("Unexpected deployment URL");
+      await retainReleases(dist, live.serving ? live.deployment : SITE, live.bundle);
+    }
+
     // The build takes minutes: what is live is read again right before replacing it.
     const now = await readLive(neutral, cloudflareEnv, commit);
     if (!now.commit) throw new Error(`No pude volver a leer qué hay publicado (${now.reason}). No se subió nada; se puede repetir.`);
-    if (now.commit !== live.commit) throw new Error(`Mientras compilaba cambió lo publicado (${live.commit} → ${now.commit ?? "?"}). No se subió nada.`);
+    if (now.commit !== live.commit || now.deployment !== live.deployment || now.bundle !== live.bundle) throw new Error(`Mientras compilaba cambió lo publicado (${live.commit} → ${now.commit ?? "?"}). No se subió nada.`);
     const blocked = blockersFor(now);
     if (blocked.length) throw new Error(`Mientras compilaba cambió algo. No se subió nada:\n  - ${blocked.join("\n  - ")}`);
 

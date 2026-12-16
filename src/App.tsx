@@ -1,3 +1,4 @@
+import { UpdateNotice } from "./components/UpdateNotice";
 import { setTeamRulesContext, usePendingTeamRules } from "./useTeamRules";
 import { keepPushLanguage, noteAppOpen, noteOpenedTask } from "./push";
 import { PM_REPO_NAME } from "./domain/types";
@@ -1582,6 +1583,7 @@ export function App() {
         <div className="sr-only" aria-live="polite">
           {live}
         </div>
+        {import.meta.env.PROD && route.name === "mis-tareas" && session && !guideRun && <UpdateNotice />}
         {/* A window that asks for the notices: on «Mis tareas» only, never over a tool in the middle of work. */}
         {/* Not over the guide, nor on the visit it ran: the guide offers the notices itself. */}
         {route.name === "mis-tareas" && !guideRun && !guide.ranThisVisit() ? <PushPrompt session={session} /> : null}

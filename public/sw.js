@@ -1,30 +1,83 @@
 /* Taller service worker: lets the app install and open offline (shell only).
  * Door43 requests are never cached: they are cross-origin and always live. */
-// v3: v2 could hold a page where a built file should be (see below); a new name clears it on every device.
-const CACHE = "taller-shell-v3";
+// A v3 worker can still write navigation responses while v4 installs.
+const CACHE = "taller-shell-v4";
+const PREVIOUS = "taller-shell-v3";
 
 /**
  * A built file as it should be: a good answer that is not a page. In the seconds after a publish the host can answer a
  * new file with the app's page (HTML, status 200); kept as the file, the app opened blank on that device for good.
  */
-function isBuiltFile(response) {
+function isBuiltFile(response, file = "") {
   if (!response || !response.ok) return false;
   const type = (response.headers.get("content-type") || "").toLowerCase();
+  if (file.endsWith(".js")) return type.includes("javascript");
+  if (file.endsWith(".css")) return type.startsWith("text/css");
   return !type.startsWith("text/html");
+}
+
+// The build stamps the worker itself so a new release triggers installation.
+// Keep the previous cache entries for tabs still running older code.
+const files = /* RELEASE_FILES */ [];
+async function warm(cache) {
+  const queue = [...files];
+  await Promise.all(Array.from({ length: 3 }, async () => {
+    while (queue.length) {
+      const file = queue.shift();
+      try {
+        if (isBuiltFile(await cache.match(file), file)) continue;
+        const response = await fetch(file, { cache: "no-cache", signal: AbortSignal.timeout(30000) });
+        if (isBuiltFile(response, file)) await cache.put(file, response);
+      } catch { /* Optional resources can still be fetched on first use. */ }
+    }
+  }));
 }
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(["./", "./manifest.webmanifest", "./icon-192.png"])),
+    caches.open(CACHE).then(async (cache) => {
+      const page = await fetch("./", { cache: "no-store" });
+      if (!page.ok) throw new Error("Unavailable shell");
+      const html = await page.clone().text();
+      const core = html.match(/assets\/index-[\w-]+\.(?:css|js)/g) || [];
+      if (!core.some(file => file.endsWith(".js")) || core.some(file => !files.includes(file))) {
+        throw new Error("Inconsistent shell");
+      }
+      await cache.addAll(["./manifest.webmanifest", "./icon-192.png"]);
+      await warm(cache);
+      // Commit HTML last, so an interrupted install leaves the offline shell usable.
+      for (const file of core) {
+        if (!isBuiltFile(await cache.match(file), file)) throw new Error("Incomplete shell");
+      }
+      await cache.put("./", page);
+    }),
   );
   self.skipWaiting();
+});
+
+// Prune only when the sole tab reports it has loaded this worker's release.
+self.addEventListener("message", event => {
+  if (event.data?.type !== "shell-ready" || !files.includes(event.data.bundle)) return;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ includeUncontrolled: true, type: "window" });
+    if (self.registration.installing || self.registration.waiting) return;
+    if (windows.length !== 1 || windows[0].id !== event.source?.id) return;
+    await caches.delete(PREVIOUS);
+    const cache = await caches.open(CACHE);
+    for (const request of await cache.keys()) {
+      const url = new URL(request.url);
+      const relative = url.href.slice(self.registration.scope.length);
+      if (self.registration.installing || self.registration.waiting) return;
+      if (relative.startsWith("assets/") && !files.includes(relative)) await cache.delete(request);
+    }
+  })());
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith("taller-shell-") && key !== CACHE && key !== PREVIOUS).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });
@@ -38,13 +91,7 @@ self.addEventListener("fetch", (event) => {
   // Pages: network first, the cached shell when there is no connection.
   if (request.mode === "navigate") {
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put("./", copy));
-          return response;
-        })
-        .catch(() => caches.match("./")),
+      fetch(request).catch(() => caches.match("./", { cacheName: CACHE })),
     );
     return;
   }
@@ -53,9 +100,9 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.includes("/assets/")) {
     event.respondWith(
       caches.match(request).then((hit) => {
-        if (hit && isBuiltFile(hit)) return hit;
+        if (hit && isBuiltFile(hit, url.pathname)) return hit;
         return fetch(request).then((response) => {
-          if (isBuiltFile(response)) {
+          if (isBuiltFile(response, url.pathname)) {
             const copy = response.clone();
             caches.open(CACHE).then((cache) => cache.put(request, copy));
           } else if (hit) {
