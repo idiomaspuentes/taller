@@ -112,6 +112,7 @@ export function VerseProposalActions({ draft, busy, onCancel, onSend }: {
   const t = useT();
   const [discard, setDiscard] = useState(false);
   const [review, setReview] = useState(false);
+  const [compare, setCompare] = useState(false);
   const changed = !samePiece(draft.over, draft.words);
   const empty = !draft.words.text.trim();
   const disabled = busy || !changed || empty;
@@ -124,7 +125,7 @@ export function VerseProposalActions({ draft, busy, onCancel, onSend }: {
         {t("rv.cancelEdit")}
       </Button>
       <small role="status">{t(hint)}</small>
-      <Button type="button" disabled={disabled} onClick={() => setReview(true)}>
+      <Button type="button" disabled={disabled} onClick={() => { setCompare(false); setReview(true); }}>
         <Send size={17} aria-hidden />{t("rv.sendProposal")}
       </Button>
       <ConfirmDialog open={discard} safe title={t("rv.discardProposal")} text={t("rv.discardExplain")}
@@ -132,8 +133,14 @@ export function VerseProposalActions({ draft, busy, onCancel, onSend }: {
       <Dialog open={review} onOpenChange={setReview}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader><DialogTitle>{t("rv.reviewProposal")}</DialogTitle></DialogHeader>
-          <div className="rv-verse-preview">
-            <p>{draft.words.text}</p>
+          <div className="rv-source__switch rv-preview-mode" role="group" aria-label={t("rv.compareMode")}>
+            <button type="button" aria-pressed={!compare} onClick={() => setCompare(false)}>{t("rv.yourProposal")}</button>
+            <button type="button" aria-pressed={compare} onClick={() => setCompare(true)}>{t("rv.compareDraft")}</button>
+          </div>
+          <div className="rv-verse-preview" key={review ? "open" : "closed"}>
+            <p className={compare ? "ab-marked" : undefined}>
+              {compare ? markedWords(draft.over.text, draft.words.text) : draft.words.text}
+            </p>
             {draft.why?.trim() && <><strong>{t("rv.reasonLabel")}</strong><p>{draft.why}</p></>}
           </div>
           <DialogFooter>

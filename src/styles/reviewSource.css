@@ -353,3 +353,6 @@
     scroll-margin-block: .5rem;
   }
 }
+
+.rv-screen .rv-preview-mode { margin-bottom: .875rem; }
+.rv-screen .rv-preview-mode button { flex: 1; font-size: calc(.9375rem * var(--ts, 1)); }
