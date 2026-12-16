@@ -45,7 +45,7 @@ export default function AtlasLookup(props: AtlasProps) {
     </ConsultBlock>;
   }
   if (!family || !Object.keys(family).length) return null;
-  return <ConsultBlock key={id} title={t("family") + " · " + names[0]} icon={Network} initial={!pronoun}>
+  return <ConsultBlock key={id} title={t("family") + " · " + names[0]} icon={Network}>
     <Family start={id} />
   </ConsultBlock>;
 }
