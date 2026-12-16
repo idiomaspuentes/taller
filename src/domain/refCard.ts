@@ -47,6 +47,96 @@ function pluralVerb(word: Original) {
     part.some((label) => "key" in label && label.key === "plural"));
 }
 
+type RefRow = { target: ReferentTarget; index: number; word: Original };
+type Traits = Set<string>;
+
+function traits(word: Original) {
+  const parts = describeMorph(word.morph).map(part => new Set(part.flatMap(label => "key" in label ? [label.key] : [])));
+  return {
+    verb: parts.find(part => part.has("verb")),
+    suffix: parts.find(part => part.has("pronominal")),
+    pronoun: parts.find(part => part.has("pronoun")),
+    adjective: parts.find(part => part.has("possessive")),
+    noun: parts.some(part => part.has("noun")),
+  };
+}
+
+// The verb and its object suffix can have different persons and numbers.
+// Grammatical gender in the original need not match English (e.g. "it").
+function agrees(part: Traits, key: string) {
+  const person = /^(i|me|my|mine|myself|we|us|our|ours|ourselves)$/.test(key) ? "first"
+    : key.startsWith("you") ? "second" : "third";
+  const plural = /^(we|us|our|ours|ourselves|they|them|their|theirs|themselves|yourselves)$/.test(key);
+  if (["first", "second", "third"].some(p => p !== person && part.has(p))) return false;
+  // Greek possessive adjectives agree in number with the possessed noun.
+  return part.has("possessive") || /^(you|your|yours)$/.test(key) || !(plural ? part.has("singular") : part.has("plural") || part.has("dual"));
+}
+
+function pronounRows(rows: RefRow[], group: AlignmentGroup, key: string, aligned: string[]) {
+  const forms = group.sources.map(traits);
+  const words = aligned.map(word => clean(word).toLowerCase());
+  const pos = words.indexOf(key);
+  const ambiguous = key === "it" || key === "you";
+  const possessive = possessives.has(key) || independent.has(key);
+  const otherSubject = words.slice(0, pos).some(w => subjects.has(w) && w !== key);
+  const direct = rows.filter(({ target, index }) => {
+    if (target.kind !== "refers") return false;
+    const { suffix, pronoun, noun, adjective, verb } = forms[index]!;
+    if (adjective) return possessive && agrees(adjective, key);
+    const part = suffix ?? pronoun;
+    if (!part || !agrees(part, key)) return false;
+    if (suffix && subjects.has(key) && !ambiguous && (verb || forms.length > 1)) return false;
+    if (noun && suffix && !possessive && words.some(w => possessives.has(w))) return false;
+    if (possessive && !objects.has(key) && !suffix && !part.has("genitive")) return false;
+    if (part.has("genitive") && !possessive && words.some(w => possessives.has(w))) return false;
+    return true;
+  });
+  if (direct.length) return direct;
+  if (independent.has(key) || (ambiguous && words.lastIndexOf(key) !== pos)) return [];
+
+  // English can add participants in a paraphrase. Don't assign a frame from
+  // another verb, or interpret an independent possessive as the verb's patient.
+  const frames = forms.flatMap(({ verb, suffix }, index) => {
+    if (!verb) return [];
+    const frame = rows.filter(row => row.index === index && row.target.kind !== "refers");
+    if (!frame.length) return [];
+    const of = (role: ReferentTarget["kind"]) => frame.filter(row => row.target.kind === role);
+    const explicit = verb.has("first") || verb.has("second") || verb.has("third");
+    const passive = verb.has("passive") || verb.has("participle_passive") || verb.has("qal_passive");
+    const roles = passive ? [of("subject")] : [of("subject"), of("causer"), of("agent")];
+    // A participle can support "he was prophesying", but has no first-
+    // or second-person marker to support a paraphrase like "I could speak".
+    const participle = verb.has("participle_active") || verb.has("participle");
+    const participialSubject = participle && /^(he|she|they)$/.test(key) &&
+      (verb.has("singular") || verb.has("plural")) && !otherSubject && forms.length === 1;
+    const subject = (explicit || participialSubject) && agrees(verb, key)
+      ? roles.find(set => set.length) ?? [] : [];
+    // With an extra causer or recipient the suffix need not point to A1.
+    const patient = of("causer").length || of("other").length ? [] : of("patient");
+    const objectMatch = !!suffix && agrees(suffix, key);
+    return [{ subject, patient, objectMatch, infinitive: verb.has("infinitive_construct") }];
+  });
+  if (frames.length > 1) {
+    if (!subjects.has(key) || ambiguous) return [];
+    // Coordinated verbs may repeat the same subject. Do not merge distinct frames.
+    const ids = frames.map(f => JSON.stringify(f.subject.map(row => row.target)));
+    return ids.every(id => id === ids[0]) ? frames.flatMap(f => f.subject) : [];
+  }
+  if (!frames.length) return [];
+  const { subject, patient, objectMatch, infinitive } = frames[0]!;
+  // A suffix on an infinitive can identify its subject instead of its object.
+  if (infinitive && !otherSubject) return [];
+  if (ambiguous) {
+    // "They consecrated it" and "you sent me" share one source word each.
+    if (objectMatch && (!subject.length || otherSubject || (key === "it" && pos === words.length - 1))) return patient;
+    if (objectMatch || pos < 0 || otherSubject) return [];
+    // An inserted "it" (e.g. "ate it") is not evidence for an implicit subject.
+    if (key === "it" && pos === words.length - 1) return [];
+  }
+  if (subjects.has(key)) return subject;
+  return objectMatch ? patient : [];
+}
+
 export function refCards(file: ReferentFile | null, at: Place, group: AlignmentGroup, groups: AlignmentGroup[], selected = "", aligned: string[] = []): RefCard[] {
   if (!file) return [];
   const surfaces = groups.flatMap((row) => row.sources.map((word) => word.content));
@@ -54,28 +144,11 @@ export function refCards(file: ReferentFile | null, at: Place, group: AlignmentG
     alignedReferents(file, at, word, surfaces).map((target) => ({ target, index, word })));
   if (!rows.length) return [];
   const key = clean(selected).toLowerCase();
-  const of = (kind: ReferentTarget["kind"]) => rows.filter(({ target }) => target.kind === kind);
-  const direct = of("refers");
   const companion = companionOf(key, group, aligned);
   // In “my house” the suffix identifies the possessor, never the house.
   if (group.sources.length === 1 && aligned.length === 2 && key === clean(aligned[1]!).toLowerCase() &&
       companionOf(clean(aligned[0]!).toLowerCase(), group, aligned)) return [];
-  let matches = rows;
-
-  // A broad alignment may include a third-person pronoun as well as a suffix.
-  // Prefer a matching grammatical person only when the morphology identifies it.
-  if (direct.length && (objects.has(key) || possessives.has(key) || independent.has(key) || key === "it" || key === "you")) {
-    matches = direct;
-    const person = /^(me|my|myself)$/.test(key) ? "1cs" : /^(us|our|ourselves)$/.test(key) ? "1cp" : "";
-    if (person) {
-      const exact = direct.filter(({ word, target }) => target.piece && word.morph?.endsWith("Sp" + person));
-      if (exact.length) matches = exact;
-    }
-  } else if (subjects.has(key)) {
-    matches = [of("subject"), of("causer"), of("agent"), direct].find((set) => set.length) ?? [];
-  } else if (objects.has(key) || possessives.has(key)) {
-    matches = of("patient");
-  }
+  const matches = selectedPronoun(key) ? pronounRows(rows, group, key, aligned.length ? aligned : group.targets.map(t => t.word)) : rows;
 
   const cards: RefCard[] = [];
   for (const role of ["refers", "subject", "causer", "agent", "patient", "other"] as const) {

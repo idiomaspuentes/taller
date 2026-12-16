@@ -37,7 +37,7 @@ const together = read("“We", [verb])[0]!;
 assert.equal(together.joint, true);
 assert.deepEqual(together.targets.map((t) => t.strong), ["H5166", "H3499"]);
 for (const morph of ["", "He,Vqi1cs", "He,Vqi1cs:Sp3mp", "He,Ncmpa"]) {
-  assert.equal(read("We", [{ ...verb, morph }])[0]?.joint, false);
+  assert.deepEqual(read("We", [{ ...verb, morph }]), []);
 }
 const uncertain = read("We", [verb, source("וּ⁠בָנִ֔ינוּ", "He,C:Vqq1cp")])[0]!;
 assert.equal(uncertain.joint, false);
@@ -56,3 +56,38 @@ assert.equal(visibleText("Texto עָלַי", false), "");
 assert.equal(visibleText("λόγος", false), "λόγος");
 assert.equal(visibleText("עָלַי", true), "עָלַי");
 console.log("OK · Citas únicas, glosas y visibilidad de hebreo y griego");
+
+function lookup(book: string, chapter: number, verse: number, phrase: string,
+    selected: string, original: AlignmentGroup["sources"][number]) {
+  const data = normalizeReferentFile(JSON.parse(readFileSync(new URL(`../public/referents/${book}.json`, import.meta.url), "utf8")));
+  const words = phrase.split(" ");
+  const targets = words.map(word => ({ word, occurrence: 1, occurrences: 1 }));
+  const group = { sources: [original], targets };
+  return refCards(data, { chapter, verse }, group, [group], selected, words);
+}
+
+for (const occurrence of [1, 2]) {
+  const original = { ...source("קדשוהו", "He,Vpp3cp:Sp3ms"), occurrence, occurrences: 2 };
+  const consult = (key: string) => lookup("NEH", 3, 1, "They consecrated it", key, original);
+  const gate = consult("it");
+  assert.deepEqual(gate.map(c => [c.role, c.joint, c.targets.map(t => t.strong)]), [["patient", false, ["H8179"]]]);
+  assert.deepEqual(consult("They").map(c => [c.role, c.joint, c.targets.map(t => t.strong)]), [["agent", true, ["H0475", "H0251"]]]);
+}
+const ids = (...args: Parameters<typeof lookup>) => lookup(...args).flatMap(card => card.targets.map(t => t.strong));
+assert.deepEqual(ids("NEH", 13, 15, "their selling", "their", source("מכרם", "He,Vqc:Sp3mp")), []);
+assert.deepEqual(ids("NEH", 2, 6, "I was able to speak freely", "I", source("יושבת", "He,Vqrfsa")), []);
+assert.deepEqual(ids("1SA", 10, 11, "he was prophesying", "he", source("נבא", "He,VNrmsa")), ["H7586"]);
+const command = source("צויתיך", "He,Vpp1cs:Sp2ms");
+assert.deepEqual(ids("GEN", 3, 11, "I commanded you", "you", command), ["H0120"]);
+assert.deepEqual(ids("GEN", 3, 11, "I commanded you", "I", command), ["H3068"]);
+const send = source("תשלחני", "He,Vqi2ms:Sp1cs");
+assert.deepEqual(ids("NEH", 2, 5, "you would send me", "you", send), ["H4428"]);
+assert.deepEqual(ids("NEH", 2, 5, "you would send me", "me", send), ["H5650"]);
+assert.deepEqual(ids("NEH", 1, 6, "my prayer", "my", source("עבדך", "He,Ncmsc:Sp2ms")), []);
+const gates = source("ושעריה", "He,C:Ncmpc:Sp3fs");
+assert.deepEqual(ids("NEH", 2, 17, "our enemies burned its gates", "our", gates), []);
+assert.deepEqual(ids("NEH", 2, 17, "our enemies burned its gates", "its", gates), ["H3389"]);
+assert.deepEqual(ids("MAT", 3, 15, "Permit it", "it", source("ἄφες", "Gr,V,MAA2,,S,")), []);
+assert.deepEqual(ids("MAT", 5, 15, "it shines", "it", source("λάμπει", "Gr,V,IPA3,,S,")), ["G3088"]);
+assert.deepEqual(ids("JHN", 4, 34, "My", "My", source("ἐμὸν", "Gr,EP,,,1NNS,")), ["G2424"]);
+console.log("OK · Sujeto, objeto y posesivos en hebreo y griego");
