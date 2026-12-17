@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import type { DcsIssue } from "@ip-lms/dcs-client";
 import { refComment } from "../src/domain/commentPlace";
-import { canEditComment, commentWords, editedCommentBody, reviewCommentsFrom, resolutionComment, type ReviewComment } from "../src/domain/reviewComments";
+import { NOTE_FYI, openComments, canResolveComment, canEditComment, commentWords, editedCommentBody, reviewCommentsFrom, resolutionComment, type ReviewComment } from "../src/domain/reviewComments";
 import { approveStep, canChangeReview, changeReview, claimStep, readersOfMyDraft } from "../src/domain/stepClaim";
 import { buildBoard } from "../src/domain/myTasksBoard";
 import { emptyCursor } from "../src/domain/readCursor";
@@ -29,6 +29,17 @@ const said = (id: number, login: string, body: string, edited = false) => ({
   user: { login },
   created_at: `2026-11-06T10:0${id}:00Z`,
   updated_at: edited ? `2026-11-06T11:0${id}:00Z` : `2026-11-06T10:0${id}:00Z`,
+});
+
+test("una observación de la nota conserva su tipo al editarse y no pide correcciones", () => {
+  const body = refComment("NEH", "1:3", NOTE_FYI + "\nBuena elección.");
+  const rows = reviewCommentsFrom([said(1, REVIEWER, body), said(2, REVIEWER, refComment("NEH", "1:3", "Revise esto."))], AUTHOR);
+  const info = rows[0]!;
+  assert.equal(info.text, "Buena elección.");
+  assert.equal(canResolveComment(info, REVIEWER, {}), false);
+  assert.deepEqual(openComments(rows, AUTHOR), [rows[1]]);
+  const edited = editedCommentBody(info, "Gracias.");
+  assert.equal(reviewCommentsFrom([said(1, REVIEWER, edited)], AUTHOR)[0]?.informational, true);
 });
 
 test("quien escribió un comentario puede cambiarlo mientras la revisión sigue abierta", () => {

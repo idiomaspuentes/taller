@@ -94,16 +94,9 @@ export function CitedComment({ text }: { text: string }) {
   </>;
 }
 
-export function QuoteAction({ source, busy, send, done }: {
-  source: string; busy: boolean; send: (text: string) => Promise<boolean>; done: () => void;
-}) {
-  const t = useT();
-  const heading = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
+export function useReviewQuote(source: string) {
   const target = useRef<HTMLDivElement>(null);
   const [span, setSpan] = useState<Span>();
-  const [note, setNote] = useState("");
-  const [failed, setFailed] = useState(false);
   const text = readable(source);
   const parts = span && excerpt(text, span);
   useEffect(() => { setSpan(undefined); }, [text]);
@@ -125,11 +118,36 @@ export function QuoteAction({ source, busy, send, done }: {
     document.addEventListener("selectionchange", capture);
     return () => document.removeEventListener("selectionchange", capture);
   }, [text]);
-  async function submit() {
-    if (!span || !parts || !note.trim() || busy) return;
+  function body(note: string) {
+    if (!span || !parts) return note.trim();
     const safe = (s: string) => s.replaceAll("&","&amp;").replaceAll("*","&#42;").replace(/\s+/g," ");
     const line = "> " + safe(parts.left) + "**" + safe(parts.quote) + "**" + safe(parts.right);
-    if (await send(line + "\n\n" + note.trim() + "\n<!--ip-quote:" + fingerprint(compact(text)) + ":" + compact(text.slice(0, span.start)).length + ":" + compact(text.slice(0, span.end)).length + "-->")) {
+    return line + "\n\n" + note.trim() + "\n<!--ip-quote:" + fingerprint(compact(text)) + ":" + compact(text.slice(0, span.start)).length + ":" + compact(text.slice(0, span.end)).length + "-->";
+  }
+  const picker = (
+        <div className="quote-select" ref={target} tabIndex={0} onClick={e => {
+          if (!window.getSelection()?.isCollapsed) return;
+          const token = (e.target as Element).closest<HTMLElement>("[data-offset]");
+          if (token) setSpan({start:Number(token.dataset.offset),end:Number(token.dataset.offset)+token.textContent!.length});
+        }}>{Array.from(text.matchAll(/\s+|[^\s]+/gu), m => m[0].trim() ?
+          <span key={m.index} data-offset={m.index}>{m[0]}</span> : m[0])}</div>
+  );
+  return { parts, body, picker, clear: () => { window.getSelection()?.removeAllRanges(); setSpan(undefined); } };
+}
+
+export function QuoteAction({ source, busy, send, done }: {
+  source: string; busy: boolean; send: (text: string) => Promise<boolean>; done: () => void;
+}) {
+  const t = useT();
+  const heading = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [note, setNote] = useState("");
+  const [failed, setFailed] = useState(false);
+  const quote = useReviewQuote(source);
+  const { parts } = quote;
+  async function submit() {
+    if (!parts || !note.trim() || busy) return;
+    if (await send(quote.body(note))) {
       dialog.current?.close();
       done();
     } else setFailed(true);
@@ -143,12 +161,7 @@ export function QuoteAction({ source, busy, send, done }: {
       <h2 id={heading}>{t("rv.cite")}</h2>
       <div className="quote-scroll">
         <p>{t("rv.selectQuote")}</p>
-        <div className="quote-select" ref={target} tabIndex={0} onClick={e => {
-          if (!window.getSelection()?.isCollapsed) return;
-          const token = (e.target as Element).closest<HTMLElement>("[data-offset]");
-          if (token) setSpan({start:Number(token.dataset.offset),end:Number(token.dataset.offset)+token.textContent!.length});
-        }}>{Array.from(text.matchAll(/\s+|[^\s]+/gu), m => m[0].trim() ?
-          <span key={m.index} data-offset={m.index}>{m[0]}</span> : m[0])}</div>
+        {quote.picker}
         {parts && <blockquote className="review-cite" aria-live="polite"><strong>{t("rv.quotedDraft")}</strong><mark>{parts.quote}</mark></blockquote>}
         <label>{t("rv.yourComment")}<textarea className="af-textarea" rows={3} value={note} onChange={e => setNote(e.target.value)} /></label>
         {failed && <p role="alert">{t("rv.quoteError")}</p>}
