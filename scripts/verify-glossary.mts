@@ -1,3 +1,4 @@
+import { glossarySaveError } from "../src/dcs/userError";
 /**
  * The glossary of translation decisions: its TSV, what a passage shows, what is said beside a verse (found by the
  * word of the original under each English word), an entry born from a tap on an aligned word (small words left
@@ -360,6 +361,17 @@ test("una expresión tocada en otro orden encuentra la entrada que ya tiene esas
   const other: GlossaryEntry = { ...tomb, id: "cs02", strong: "H1004;H6913", english: ["tomb house"], rendering: "sepulcro" };
   const exact = glossaryTarget([tomb, other], [{ word: "house", group: house }, { word: "graves", group: graves }], "tomb house");
   assert.deepEqual(exact.kind === "word" && [exact.strong, exact.existing?.id], ["H1004;H6913", "cs02"]);
+});
+
+test("El glosario distingue permisos, sesi\u00f3n, red y errores inesperados", () => {
+  const denied = { name: "DcsApiError", status: 403 };
+  assert.equal(glossarySaveError({ name: "BootstrapError", step: "repo", status: 403, creatingRepo: true }), "gl.cannotCreate");
+  assert.equal(glossarySaveError(denied), "gl.noWrite");
+  assert.equal(glossarySaveError({ name: "BootstrapError", step: "repo", status: 403 }), "gl.noWrite");
+  assert.equal(glossarySaveError({ ...denied, status: 401 }), "signIn.expired");
+  assert.equal(glossarySaveError(new TypeError("Failed to fetch")), "err.network");
+  assert.equal(glossarySaveError({ ...denied, status: 503 }), "err.server");
+  assert.equal(glossarySaveError(new Error("unknown")), undefined);
 });
 
 console.log(`\nverify-glossary: ${passed} checks passed.`);
