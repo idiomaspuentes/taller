@@ -12,11 +12,12 @@ import { stampsOf } from "./sourceTexts";
 
 const enc = encodeURIComponent;
 const repoPath = (owner: string, repo: string) => `/repos/${enc(owner)}/${enc(repo)}`;
-const once = <T>(cache: Map<string, Promise<T>>, key: string, ask: () => Promise<T>): Promise<T> => {
+const once = <T>(cache: Map<string, Promise<T>>, key: string, ask: () => Promise<T>, expire = false): Promise<T> => {
   let asked = cache.get(key);
   if (!asked) {
     asked = ask();
     cache.set(key, asked);
+    if (expire && typeof window !== "undefined") window.setTimeout(() => cache.delete(key), 60_000);
   }
   return asked;
 };
@@ -51,6 +52,7 @@ function nestedShas(session: GtSession, file: SourceFile, ref?: string): Promise
     getContents(dcsConfig(session.host), file.owner, file.repo, file.path, { token: session.token, ref })
       .then((found) => (Array.isArray(found) ? found : [found]).filter((row) => row.type === "file" && row.sha).map((row) => ({ path: row.path, sha: row.sha })))
       .catch(() => []),
+    !ref,
   );
 }
 

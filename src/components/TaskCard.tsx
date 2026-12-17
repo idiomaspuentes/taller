@@ -7,7 +7,7 @@ import { formatRelativeEs, previewLine } from "../domain/attention";
 import { placedPreview } from "../commentPlaceText";
 import type { BoardCard } from "../domain/myTasksBoard";
 import { canApproveStep, canClaimStep, closesInItsTool, isStepActor, isStepUnlocked, stepClaimMode } from "../domain/stepClaim";
-import { changedKinds, versionsByKind, type SourceKind } from "../domain/sourceVersions";
+import { versionsByKind, type SourceKind } from "../domain/sourceVersions";
 import { getStepRuntime, parseTaskProgressMarker } from "../domain/taskProgress";
 import { localized, stepActionLabel } from "../domain/processes";
 import { localizeName } from "../domain/templateNames";
@@ -20,7 +20,9 @@ import type { UiLanguage } from "../config";
 import { useT, type MessageKey } from "../i18n/messages";
 import { useDoor43Names } from "../useDoor43Names";
 import { mentionedLogins } from "../domain/mentionNames";
-import { useSourcesNow } from "../useSourcesNow";
+import { SourceNotice } from "./SourceNotice";
+import { parseWorkOrderMarker } from "../domain/workOrder";
+import { useSourceChanges } from "../useSourcesNow";
 import { ProgressBar } from "./ProgressBar";
 import { PathBar } from "./PathBar";
 import { arrivalDetails, cardWords, fill, goesToLine, phaseLabel, redoCardWords, stepLabel } from "./cardWords";
@@ -144,14 +146,13 @@ export function TaskCard(props: Props) {
 
   const activity = card.activity.latest ? previewLine(card.activity.latest, (text) => placedPreview(localizeThread(text, language))) : "";
   const steps = card.task?.steps ?? [];
-  // The sources each closed step was done against, beside what they are today: one that moved on since is said on
-  // the card, for whoever goes on with the subtarea to look at it again.
-  const sourcesNow = useSourcesNow(steps.flatMap((step) => progress.steps?.[step.id]?.sources ?? []));
-  const sourceNames = (kinds: SourceKind[]) => kinds.map((kind) => t(SOURCE_NAME[kind])).join(", ");
-  const moved = steps
-    .filter((step) => progress.doneStepIds.includes(step.id))
-    .map((step) => ({ step, kinds: changedKinds(progress.steps?.[step.id]?.sources ?? [], sourcesNow) }))
-    .filter((row) => row.kinds.length);
+  const order = parseWorkOrderMarker(card.issue.body);
+  const review = useSourceChanges(steps.filter(step => progress.doneStepIds.includes(step.id))
+    .flatMap(step => (progress.steps?.[step.id]?.sources ?? []).map(stamp => ({ stamp, step: step.id }))),
+    { place: card.place, book: card.book, portionIds: order?.portionIds, itemIds: order?.itemIds ?? [], limitedHelps: order?.limitedHelps },
+    String(card.issue.id), props.login, card.issue);
+  const notice = review.changes.length ? <SourceNotice review={review} book={bookLabel(card.book, language)}
+    label={kind => t(SOURCE_NAME[kind])} step={id => stepName(steps.find(row => row.id === id)!)} /> : null;
   const day = (iso: string) => (Number.isNaN(Date.parse(iso)) ? "" : new Date(iso).toLocaleDateString(language, { day: "numeric", month: "short" }));
   const mine = assigneeOf(card).toLowerCase() === props.login.toLowerCase();
   // A free step whose tool cannot know when it is done (an outside one, or none at all): the person says so here.
@@ -294,11 +295,7 @@ export function TaskCard(props: Props) {
             <ChevronRight size={16} aria-hidden />
           </button>
         ) : null}
-        {moved.map(({ step, kinds }) => (
-          <p key={step.id} className="task-card__moved">
-            {t("tb.sourceMoved").replace("{step}", stepName(step)).replace("{sources}", sourceNames(kinds))}
-          </p>
-        ))}
+        {!review.attended && notice}
         {/* What the next step asks is read where the step is done: its tool says it, under its header. The card says
             it only of a step with no tool of Taller to read it in. */}
         {card.nextStep && section !== "more" && section !== "waiting" && (!card.nextStep.solverAppId || props.externalTool) && stepAsks(card.nextStep, language, card.task?.id) ? (
@@ -384,6 +381,8 @@ export function TaskCard(props: Props) {
                   {row}
                 </p>
               ))}
+              {review.attended && notice}
+              {review.incomplete && <p className="task-card__detail">{t("tb.sourceIncomplete")}</p>}
               {goesTo ? <p className="task-card__detail">{goesTo}</p> : null}
               {showSteps ? (
                 <ol className="task-card__steps">
