@@ -745,6 +745,7 @@ test("Solo enlaza una mención inequívoca y respeta los enlaces existentes", ()
   const source = "See [chapter 1](../01/01.md).";
   const es = { lang: "es", book: "NEH" };
   assert.equal(withSourceLinks("See [John 3:1](../../jhn/03/01.md)", "Vea 1 Juan 3:1", es).text, "Vea 1 Juan 3:1");
+  assert.equal(withSourceLinks("See: [John 3:1](../../jhn/03/01.md)", "Véase: 1 Juan 3:1", es).text, "Véase: 1 Juan 3:1");
   const restore = (draft: string) => withSourceLinks(source, draft, es);
   assert.equal(restore("En el capítulo 1. Otra frase.").text, "En el [capítulo 1](../01/01.md). Otra frase.");
   for (const text of ["capítulo 11", "capítulo 1:2", "capítulo 1 y capítulo 1", "[capítulo 1](../09/01.md)"]) {

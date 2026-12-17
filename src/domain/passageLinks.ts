@@ -176,7 +176,8 @@ export function withSourceLinks(sourceMd: string, draftMd: string, context?: Lin
 
 function linkTranslation(sourceMd: string, draftMd: string, context?: LinkContext): { text: string; missing: SourceLink[] } {
   if (!draftMd.trim()) return { text: draftMd, missing: [] };
-  const listed = linkedList(sourceMd, draftMd);
+  // A colon in a note can introduce a different passage, not an ordered list of glossary terms.
+  const listed = context ? null : linkedList(sourceMd, draftMd);
   if (listed) return { text: listed, missing: [] };
   let text = draftMd;
   const missing: SourceLink[] = [];
