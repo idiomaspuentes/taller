@@ -119,10 +119,15 @@ export function canEditComment(comment: ReviewComment, all: ReviewComment[], log
 /** «@abelper8 Pido cambios: »: what a comment that asks for changes starts with, which an edit keeps. */
 const REQUEST_LEAD = /^(?:@\S+\s+)?(?:Pido cambios|Peço mudanças):\s+/;
 
+export function quotedDraft(text: string) {
+  return /^> ([^*\n]*)\*\*([^*\n]+)\*\*([^*\n]*)\n\n([\s\S]+)\n<!--ip-quote:([0-9a-f]+):(\d+):(\d+)-->$/.exec(text);
+}
+
 /** What a comment says, apart from what it starts with when it asked for changes: the words that may be edited. */
 export function commentWords(comment: Pick<ReviewComment, "text">): { lead: string; words: string } {
   const lead = REQUEST_LEAD.exec(comment.text)?.[0] ?? "";
-  return { lead, words: comment.text.slice(lead.length) };
+  const body = comment.text.slice(lead.length);
+  return { lead, words: quotedDraft(body)?.[4] ?? body };
 }
 
 /** The comment as it is to be kept after an edit: the same place, the same request for changes, the new words. */
@@ -130,7 +135,11 @@ export function editedCommentBody(comment: Pick<ReviewComment, "text" | "raw">, 
   const raw = (comment.raw ?? comment.text).trimEnd();
   // What comes before the text is the place it is about (`**NEH 1:3** — `), as it was written.
   const head = raw.endsWith(comment.text) ? raw.slice(0, raw.length - comment.text.length) : "";
-  return `${head}${commentWords(comment).lead}${words.trim()}`;
+  const { lead } = commentWords(comment);
+  const body = comment.text.slice(lead.length);
+  const quote = quotedDraft(body);
+  const revised = quote ? body.slice(0, body.indexOf("\n\n") + 2) + words.trim() + body.slice(body.lastIndexOf("\n<!--ip-quote:")) : words.trim();
+  return head + lead + revised;
 }
 
 /**

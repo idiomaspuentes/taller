@@ -73,6 +73,9 @@ test("al cambiar un comentario se conserva dónde está y que pide cambios; solo
   assert.deepEqual(commentWords(row), { lead: `@${AUTHOR} Pido cambios: `, words: "Falta «el»." });
   assert.equal(editedCommentBody(row, "  Falta «el» antes de «muro».  "), `**NEH 1:3** — @${AUTHOR} Pido cambios: Falta «el» antes de «muro».`);
   const plain: ReviewComment = { id: 2, by: REVIEWER, ref: "", text: "Revisa la puntuación.", at: "", raw: "Revisa la puntuación." };
+  const cited = { text: "> He **built** it.\n\nCheck this\n<!--ip-quote:ade:2:7-->" };
+  assert.equal(commentWords(cited).words, "Check this");
+  assert.equal(editedCommentBody(cited, "Updated"), cited.text.replace("Check this", "Updated"));
   assert.deepEqual(commentWords(plain), { lead: "", words: "Revisa la puntuación." });
   assert.equal(editedCommentBody(plain, "Revisa la puntuación del 1:5."), "Revisa la puntuación del 1:5.");
   const help: ReviewComment = { id: 3, by: REVIEWER, ref: "1:3 §x7k2", text: "Peço mudanças: falta.", at: "", raw: refComment("NEH", "1:3 §x7k2", "Peço mudanças: falta.") };

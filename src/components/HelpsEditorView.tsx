@@ -1,3 +1,4 @@
+import { CitedComment } from "./ReviewQuote";
 import { Catalogs, type CatalogRepo } from "./LinkPicker";
 import { resolveResourceRepo } from "../domain/roles";
 import { DEFAULT_HOST } from "../dcs/config";
@@ -1302,7 +1303,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             }}
           />
         ) : (
-          <p className="rv-comment__text">{row.text}</p>
+          <CitedComment text={row.text} />
         )}
         <p className="rv-comment__meta">{[withRef ? row.ref : "", row.by ? commenter(row.by) : "", when(row.at)].filter(Boolean).join(" · ")}</p>
       </li>

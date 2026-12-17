@@ -1,3 +1,5 @@
+import { CitedComment, QuoteAction } from "./ReviewQuote";
+import { createPortal } from "react-dom";
 import { WorkSource, WorkStep } from "./WorkPanel";
 import { isOfTeam, Hints, StepAsk, useTextDecisions, useVerseDecisions } from "./StepAsk";
 import { backWord } from "./backWord";
@@ -16,7 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { holdAt } from "./pieceMotion";
 import type { DcsIssue } from "@ip-lms/dcs-client";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, MessageSquare } from "lucide-react";
+import { BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, MessageSquare } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { loadSession, type GtSession } from "../dcs/auth";
@@ -247,6 +249,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const positionRef = useRef<HTMLElement | null>(null);
   const markWrites = useRef<Promise<unknown>>(Promise.resolve());
   /** On a phone the review and the chapter are one at a time; the review stays mounted under the chapter. */
+  const [reviewBar, setReviewBar] = useState<HTMLDivElement | null>(null);
   const [pane, setPane] = useState<"review" | "chapter">("review");
   // Off at the start: the first round reads the text, and marks only where the team already had words (spec 3.5).
   const [showChanges, setShowChanges] = useState(false);
@@ -983,7 +986,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           setLocalMarks((now) => Object.fromEntries(Object.entries(now).filter(([key]) => key !== place)));
           setMarkFailed(entry.id);
           // Not while words are being written elsewhere: the line is said aloud (`role="status"`) and waits there.
-          const writing = [...document.querySelectorAll<HTMLTextAreaElement>(".rv-screen textarea")].some((box) => box.value.trim());
+          const writing = [...document.querySelectorAll<HTMLTextAreaElement>(".rv-screen textarea, .review-quote[open] textarea")].some((box) => box.value.trim());
           if (!writing) goEntry(entry.id);
         }),
     );
@@ -1169,7 +1172,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           <span className="rv-comment__state">{t("rv.stateOpen")}</span>
         ) : null}
       </p>
-      {row.proposal ? proposalRead(row.proposal, row.ref) : <p className="rv-comment__text">{row.text}</p>}
+      {row.proposal ? proposalRead(row.proposal, row.ref) : <CitedComment text={row.text} />}
       {row.proposal && mine && !used && !row.resolved && reviewOpen && open.some((other) => other.id === row.id) && (canCorrect || (sentBack && isAuthor && issue)) ? (
         // She answers a proposal by correcting her draft: the editor opens at that place, where she can use the words.
         <Button type="button" variant="outline" className="rv-comment__fix" data-fix-draft disabled={acting} onClick={() => whenSent(() => void (canCorrect ? correct(row.ref) : act(() => openDraft(issue!, row.ref))), true)}>
@@ -1327,6 +1330,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         </div>
         {choosingNow ? (
           <div className="rv-choose">
+            {initial && <QuoteAction key={key} source={[initial.text, initial.secondary].filter(Boolean).join("\n\n")} busy={acting} send={body => comment(ref, body)} done={() => choose(false)} />}
             <Button
               type="button"
               variant="outline"
@@ -1915,9 +1919,29 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           </div>
         </div>
       );
+      const actionKey = "v:" + item.key;
+      const actions = (
+          <div className="rv-say" data-slot="not-quite">
+            {sayUnder({
+              key: `v:${item.key}`,
+              ref: place,
+              initial: item.state === "removed" || item.state === "empty" || pending ? undefined : textAt?.(place),
+              placeholder: t("rv.commentOn").replace("{ref}", item.ref),
+              guide: item.key === guideItem,
+              previous: prior ? <WorkStep back label={t("rv.previousShort")} onClick={() => goEntry(prior.id)} /> : null,
+              next: entry ? wayOn(entry) : null,
+            })}
+          </div>
+      );
+      const chapterAction = isNotes && helpColumn && range ? (
+        <button type="button" className="review-chapter" aria-controls="rv-chapter" onClick={() => setPane("chapter")}>
+          <BookOpen size={16} aria-hidden />{t("hs.tabChapter").replace("{n}", String(range.chapter))}
+        </button>
+      ) : null;
+      const citation = item.chapter && item.verse ? <NoteQuote chapterAction={chapterAction} reader={isNotes} sources={helpSources} book={book} chapter={item.chapter} verse={item.verse} quote={isNotes ? (help.quote ?? "") : ""} occurrence={help.occurrence ?? 1} verseOnly={!isNotes} noVerse={helpColumn} /> : null;
       const original = (
         <>
-          {item.chapter && item.verse ? <NoteQuote sources={helpSources} book={book} chapter={item.chapter} verse={item.verse} quote={isNotes ? (help.quote ?? "") : ""} occurrence={help.occurrence ?? 1} verseOnly={!isNotes} noVerse={helpColumn} /> : null}
+          {!isNotes && citation}
           {source ? (
             <>
               <div className="rv-help__part">
@@ -1942,8 +1966,11 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         <li key={item.key} className="rv-item rv-piece rv-one" data-note-review={isNotes || undefined} data-guide={item.key === guideItem ? "rv-item" : undefined} data-piece="" data-ref={item.ref} data-place={place} data-row={item.key} data-state={pending ? "same" : item.state} data-open="true" data-changed={round ? "true" : undefined}>
           {isNotes ? (
             <>
-              {translation}
-              <WorkSource title={t("rv.helpEnNote")} tools={separateChecks}>{original}</WorkSource>
+              {citation ?? chapterAction}
+              <div className="review-pair">
+                {translation}
+                <WorkSource title={t("rv.helpEnNote")} tools={separateChecks}>{original}</WorkSource>
+              </div>
             </>
           ) : <div className="rv-one__group">{original}</div>}
           <div className="rv-one__group">
@@ -1966,17 +1993,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             {!isNotes && separateChecks}
           </div>
           {commentList(about, `v:${item.key}`, (row) => commentRow(row, itemSource, { chapter: item.chapter, verse: item.verse, text }))}
-          <div className="rv-say" data-slot="not-quite">
-            {sayUnder({
-              key: `v:${item.key}`,
-              ref: place,
-              initial: item.state === "removed" || item.state === "empty" || pending ? undefined : textAt?.(place),
-              placeholder: t("rv.commentOn").replace("{ref}", item.ref),
-              guide: item.key === guideItem,
-              previous: prior ? <WorkStep back label={t("rv.previousShort")} onClick={() => goEntry(prior.id)} /> : null,
-              next: entry ? wayOn(entry) : null,
-            })}
-          </div>
+          {isNotes && reviewBar && !boxes.has(actionKey) && !proposals.has(actionKey)
+            ? createPortal(actions, reviewBar) : actions}
           {markFailed === item.key ? <p className="rv-help__error">{markFailedLine}</p> : null}
         </li>
       );
@@ -2498,6 +2516,26 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const holdDecision = focused && !atEnd && canApprove && !approved && !stepDone;
   const stateOver = Boolean(statusLine && marker && !hasFoot);
   const endGroup = Boolean(marker && !hasFoot);
+  const noteReading = isNotes && helpMode && !!currentEntry && currentEntry.kind !== "intro" && !summing && !finishing;
+  const reviewFooter = (hasFoot && !holdDecision && !summing && !verseDraft ? (
+            <div className="tool-foot rv-foot">
+              <p className="rv-foot__line">
+                {statusLine} {seeOpen}
+              </p>
+              {fixButton || canChange || footButtons ? (
+                <div className="tool-foot__actions" data-guide="rv-foot">
+                  {fixButton}
+                  {canChange ? (
+                    // Approved, and something is to be changed: the review opens again for whoever made it.
+                    <Button type="button" variant="outline" disabled={acting} onClick={() => setChanging(true)}>
+                      {t("rv.changeReview")}
+                    </Button>
+                  ) : null}
+                  {footButtons}
+                </div>
+              ) : null}
+            </div>
+          ) : null);
 
   return (
     <div className="scripture-editor fam rv-screen" data-pane={helpColumn ? pane : undefined}>
@@ -2748,8 +2786,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             </>
           )}
 
+          {noteReading && <div className="review-end">{reviewFooter}</div>}
         </div>
-          {helpColumn ? (
+          {noteReading && <div className="review-bar" data-note-review ref={setReviewBar} />}
+          {helpColumn && (!noteReading || pane === "chapter") ? (
             // On a phone the review and the chapter are one at a time; the way between them sits under the thumb.
             <div className="he-panels" role="group" aria-label={t("he.panelsAria")}>
               <button type="button" className="he-panels__btn" aria-pressed={pane === "review"} aria-controls="rv-work" onClick={() => setPane("review")}>
@@ -2760,25 +2800,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               </button>
             </div>
           ) : null}
-          {hasFoot && !holdDecision && !summing && !verseDraft ? (
-            <div className="tool-foot rv-foot">
-              <p className="rv-foot__line">
-                {statusLine} {seeOpen}
-              </p>
-              {fixButton || canChange || footButtons ? (
-                <div className="tool-foot__actions" data-guide="rv-foot">
-                  {fixButton}
-                  {canChange ? (
-                    // Approved, and something is to be changed: the review opens again for whoever made it.
-                    <Button type="button" variant="outline" disabled={acting} onClick={() => setChanging(true)}>
-                      {t("rv.changeReview")}
-                    </Button>
-                  ) : null}
-                  {footButtons}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
+          {!noteReading && reviewFooter}
         </div>
         </div>
       ) : null}

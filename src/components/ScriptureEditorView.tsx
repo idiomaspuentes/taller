@@ -1,3 +1,6 @@
+import { createPortal } from "react-dom";
+import { CitedComment } from "./ReviewQuote";
+import { ReviewSourceBar } from "./ReviewSource";
 import { HelpChecksHint } from "./HelpChecksHint";
 import { Hints, StepAsk, useItemHints, useVerseDecisions } from "./StepAsk";
 import { toolHeading } from "./toolHeading";
@@ -114,6 +117,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  BookOpen,
   Check,
   ChevronLeft,
   ExternalLink,
@@ -494,6 +498,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const typedOver = useRef<Record<string, string> | undefined>(undefined);
   /** A word touched in the source over the verse being written: its help opens over the editor, as in the column. */
   const [wordSheet, setWordSheet] = useState<{ verse: number; index: number; word: string } | null>(null);
+  const [stepBar, setStepBar] = useState<HTMLDivElement | null>(null);
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>("editor");
   const [draftVia, setDraftVia] = useState<"ast" | "plain">("plain");
   const [activeVerse, setActiveVerse] = useState<number | undefined>();
@@ -552,6 +557,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
    * Goes on (or back) to a row from the arrows: its box takes the cursor after what it holds, in a verse of a poem in
    * its last line (B4).
    */
+  const resourcesButton = <button type="button" className="se-mobile-link" onClick={() => setMobilePanel("recursos")} data-guide="resources"><BookOpen size={17} aria-hidden />{t("se.panelResources")}</button>;
   const stepTo = (d: VerseDraft) => editRow(d, null, true);
   /** The open comments of the review about a row: shown over it, where the reviewer wrote them (B5). */
   const commentsOf = (d: VerseDraft) => (range ? commentsOnVerses(reviewComments, range.chapter, d.from, d.to) : []);
@@ -1866,6 +1872,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
 
       <div className="scripture-editor__workspace">
         <aside className="scripture-editor__refs" aria-label={t("se.refsAria")} data-guide="resources">
+          <button type="button" className="se-mobile-link" onClick={() => setMobilePanel("editor")}><ChevronLeft size={18} aria-hidden />{t("se.panelEditor")}</button>
           {/* The person's notes: a layer of their own, with the way back to the text. Kept mounted, so that its count is
               on its button before it is opened. */}
           {session && ctx?.projectId && ctx.pmOrg && range ? (
@@ -1957,6 +1964,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
               {saveState.text}
             </p>
             {/* «Guía», over the verses: on a phone the header has room for «Terminé» alone. */}
+            {resourcesButton}
             <GuideButton className="se-guide" />
           </div>
           {reviewComments.length && !stepDone ? (
@@ -2018,6 +2026,9 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                 };
                 const hasOwn = hasText(english);
                 const hasSupport = hasText(supportPane);
+                const available = activeVerse === d.from ? [sources.ult, sources.ust].filter((row): row is NonNullable<typeof row> =>
+                  !!row && Object.keys(row.verses).some(v => +v >= d.from && +v <= d.to && row.verses[+v])) : [];
+                const selected = available.find(row => row === sources[read]) ?? available[0];
                 const next = drafts[index + 1];
                 const prev = index > 0 ? drafts[index - 1] : undefined;
                 const inside = rowInRange(d, range);
@@ -2065,14 +2076,29 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                                   onUse={() => takeWords(d, row.proposal!)}
                                 />
                               ) : (
-                                <p className="rv-comment__text">{row.text}</p>
+                                <CitedComment text={row.text} />
                               )}
                               <p className="rv-comment__meta">{[row.by ? commenter(row.by) : "", row.at ? new Date(row.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ")}</p>
                             </li>
                           ))}
                         </ul>
                       ) : null}
-                      {activeVerse === d.from && (hasOwn || hasSupport) ? (
+                      {activeVerse === d.from && selected && range && ctx?.book ? (
+                        <div className="se-peek work-reader">
+                          <ReviewSourceBar label={rowRef(d)} selected={selected} sources={available}
+                            onSelect={row => setReadKind(row === sources.ust ? "ust" : "ult")} />
+                          <div className="rv-whole">
+                            <div className="rv-source">
+                              <div className="se-source-title"><h2>{t("rv.focusSource").replace("{name}", selected.short)}</h2>{resourcesButton}</div>
+                              <EditorReading inline sources={sources} read={selected === sources.ust ? "ust" : "ult"} own={own}
+                                book={ctx.book.toUpperCase()} range={{ chapter: range.chapter, from: d.from, to: d.to }}
+                                currentLine={currentLine} notes={studyNotes} keywords={words} questions={questions}
+                                draftAt={draftAt} glossary={glossaryPlace} onDraft={() => editRow(d, null, true)} />
+                            </div>
+                          </div>
+                          <div className="rv-focus-draft"><h2>{t("se.yourDraftRes").replace("{res}", resourceCode)}</h2></div>
+                        </div>
+                      ) : activeVerse === d.from && (hasOwn || hasSupport) ? (
                         // On a phone the source texts are on another panel: the verse being written brings its own.
                         // Only the text that is translated; the other one is a touch away, for whoever wants it.
                         <div className="se-peek work-source">
@@ -2205,9 +2231,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                         <>
                           {/* What Taller finds in this verse, a line under the box and above what the verse calls for. */}
                           {!recreating ? <HelpChecksHint key={key} text={d.text} kind="verse" doubleSpace quiet settle={1000} onFix={(next) => updateVerse(key, next)} /> : null}
-                          {/* The arrows go at the end of this line, by the box: floating in the margins, on a phone
-                              they covered the text being written (B4). */}
-                          <div className="se-row-foot work-actions">
+                          {stepBar && createPortal(<div className="se-row-foot work-actions">
                             {prev && !recreating && <WorkStep back editing label={t("se.prevVerse").replace("{ref}", prev ? (range ? `${range.chapter}:${slotLabel(prev)}` : slotLabel(prev)) : "")} onClick={() => stepTo(prev)} />}
                             <Hints compact
                               lead={t("sa.mind")}
@@ -2215,7 +2239,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                               context={{ ref: range ? `${bookLabel(ctx?.book ?? "", language)} ${range.chapter}:${label}` : label, sourceName: tag(own), source: sourceReading(d, ownSource, supportSource) ?? english.verses[d.from], translation: d.text }}
                             />
                             {next && !recreating && <WorkStep editing label={t("se.nextVerse").replace("{ref}", next ? (range ? `${range.chapter}:${slotLabel(next)}` : slotLabel(next)) : "")} onClick={() => stepTo(next)} />}
-                          </div>
+                          </div>, stepBar)}
                         </>
                       ) : null}
                       {!inside ? (
@@ -2285,34 +2309,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
             </p>
           ) : null}
         </section>
-      </div>
-
-      <div
-        className="scripture-editor__panel-toggle"
-        role="tablist"
-        aria-label={t("se.panelAria")}
-      >
-        <button
-          type="button"
-          role="tab"
-          className="scripture-editor__panel-btn"
-          data-active={mobilePanel === "editor"}
-          aria-selected={mobilePanel === "editor"}
-          onClick={() => setMobilePanel("editor")}
-        >
-          {t("se.panelEditor")}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          className="scripture-editor__panel-btn"
-          data-active={mobilePanel === "recursos"}
-          aria-selected={mobilePanel === "recursos"}
-          onClick={() => setMobilePanel("recursos")}
-          data-guide="resources"
-        >
-          {t("se.panelResources")}
-        </button>
+        <div ref={setStepBar} className="se-step-bar" />
       </div>
 
       <Dialog open={Boolean(wordSheet)} onOpenChange={(next) => (next ? undefined : setWordSheet(null))}>

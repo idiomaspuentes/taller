@@ -92,7 +92,7 @@ export function NoteQuote({ chapterAction, reader, sources, book, chapter, verse
     const hit = text && quote ? alignedGatewayQuoteForHelpQuote({ verseText: text, quote, occurrence, alignments: source.alignments, book, chapter, verse }) : { gatewayText: null, writtenText: null, tokenIndices: [] as number[] };
     return { source, text, hit };
   });
-  if (!hits.length) return <p className="hs-wait">{t("hs.loading")}</p>;
+  if (!hits.length) return <><p className="hs-wait">{t("hs.loading")}</p>{chapterAction}</>;
   const available = hits.filter(row => row.text);
   const active = available.find(row => row.source.short === selected) ?? available[0];
   const parallel = (
@@ -124,6 +124,7 @@ export function NoteQuote({ chapterAction, reader, sources, book, chapter, verse
   }
   return (
     <div className="hs-quote">
+      {chapterAction}
       {!verseOnly && parallel}
       {noVerse ? null : (
         <details className="hs-verse">

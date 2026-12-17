@@ -1,3 +1,4 @@
+import { CitedComment } from "./ReviewQuote";
 import { isNewTestament } from "../domain/sourcePackage";
 import { BookMarked } from "lucide-react";
 import { ConsultBlock } from "./ConsultBlock";
@@ -45,6 +46,7 @@ type Props<T extends StudyHelp> = {
   onDraft: (verse: number) => void;
   /** What is beside the control of the text (the person's notes). */
   tools?: ReactNode;
+  inline?: boolean;
   initialOpen?: StudyOpen | null;
   /** Changes when the column may have come into view (a panel of the phone, a layer closed): taken to the verse in hand. */
   view?: string;
@@ -56,7 +58,7 @@ type Props<T extends StudyHelp> = {
  * the column follows it; never the other way round. A touched word brings its part of the glossary, and adding to it
  * is done from there.
  */
-export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead, book, range, current, currentLine, notes, keywords, questions, intro, commentsAt, loose, draftAt, glossary, onDraft, tools, initialOpen, view }: Props<T>) {
+export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead, book, range, current, currentLine, notes, keywords, questions, intro, commentsAt, loose, draftAt, glossary, onDraft, tools, inline, initialOpen, view }: Props<T>) {
   const t = useT();
   const [adding, setAdding] = useState<Adding | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -138,6 +140,7 @@ export function EditorReading<T extends StudyHelp>({ sources, read, own, onRead,
           currentLine={read === own ? currentLine : undefined}
           currentLabel={t("se.nowInDraft")}
           asWritten
+          display={inline ? { className: "rv-source__text", showNumber: range.from !== range.to, showHebrew: false } : undefined}
           initialOpen={initialOpen}
           onOpenChange={(open) => setAdding((now) => (now && open?.kind === "word" && open.verse === now.verse && open.index === now.index ? now : null))}
           extra={(verse) => {
@@ -226,7 +229,7 @@ function Comments({ rows, withPlace }: { rows: ReviewComment[]; withPlace?: bool
     <ul className="rv-comments se-read__comments">
       {rows.map((row) => (
         <li key={row.id} className="rv-comment">
-          <p className="rv-comment__text">{row.text}</p>
+          <CitedComment text={row.text} />
           <p className="rv-comment__meta">{[withPlace ? row.ref : "", row.by ? nameOf(row.by) : "", row.at ? new Date(row.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ")}</p>
         </li>
       ))}
