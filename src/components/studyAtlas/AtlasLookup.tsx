@@ -36,7 +36,7 @@ export default function AtlasLookup(props: AtlasProps) {
   if (point) {
     const name = terrain ? t(terrain) : names[0];
     const regional = <LocationMap name={name} lat={point.lat / 100} lon={point.lon / 100} sure={point.sure} neighbors={neighbors} />;
-    return <ConsultBlock key={id} title={t("map") + " · " + name} icon={MapPin} initial>
+    return <ConsultBlock key={id} title={t("map") + " · " + name} icon={MapPin}>
       <div className="studyAtlas">
         {point.form !== 1 && point.form !== 5 && <p>{t("representative")}</p>}
         <Suspense fallback={<p role="status">{t("loading")}</p>}>
