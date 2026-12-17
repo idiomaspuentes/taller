@@ -26,7 +26,8 @@ html .he-screen .work-source .ab-peek.scripture-editor__help-md, html .rv-screen
   .rv-screen .rv-split[data-col]:has([data-note-review]) { grid-template-columns: minmax(20rem, 5fr) minmax(0, 7fr); }
 }
 
-.work-actions, .rv-screen [data-note-review] .rv-say__row {
+/* Only the navigation row owns three columns. A comment inside the note must size to its button. */
+.work-actions, .rv-screen [data-note-review] > :where(.rv-say) > .rv-say__row {
   justify-self: stretch;
   container-type: inline-size;
   display: grid;
@@ -37,7 +38,7 @@ html .he-screen .work-source .ab-peek.scripture-editor__help-md, html .rv-screen
   border-top: 1px solid var(--border);
 }
 /* Reserve the middle even on the first or last entry. */
-.work-actions > *, [data-note-review] .rv-say__row > * { grid-row: 1; grid-column: 2; }
+.work-actions > *, [data-note-review] > :where(.rv-say) > .rv-say__row > * { grid-row: 1; grid-column: 2; }
 .work-actions .work-back, .rv-screen [data-note-review] .work-back,
 .work-actions .work-forward, .work-actions .ab-next--done, .rv-screen [data-note-review] .rv-next {
   display: inline-flex;
@@ -65,7 +66,7 @@ html .he-screen .work-source .ab-peek.scripture-editor__help-md, html .rv-screen
   background: transparent;
   color: var(--accent-700);
 }
-.work-actions > button:hover, [data-note-review] .rv-say__row > .work-back:hover { background: var(--accent-100); color: var(--accent-800); }
+.work-actions > button:hover, [data-note-review] > :where(.rv-say) > .rv-say__row > .work-back:hover { background: var(--accent-100); color: var(--accent-800); }
 @container (max-width: 23rem) {
   .rv-screen [data-note-review] .rv-notquite, .he-screen .work-actions .ab-say { padding-inline: .5rem; }
 }

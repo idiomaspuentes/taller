@@ -15,8 +15,7 @@
 .focus-ring { width:1.125rem; height:1.125rem; border-radius:50%; mask:radial-gradient(circle,transparent 44%,#000 46%); }
 .focus-notice { background:var(--accent-50); border-radius:.75rem; padding-inline:.875rem; margin-bottom:.875rem; }
 .rv-screen .focus-choice { border-top:1px solid var(--border); padding-top:1rem; justify-content:flex-end; }
-.rv-screen .focus-choice .rv-say { margin:0; }
-.rv-screen .focus-choice .rv-say__row { container-type:normal; display:flex; padding:0; margin:0; border:0; }
+.rv-screen .focus-choice .rv-say { margin:0; max-width:100%; }
 .rv-screen .focus-choice .rv-notquite { min-height:44px; }
 .rv-screen .focus-choice > button:last-child { min-height:44px; padding:.5rem .875rem; border-radius:2rem; }
 .rv-screen .focus-nav { display:grid; align-items:center; grid-template-columns:1fr auto 1fr; gap:.35rem; max-width:44rem; margin:auto; padding-top:.5rem; border-top:1px solid var(--border); font-variant-numeric:tabular-nums; }
