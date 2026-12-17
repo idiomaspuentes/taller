@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Copy, FilePenLine, MessageSquare, Pencil, Quote, X } from "lucide-react";
 import { helpsAddressOf } from "../config";
 import { samePiece } from "../domain/reviewProposals";
-import { withSourceLinks } from "../domain/passageLinks";
+import { sourceLinks, translatedLink, withSourceLinks } from "../domain/passageLinks";
 import { NOTE_FYI } from "../domain/reviewComments";
 import { useT } from "../i18n/messages";
 import { HelpChecksHint } from "./HelpChecksHint";
@@ -15,6 +15,7 @@ type Props = {
   title: string;
   book: string;
   org?: string;
+  lang?: string;
   original: string;
   draft: string;
   busy: boolean;
@@ -23,8 +24,9 @@ type Props = {
   propose: (words: string, why?: string) => Promise<boolean>;
 };
 
-export function NoteReviewDialog({ title, book, org, original, draft, busy, close, comment, propose }: Props) {
+export function NoteReviewDialog({ title, book, org, lang, original, draft, busy, close, comment, propose }: Props) {
   const t = useT();
+  const context = { lang, book };
   const heading = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const editor = useRef<MarkdownEditorHandle>(null);
@@ -37,6 +39,13 @@ export function NoteReviewDialog({ title, book, org, original, draft, busy, clos
   const [failed, setFailed] = useState(false);
   const quote = useReviewQuote(draft);
   const replacing = ask && rewrite;
+  const present = sourceLinks(value).map(link => link.target);
+  const lost = sourceLinks(original).filter(link => {
+    const i = present.indexOf(link.target);
+    if (i < 0) return true;
+    present.splice(i, 1);
+    return false;
+  });
   const ready = replacing
     ? Boolean(value.trim()) && !samePiece({ text: value }, { text: draft })
     : Boolean(note.trim()) && (!ask || Boolean(quote.parts));
@@ -113,10 +122,15 @@ export function NoteReviewDialog({ title, book, org, original, draft, busy, clos
             {!links && <HelpChecksHint text={value} kind="notas" address={helpsAddressOf(org)}
               onFix={change} quiet settle={1000}
               preview={{
-                lost: withSourceLinks(original, value).missing,
+                context, lost,
                 insert: link => {
-                  if (editor.current?.insertAtCursor(link.raw)) return latest.current;
-                  const next = [value.trimEnd(), link.raw].filter(Boolean).join(" ");
+                  const restored = withSourceLinks(link.raw, value, context).text;
+                  if (restored !== value) {
+                    change(restored);
+                    return restored;
+                  }
+                  if (editor.current?.insertAtCursor(link, context)) return latest.current;
+                  const next = [value.trimEnd(), translatedLink(link, context, value).raw].filter(Boolean).join(" ");
                   change(next);
                   return next;
                 },

@@ -12,7 +12,7 @@ import { pieceAfter, pieceBefore } from "../src/domain/pieceOrder";
 import { answerTextId, entryPosition, helpEntries, helpTexts, helpsLeft, knownWords, type HelpText } from "../src/domain/helpTexts";
 import type { HelpsDraftItem } from "../src/domain/helpsDraft";
 import { normalizeMarkdown, parseMarkdown } from "../src/domain/helpMarkup";
-import { addSourceLink, isPassageList, linkName, localPassages, sourceLinks, withSourceLinks } from "../src/domain/passageLinks";
+import { translatedLink, referenceEdits, addSourceLink, isPassageList, linkName, localPassages, sourceLinks, withSourceLinks } from "../src/domain/passageLinks";
 import { boldTerms, dotsOf, frameSentences, frameWords, marksText, nearestSentences, nudgeMarks, pickedText, proposedSentences, readMarks, readSentences, sentencesText, storiesIn, storyExample, storyFrames, storyPath, storyRefOf, termsOf, touchMarks, type Marks } from "../src/domain/storyFrames";
 import { parseRefComment, refComment } from "../src/domain/reviewItems";
 
@@ -721,6 +721,37 @@ test("un id que no está da la primera entrada, y sin entradas no hay posición 
   const entries = helpEntries([note("a1", NOTE_ES), note("b2", NOTE_EN)]);
   assert.deepEqual(entryPosition(entries, "zz"), { index: 1, total: 2 });
   assert.deepEqual(entryPosition([], "a1"), { index: 0, total: 0 });
+});
+
+test("Las referencias usan el idioma del proyecto y conservan su destino", () => {
+  const es = { lang: "es-419", book: "NEH" };
+  const local = (raw: string, prefix = "", lang = es.lang) => translatedLink(sourceLinks(raw)[0]!, { ...es, lang }, prefix).raw;
+  const verse = "[verse 5](../02/05.md)";
+  assert.equal(local(verse, "En el versículo "), "[5](../02/05.md)");
+  assert.equal(local(verse), "[versículo 5](../02/05.md)");
+  assert.equal(local("[verses 5–7](../02/05.md)", "Nos versículos ", "pt-BR"), "[5–7](../02/05.md)");
+  assert.equal(local("[chapter 1](../01/01.md)"), "[capítulo 1](../01/01.md)");
+  assert.equal(local("[Nehemiah 2–6)](../02/01.md)"), "[Nehemías 2–6)](../02/01.md)");
+  assert.equal(local("[1 John 3:2](../../1jn/03/02.md)", "", "pt"), "[1 João 3:2](../../1jn/03/02.md)");
+  assert.equal(local(verse, "", "fr"), verse);
+  for (const raw of ["[verse 5](https://example.org)", "[ejemplo 2](../02/01.md)", "[verse 5](../kt/word.md)", "[[rc://*/ta/man/translate/figs-idiom]]"]) assert.equal(local(raw), raw);
+  const old = "En el versículo " + verse;
+  const [edit] = referenceEdits(old, es);
+  assert.equal(old.slice(0, edit!.start) + edit!.replacement + old.slice(edit!.end), "En el versículo [5](../02/05.md)");
+  assert.deepEqual(referenceEdits("En el versículo [5](../02/05.md)", es), []);
+});
+
+test("Solo enlaza una mención inequívoca y respeta los enlaces existentes", () => {
+  const source = "See [chapter 1](../01/01.md).";
+  const es = { lang: "es", book: "NEH" };
+  assert.equal(withSourceLinks("See [John 3:1](../../jhn/03/01.md)", "Vea 1 Juan 3:1", es).text, "Vea 1 Juan 3:1");
+  assert.equal(withSourceLinks("See: [John 3:1](../../jhn/03/01.md)", "Véase: 1 Juan 3:1", es).text, "Véase: 1 Juan 3:1");
+  const restore = (draft: string) => withSourceLinks(source, draft, es);
+  assert.equal(restore("En el capítulo 1. Otra frase.").text, "En el [capítulo 1](../01/01.md). Otra frase.");
+  for (const text of ["capítulo 11", "capítulo 1:2", "capítulo 1 y capítulo 1", "[capítulo 1](../09/01.md)"]) {
+    assert.equal(restore(text).text, text);
+    assert.equal(restore(text).missing.length, 1);
+  }
 });
 
 console.log(`\nverify-article-blocks: ${passed} checks passed.`);

@@ -1,9 +1,10 @@
+import { Catalogs } from "./LinkPicker";
 import { createPortal } from "react-dom";
 import { WorkSource, WorkStep } from "./WorkPanel";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, ChevronDown, ChevronLeft, ChevronRight, MessageSquare, Link2 } from "lucide-react";
 import { articleProgress, articleRows, rowPending, rowsMarkdown, translatedWords, vocabularyOf, type ArticleRow } from "../domain/articleBlocks";
-import { addSourceLink, linkName, withSourceLinks } from "../domain/passageLinks";
+import { translatedLink, addSourceLink, linkName, withSourceLinks } from "../domain/passageLinks";
 import { normalizeMarkdown } from "../domain/helpMarkup";
 import type { HelpsAddress } from "../domain/formalAddress";
 import type { HelpKind } from "../domain/helpChecks";
@@ -161,6 +162,8 @@ const Piece = memo(function Piece({ id, index, content, pending, marks, place, d
 export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel, beforeFinish, finishAction, saveStatus, actionHost, book, open, onOpen, onProgress, make, hasNext, onNext, onDone, hasPrev, onPrev, arrows, stepRow, part, below, marksOf, placeOf, dotsOf, markedOf, above, beside, plain, known, hints, address, checks }: Props) {
   const t = useT();
   const language = useUiLanguage();
+  const { lang } = useContext(Catalogs);
+  const context = useMemo(() => notePanel ? { lang, book } : undefined, [notePanel, lang, book]);
   const vocabulary = useMemo(() => vocabularyOf(source), [source]);
   const [rows, setRows] = useState<ArticleRow[]>(() => articleRows(source, value, make) ?? []);
   /** The pieces written in since they were made: what they hold is shown, whatever language it is in. */
@@ -243,14 +246,14 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel
     const flush = () => {
       const row = latest.current[open];
       if (!row || row.made || !row.draft.trim()) return false;
-      const { text } = withSourceLinks(row.source, row.draft);
+      const { text } = withSourceLinks(row.source, row.draft, context);
       if (text === row.draft) return false;
       put(open, text);
       return true;
     };
     beforeFinish.current = flush;
     return () => { if (beforeFinish.current === flush) beforeFinish.current = null; };
-  }, [beforeFinish, open, readOnly, put]);
+  }, [beforeFinish, open, readOnly, put, context]);
   const left = useRef<number | null | undefined>(open);
   useEffect(() => {
     const prev = left.current;
@@ -258,7 +261,7 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel
     if (prev === undefined || prev === null || prev === open || readOnly) return;
     const row = latest.current[prev];
     if (!row || row.made || !row.draft.trim()) return;
-    const { text } = withSourceLinks(row.source, row.draft);
+    const { text } = withSourceLinks(row.source, row.draft, context);
     if (text !== row.draft) put(prev, text);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -373,7 +376,7 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel
           next,
           goOn: () => (hasNext && onNext ? onNext(index) : onDone?.()),
         });
-        const lost = shown.trim() ? withSourceLinks(row.source, row.draft).missing : [];
+        const lost = shown.trim() ? withSourceLinks(row.source, row.draft, context).missing : [];
         const suggestions = (
           <>
             {(() => {
@@ -386,9 +389,9 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel
                   {lost.map((link, at) => (
                     <button key={`${link.target}-${at}`} type="button" className="ab-link" onMouseDown={(event) => event.preventDefault()} onClick={() => {
                         // Where the cursor is; a box never touched gets it at the end, before the stop.
-                        if (!editors.current.get(index)?.insertAtCursor(link.raw)) put(index, addSourceLink(row.draft, link));
+                        if (!editors.current.get(index)?.insertAtCursor(link, context)) put(index, addSourceLink(row.draft, context ? translatedLink(link, context, row.draft) : link));
                       }}>
-                      <Link2 size={14} aria-hidden /> {linkName(link)}
+                      <Link2 size={14} aria-hidden /> {linkName(context ? translatedLink(link, context) : link)}
                     </button>
                   ))}
                 </p>
@@ -407,10 +410,10 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel
                   .join("\n\n")}
                 address={address}
                 preview={notePanel && !ours ? {
-                  lost,
+                  lost, context,
                   insert: link => {
-                    if (editors.current.get(index)?.insertAtCursor(link.raw)) return latest.current[index]?.draft;
-                    const next = [row.draft.trimEnd(), link.raw].filter(Boolean).join(" ");
+                    if (editors.current.get(index)?.insertAtCursor(link, context)) return latest.current[index]?.draft;
+                    const next = [row.draft.trimEnd(), context ? translatedLink(link, context, row.draft).raw : link.raw].filter(Boolean).join(" ");
                     put(index, next);
                     return next;
                   },

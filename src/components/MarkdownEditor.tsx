@@ -1,3 +1,4 @@
+import { translatedLink, type SourceLink, type LinkContext } from "../domain/passageLinks";
 import { ArticlePicker, BookSelect, useBookName, useChipTitles } from "./LinkPicker";
 import { NoteLinkDialog, type NoteLink } from "./NoteLinkDialog";
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
@@ -206,7 +207,7 @@ function shapeHtml(shape: Block | undefined, names: { academia: string; palabra:
 /** What a screen can ask of the box from outside it. */
 export type MarkdownEditorHandle = {
   closeLinkPanel: () => void;
-  insertAtCursor: (markdown: string) => boolean;
+  insertAtCursor: (input: string | SourceLink, context?: LinkContext) => boolean;
 };
 
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor({ onLinkPanel, id, value, onChange, placeholder, book, rows = 6, compact, linkBlocks, emptyAs, aside, trailing, footer, plain, guide }, ref) {
@@ -430,7 +431,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     return true;
   }
 
-  function insertAtCursor(markdown: string) {
+  function insertAtCursor(input: string | SourceLink, context?: LinkContext) {
     const el = box.current;
     if (source || !el) return false;
     let at = range.current?.cloneRange();
@@ -443,6 +444,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     }
     if (linkBlocks) at.collapse(false);
     range.current = at;
+    let markdown = typeof input === "string" ? input : input.raw;
+    if (typeof input !== "string" && context) {
+      const prefix = at.cloneRange();
+      prefix.selectNodeContents(el);
+      prefix.setEnd(at.startContainer, at.startOffset);
+      markdown = translatedLink(input, context, prefix.toString()).raw;
+    }
     // What is beside the cursor on its line, across bold words and links.
     const before = charBeside(el, at.startContainer, at.startOffset, true);
     let after = charBeside(el, at.endContainer, at.endOffset, false);

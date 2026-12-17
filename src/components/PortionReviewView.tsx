@@ -1335,7 +1335,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         </button>
         {params.next}
         {active && <NoteReviewDialog key={key} title={params.note.title} original={params.note.original}
-          book={book} org={ctx?.pmOrg} draft={initial.text} busy={acting} close={() => choose(false)}
+          book={book} lang={ctx?.lang} org={ctx?.pmOrg} draft={initial.text} busy={acting} close={() => choose(false)}
           comment={body => comment(ref, body)}
           propose={(text, why) => propose(key, ref, initial, { ...initial, text }, why)} />}
       </div>;
