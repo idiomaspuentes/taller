@@ -1,0 +1,50 @@
+// Run after npm run build. The development server can load these styles in a different order.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { chromium } from "playwright-core";
+
+const dist = resolve(process.argv[2] || "dist");
+const html = await readFile(resolve(dist, "index.html"), "utf8");
+const sheets = [...html.matchAll(/href="\/?(assets\/[^"]+\.css)"/g)];
+assert.ok(sheets.length, "Build Taller before checking the note actions");
+const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } :
+  { channel: process.platform === "win32" ? "msedge" : "chrome" });
+try {
+  const page = await browser.newPage();
+  await page.setContent(`<main class="rv-screen" data-note-focus>
+    <section class="rv-one" data-note-review>
+      <div class="review-pair" style="max-width:44rem;margin:auto">
+        <div class="focus-choice">
+          <div class="rv-say"><div class="rv-say__row"><button class="rv-notquite">Comentar</button></div></div>
+          <button class="btn">De acuerdo</button>
+        </div>
+      </div>
+    </section>
+    <div class="review-bar" data-note-review>
+      <div class="rv-say"><div class="rv-say__row">
+        <button class="work-back">Anterior</button><button class="rv-notquite">Comentar</button><button class="rv-next work-forward">Siguiente</button>
+      </div></div>
+    </div>
+  </main>`);
+  for (const [, file] of sheets) await page.addStyleTag({ path: resolve(dist, file) });
+  for (const width of [320, 375, 768, 1280, 1536]) {
+    await page.setViewportSize({ width, height: 686 });
+    for (const label of ["Comentar", "Añadir comentario"]) {
+      await page.locator(".focus-choice .rv-notquite").evaluate((el, text) => { el.textContent = text; }, label);
+      const gap = await page.locator(".focus-choice").evaluate(row => {
+        const [a, b] = Array.from(row.querySelectorAll("button"), el => el.getBoundingClientRect());
+        return Math.max(b.left - a.right, b.top - a.bottom);
+      });
+      assert.ok(gap >= 7.9, `${width}px: ${label} has only ${gap}px of clearance`);
+    }
+    const aligned = await page.locator(".review-bar").evaluate(row => {
+      const [a, b, c] = Array.from(row.querySelectorAll("button"), el => el.getBoundingClientRect());
+      return a.right <= b.left && b.right <= c.left && a.bottom > b.top && b.bottom > c.top;
+    });
+    assert.ok(aligned, "Navigation must keep three separate actions at " + width);
+    console.log("ok", width, "px");
+  }
+} finally {
+  await browser.close();
+}
