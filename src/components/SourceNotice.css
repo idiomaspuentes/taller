@@ -10,3 +10,13 @@ dialog.source-dialog { width:min(48rem,94vw); max-height:88dvh; overflow:auto; o
 .source-comparison p { margin-top:.375rem; white-space:pre-wrap; line-height:1.55; }
 .source-dialog footer { display:flex; gap:.625rem; justify-content:flex-end; flex-wrap:wrap; }
 .source-dialog [role=alert] { color:var(--warning-700); }
+
+.source-modes { display:flex; background:var(--accent-50); padding:.25rem; border-radius:.875rem; }
+.source-modes button { flex:1; min-height:44px; font-weight:600; border-radius:.625rem; }
+.source-modes [aria-pressed=true] { background:var(--accent-700); color:white; }
+.source-key { padding-block:.75rem; display:flex; gap:1rem; font-size:.94rem; }
+.source-diff { margin-top:.75rem; white-space:pre-wrap; line-height:1.7; }
+.source-dialog ins,.source-dialog del { padding:.1em .15em; border-radius:.2em; box-decoration-break:clone; }
+.source-dialog del { background:#ffe5e5; color:#892320; text-decoration:line-through; }
+.source-dialog ins { background:#d8f6e6; color:#095638; text-decoration:underline; text-underline-offset:.15em; }
+.source-dialog del + ins { margin-inline-start:.25em; }
