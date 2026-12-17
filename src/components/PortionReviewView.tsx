@@ -42,7 +42,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { StageWindow } from "./StageWindow";
 import { useDoor43Names } from "../useDoor43Names";
-import { explainError } from "../dcs/userError";
+import { explainError, glossarySaveError } from "../dcs/userError";
 import { bookLabel } from "../domain/books";
 import { parsePortionPrMarker, stepNeedsOpenPortionPr, translatorLoginFromHead, type PortionPrMarker } from "../domain/portionPr";
 import { loadEnglishHelpsForRange, loadNotesForRange, type ReferenceHelpRow } from "../domain/referenceResources";
@@ -182,7 +182,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const [decided, setDecided] = useState<string[]>([]);
   const managesRules = useManagesTeamRules(teamName || undefined);
   /** The comment being turned into a rule of the team, and how saving it goes. */
-  const [ruling, setRuling] = useState<{ id: string; busy: boolean; failed: "" | "rule" | "glossary" } | null>(null);
+  const [ruling, setRuling] = useState<{ id: string; busy: boolean; failed: string } | null>(null);
   const wide = useWide("(min-width: 64rem)");
   const textResource = ctx?.resource === "tpl" || ctx?.resource === "tps";
   const [otherNotes, setNotes] = useState<ReferenceHelpRow[]>([]);
@@ -1069,7 +1069,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       setRuling(null);
       announce(t("rv.ruleSaved"));
     } catch {
-      setRuling({ id: String(row.id), busy: false, failed: "rule" });
+      setRuling({ id: String(row.id), busy: false, failed: t("sa.ruleError") });
     }
   };
   // How a word is translated is not a rule of one team: it is a decision of the glossary, for every team and text.
@@ -1101,8 +1101,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           .then(() => loadComments(session, marker, author))
           .catch(() => undefined);
       }
-    } catch {
-      setRuling({ id: String(row.id), busy: false, failed: "glossary" });
+    } catch (err) {
+      setRuling({ id: String(row.id), busy: false, failed: t(glossarySaveError(err) ?? "rv.decisionError") });
     }
   };
   /** What may be done with a comment now: the choices of its «…» sheet, and whether it was used (a proposal the draft says). */
@@ -1203,7 +1203,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           text={row.text}
           source={source}
           busy={ruling.busy}
-          failed={ruling.failed ? t(ruling.failed === "glossary" ? "rv.decisionError" : "sa.ruleError") : undefined}
+          failed={ruling.failed || undefined}
           onSave={(text, words) => void saveRule(row, text, words)}
           decide={place ? (words) => underWords(place, words) : undefined}
           onDecide={place ? (words, rendering, why) => void saveDecision(row, place, words, rendering, why) : undefined}

@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import type { GtSession } from "../dcs/auth";
 import { loadGlossary, loadGlossaryChanges, loadGlossaryHistory, loadPassageContext, loadRenderingIndexes, saveGlossaryEntry, settleGlossaryChange, type Glossary, type GlossaryChange, type GlossaryEvent, type PassageContext } from "../dcs/glossaryStore";
 import { loadPmConfig } from "../dcs/issues";
-import { BootstrapError } from "../dcs/repoFile";
 import { bookLabel } from "../domain/books";
 import {
   baseStrong,
@@ -27,7 +26,7 @@ import {
 } from "../domain/glossary";
 import { useUiLanguage } from "../i18n/language";
 import { useT, type MessageKey } from "../i18n/messages";
-import { explainError } from "../dcs/userError";
+import { explainError, glossarySaveError } from "../dcs/userError";
 import { glossaryEntrySaved } from "../useGlossary";
 import { LoadingState } from "./LoadingState";
 import { useDoor43Names } from "../useDoor43Names";
@@ -175,7 +174,6 @@ export function GlossaryView({ session, owner, lang, pmOrg, canManage, passage, 
   }
 
   /** In the person's words: an account that cannot create the glossary, or write in it, is told who can. */
-  const sayError = (err: unknown): string => (err instanceof BootstrapError && err.step === "repo" && (err.status === 401 || err.status === 403) ? t("gl.cannotCreate") : explainError(err));
 
   async function save(status?: GlossaryEntry["status"]) {
     if (!draft) return;
@@ -193,7 +191,8 @@ export function GlossaryView({ session, owner, lang, pmOrg, canManage, passage, 
       }
       setDraft(null);
     } catch (err) {
-      setError(sayError(err));
+      const key = glossarySaveError(err);
+      setError(key ? t(key) : explainError(err));
     } finally {
       setSaving(false);
     }

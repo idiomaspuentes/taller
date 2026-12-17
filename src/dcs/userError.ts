@@ -43,3 +43,17 @@ export function isNetworkError(err: unknown, depth = 0): boolean {
   const cause = err && typeof err === "object" ? (err as { cause?: unknown }).cause : undefined;
   return depth < 5 && cause != null && isNetworkError(cause, depth + 1);
 }
+
+/** A repository lookup can wrap the same denial as a direct file write. */
+export function glossarySaveError(err: unknown) {
+  if (isSessionExpiredError(err)) return "signIn.expired";
+  if (isInactiveAccount(err)) return "err.notActivated";
+  const e = err as (ApiError & { step?: string; creatingRepo?: boolean }) | null;
+  if (e?.name === "DcsApiError" || (e?.name === "BootstrapError" && e.step === "repo")) {
+    if (e.status === 401) return "signIn.expired";
+    if (e.status === 403) return e.creatingRepo ? "gl.cannotCreate" : "gl.noWrite";
+    if (e.status === 429) return "err.busy";
+    if (typeof e.status === "number" && e.status >= 500) return "err.server";
+  }
+  return isNetworkError(err) ? "err.network" : undefined;
+}

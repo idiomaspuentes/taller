@@ -41,6 +41,7 @@ export class BootstrapError extends Error {
     public readonly status?: number,
     public readonly cause?: unknown,
     public readonly ref?: string,
+    public readonly creatingRepo = false,
   ) {
     super(message);
     this.name = "BootstrapError";
@@ -157,6 +158,8 @@ export async function ensureContentRepo(
         "repo",
         status,
         err,
+        undefined,
+        true,
       );
     }
     throw new BootstrapError(

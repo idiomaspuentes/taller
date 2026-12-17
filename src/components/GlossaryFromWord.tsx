@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { GtSession } from "../dcs/auth";
 import { saveGlossaryEntry } from "../dcs/glossaryStore";
-import { BootstrapError } from "../dcs/repoFile";
+import { glossarySaveError } from "../dcs/userError";
 import type { GlossaryEntry } from "../domain/glossary";
 import { draftPieces, entryFromDraft, formsFrom, renderingFrom, touchPiece, type GlossaryTarget, type PieceRange } from "../domain/glossaryFromDraft";
 import { useT } from "../i18n/messages";
@@ -143,8 +143,7 @@ export function GlossaryAsk({
       if (result.status === "saved") glossaryEntrySaved(place.session, place.owner, place.lang, entry);
       onSaved({ entry, proposed: result.status === "proposed" });
     } catch (err) {
-      // The glossary of the language does not exist yet, and this account cannot make it.
-      setFailed(err instanceof BootstrapError && err.step === "repo" && (err.status === 401 || err.status === 403) ? t("gl.cannotCreate") : t("gl.saveFailed"));
+      setFailed(t(glossarySaveError(err) ?? "gl.saveFailed"));
       setSaving(false);
     }
   }
