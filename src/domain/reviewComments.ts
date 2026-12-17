@@ -18,7 +18,11 @@ import { parseRefComment } from "./commentPlace";
 import { classifyComment, type RawComment } from "./conversation";
 import { parseProposal, proposalUsed, withoutProposalMarker, type PieceText, type Proposal } from "./reviewProposals";
 
+// Only explicit FYIs are non-blocking. Unmarked reviews retain their historical meaning.
+export const NOTE_FYI = "<!--ip-note-fyi-->";
+
 export type ReviewComment = {
+  informational?: boolean;
   id: number;
   by: string;
   /** The place it is about (`1:2`, «figs-metaphor ¶5»); empty when it is about the whole draft. */
@@ -81,6 +85,9 @@ export function reviewCommentsFrom(rows: RawComment[], draftAuthor?: string): Re
         at: row.created_at ?? "",
         ...(() => {
           const place = parseRefComment(row.body ?? "");
+          if (!proposal && place.ref && place.text.startsWith(NOTE_FYI)) {
+            return { ...place, informational: true, text: place.text.slice(NOTE_FYI.length).trimStart() };
+          }
           return { ...place, text: withoutProposalMarker(place.text) };
         })(),
         raw: row.body ?? "",
@@ -168,7 +175,7 @@ export function openComments(
   frozen?: boolean,
 ): ReviewComment[] {
   return comments.filter((comment) => {
-    if (comment.resolved || same(comment.by, draftAuthor) || isBareRequest(comment)) return false;
+    if (comment.informational || comment.resolved || same(comment.by, draftAuthor) || isBareRequest(comment)) return false;
     // A proposal that the piece now says is used. Once the step is closed it is not compared with anything.
     if (comment.proposal && (frozen || (textAt && proposalUsed(comment.proposal, textAt(comment.ref))))) return false;
     return true;
@@ -180,7 +187,7 @@ export function openComments(
  * whose writer is no longer there). Never the author of the draft, whose part is to answer it.
  */
 export function canResolveComment(comment: ReviewComment, login: string, opts: { draftAuthor?: string; canManage?: boolean }): boolean {
-  if (!login.trim() || same(login, opts.draftAuthor) || same(comment.by, opts.draftAuthor)) return false;
+  if (comment.informational || !login.trim() || same(login, opts.draftAuthor) || same(comment.by, opts.draftAuthor)) return false;
   return same(comment.by, login) || Boolean(opts.canManage);
 }
 

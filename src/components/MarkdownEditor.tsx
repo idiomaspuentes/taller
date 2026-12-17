@@ -8,6 +8,7 @@ import { academyLink, describeRc, normalizeMarkdown, parseMarkdown, referenceLin
 import { useT, tNow } from "../i18n/messages";
 
 type Props = {
+  onLinkPanel?: (open: boolean) => void;
   id?: string;
   value: string;
   onChange: (markdown: string) => void;
@@ -204,10 +205,11 @@ function shapeHtml(shape: Block | undefined, names: { academia: string; palabra:
 
 /** What a screen can ask of the box from outside it. */
 export type MarkdownEditorHandle = {
+  closeLinkPanel: () => void;
   insertAtCursor: (markdown: string) => boolean;
 };
 
-export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor({ id, value, onChange, placeholder, book, rows = 6, compact, linkBlocks, emptyAs, aside, trailing, footer, plain, guide }, ref) {
+export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor({ onLinkPanel, id, value, onChange, placeholder, book, rows = 6, compact, linkBlocks, emptyAs, aside, trailing, footer, plain, guide }, ref) {
   const t = useT();
   const names = useMemo(() => ({ academia: t("mde.academy"), palabra: t("mde.word"), blocks: linkBlocks }), [t, linkBlocks]);
   const safe = useMemo(() => roundTrips(value), [value]);
@@ -452,7 +454,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     }
     return insert(markdown, { before: /[^\s(«“‘]/u.test(before), after: !/[.,;:!?)»”’]/u.test(after) });
   }
-  useImperativeHandle(ref, () => ({ insertAtCursor }));
+  useImperativeHandle(ref, () => ({ insertAtCursor, closeLinkPanel: () => setLinking(null) }));
+  useEffect(() => { onLinkPanel?.(linking !== null); }, [linking, onLinkPanel]);
 
   // Where the cursor is, as it moves: a phone moves it with its own handles, with no key or mouse to tell.
   useEffect(() => {

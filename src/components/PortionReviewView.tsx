@@ -1,3 +1,4 @@
+import { NoteReviewDialog } from "./NoteReviewDialog";
 import { CitedComment, QuoteAction } from "./ReviewQuote";
 import { createPortal } from "react-dom";
 import { WorkSource, WorkStep } from "./WorkPanel";
@@ -1261,7 +1262,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
    * proposal can be made; without it «Comentar» goes straight to the comment. The author does not comment on her own
    * draft: she has her «Responder». The box sends with «Enviar comentario», so the screen never shows «Comentar» twice.
    */
-  const sayUnder = (params: { key: string; ref: string; initial?: PieceText; placeholder: string; guide?: boolean; label?: string; previous?: React.ReactNode; next?: React.ReactNode }) => {
+  const sayUnder = (params: { key: string; ref: string; initial?: PieceText; placeholder: string; guide?: boolean; label?: string; note?: { title: string; original: string }; previous?: React.ReactNode; next?: React.ReactNode }) => {
     const { key, ref, initial, placeholder, guide, next } = params;
     const proposing = proposals.get(key);
     const choose = (on: boolean) => setChoosing((now) => { const next = new Set(now); if (on) next.add(key); else next.delete(key); return next; });
@@ -1304,6 +1305,21 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           )}
         </>
       );
+    }
+    if (params.note && initial && !box) {
+      const active = choosing.has(key);
+      return <div className="rv-say__row">
+        {params.previous}
+        <button type="button" className="rv-notquite" data-guide={guide ? "rv-comment" : undefined}
+          aria-haspopup="dialog" disabled={acting} onClick={() => choose(true)}>
+          <MessageSquare size={16} aria-hidden /> {t("rv.notQuite")}
+        </button>
+        {params.next}
+        {active && <NoteReviewDialog key={key} title={params.note.title} original={params.note.original}
+          book={book} org={ctx?.pmOrg} draft={initial.text} busy={acting} close={() => choose(false)}
+          comment={body => comment(ref, body)}
+          propose={(text, why) => propose(key, ref, initial, { ...initial, text }, why)} />}
+      </div>;
     }
     const choosingNow = choosing.has(key) && Boolean(initial);
     // While a box is open the way on waits: what is written there is sent or cancelled first.
@@ -1755,7 +1771,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     // What was said about this note. A comment from before names only the verse: it goes once, with the first of them.
     const place = placeOf(item);
     const about = comments.filter((row) => (row.ref === place || (place !== item.ref && firstOfVerse && row.ref === item.ref)) && !(row.proposal && item.state === "removed"));
-    const saidByMe = about.some((row) => !row.resolved && row.by.toLowerCase() === me.toLowerCase());
+    const saidByMe = about.some((row) => !row.informational && !row.resolved && row.by.toLowerCase() === me.toLowerCase());
     // One piece open at a time; one with words written in its box stays open (A1).
     const isOpen = item === currentVerse || openItem === place || Boolean(boxes.get(`v:${item.key}`)?.trim()) || proposalTouched(`v:${item.key}`);
     const openHere = about.filter((row) => open.includes(row)).length;
@@ -1928,6 +1944,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               initial: item.state === "removed" || item.state === "empty" || pending ? undefined : textAt?.(place),
               placeholder: t("rv.commentOn").replace("{ref}", item.ref),
               guide: item.key === guideItem,
+              note: isNotes && entry ? {
+                title: t("rv.sumNote").replace("{ref}", bookLabel(book, language) + " " + entry.ref).replace("{n}", String(entries.indexOf(entry) + 1)),
+                original: source?.text ?? "",
+              } : undefined,
               previous: prior ? <WorkStep back label={t("rv.previousShort")} onClick={() => goEntry(prior.id)} /> : null,
               next: entry ? wayOn(entry) : null,
             })}
