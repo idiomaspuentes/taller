@@ -128,7 +128,7 @@
   outline-offset: 2px;
 }
 .rv-main[data-focused] .rv-position span { font-variant-numeric: tabular-nums; }
-.rv-main[data-focused] .rv-position button[aria-expanded=true] svg { transform: rotate(180deg); }
+
 .rv-main[data-focused] .rv-context span { overflow-wrap: anywhere; }
 .rv-main[data-focused] :is(.rv-compare-bar, .rv-position, .rv-line-head, .rv-say) button { touch-action: manipulation; }
 .rv-main[data-focused] .rv-line-pair > div:first-child p { min-width: 0; }

@@ -1,0 +1,74 @@
+.se-focus-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: .75rem;
+  padding-inline: 1rem;
+  font-size: .9375rem;
+}
+
+.se-focus-tools button[aria-haspopup],
+.se-focus-list button {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 44px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--accent-700);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.se-focus-tools button[aria-haspopup]:hover { text-decoration: underline; }
+
+.se-focus-progress {
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 50%;
+  mask: radial-gradient(circle, transparent 43%, black 47%);
+}
+
+.scripture-editor--split .scripture-editor__workspace[data-focus] {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  max-width: 52rem;
+  margin-inline: auto;
+  align-self: center;
+  padding-top: 0;
+}
+
+.scripture-editor__workspace[data-focus] .scripture-editor__refs { display: none; }
+.scripture-editor__workspace[data-focus] .se-peek { display: grid; }
+
+.se-focus-list button {
+  width: 100%;
+  border-top: 1px solid var(--border);
+  text-align: start;
+}
+.se-focus-list button:hover { background: var(--surface-muted); }
+.se-focus-list span {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
+
+@media (max-width: 48rem) {
+  [data-panel="recursos"] .se-focus-tools { display: none; }
+}
+
+@media (min-width: 48.01rem) {
+  .se-focus-tools:has(+ [data-focus]) {
+    width: 100%;
+    max-width: 52rem;
+    margin-inline: auto;
+  align-self: center;
+  }
+  .scripture-editor__workspace[data-focus] .se-peek__num { display: none; }
+}

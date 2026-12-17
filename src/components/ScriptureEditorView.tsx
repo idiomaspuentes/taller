@@ -1,4 +1,6 @@
 import { createPortal } from "react-dom";
+import { ContextToggle } from "./ContextToggle";
+import "./ScriptureEditorFocus.css";
 import { CitedComment } from "./ReviewQuote";
 import { ReviewSourceBar } from "./ReviewSource";
 import { HelpChecksHint } from "./HelpChecksHint";
@@ -209,8 +211,8 @@ function keptInLines(kept: VerseDraft[], remote: VerseDraft[], marked: Record<nu
     return textLines(d.text).join(" ") === textLines(there.text).join(" ") ? { ...d, text: there.text } : d;
   });
 }
-/** The helps beside the draft. The source texts are no longer a tab: they stay on screen above the helps. */
-/** Which source text is shown above the helps. */
+const contextKey = "taller.scriptureEditor.context";
+
 type MobilePanel = "editor" | "recursos";
 function bootBranchHint(err: unknown, fallback: string): string {
   if (err instanceof BootstrapError && err.ref) return err.ref;
@@ -501,7 +503,27 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [stepBar, setStepBar] = useState<HTMLDivElement | null>(null);
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>("editor");
   const [draftVia, setDraftVia] = useState<"ast" | "plain">("plain");
-  const [activeVerse, setActiveVerse] = useState<number | undefined>();
+  const [contextExpanded, setContextExpanded] = useState(() => {
+    try {
+      return localStorage.getItem(contextKey) === "show";
+    } catch {
+      return false;
+    }
+  });
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [chosenVerse, setActiveVerse] = useState<number | undefined>();
+  // Without the chapter alongside, show a source even before the first tap.
+  const activeVerse = contextExpanded ? chosenVerse
+    : drafts.find((d) => chosenVerse !== undefined && d.from <= chosenVerse && chosenVerse <= d.to)?.from ?? drafts[0]?.from;
+  function toggleContext() {
+    setMobilePanel("editor");
+    setContextExpanded(!contextExpanded);
+    try {
+      localStorage.setItem(contextKey, contextExpanded ? "hide" : "show");
+    } catch {
+      // The preference still works for this session.
+    }
+  }
   const [focusedLine, setFocusedLine] = useState<{ verse: number; line: number }>();
   // What the verse in hand calls for by its own words, among what the step and the team ask.
   const hintsFor = useItemHints(session, ctx);
@@ -557,7 +579,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
    * Goes on (or back) to a row from the arrows: its box takes the cursor after what it holds, in a verse of a poem in
    * its last line (B4).
    */
-  const resourcesButton = <button type="button" className="se-mobile-link" onClick={() => setMobilePanel("recursos")} data-guide="resources"><BookOpen size={17} aria-hidden />{t("se.panelResources")}</button>;
+  const resourcesButton = contextExpanded && <button type="button" className="se-mobile-link" onClick={() => setMobilePanel("recursos")} data-guide="resources"><BookOpen size={17} aria-hidden />{t("se.panelResources")}</button>;
   const stepTo = (d: VerseDraft) => editRow(d, null, true);
   /** The open comments of the review about a row: shown over it, where the reviewer wrote them (B5). */
   const commentsOf = (d: VerseDraft) => (range ? commentsOnVerses(reviewComments, range.chapter, d.from, d.to) : []);
@@ -593,7 +615,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     const at = asked ? /^\d+:(\d+)/.exec(asked.ref)?.[1] : undefined;
     const named = at ? drafts.find((d) => d.from <= Number(at) && d.to >= Number(at) && commentsOf(d).length) : undefined;
     const first = named ?? firstCommented();
-    if (first && activeVerse === undefined) showRow(first);
+    if (first && chosenVerse === undefined) showRow(first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewComments, drafts, range]);
   /** The notes of a row and the word each will follow in the text as it is written now. */
@@ -1136,6 +1158,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     .replace("{source}", tag(own))
     .replace("{refs}", [...shorter.keys()].map((v) => `${range?.chapter}:${v}`).join(", "));
   const written = drafts.filter((d) => d.text.trim()).length;
+  const progress = t("se.written").replace("{n}", String(written)).replace("{total}", String(drafts.length));
   // How far the draft is, for the card of its subtarea and for whoever coordinates.
   useStepWork(session, ctx, written, drafts.length, { on: !draftLoading && !stepDone && !finishing });
   /** The same passage in the study tool, without the step: reading it again completes nothing. */
@@ -1870,7 +1893,17 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         </Alert>
       ) : null}
 
-      <div className="scripture-editor__workspace">
+      <div className="se-focus-tools">
+        <ContextToggle expanded={contextExpanded} onToggle={toggleContext} />
+        {drafts.length > 0 && (
+          <button type="button" aria-haspopup="dialog" onClick={() => setSummaryOpen(true)}>
+            <span className="se-focus-progress" aria-hidden style={{ background: `conic-gradient(var(--primary) ${100 * written / drafts.length}%, var(--border) 0)` }} />
+            {t("focus.summary")}
+            <span className="sr-only">{progress}</span>
+          </button>
+        )}
+      </div>
+      <div className="scripture-editor__workspace" data-focus={!contextExpanded || undefined}>
         <aside className="scripture-editor__refs" aria-label={t("se.refsAria")} data-guide="resources">
           <button type="button" className="se-mobile-link" onClick={() => setMobilePanel("editor")}><ChevronLeft size={18} aria-hidden />{t("se.panelEditor")}</button>
           {/* The person's notes: a layer of their own, with the way back to the text. Kept mounted, so that its count is
@@ -1916,7 +1949,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                     </button>
                   ) : null
                 }
-                view={`${notesOpen}-${mobilePanel}`}
+                view={`${notesOpen}-${mobilePanel}-${contextExpanded}`}
               />
             ) : ultLoading || ustLoading ? (
               <VerseSkeletonList verses={verseSlots(range)} />
@@ -1956,7 +1989,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
           )}
           <div className="scripture-editor__draft-head">
             <p className="scripture-editor__eyebrow">{t("se.yourDraftRes").replace("{res}", resourceCode)}</p>
-            {drafts.length ? <p className="se-written">{t("se.written").replace("{n}", String(written)).replace("{total}", String(drafts.length))}</p> : null}
+            {drafts.length ? <p className="se-written">{progress}</p> : null}
             {/* On a phone the header has room for «Terminé» alone: whether the draft is saved is said here, over the
                 verses. Without it, a translator looking for a way to save took «Terminé» for one. */}
             <p className="scripture-editor__save-state se-draft-state" data-tone={saveState.tone} role="status" data-guide="saved">
@@ -1981,6 +2014,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                   return;
                 }
                 setNotesOpen(false);
+                setContextExpanded(true);
                 setMobilePanel("recursos");
                 // The column is scrolled, not the page: on a computer that would move the draft too.
                 requestAnimationFrame(() => {
@@ -2026,7 +2060,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                 };
                 const hasOwn = hasText(english);
                 const hasSupport = hasText(supportPane);
-                const available = activeVerse === d.from ? [sources.ult, sources.ust].filter((row): row is NonNullable<typeof row> =>
+                const available = contextExpanded && activeVerse === d.from ? [sources.ult, sources.ust].filter((row): row is NonNullable<typeof row> =>
                   !!row && Object.keys(row.verses).some(v => +v >= d.from && +v <= d.to && row.verses[+v])) : [];
                 const selected = available.find(row => row === sources[read]) ?? available[0];
                 const next = drafts[index + 1];
@@ -2110,7 +2144,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                                   <span className="se-peek__num">{label}</span>
                                   {t("sa.sourceNamed").replace("{name}", tag(own))}
                                 </b>
-                                {hasSupport ? (
+                                {contextExpanded && hasSupport ? (
                                   <button type="button" className="se-peek__more" aria-pressed={support} onClick={() => setSupport(!support)}>
                                     {t(support ? "se.supportHide" : "se.supportShow").replace("{name}", supportTag)}
                                   </button>
@@ -2127,7 +2161,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                               )}
                             </div>
                           ) : null}
-                          {support && hasSupport ? (
+                          {hasSupport && (contextExpanded ? support : !hasOwn) ? (
                             // In its lines too: shown as one run of text beside a source that is in lines, it read
                             // as if this one had none.
                             <div className="se-peek__support">
@@ -2144,7 +2178,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                               ))}
                             </div>
                           ) : null}
-                          {!hasOwn && hasSupport ? (
+                          {contextExpanded && !hasOwn && hasSupport ? (
                             <button type="button" className="se-peek__more" aria-pressed={support} onClick={() => setSupport(!support)}>
                               {t(support ? "se.supportHide" : "se.supportShow").replace("{name}", supportTag)}
                             </button>
@@ -2152,7 +2186,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                         </div>
                       ) : null}
                       {/* What other books say of the same thing, offered at the verse in hand when it has some. */}
-                      {activeVerse === d.from && range && ctx?.book ? (
+                      {contextExpanded && activeVerse === d.from && range && ctx?.book ? (
                         <ParallelLink book={ctx.book} chapter={range.chapter} from={d.from} to={d.to} session={session ?? null} workspace={workspaceOfOrg(tallerConfig, ctx.pmOrg)} team={targetRepo ?? undefined} readOnly={lab} />
                       ) : null}
                       {/* While nobody writes in it, a verse that has text is shown as it reads: the lines of a poem, each
@@ -2312,6 +2346,27 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         <div ref={setStepBar} className="se-step-bar" />
       </div>
 
+      <Dialog open={summaryOpen} onOpenChange={setSummaryOpen}>
+        <DialogContent className="max-w-md" aria-label={t("focus.summary")}>
+          <DialogHeader>
+            <DialogTitle>{t("se.yourDraftRes").replace("{res}", resourceCode)}</DialogTitle>
+            <DialogDescription>{progress}</DialogDescription>
+          </DialogHeader>
+          {shorter.size > 0 && <p>{lineReminder}</p>}
+          <div className="se-focus-list">
+            {drafts.map((d) => (
+              <button type="button" key={slotKey(d)} onClick={() => {
+                setSummaryOpen(false);
+                setMobilePanel("editor");
+                showRow(d);
+              }}>
+                <strong>{rowRef(d)}</strong>
+                <span>{d.text.trim() || t("se.editVerse").replace("{n}", slotLabel(d))}</span>
+              </button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={Boolean(wordSheet)} onOpenChange={(next) => (next ? undefined : setWordSheet(null))}>
         <DialogContent className="fix-sheet help-sheet se-word-sheet" aria-label={t("se.wordHelps")}>
           <header className="fx-head">

@@ -1,0 +1,24 @@
+button.focus-context {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 44px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--accent-700);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.focus-context svg { flex: none; }
+button.focus-context:hover { text-decoration: underline; }
+
+.he-screen .he-note-position:has(.focus-context) { margin-inline:auto; justify-content:space-between; border-bottom:1px solid var(--border); font-size:.9375rem; }
+.he-screen .draft-position { flex-basis:100%; order:3; margin:.25rem 0 .75rem; font-weight:600; font-size:.9375rem; }
+
+@media(prefers-reduced-motion:no-preference) {
+  .rv-screen[data-note-focus] .review-pair { view-transition-name: review-note; }
+
+  ::view-transition-group(review-note) { animation-duration:220ms; }
+}

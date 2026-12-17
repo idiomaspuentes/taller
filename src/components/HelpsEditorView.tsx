@@ -17,6 +17,7 @@ import { loadStoryFrames, sourceStoriesRepo, teamStoriesRepo } from "../dcs/stor
 import { ChapterColumn, NoteQuote, type ChapterFocus, useHelpSourcesRead, useSourceHelps } from "./HelpSources";
 import { HelpMarkdownView } from "./HelpMarkdownView";
 import { ToolHeader } from "./ToolHeader";
+import { ContextToggle } from "./ContextToggle";
 import { portionRange } from "../domain/usfmEdit";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { ArticleBlocks } from "./ArticleBlocks";
@@ -271,6 +272,13 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   /** The helps of the passage as files of Door43 have them: read the same way when it opens and after a save. */
   const readItems = useRef<((files: Record<string, FileMeta>) => HelpsDraftItem[]) | null>(null);
   const [pane, setPane] = useState<"edit" | "chapter">("edit");
+  const [contextExpanded, setContextExpanded] = useState(() => {
+    try {
+      return localStorage.getItem("taller.noteDraft.context") === "show";
+    } catch {
+      return false;
+    }
+  });
   /** An article is worked piece by piece, each under its source; «todo junto» is the whole text in one box. */
   const [view, setView] = useState<"rows" | "whole">(() => (readPref("taller-article-view") === "whole" ? "whole" : "rows"));
   /** The pieces of the article: the one being written is the only one open, with its source over it. */
@@ -1008,6 +1016,8 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
 
   // A note or a question is translated beside the source texts of its chapter; an article is not of one passage.
   const isNotes = target?.resource === "notas";
+  const noteDraft = isNotes && !shared;
+  const hideContext = noteDraft && !contextExpanded;
   const wantsSources = target?.kind === "tsv";
   const range = ctx ? portionRange(ctx.ref, ctx.chapter) : null;
   const { helps: sourceHelps, lang: sourceLang, owner: sourceOwner, pkg: sourcePkg, loaded: sourceRead } = useSourceHelps(session, ctx, target, items);
@@ -1150,9 +1160,9 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     const frame = requestAnimationFrame(() => {
       const editor = document.getElementById(`help-${active.id}-row-${active.index}`)?.querySelector<HTMLElement>(".mde");
       if (!editor || !editor.getClientRects().length || !window.matchMedia("(max-width: 63.999rem)").matches) return;
-      // Opening a note for reading starts with its quotation. When stepping with the keyboard
+      // Start with the quotation or, when hidden, the source note. When stepping with the keyboard
       // up, keep the active input above the controls instead.
-      if (oneAtATime && editor.closest(".ab-open")?.querySelector(".note-reader") && !editor.contains(document.activeElement)) {
+      if (oneAtATime && (hideContext || editor.closest(".ab-open")?.querySelector(".note-reader")) && !editor.contains(document.activeElement)) {
         pane.scrollTop = 0;
         return;
       }
@@ -1352,17 +1362,23 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   }, [items, busy, ctx?.focus]);
 
   const { sources, done: sourcesDone } = useHelpSourcesRead(session, (ctx?.book || "").toUpperCase(), range?.chapter ?? 0, Boolean(wantsSources));
-  /**
-   * Notes and questions are of a chapter: it is read beside them (a column on a computer, the other panel on a phone)
-   * with the passage and the words of the help in hand marked. Words and Academy are of no chapter, and have none.
-   */
-  const noteDraft = isNotes && !shared;
-  const chapterAction = noteDraft && wantsSources && range ? (
+  function toggleContext() {
+    setPane("edit");
+    setContextExpanded(!contextExpanded);
+    if (pieces.pane.current) pieces.pane.current.scrollTop = 0;
+    try {
+      localStorage.setItem("taller.noteDraft.context", contextExpanded ? "hide" : "show");
+    } catch {
+      // Keep the preference for this session when storage is unavailable.
+    }
+  }
+  // The chapter sits beside the note on desktop and in its own panel on mobile.
+  const withColumn = Boolean(!hideContext && wantsSources && range);
+  const chapterAction = noteDraft && withColumn && range ? (
     <button type="button" className="he-read-chapter" aria-controls="he-chapter" onClick={() => setPane("chapter")}>
       <BookOpen size={16} aria-hidden />{t("hs.tabChapter").replace("{n}", String(range.chapter))}
     </button>
   ) : null;
-  const withColumn = Boolean(wantsSources && range);
   const helpInHand = items.find((item) => item.id === currentEntry) ?? (items.length === 1 ? items[0] : undefined);
   const chapterFocus = useMemo<ChapterFocus | null>(
     () =>
@@ -1445,7 +1461,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       above={(index, box) => (commentsOn(text, index, true).length ? <ul className="rv-comments">{commentsOn(text, index, true).map((row) => commentRow(row, false, { box }))}</ul> : null)}
       known={known}
       // First what the glossary decided about the words this piece says: it answers before the reminders ask.
-      hints={(row) => <Hints compact={isNotes && !text.item.intro} lead={t("sa.mind")} lines={[...decisionsIn(row.source), ...hintsFor(row.source)]} />}
+      hints={hideContext ? undefined : (row) => <Hints compact={isNotes && !text.item.intro} lead={t("sa.mind")} lines={[...decisionsIn(row.source), ...hintsFor(row.source)]} />}
       address={address}
       checks={checksKind}
       {...extra}
@@ -1520,7 +1536,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             // What the note is about in each source text goes with the note being written: over every note
             // of a passage it was most of what the screen held. A question gets its verse the same way (C7).
             ...(item.chapter && item.verse
-              ? { above: () => <NoteQuote chapterAction={chapterAction} reader={isNotes} sources={sources} book={(ctx?.book || "").toUpperCase()} chapter={item.chapter!} verse={item.verse!} quote={isNotes ? item.quote ?? "" : ""} occurrence={item.occurrence ?? 1} verseOnly={!isNotes} noVerse={withColumn} /> }
+              ? { above: () => hideContext ? null : <NoteQuote chapterAction={chapterAction} reader={isNotes} sources={sources} book={(ctx?.book || "").toUpperCase()} chapter={item.chapter!} verse={item.verse!} quote={isNotes ? item.quote ?? "" : ""} occurrence={item.occurrence ?? 1} verseOnly={!isNotes} noVerse={withColumn} /> }
               : {}),
           })}
           {answer ? (
@@ -1549,7 +1565,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
           )}
         </div>
         {commentsOfVerse(item, true).length ? <ul className="rv-comments">{commentsOfVerse(item, true).map((row) => commentRow(row, false, { item }))}</ul> : null}
-        {isNotes && item.chapter && item.verse ? <NoteQuote sources={sources} book={(ctx?.book || "").toUpperCase()} chapter={item.chapter} verse={item.verse} quote={item.quote ?? ""} occurrence={item.occurrence ?? 1} noVerse={withColumn} /> : null}
+        {isNotes && !hideContext && item.chapter && item.verse ? <NoteQuote sources={sources} book={(ctx?.book || "").toUpperCase()} chapter={item.chapter} verse={item.verse} quote={item.quote ?? ""} occurrence={item.occurrence ?? 1} noVerse={withColumn} /> : null}
         {sourceHelps[item.id]?.text ? (
           // What is being translated: the help as the source package has it.
           <details className="hs-source" open={item.kind === "tsv"}>
@@ -1694,7 +1710,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         meta={[ctx?.stepName ? localizeName(ctx.stepName, language) : "", ctx?.taskName ? localizeName(ctx.taskName, language) : ""].filter(Boolean).join(" · ") || undefined}
       />
       <div className="step-ask-bar">
-        <StepAsk session={session} ctx={ctx} />
+        <StepAsk session={session} ctx={ctx} intro={!hideContext} />
       </div>
 
       {error ? (
@@ -1799,14 +1815,14 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             <AskedFilter label={t("rv.groupAsked")} asked={reviewGroup.ids.length} total={entries.length} onlyAsked={askedOnly} onChange={chooseAsked} />
           ) : null}
           <div className={noteDraft ? "he-note-position" : "contents"}>
+          {noteDraft && sourceReady && items.length > 0 && <ContextToggle expanded={contextExpanded} onToggle={toggleContext} />}
           {oneAtATime && sourceReady && entries.some((entry) => entry.id === currentEntry) ? (
-            <button type="button" className="he-position" data-guide={finishInSummary ? "he-finish" : undefined} aria-haspopup="dialog" onClick={() => setListOpen(true)}>
-              {positionOf(entries.find((entry) => entry.id === currentEntry)!)}
-              {finishInSummary && <span className="he-summary">{t("he.summary")}</span>}
-              <ChevronDown size={18} aria-hidden />
+            <button type="button" className="he-position" style={noteDraft ? { width: "auto" } : undefined} data-guide={finishInSummary ? "he-finish" : undefined} aria-haspopup="dialog" onClick={() => setListOpen(true)}>
+              {finishInSummary ? <span className="he-summary">{t("focus.summary")}</span> : <>{positionOf(entries.find((entry) => entry.id === currentEntry)!)}<ChevronDown size={18} aria-hidden /></>}
             </button>
           ) : null}
-          {noteDraft && <div className="he-chapter-fallback">{chapterAction}</div>}
+          {finishInSummary && entries.some(entry => entry.id === currentEntry) && <p className="draft-position">{positionOf(entries.find(entry => entry.id === currentEntry)!)}</p>}
+          {chapterAction && <div className="he-chapter-fallback">{chapterAction}</div>}
           </div>
           {items.map((item) => {
             const content = shownHelp(item);

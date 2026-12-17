@@ -152,10 +152,13 @@ export function ReadingGuide({ ready, watch, open }: { ready: boolean; watch: st
 }
 
 /** The review of a draft: touch a piece to open it, «Comentar» inside it, and the button at the foot. */
-export function ReviewGuide({ ready, watch, open, mine, focused, decision }: { decision?: boolean; focused?: boolean; ready: boolean; watch: string; open: boolean; mine: boolean }) {
+export function ReviewGuide({ ready, watch, open, mine, focused, decision, notePage }: { notePage?: boolean; decision?: boolean; focused?: boolean; ready: boolean; watch: string; open: boolean; mine: boolean }) {
   const t = useT();
   const fill = useFill();
-  const steps: GuideStep[] = [
+  const steps: GuideStep[] = notePage ? [
+    { id: "note", seenKey: "review:notePair", target: "note-pair", text: t("focus.guideNote") },
+    { id: "summary", seenKey: "review:noteSummary", target: "rv-foot", text: t("focus.guideSend") },
+  ] : [
     { id: "comparison", seenKey: "review:comparison", target: "rv-compare", when: !!focused, text: t("rv.focusGuide") },
     // «Comentar» lives inside an open piece: the guide first has a piece touched, and waits for it.
     { id: "item", seenKey: "review:item", target: "rv-item", kind: "tap", when: !open, done: open, text: t("guide.reviewItem") },
