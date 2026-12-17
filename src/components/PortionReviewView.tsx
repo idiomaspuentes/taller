@@ -1,5 +1,8 @@
 import { NoteReviewDialog } from "./NoteReviewDialog";
 import { CitedComment, QuoteAction } from "./ReviewQuote";
+import { ContextToggle } from "./ContextToggle";
+import { NoteReviewSummary } from "./NoteReviewSummary";
+import "./NoteFocus.css";
 import { createPortal } from "react-dom";
 import { WorkSource, WorkStep } from "./WorkPanel";
 import { isOfTeam, Hints, StepAsk, useTextDecisions, useVerseDecisions } from "./StepAsk";
@@ -55,8 +58,8 @@ import { parseTsvTable } from "../prep/tsv";
 import { DEFAULT_PM_CONFIG } from "../domain/roles";
 import { decodeSolverLaunchContext, openSolverApp, type SolverLaunchContext } from "../domain/solverLaunch";
 import { approveStep, askForChanges, canApproveStep, canAskForChanges, canChangeReview, canClaimStep, canTakeBack, changeReview, changesPending, claimStep, handedInAgain, isEligibleForStep, isStepUnlocked, readersOfMyDraft, reviewedStepId, takeBack, takenBackByAuthor } from "../domain/stepClaim";
-import { allStepsDone, getStepRuntime, isStepDone, parseTaskProgressMarker, reviewMarksOf } from "../domain/taskProgress";
-import { isReviewed, textStamp } from "../domain/reviewMarks";
+import { allStepsDone, getStepRuntime, isStepDone, parseTaskProgressMarker, reviewMarksOf, withReviewMark } from "../domain/taskProgress";
+import { isReviewed, noteProgress, textStamp } from "../domain/reviewMarks";
 import { saveReviewMark } from "../dcs/reviewMarks";
 import { saveReviewOpened } from "../dcs/retakeDraft";
 import { isLabLaunch } from "../domain/solverLab";
@@ -208,6 +211,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const firstOpened = useRef(false);
   /** The place of the piece open among the verses and rows (an article's own pieces are `pieces.active`). */
   const [byLine, setByLine] = useState(false);
+  const [noteContext, setNoteContext] = useState(false);
+  const [receipt, setReceipt] = useState<{ title: string; individual: string[]; batch: string[]; missing: string[] } | null>(null);
+  const [recentMark, setRecentMark] = useState("");
+  const [savingMarks, setSavingMarks] = useState(0);
+  const [confirmNotes, setConfirmNotes] = useState<"approve" | "changes" | null>(null);
+  const [verseSummary, setVerseSummary] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [openItem, setOpenItem] = useState<string | null>(null);
   /** The places that were on the screen at some moment: what the foot counts as read. */
@@ -649,7 +658,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     return pieceTextAt({ files, range, introSources: Object.fromEntries(intros.map((row) => [row.key, row.source])) });
   };
 
-  const approve = () =>
+  const approve = (completeNotes = false) =>
     act(async () => {
       if (!session || !ctx || !step) return;
       const fresh = await getPmIssue(session, ctx.pmOrg, ctx.issueNumber);
@@ -689,7 +698,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           // Already given meanwhile (from another device), or the step closed by the others: the review in Door43 is
           // approved above, and that is so here too; nothing is written and nothing said to be wrong.
           if (isStepDone(now, step.id) || getStepRuntime(now, step.id).approvals.some((login) => login.toLowerCase() === me.toLowerCase())) return now;
-          return canApproveStep(me, now, step, owner) ? approveStep(now, step, me, owner, { withoutAuthor: alone }) : null;
+          return canApproveStep(me, now, step, owner) ? approveStep(completeNotes ? markAllNotes(now) : now, step, me, owner, { withoutAuthor: alone }) : null;
         },
         refused: setIssue,
       });
@@ -722,6 +731,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         const said = `@${owner} ${note.replace("{who}", `@${me}`)}`;
         await (owner ? tellHandedIn({ session, pmOrg: ctx.pmOrg, issue: saved, taskId: ctx.taskId, board, author: owner, conflicts, own: said }) : commentOnIssue(session, ctx.pmOrg, saved.number, said)).catch(() => undefined);
         await load();
+        if (completeNotes && !handed.publishError && !conflicts) showReceipt(tNow("rv.approvedDone"));
         if (handed.publishError) setError(tNow("mt.closedNoConflict").replace("{n}", subtaskName(saved, language)).replace("{err}", handed.publishError));
         announce(
           conflicts
@@ -730,6 +740,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         );
         return;
       }
+      if (completeNotes && written.wrote) showReceipt(tNow(isStepDone(next, step.id) ? "rv.approvedDone" : "rv.approvedWait"));
       announce(tNow(isStepDone(next, step.id) ? "rv.approvedDone" : "rv.approvedWait"));
     });
 
@@ -784,7 +795,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
    * A comment, about one piece (`ref`) or about the whole draft; asking for changes names the author. `box`: the box
    * it was written in, closed once it is sent; a send that fails leaves it with its words.
    */
-  const comment = (ref: string, text: string, askChanges = false, box?: string) =>
+  const comment = (ref: string, text: string, askChanges = false, box?: string, completeNotes = false) =>
     act(async () => {
       if (!session || !ctx || !marker) return;
       const body = `${askChanges && draftOwner && !mine ? `@${draftOwner} ` : ""}${askChanges ? `${tNow("rv.changesAsked")} ` : ""}${text.trim()}`;
@@ -792,7 +803,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       if (askChanges && step) {
         // The draft goes back to its author, on the subtarea read again: a seat or an approval saved meanwhile is kept.
         const sha = await readReturnedSha(session, marker);
-        const saved = await updateTaskProgress({ session, pmOrg: ctx.pmOrg, issueNumber: ctx.issueNumber, change: (current) => askForChanges(current, steps, step, me, sha ?? undefined) });
+        const saved = await updateTaskProgress({ session, pmOrg: ctx.pmOrg, issueNumber: ctx.issueNumber, change: (current) => askForChanges(completeNotes && canAskForChanges(me, steps, current, step) ? markAllNotes(current) : current, steps, step, me, sha ?? undefined) });
         setIssue(saved!.issue);
       }
       if (box) closeBox(box);
@@ -926,9 +937,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     const item = itemOfEntry(entry);
     return item?.help ? textStamp(item.help.text, item.help.secondary) : textStamp(intros.find((intro) => intro.key === entry.id)?.now ?? "");
   };
+  // Commit the acknowledged notes in the same update as the decision, after queued marks.
+  const markAllNotes = (now: typeof progress) => step ? entries.reduce((result, entry) =>
+    !noteState.bulk.has(entry.id) ? result : withReviewMark(result, step.id, me, markPlace(entry), markStamp(entry)), now) : now;
   const allMarks = { ...(step && me ? reviewMarksOf(progress, step.id, me) : {}), ...localMarks };
-  const reviewedIds = new Set(entries.filter((entry) => isReviewed(allMarks, markPlace(entry), markStamp(entry))).map((entry) => entry.id));
   const pendingIds = new Set(items.filter((item) => item.help && rowPending(item)).map((item) => item.key));
+  const reviewedIds = new Set(entries.filter(entry => !(isNotes && pendingIds.has(entry.id)) && isReviewed(allMarks, markPlace(entry), markStamp(entry))).map(entry => entry.id));
   const canMark = Boolean(step && me && !mine && !stepDone && unlocked && (seated || canApprove));
   const currentId = entries.some((entry) => entry.id === entryId) ? entryId : "";
   const currentEntry = entries.find((entry) => entry.id === currentId);
@@ -946,6 +960,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   };
   /** Go to an entry: a row opens by itself, an introduction at its first paragraph; what scrolls goes back to its top. */
   const goEntry = (id: string) => {
+    if (isNotes && editingHere()) return;
+    setRecentMark("");
     const entry = entries.find((row) => row.id === id);
     if (!entry) return;
     const item = itemOfEntry(entry);
@@ -968,14 +984,15 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     return intro ? entries.find((entry) => entry.kind === "intro" && (entry.ref || "") === (intro[1] ?? "")) : undefined;
   };
   /** «Revisada»: kept on the subtarea, one write after another so that none loses what the one before wrote. */
-  const markReviewed = (entry: HelpEntry, on?: HelpEntry) => {
+  const markReviewed = (entry: HelpEntry, on?: HelpEntry, undo = false) => {
     const place = markPlace(entry);
-    const stamp = markStamp(entry);
+    const stamp = undo ? null : markStamp(entry);
     if (on) goEntry(on.id);
-    setLocalMarks((now) => ({ ...now, [place]: stamp }));
+    setLocalMarks((now) => ({ ...now, [place]: stamp ?? "" }));
     // The lab has no subtarea: it is kept in this visit only.
     if (!session || !ctx || !step || isLabLaunch(ctx)) return;
     const stepOf = step.id;
+    setSavingMarks(n => n + 1);
     markWrites.current = markWrites.current.then(() =>
       saveReviewMark({ session, pmOrg: ctx.pmOrg, issueNumber: ctx.issueNumber, stepId: stepOf, place, stamp })
         .then((saved) => {
@@ -985,11 +1002,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         .catch(() => {
           // Not kept after all: it is not said to be, and the person is taken back to where it was said.
           setLocalMarks((now) => Object.fromEntries(Object.entries(now).filter(([key]) => key !== place)));
+          setRecentMark("");
           setMarkFailed(entry.id);
           // Not while words are being written elsewhere: the line is said aloud (`role="status"`) and waits there.
           const writing = [...document.querySelectorAll<HTMLTextAreaElement>(".rv-screen textarea, .review-quote[open] textarea")].some((box) => box.value.trim());
-          if (!writing) goEntry(entry.id);
-        }),
+          if (!writing && !document.querySelector(".nr-dialog[open]")) goEntry(entry.id);
+        }).finally(() => setSavingMarks(n => n - 1)),
     );
   };
   // Coming in: where it was left (the place a comment is about, else the first not yet reviewed, else the last).
@@ -1262,7 +1280,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
    * proposal can be made; without it «Comentar» goes straight to the comment. The author does not comment on her own
    * draft: she has her «Responder». The box sends with «Enviar comentario», so the screen never shows «Comentar» twice.
    */
-  const sayUnder = (params: { key: string; ref: string; initial?: PieceText; placeholder: string; guide?: boolean; label?: string; note?: { title: string; original: string }; previous?: React.ReactNode; next?: React.ReactNode }) => {
+  const sayUnder = (params: { key: string; ref: string; initial?: PieceText; placeholder: string; guide?: boolean; label?: string; note?: { title: string; original: string; more: boolean }; previous?: React.ReactNode; next?: React.ReactNode }) => {
     const { key, ref, initial, placeholder, guide, next } = params;
     const proposing = proposals.get(key);
     const choose = (on: boolean) => setChoosing((now) => { const next = new Set(now); if (on) next.add(key); else next.delete(key); return next; });
@@ -1308,11 +1326,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     }
     if (params.note && initial && !box) {
       const active = choosing.has(key);
+      const { more } = params.note;
       return <div className="rv-say__row">
         {params.previous}
         <button type="button" className="rv-notquite" data-guide={guide ? "rv-comment" : undefined}
           aria-haspopup="dialog" disabled={acting} onClick={() => choose(true)}>
-          <MessageSquare size={16} aria-hidden /> {t("rv.notQuite")}
+          <MessageSquare size={16} aria-hidden /> {t(more ? "focus.added" : "rv.notQuite")}
         </button>
         {params.next}
         {active && <NoteReviewDialog key={key} title={params.note.title} original={params.note.original}
@@ -1440,7 +1459,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
    */
   // Existing comment edits live in their editor. Keep it mounted until saved or cancelled.
   const editingHere = () => {
-    if (!focused || !editing) return false;
+    if ((!focused && !isNotes) || !editing) return false;
     const editor = pieces.pane.current?.querySelector<HTMLElement>(".rv-comment--editing");
     if (!editor) return false;
     editor.scrollIntoView({ block: "center" });
@@ -1511,6 +1530,22 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   // with all of it counted there. The foot says how the whole stands, and leads there.
   const decidesApart = helpMode && helpsReady && !mine && !stepDone && !approved && !canDeliver && canApprove && entries.length > 0;
   const summing = finishing && decidesApart;
+  const noteFocus = isNotes && decidesApart;
+  const notePage = noteFocus && currentEntry?.kind === "help" && !summing;
+  const hideChapter = noteFocus && (summing || (notePage && !noteContext));
+  const ownRequests = new Set(mineOpen.map(row => entryAt(row.ref)?.id).filter((id): id is string => !!id));
+  const noteState = noteProgress(entries.map(e => e.id), reviewedIds, ownRequests, pendingIds);
+  const leftNotes = noteState.pending.length;
+  const recent = entries.find(e => e.id === recentMark && reviewedIds.has(e.id));
+  const undoNote = (entry: HelpEntry) => {
+    if (isNotes && editingHere()) return;
+    markReviewed(entry, undefined, true);
+    goEntry(entry.id);
+  };
+  const notice = recent ? <div className="focus-notice" role="status">
+    <span>{t("focus.note").replace("{n}", String(entries.indexOf(recent) + 1))} · {t("focus.agree")}</span>
+    <button type="button" disabled={!!savingMarks || acting} onClick={() => undoNote(recent)}>{t("al.undo")}</button>
+  </div> : null;
   // Somebody else left something open: no button, the line says who.
   const othersOpen = open.filter((row) => row.by.toLowerCase() !== me.toLowerCase());
   const openByOthers = !mine && othersOpen.length > 0;
@@ -1712,7 +1747,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
    * already reviewed, or not translated, or one this person does not review, just says which one comes next.
    */
   const markFailedEntry = entries.find((entry) => entry.id === markFailed);
-  const markFailedLine = markFailedEntry ? t("rv.markFailed").replace("{name}", positionOf(markFailedEntry)) : "";
+  const markFailedLine = markFailedEntry ? t(noteFocus ? "focus.retry" : "rv.markFailed").replace("{name}", positionOf(markFailedEntry)) : "";
   const wayOn = (entry: HelpEntry) => {
     // The next among those gone through: the group, when it is chosen.
     const at = inView.indexOf(entry);
@@ -1740,7 +1775,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   };
   /** «Terminar la revisión»: the screen of the whole review, from its top. */
   const openFinish = () => {
+    if (isNotes && editingHere()) return;
+    setRecentMark("");
     flushSync(() => setFinishing(true));
+    pieces.pane.current?.querySelector<HTMLElement>("#rv-sum-title")?.focus({ preventScroll: true });
     if (pieces.pane.current) pieces.pane.current.scrollTop = 0;
   };
 
@@ -1946,13 +1984,22 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               guide: item.key === guideItem,
               note: isNotes && entry ? {
                 title: t("rv.sumNote").replace("{ref}", bookLabel(book, language) + " " + entry.ref).replace("{n}", String(entries.indexOf(entry) + 1)),
-                original: source?.text ?? "",
+                original: source?.text ?? "", more: noteFocus && about.length > 0,
               } : undefined,
-              previous: prior ? <WorkStep back label={t("rv.previousShort")} onClick={() => goEntry(prior.id)} /> : null,
-              next: entry ? wayOn(entry) : null,
+              previous: !noteFocus && prior ? <WorkStep back label={t("rv.previousShort")} onClick={() => goEntry(prior.id)} /> : null,
+              next: !noteFocus && entry ? wayOn(entry) : null,
             })}
           </div>
       );
+      const agreeNote = () => {
+        if (isNotes && editingHere()) return;
+        if (!entry || !canMark || savingMarks || acting) return;
+        markReviewed(entry);
+        const next = inView[inView.indexOf(entry) + 1];
+        if (next && leftNotes > 1) goEntry(next.id);
+        else openFinish();
+        setRecentMark(entry.id);
+      };
       const chapterAction = isNotes && helpColumn && range ? (
         <button type="button" className="review-chapter" aria-controls="rv-chapter" onClick={() => setPane("chapter")}>
           <BookOpen size={16} aria-hidden />{t("hs.tabChapter").replace("{n}", String(range.chapter))}
@@ -1986,10 +2033,22 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         <li key={item.key} className="rv-item rv-piece rv-one" data-note-review={isNotes || undefined} data-guide={item.key === guideItem ? "rv-item" : undefined} data-piece="" data-ref={item.ref} data-place={place} data-row={item.key} data-state={pending ? "same" : item.state} data-open="true" data-changed={round ? "true" : undefined}>
           {isNotes ? (
             <>
-              {citation ?? chapterAction}
-              <div className="review-pair">
+              {(!noteFocus || noteContext) && (citation ?? chapterAction)}
+              <div className="review-pair" data-guide={notePage ? "note-pair" : undefined}>
+                {noteFocus && source && <WorkSource title={t("fa.note")} tools={separateChecks}>{original}</WorkSource>}
                 {translation}
-                <WorkSource title={t("rv.helpEnNote")} tools={separateChecks}>{original}</WorkSource>
+                {noteFocus && entry && !pending && <div className="focus-choice">
+                  {actions}
+                  {canMark && !ownRequests.has(entry.id) && (reviewed ?
+                    <button type="button" disabled={acting || !!savingMarks} onClick={() => undoNote(entry)}>
+                      <Check size={16} aria-hidden /> {t("focus.agree")} · {t("al.undo")}
+                    </button> :
+                    <Button type="button" disabled={acting || !!savingMarks} onClick={agreeNote}>
+                      <Check size={16} aria-hidden />{t("focus.agree")}
+                    </Button>)}
+                </div>}
+                {!noteFocus && <WorkSource title={t("rv.helpEnNote")} tools={separateChecks}>{original}</WorkSource>}
+                {noteFocus && !source && separateChecks}
               </div>
             </>
           ) : <div className="rv-one__group">{original}</div>}
@@ -2005,7 +2064,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             {session && ctx?.pmOrg && ctx.projectId ? (
               <HelpMessages key={item.key} session={session} pmOrg={ctx.pmOrg} lang={ctx.lang} projectId={ctx.projectId} book={book} chapter={item.chapter ?? ctx.chapter} verse={item.verse ?? 0} about={helpMessageAbout(ctx.resource, { id: item.key })} resource={ctx.resource} taskName={ctx.taskName} lede={t(isNotes ? "hm.ledeAboutNote" : "hm.ledeAboutQuestion")} showForm={false} />
             ) : null}
-            {reviewed ? (
+            {reviewed && !noteFocus ? (
               <p className="rv-help__done">
                 <Check size={14} aria-hidden /> {t("rv.reviewedDone")}
               </p>
@@ -2013,7 +2072,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             {!isNotes && separateChecks}
           </div>
           {commentList(about, `v:${item.key}`, (row) => commentRow(row, itemSource, { chapter: item.chapter, verse: item.verse, text }))}
-          {isNotes && reviewBar && !boxes.has(actionKey) && !proposals.has(actionKey)
+          {noteFocus ? (pending ? actions : null) : isNotes && reviewBar && !boxes.has(actionKey) && !proposals.has(actionKey)
             ? createPortal(actions, reviewBar) : actions}
           {markFailed === item.key ? <p className="rv-help__error">{markFailedLine}</p> : null}
         </li>
@@ -2407,6 +2466,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   ) : null;
   /** The helps asked about, or all of them: going to the group leaves the help in view only if it is one of them. */
   const chooseGroup = (only: boolean) => {
+    if (isNotes && editingHere()) return;
     if (!only) return setOnlyAsked(false);
     const among = entries.filter((entry) => group.ids.includes(entry.id));
     flushSync(() => setOnlyAsked(true));
@@ -2440,7 +2500,64 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     </li>
   );
   // The whole review, and the decision about it: what is decided here is the whole draft, never one help.
-  const summary = (
+  const messages = new Map<string, string[]>();
+  if (summing && noteFocus) for (const row of comments) {
+    const id = row.ref && entryAt(row.ref)?.id;
+    if (!id || row.resolved) continue;
+    const preview = row.proposal?.words.text ?? commentWords(row).words.replace(/^> [^\n]+\n+/, "").replace(/<!--ip-quote:[^]*$/, "").trim();
+    messages.set(id, [...(messages.get(id) ?? []), preview]);
+  }
+  const outcome = t(canAsk || askFinish ? "focus.request" : "focus.yes").replace("{who}", whoWrote);
+  const showReceipt = (title: string) => {
+    const individual: string[] = [], batch: string[] = [], missing: string[] = [];
+    for (const entry of entries) {
+      if (ownRequests.has(entry.id)) individual.push(sumName(entry) + " · " + t("focus.changes"));
+      else if (pendingIds.has(entry.id)) missing.push(sumName(entry));
+      else (noteState.bulk.has(entry.id) ? batch : individual).push(sumName(entry));
+    }
+    setReceipt({ title, individual, batch, missing });
+  };
+  const sendNotes = (changes: boolean) => whenSent(() => {
+    if (changes) {
+      const message = askFinish
+        ? t(missing === 1 ? "rv.missingAutoOne" : "rv.missingAutoMany").replace("{n}", String(missing))
+        : t(mineOpen.length === 1 ? "rv.changesAutoOne" : "rv.changesAutoMany").replace("{n}", String(mineOpen.length));
+      void comment("", message, true, undefined, true).then(ok => ok && showReceipt(t("rv.askedTitle").replace("{who}", whoWrote)));
+    } else void approve(true);
+  });
+  const sendDisabled = acting || !!savingMarks;
+  const noteSend = <div className="focus-send">
+    {open.length && !canAsk ? <span>{status}</span> : <>
+      <span>{askFinish ? t("focus.missing") : outcome}</span>
+      {askFinish && <Button type="button" disabled={sendDisabled} variant="outline" onClick={() => setConfirmNotes("approve")}>
+        {t("rv.approveAnyway")}
+      </Button>}
+      <Button type="button" disabled={sendDisabled} onClick={() => {
+        const changes = canAsk || askFinish;
+        if (leftNotes || askFinish) setConfirmNotes(changes ? "changes" : "approve");
+        else sendNotes(changes);
+      }}>{acting ? t("wf.saving") : t(askFinish ? "rv.askFinish" : "focus.send")}</Button>
+    </>}
+    <ConfirmDialog open={!!confirmNotes} safe
+      title={leftNotes ? t(leftNotes === 1 ? "focus.one" : "focus.warn").replace("{n}", String(leftNotes)) : t("focus.missing")}
+      text={[(noteState.bulk.size ? t(noteState.bulk.size === 1 ? "focus.oneConfirm" : "focus.confirm") : ""), leftNotes > noteState.bulk.size ? t("focus.except") : "", confirmNotes === "approve" ? t("focus.yes").replace("{who}", whoWrote) : outcome].join(" ")}
+      yes={t(noteState.bulk.size ? "focus.submit" : "focus.send")} no={t("rv.cancelEdit")}
+      onNo={() => setConfirmNotes(null)}
+      onYes={() => { setConfirmNotes(null); sendNotes(confirmNotes === "changes"); }} />
+  </div>;
+  const noteIndex = currentEntry ? inView.indexOf(currentEntry) : -1;
+  const noteBefore = inView[noteIndex - 1];
+  const noteAfter = inView[noteIndex + 1];
+  const noteNav = <div className="review-bar" data-note-review><div className="work-actions focus-nav">
+    {noteBefore && <WorkStep back label={t("rv.previousShort")} onClick={() => goEntry(noteBefore.id)} />}
+    <span aria-live="polite">{t("focus.count").replace("{n}", String(noteIndex + 1)).replace("{total}", String(inView.length))}</span>
+    <WorkStep label={t(noteAfter ? "rv.nextShort" : "focus.summary")} caption={t(noteAfter ? "rv.nextShort" : "focus.summary")}
+      onClick={() => noteAfter ? goEntry(noteAfter.id) : openFinish()} />
+  </div></div>;
+  const summary = noteFocus ? <NoteReviewSummary passage={passageName} entries={entries} reviewed={reviewedIds}
+    asked={noteState.asked} messages={messages} name={sumName} open={goEntry} notice={notice}
+    general={generalOpen.length ? <button type="button" onClick={toGeneral}>{t("rv.generalTitle")} · {generalOpen.length}</button> : null}
+    back={() => currentEntry ? goEntry(currentEntry.id) : setFinishing(false)} /> : (
     <section className="rv-sum" aria-labelledby="rv-sum-title">
       <div>
         <h2 id="rv-sum-title" className="rv-sum__title">
@@ -2517,7 +2634,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const statusLine = canDeliver ? t("rv.deliverLine") : decidesApart ? tallyLine : status;
   const footButtons = decidesApart && decideButtons ? (
     <Button type="button" variant="outline" disabled={acting} onClick={openFinish}>
-      {t("rv.finishShort")}
+      {t(noteFocus ? "focus.summary" : "rv.finishShort")}
     </Button>
   ) : (
     decideButtons
@@ -2558,7 +2675,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           ) : null);
 
   return (
-    <div className="scripture-editor fam rv-screen" data-pane={helpColumn ? pane : undefined}>
+    <div className="scripture-editor fam rv-screen" data-pane={helpColumn && !hideChapter ? pane : undefined} data-note-focus={noteFocus || undefined}>
       <ToolHeader
         title={currentVerse ? `${bookLabel(book, language)} ${currentVerse.ref}` : passageName}
         onBack={() => whenSent(onClose, true)}
@@ -2573,7 +2690,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         <StepAsk session={session} ctx={ctx ? { ...ctx, stepId: stepId || ctx.stepId } : ctx} forAuthor={isAuthor && step?.closing === "approval" && author ? { readers: readersOfMyDraft(progress, step, author) } : undefined} />
       </div>
       {/* A draft found later in this screen brings the steps about reading it. */}
-      <ReviewGuide focused={focused} decision={canApprove && Boolean(decideButtons)} open={focused || openItem !== null} mine={mine} ready={!busy && Boolean(issue && range)} watch={`${marker ? "draft" : ""}:${items.length}`} />
+      <ReviewGuide notePage={notePage} focused={focused} decision={canApprove && Boolean(decideButtons)} open={focused || openItem !== null} mine={mine} ready={!busy && Boolean(issue && range)} watch={`${marker ? "draft" : ""}:${items.length}`} />
 
       {error ? (
         <Alert variant="destructive" className="mx-4 mt-3">
@@ -2584,8 +2701,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       {busy ? (
         <LoadingState shape="tool" label={t("pr.loading")} />
       ) : issue && range ? (
-        <div className="fam__split rv-split" data-col={(withColumn || helpColumn) && marker ? "true" : undefined}>
-        {marker ? (
+        <div className="fam__split rv-split" data-col={(withColumn || (helpColumn && !hideChapter)) && marker ? "true" : undefined}>
+        {marker && !hideChapter ? (
           helpColumn ? (
             // The chapter of the notes and the questions, as «Traducir notas» has it: it follows the one in hand.
             <aside className="rv-col" id="rv-chapter" aria-label={t("hs.tabChapter").replace("{n}", String(range.chapter))}>
@@ -2659,13 +2776,30 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               <>
               {currentVerse ? (
                 <div className="rv-position" tabIndex={-1} role="group" aria-label={currentVerse.ref}>
-                  <button type="button" aria-controls={contextOpen ? "rv-context" : undefined} aria-expanded={contextOpen} onClick={() => setContextOpen(!contextOpen)}>
-                    {t("rv.context")} <ChevronDown size={16} aria-hidden />
+                  <ContextToggle expanded={contextOpen} onToggle={() => setContextOpen(!contextOpen)} />
+                  <button type="button" aria-haspopup="dialog" onClick={() => setVerseSummary(true)}>
+                    {t("focus.summary")} · {t("rv.verseProgress").replace("{n}", String(verseIndex + 1)).replace("{total}", String(items.length))}
                   </button>
-                  <span aria-live="polite">{t("rv.verseProgress").replace("{n}", String(verseIndex + 1)).replace("{total}", String(items.length))}</span>
                   {seeOpen && holdDecision ? <div className="rv-position-comments">{seeOpen}</div> : null}
                 </div>
               ) : null}
+              {currentVerse && <Dialog open={verseSummary} onOpenChange={setVerseSummary}>
+                <DialogContent aria-describedby={undefined} className="max-w-md">
+                  <DialogTitle className="pr-6">{t("focus.title")} · {passageName}</DialogTitle>
+                  <p>{t("focus.viewed").replace("{n}", String(items.filter(other => seen.has(other.ref)).length)).replace("{total}", String(items.length))}</p>
+                  <div className="focus-verses">
+                    {items.map(other => <button key={other.key} type="button" className="focus-verse"
+                      aria-current={other === currentVerse || undefined} onClick={() => {
+                        setVerseSummary(false);
+                        openPiece_(other);
+                      }}>
+                      <b>{other.ref}</b><span>{textAt?.(other.ref)?.text || other.now || t("rv.notWritten")}</span>
+                      {dotsAt(other.ref).talk && <MessageSquare size={16} aria-label={t("rv.generalTitle")} />}
+                      {seen.has(other.ref) && <Check size={16} aria-label={t("focus.seen")} />}
+                    </button>)}
+                  </div>
+                </DialogContent>
+              </Dialog>}
               {currentVerse && contextOpen ? (
                 <nav className="rv-context" id="rv-context" aria-label={passageName}>
                   {!general.length && !boxes.has(GENERAL_BOX) ? (
@@ -2685,7 +2819,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                   ))}
                 </nav>
               ) : null}
-              {showChangesToggle ? (
+              {showChangesToggle && !summing ? (
                 <div className="rv-bar">
                   <label className="rv-toggle">
                     <input type="checkbox" checked={showChanges} onChange={(e) => setShowChanges(e.target.checked)} /> {t("rv.showChanges")}
@@ -2707,7 +2841,20 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                     {!summing && group.ids.length && entries.length > 1 ? (
                       <AskedFilter label={groupLabel} asked={group.ids.length} total={entries.length} onlyAsked={filtered} onChange={chooseGroup} />
                     ) : null}
-                    {summing ? null : currentEntry && entries.length > 1 ? (
+                    {notePage ? <>
+                      <div className="focus-tools">
+                        <ContextToggle expanded={noteContext} onToggle={() => {
+                          setPane("review");
+                          setNoteContext(!noteContext);
+                        }} />
+                        <button type="button" onClick={openFinish} data-guide="rv-foot">
+                          <span className="focus-ring" style={{ background: `conic-gradient(var(--accent-700) ${100 * noteState.done / entries.length}%, var(--accent-200) 0)` }} aria-hidden />
+                          {t("focus.summary")}
+                          <span className="sr-only">{t("focus.done").replace("{n}", String(noteState.done)).replace("{total}", String(entries.length))}</span>
+                        </button>
+                      </div>
+                      {notice}
+                    </> : summing ? null : currentEntry && entries.length > 1 ? (
                       // Where it is among them all, and the list of them a touch away.
                       <button type="button" className="he-position" ref={(node) => void (positionRef.current = node)} aria-haspopup="dialog" onClick={() => setListOpen(true)}>
                         {positionOf(currentEntry)}
@@ -2806,10 +2953,11 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             </>
           )}
 
-          {noteReading && <div className="review-end">{reviewFooter}</div>}
+          {noteReading && !noteFocus && <div className="review-end">{reviewFooter}</div>}
         </div>
-          {noteReading && <div className="review-bar" data-note-review ref={setReviewBar} />}
-          {helpColumn && (!noteReading || pane === "chapter") ? (
+          {notePage ? noteNav : noteReading && <div className="review-bar" data-note-review ref={setReviewBar} />}
+          {summing && noteFocus && noteSend}
+          {helpColumn && !hideChapter && (!noteReading || pane === "chapter") ? (
             // On a phone the review and the chapter are one at a time; the way between them sits under the thumb.
             <div className="he-panels" role="group" aria-label={t("he.panelsAria")}>
               <button type="button" className="he-panels__btn" aria-pressed={pane === "review"} aria-controls="rv-work" onClick={() => setPane("review")}>
@@ -2854,6 +3002,21 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         }}
         onNo={() => { setAgreeAsk(false); if (unreadVerse) openPiece_(unreadVerse); }}
       />
+      {receipt && <Dialog open onOpenChange={open => { if (!open) setReceipt(null); }}>
+        <DialogContent className="max-w-md" aria-describedby={undefined}>
+          <DialogTitle className="pr-6">{t("focus.sent")}</DialogTitle>
+          <p>{receipt.title}</p>
+          <div className="focus-receipt">
+            {(["individual", "batch", "missing"] as const).map(key => receipt[key].length ? (
+              <details key={key}>
+                <summary>{t(key === "missing" ? "focus.left" : key === "batch" ? "focus.batch" : "focus.individual")} · {receipt[key].length}</summary>
+                <ul>{receipt[key].map((name, index) => <li key={index}>{name}</li>)}</ul>
+              </details>
+            ) : null)}
+          </div>
+          <Button type="button" onClick={onClose}>{backWord(t, "rv.askedGo")}</Button>
+        </DialogContent>
+      </Dialog>}
       <StageWindow
         open={askedWindow}
         title={t("rv.askedTitle").replace("{who}", draftOwner ? nameOf(draftOwner) : t("rv.theAuthor"))}

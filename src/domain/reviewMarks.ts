@@ -23,3 +23,12 @@ export function textStamp(text: string, secondary?: string): string {
 export function isReviewed(marks: Record<string, string>, place: string, stamp: string): boolean {
   return marks[place] === stamp;
 }
+
+/** Only this reviewer's requests count toward their progress. A missing translation
+ * cannot be signed off by the bulk action, even if it still has an old stamp. */
+export function noteProgress(ids: string[], marks: ReadonlySet<string>, requests: ReadonlySet<string>, untranslated: ReadonlySet<string>) {
+  const asked = new Set(ids.filter(id => requests.has(id)));
+  const pending = ids.filter(id => !asked.has(id) && (untranslated.has(id) || !marks.has(id)));
+  const bulk = new Set(pending.filter(id => !untranslated.has(id)));
+  return { asked, pending, bulk, done: ids.length - pending.length };
+}

@@ -2,7 +2,7 @@
  * Self-test for the «revisada» marks of a review: the text stamp, and reading and writing them in the progress marker.
  * Run: npx tsx scripts/verify-review-marks.mts
  */
-import { isReviewed, textStamp } from "../src/domain/reviewMarks.ts";
+import { noteProgress, isReviewed, textStamp } from "../src/domain/reviewMarks.ts";
 import { encodeTaskProgressMarker, emptyTaskProgress, parseTaskProgressMarker, reviewMarksOf, upsertTaskProgressInBody, withReviewMark, withStepApproval, withStepWork } from "../src/domain/taskProgress.ts";
 
 let failed = 0;
@@ -45,6 +45,11 @@ const dirty = `<!-- gateway-task-progress ${JSON.stringify({ schema: "gateway-ta
 const clean = parseTaskProgressMarker(dirty);
 check("only well formed marks are kept", JSON.stringify(clean.steps?.review?.reviewed) === JSON.stringify({ bea: { ok: "11111111" } }), JSON.stringify(clean.steps?.review?.reviewed));
 check("a marker without them reads as before", parseTaskProgressMarker(encodeTaskProgressMarker(emptyTaskProgress())).steps === undefined);
+
+const summary = noteProgress(["agree", "ask", "missing", "seen", "other"], new Set(["agree", "ask", "missing"]), new Set(["ask", "outside"]), new Set(["missing"]));
+check("requests and approvals never count twice", summary.done === 2 && summary.asked.size === 1);
+check("viewing or someone else's comment cannot approve a note", summary.pending.join() === "missing,seen,other");
+check("sending only marks translated pending notes", [...summary.bulk].join() === "seen,other");
 
 if (failed) {
   console.error(`\n${failed} failed`);
