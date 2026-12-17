@@ -196,11 +196,12 @@
 .rv-compare-bar { margin-bottom: .5rem; }
 .rv-whole { display: grid; gap: 1rem; margin-block: 1rem; }
 .rv-whole > .rv-source { min-width: 0; }
-.rv-whole .rv-source > h2, .rv-focus-draft h2, .rv-line-head h2 {
+.rv-whole .rv-source > :is(h2, .se-source-title), .rv-focus-draft h2, .rv-line-head h2 {
   margin: 0; font-size: calc(.9375rem * var(--ts,1)); font-weight: 800;
 }
+.se-source-title h2 { margin: 0; font: inherit; }
 .rv-focus-draft h2 { color: var(--primary); margin-bottom: .5rem; }
-.rv-whole .rv-source > h2 { padding: .75rem .875rem 0; background: var(--surface-muted); border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.rv-whole .rv-source > :is(h2, .se-source-title) { padding: .75rem .875rem 0; background: var(--surface-muted); border-radius: var(--radius-md) var(--radius-md) 0 0; }
 :is(.rv-screen, .work-reader) .rv-whole .rv-source__text { margin: 0; padding: .375rem .875rem .875rem; background: var(--surface-muted); border-radius: 0 0 var(--radius-md) var(--radius-md); }
 .rv-screen .rv-focus-draft .rv-item__text, .rv-line-pair > div:first-child p {
   font: calc(1.1875rem * var(--ts,1))/1.55 var(--font-scripture);
