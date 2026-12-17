@@ -139,6 +139,7 @@ export function stampsOf(session: GtSession, file: Pick<SourceFile, "owner" | "r
       .then((found) => new Map((found.tree ?? []).flatMap((entry) => (entry.path && entry.sha ? [[entry.path, entry.sha] as const] : []))))
       .catch(() => null);
     stamps.set(key, asked);
+    if (typeof window !== "undefined") window.setTimeout(() => stamps.delete(key), 60_000);
   }
   return asked;
 }

@@ -2,6 +2,7 @@
  * Which version of its sources a step was done against: the files it is done against, how a noted version is said,
  * and which of them are no longer what Door43 has.
  */
+import { changeSignature, inPortion, mergeChanges, sourceDelta, sourcePieces } from "../src/domain/sourceChanges";
 import assert from "node:assert/strict";
 import { DEFAULT_SOURCE_PACKAGE } from "../src/domain/sourcePackage";
 import { changedKinds, changedSources, sourceFilesFor, sourceKindsFor, stampKey, stampVersion, versionsByKind, type SourceStamp } from "../src/domain/sourceVersions";
@@ -97,5 +98,39 @@ test("al guardar el avance, el paso que se cierra dice quién, cuándo y con qu�
   // What is badly formed in a subtarea is not kept.
   assert.equal(parseTaskProgressMarker('<!-- gateway-task-progress {"doneStepIds":["a"],"steps":{"a":{"done":{"by":"x"},"sources":[{"kind":"ult"}]}}} -->').steps?.a?.done, undefined);
 });
+
+
+const notes = (body: string) => sourcePieces("tn", "tn_NEH.tsv", "Reference\tID\tNote\n" + body);
+const changes = sourceDelta(notes("2:5\tabcd\tOld\n2:6\tgone\tRemove\n13:1\tabcd\tOld"),
+  notes("13:1\tabcd\tUnrelated\n2:5\tabcd\tNew\n2:5\tmore\tAdded"));
+const passage = { book: "NEH", place: "2:5–6", itemIds: ["porcion:NEH 2:5-6"] };
+test("only additions, edits and removals within the assigned passage are shown", () => {
+  assert.deepEqual(inPortion("tn", passage, changes).map(r => [r.before, r.after]), [["Old","New"],["Remove",""],["","Added"]]);
+  assert.deepEqual(inPortion("tn", { place: "2:10", itemIds: [] }, changes), []);
+  assert.deepEqual(sourceDelta(notes("2:5\tabcd\tOld\n2:6\tgone\tRemove"), notes("2:6\tgone\tRemove\n2:5\tabcd\tOld")), []);
+});
+test("split help assignments match book-prefixed ids without picking the same id elsewhere", () => {
+  for (const id of ["abcd", "NEH:abcd"]) {
+    const split = { ...passage, itemIds: ["tarea:notas:" + id], limitedHelps: true as const };
+    assert.deepEqual(inPortion("tn", split, changes).map(r => r.ref), ["2:5"]);
+  }
+  assert.deepEqual(inPortion("tn", {place:"2:1-9", portionIds:["NEH 2:1-3","NEH 2:8-9"],itemIds:[]}, changes), []);
+});
+test("a bridged verse counts at both ends, not elsewhere in the book", () => {
+  const verses = (text: string) => sourcePieces("ult", "NEH.usfm", "\\id NEH\n\\c 2\n\\p\n\\v 4-5 " + text + "\n\\v 7 end\n");
+  const rows = sourceDelta(verses("old"), verses("new"));
+  assert.deepEqual(inPortion("ult", passage, rows).map(r => r.ref), ["2:4-5"]);
+  assert.deepEqual(inPortion("ult", {place:"2:6",itemIds:[]}, rows), []);
+});
+test("opaque bundle ids never assume every verse in a title is assigned", () => {
+  const bundle = { place: "2:1-9", portionIds: ["NEH-02-01","NEH-02-03"], itemIds: ["tarea:notas:gone"] };
+  assert.deepEqual(inPortion("tn", bundle, changes).map(row => row.id), ["gone"]);
+  assert.throws(() => inPortion("ult", bundle, changes), /Unknown passage/);
+});
+const first = { ...changes[0]!, kind: "tn" as const, file: "tn_NEH.tsv", steps: ["study"] };
+const merged = mergeChanges([first, { ...first, steps: ["draft"] }]);
+assert.deepEqual(merged.map(row => row.steps), [["study","draft"]]);
+assert.equal(await changeSignature(merged), await changeSignature(mergeChanges([...merged, first])));
+assert.notEqual(await changeSignature(merged), await changeSignature([{...merged[0]!, after:"Later"}]));
 
 console.log(`\nverify-source-versions: ${passed} checks passed.`);
