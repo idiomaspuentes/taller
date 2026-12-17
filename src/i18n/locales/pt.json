@@ -3304,6 +3304,7 @@
   "he.summary": "Resumo",
   "he.reference": "Referência bíblica",
   "he.backToNote": "Voltar à nota",
+  "ab.preview.reference": "Traduzir o texto do link",
   "ab.preview.missing": "Falta o link para {link}",
   "ab.preview.cancel": "Cancelar",
   "mde.undoMove": "Desfazer movimento",

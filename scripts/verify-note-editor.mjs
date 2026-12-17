@@ -18,12 +18,22 @@ try {
       import React from "react";
       import { createRoot } from "react-dom/client";
       import { MarkdownEditor } from "/src/components/MarkdownEditor.tsx";
+      import { NoteReviewDialog } from "/src/components/NoteReviewDialog.tsx";
       function Demo() {
         const ref = React.useRef();
+        const [review, setReview] = React.useState(false);
         const [value, onChange] = React.useState("Vea [Nehemías 2:19](../02/19.md). [[rc://*/ta/man/translate/figs-metaphor]]");
         return React.createElement("main", null,
           React.createElement(MarkdownEditor, {ref, value, onChange, book:"NEH", compact:true, linkBlocks:true}),
           React.createElement("button",{id:"missing",onMouseDown:e=>e.preventDefault(),onClick:()=>ref.current.insertAtCursor("[final](../02/21.md)")},"Insert"),
+          React.createElement("button",{id:"verse",onMouseDown:e=>e.preventDefault(),onClick:()=>{
+            const link = {text:"verse 5",target:"../02/05.md",raw:"[verse 5](../02/05.md)"};
+            ref.current.insertAtCursor(link,{lang:"es-419",book:"NEH"});
+          }},"Verse"),
+          React.createElement("button",{id:"review",onClick:()=>setReview(true)},"Review"),
+          review && React.createElement(NoteReviewDialog,{title:"2:6",book:"NEH",lang:"es-419",
+            original:"As in [verse 5](../02/05.md).",draft:"En el versículo [verse 5](../02/05.md).",
+            busy:false,close:()=>setReview(false),propose:async text=>{onChange(text);return true}}),
           React.createElement("output", null, value));
       }
       createRoot(document.querySelector("#root")).render(React.createElement(Demo));
@@ -125,6 +135,17 @@ try {
     await page.keyboard.type("!");
     assert.ok((await output.textContent()).includes("[final](../02/21.md)!"));
     console.log("ok", width, "verse, resource, cancel, keyboard, Markdown round trip");
+    await page.locator(".mde-box").fill("En el versículo ");
+    await page.keyboard.press("End");
+    await page.locator("#verse").click();
+    assert.equal((await output.textContent()).trim(), "En el versículo [5](../02/05.md)");
+    await page.reload();
+    await page.locator("#review").click();
+    await page.locator(".nr-options:not(.nr-methods) label").last().click();
+    await page.locator(".nr-methods label").last().click();
+    await page.locator(".nr-editor .note-fix .note-actions button").last().click();
+    await page.locator(".nr-foot button").last().click();
+    assert.equal(await output.textContent(),"En el versículo [5](../02/05.md).");
     await page.close();
   }
 } finally {

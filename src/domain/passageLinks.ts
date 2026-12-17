@@ -1,3 +1,4 @@
+import { bookNamesIn } from "./books";
 /**
  * References to passages of the Bible in an article, written by the app and not by whoever translates.
  *
@@ -58,6 +59,46 @@ export type SourceLink = {
   text: string;
 };
 
+
+export type LinkContext = { lang?: string; book?: string };
+
+// Match only Bible destinations and recognizable labels. Never translate a free-form caption.
+const englishBooks: Record<string, string> = {
+  GEN:"Genesis", EXO:"Exodus", LEV:"Leviticus", NUM:"Numbers", DEU:"Deuteronomy", JOS:"Joshua",
+  JDG:"Judges", RUT:"Ruth", SA:"Samuel", KI:"Kings", CH:"Chronicles", EZR:"Ezra", NEH:"Nehemiah",
+  EST:"Esther", JOB:"Job", PSA:"Psalm", PRO:"Proverbs", ECC:"Ecclesiastes", SNG:"Song of Songs",
+  ISA:"Isaiah", JER:"Jeremiah", LAM:"Lamentations", EZK:"Ezekiel", DAN:"Daniel", HOS:"Hosea",
+  JOL:"Joel", AMO:"Amos", OBA:"Obadiah", JON:"Jonah", MIC:"Micah", NAM:"Nahum", HAB:"Habakkuk",
+  ZEP:"Zephaniah", HAG:"Haggai", ZEC:"Zechariah", MAL:"Malachi", MAT:"Matthew", MRK:"Mark",
+  LUK:"Luke", JHN:"John", ACT:"Acts", ROM:"Romans", CO:"Corinthians", GAL:"Galatians",
+  EPH:"Ephesians", PHP:"Philippians", COL:"Colossians", TH:"Thessalonians", TI:"Timothy",
+  TIT:"Titus", PHM:"Philemon", HEB:"Hebrews", JAS:"James", PE:"Peter", JN:"John", JUD:"Jude", REV:"Revelation",
+};
+
+export function translatedLink(link: SourceLink, context: LinkContext, before = ""): SourceLink {
+  const names = bookNamesIn(context.lang);
+  const path = /^(?:\.\.\/\.\.\/(\w{3})\/|rc:\/\/[^/]+\/tn\/help\/(\w{3})\/|\.\.\/|\.\/)(?:\d+\/)?\d+(?:\.md)?$/i.exec(link.target);
+  if (!names || !path || !link.text) return link;
+  const code = (path[1] || path[2] || context.book || "").toUpperCase();
+  const match = /^(.+?)\s+(\d+(?::\d+)?[a-z]?(?:\s*[-–—]\s*\d+(?::\d+)?[a-z]?)?)(\)?)$/i.exec(link.text.trim());
+  if (!match) return link;
+  const prefix = match[1]!.toLowerCase().replace(/\s+/g, " ");
+  const numbered = /^[123]/.test(code);
+  const english = numbered ? code[0] + " " + englishBooks[code.slice(1)] : englishBooks[code];
+  const unit = /^(verse|chapter)(s?)$/.exec(prefix);
+  let noun: string;
+  if (unit) noun = (unit[1] === "verse" ? "versículo" : "capítulo") + unit[2];
+  else if (prefix === english?.toLowerCase() || (code === "PSA" && prefix === "psalms") ||
+           (code === "SNG" && prefix === "song of solomon")) noun = names(code) ?? "";
+  else return link;
+  if (!noun) return link;
+  const repeated = before.trimEnd().toLowerCase().endsWith(noun.toLowerCase()) &&
+    !/[\p{L}\d]$/u.test(before.trimEnd().slice(0, -noun.length));
+  const label = unit && /^[A-Z]/.test(link.text) ? noun[0]!.toUpperCase() + noun.slice(1) : noun;
+  const text = (repeated ? "" : label + " ") + match[2] + match[3];
+  return { target: link.target, text, raw: "[" + text + "](" + link.target + ")" };
+}
+
 const LINK_RE = /\[\[([^\]\s]+)\]\]|\[([^\]]+)\]\(([^)\s]+)\)/g;
 
 /** The links a piece of markdown has, in the order it has them. */
@@ -91,6 +132,27 @@ function linkedList(sourceMd: string, draftMd: string): string | null {
   return `${said[1]}${names.map((name, index) => `[${name}](${links[index]!.target})`).join(", ")}${said[3]}`;
 }
 
+/** Offer edits to existing labels without silently rewriting a saved translation. */
+export function referenceEdits(text: string, context: LinkContext) {
+  return [...text.matchAll(LINK_RE)].flatMap(match => {
+    if (!match[2]) return [];
+    const start = match.index! + 1;
+    const link = { raw: match[0], text: match[2], target: match[3]! };
+    const local = translatedLink(link, context, text.slice(0, start - 1));
+    return local.text === link.text ? [] : [{ start, end: start + link.text.length, replacement: local.text }];
+  });
+}
+
+function localHit(text: string, label: string) {
+  const escaped = label.replace(/\)/g, "\\)").replace(/[-–—]/g, "[-–—]").replace(/ +/g, "\\s+");
+  const matches = [...text.matchAll(new RegExp("(?<![\\p{L}\\p{N}])" + escaped + "(?![\\p{L}\\p{N}]|[:–—-]\\d)", "giu"))]
+    .filter(hit => !/(?:^|[^\p{L}\p{N}])[123]\s+$/u.test(text.slice(0, hit.index)) || /^\d/.test(label))
+    .filter(hit => text.lastIndexOf("[", hit.index) <= text.lastIndexOf("]", hit.index));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+const warned = new Set<string>();
+
 /**
  * The translation of a piece with the links of its source: those it already has are left, those whose words it
  * shows are put back around those words, and the rest are returned as `missing`.
@@ -98,11 +160,9 @@ function linkedList(sourceMd: string, draftMd: string): string | null {
  * It runs while a piece is drawn: whatever it cannot read, it leaves the text as it is rather than throw, which
  * blanked the whole screen each time the piece was opened (Heshbon, NEH, 27-11).
  */
-const warned = new Set<string>();
-
-export function withSourceLinks(sourceMd: string, draftMd: string): { text: string; missing: SourceLink[] } {
+export function withSourceLinks(sourceMd: string, draftMd: string, context?: LinkContext): { text: string; missing: SourceLink[] } {
   try {
-    return linkTranslation(sourceMd, draftMd);
+    return linkTranslation(sourceMd, draftMd, context);
   } catch (err) {
     // Once a piece: it is read on every draw.
     const key = `${sourceMd}\u0000${draftMd}`;
@@ -114,7 +174,7 @@ export function withSourceLinks(sourceMd: string, draftMd: string): { text: stri
   }
 }
 
-function linkTranslation(sourceMd: string, draftMd: string): { text: string; missing: SourceLink[] } {
+function linkTranslation(sourceMd: string, draftMd: string, context?: LinkContext): { text: string; missing: SourceLink[] } {
   if (!draftMd.trim()) return { text: draftMd, missing: [] };
   const listed = linkedList(sourceMd, draftMd);
   if (listed) return { text: listed, missing: [] };
@@ -125,6 +185,13 @@ function linkTranslation(sourceMd: string, draftMd: string): { text: string; mis
     const at = had.indexOf(link.target);
     if (at >= 0) {
       had.splice(at, 1);
+      continue;
+    }
+    const local = context && translatedLink(link, context);
+    if (local && local.text !== link.text) {
+      const hit = localHit(text, local.text);
+      if (hit) text = text.slice(0, hit.index) + "[" + hit[0] + "](" + link.target + ")" + text.slice(hit.index! + hit[0].length);
+      else missing.push(link);
       continue;
     }
     // Only where it is not already inside a link: the text between brackets, or an address between parentheses.

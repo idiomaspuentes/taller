@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, ChevronUp, Link2, SpellCheck, Undo2 } from "lucide-react";
 import type { HelpCheck } from "../domain/helpChecks";
-import { linkName, type SourceLink } from "../domain/passageLinks";
+import { linkName, referenceEdits, translatedLink, type LinkContext, type SourceLink } from "../domain/passageLinks";
 import { useT } from "../i18n/messages";
 
 export type NotePreview = {
   lost: SourceLink[];
+  context?: LinkContext;
   insert: (link: SourceLink) => string | undefined;
 };
 
@@ -32,7 +33,7 @@ function shiftIgnored(before: string, after: string, ignored: Ignored[]) {
   });
 }
 
-export function NoteSuggestions({ text, lost, insert, checks, messageOf, change }: Props) {
+export function NoteSuggestions({ text, lost, context, insert, checks, messageOf, change }: Props) {
   const t = useT();
   const [expanded, setExpanded] = useState(false);
   const [ignoredLinks, setIgnoredLinks] = useState<string[]>([]);
@@ -48,7 +49,10 @@ export function NoteSuggestions({ text, lost, insert, checks, messageOf, change 
   }, [text, undo, muted, ignored, lost, ignoredLinks]);
 
   const links = lost.filter(link => !ignoredLinks.includes(link.target));
-  const issues = checks.filter(c => !ignored.some(i => i.id === c.id && i.start === c.start && i.end === c.end));
+  const edits: HelpCheck[] = context ? referenceEdits(text, context).map(edit => ({
+    ...edit, id: "link-label", fix: "auto", excerpt: "", message: { key: "ab.preview.reference" },
+  })) : [];
+  const issues = [...edits, ...checks].filter(c => !ignored.some(i => i.id === c.id && i.start === c.start && i.end === c.end));
   const total = links.length + issues.length;
   const more = total - 2;
   const visible = expanded ? issues : issues.slice(0, Math.max(0, 2 - links.length));
@@ -61,7 +65,7 @@ export function NoteSuggestions({ text, lost, insert, checks, messageOf, change 
       <button type="button" onClick={() => { change(undo.before); setUndo(null); }}><Undo2 size={16} aria-hidden />{t("hc.undo")}</button>
     </div>}
     {(expanded ? links : links.slice(0, 2)).map((link, index) => {
-      const name = linkName(link);
+      const name = linkName(context ? translatedLink(link, context) : link);
       return <div className="note-suggestion note-option" key={link.target + index}>
         <strong><Link2 size={17} aria-hidden />{t("ab.preview.missing").replace("{link}", name)}</strong>
         <div className="note-actions">
@@ -75,7 +79,7 @@ export function NoteSuggestions({ text, lost, insert, checks, messageOf, change 
     })}
     {visible.map(check => {
       const {start, end, replacement} = check;
-      const prefix = plain(text.slice(0, start)), suffix = plain(text.slice(end));
+      const prefix = plain(text.slice(0, start)).replace(/\[$/, ""), suffix = plain(text.slice(end)).replace(/^\]\([^)]+\)/, "");
       const removed = text.slice(start, end);
       return <div className="note-suggestion note-option note-fix" key={check.id + "-" + start}>
         <strong><SpellCheck size={18} aria-hidden />{check.id === "space-before" && text[end] === "," ? t("ab.preview.comma") : messageOf(check)}</strong>
