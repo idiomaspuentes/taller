@@ -1530,6 +1530,19 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const focused = textResource && !mine && !!marker && items.length > 0 && items.every(item => item.chapter && !item.help);
   const currentVerse = focused ? items.find(item => placeOf(item) === openItem)
     ?? items.find(item => item.ref === ctx?.focus) ?? items[0] : undefined;
+  const [visibleComment, setVisibleComment] = useState<number>();
+  const singleComment = wide && contextOpen && currentVerse && open.length === 1 ? open[0]?.id : undefined;
+  useEffect(() => {
+    setVisibleComment(undefined);
+    const root = pieces.pane.current;
+    const card = singleComment && root?.querySelector('.rv-verse-discussion [data-comment="' + singleComment + '"]');
+    if (!card || !root) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      setVisibleComment(entry?.isIntersecting ? singleComment : undefined);
+    }, { root });
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [singleComment, currentVerse?.key, pieces.pane]);
   const verseBox = currentVerse ? `v:${currentVerse.key}` : "";
   const proposingVerse = currentVerse && (!boxes.has(verseBox) || shown.get(verseBox) === "proposal")
     ? proposals.get(verseBox) : undefined;
@@ -2851,8 +2864,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         ) : null}
         {items.map(other => (
           <button type="button" key={other.key} aria-current={other === currentVerse || undefined} onClick={() => openPiece_(other)}>
-            <b>{other.ref}</b> <span>{textAt?.(other.ref)?.text || other.now || t("rv.notWritten")}
-            {dotsAt(other.ref).talk ? <MessageSquare size={16} aria-label={t("rv.generalTitle")} /> : null}</span>
+            <b>{other.ref}</b> {wide && other === currentVerse ? <strong>{t("rv.reviewingNow")}</strong> : <span>{textAt?.(other.ref)?.text || other.now || t("rv.notWritten")}
+            {dotsAt(other.ref).talk ? <MessageSquare size={16} aria-label={t("rv.generalTitle")} /> : null}</span>}
           </button>
         ))}
       </nav>
@@ -2971,7 +2984,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                   <button type="button" aria-haspopup="dialog" onClick={() => setVerseSummary(true)}>
                     {t("focus.summary")}
                   </button>
-                  {seeOpen && holdDecision ? <div className="rv-position-comments">{seeOpen}</div> : null}
+                  {seeOpen && holdDecision && !(singleComment && visibleComment === singleComment) ? <div className="rv-position-comments">{seeOpen}</div> : null}
                 </div>
               ) : null}
               {currentVerse && <Dialog open={verseSummary} onOpenChange={setVerseSummary}>

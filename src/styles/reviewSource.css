@@ -369,3 +369,5 @@
 .rv-context-side .rv-context { margin-top:1rem; padding-top:.75rem; border-top:1px solid var(--border); }
 .rv-context-side .rv-context button[aria-current] { box-shadow:inset 3px 0 var(--primary); }
 .rv-context-side .rv-context button b { flex:none; }
+
+.rv-context-side .rv-context strong { font-size:.9375rem; font-weight:700; }
