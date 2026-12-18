@@ -175,6 +175,18 @@
   cursor: pointer;
   font: inherit;
 }
+.rv-context-chapter > button {
+  display:flex; align-items:center; gap:.5rem; min-height:44px;
+  color:var(--primary); font-weight:700; padding-inline:.5rem;
+}
+.rv-context-chapter > button[aria-expanded=true] svg:last-child { transform:rotate(180deg); }
+.rv-context-chapter #rv-full-chapter:not([hidden]) {
+  display:flex; flex-direction:column; height:60dvh; min-height:16rem;
+  border:1px solid var(--border); border-radius:var(--radius-md); margin-bottom:1rem;
+}
+.rv-context-chapter .he-col__swatch { background:#ffedb8; box-shadow:none; }
+.rv-context-chapter .he-col__top { padding:.5rem .75rem; }
+.rv-context-chapter .he-col__text { padding:1rem; }
 .rv-context { margin-bottom: 1rem; }
 .rv-context button {
   width: 100%;

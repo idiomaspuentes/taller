@@ -159,7 +159,7 @@ export type ChapterFocus = { verse: number; quote: string; occurrence: number; w
  * white as «Estudiar» reads; the passage carries its rule, and the words of the help in hand are marked. The column
  * follows the help: when another is opened it goes to its verse; touching the chapter never changes the help.
  */
-export function ChapterColumn({ sources, book, chapter, from, to, focus, intro, view, done, lang }: { sources: HelpSource[]; book: string; chapter: number; from: number; to: number; focus: ChapterFocus | null; intro: boolean; view?: string; done: boolean; lang: string }) {
+export function ChapterColumn({ sources, book, chapter, from, to, focus, intro, view, done, lang, highlightLabel }: { highlightLabel?: string; sources: HelpSource[]; book: string; chapter: number; from: number; to: number; focus: ChapterFocus | null; intro: boolean; view?: string; done: boolean; lang: string }) {
   const t = useT();
   const [shown, setShown] = useState(0);
   const box = useRef<HTMLDivElement>(null);
@@ -190,7 +190,7 @@ export function ChapterColumn({ sources, book, chapter, from, to, focus, intro, 
   const verses = Object.keys(source.verses)
     .map(Number)
     .sort((a, b) => a - b);
-  const what = t(focus?.question ? "he.colQuestionQuotes" : "he.colNoteQuotes");
+  const what = highlightLabel ?? t(focus?.question ? "he.colQuestionQuotes" : "he.colNoteQuotes");
   const other = sources.find((row) => row !== source);
   const verseOf = (verse: number) => (
     <div key={`${source.short}:${chapter}:${verse}`} data-v={verse}>

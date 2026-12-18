@@ -530,7 +530,7 @@ function Card<T extends StudyHelp>({
       {added?.part}
       {word && !wordPart && group && <ReadingGlossary {...details} />}
       {group && original && <ConsultBlock title={t("reader.participants")} icon={Users} hidden={!hasRefs}>
-        <AlignedReferents at={at} group={group} groups={alignmentGroupsForVerse(context.source.alignments, at.book, at.chapter, at.verse) ?? []}
+        <AlignedReferents Reader={ScriptureVerse} at={at} group={group} groups={alignmentGroupsForVerse(context.source.alignments, at.book, at.chapter, at.verse) ?? []}
           selectedWord={word} alignedWords={group.targets.map(target => target.word)} showHebrew={!!context.showHebrew}
           emphasizeHebrew={context.emphasizeHebrew} onAvailabilityChange={setRefs} />
       </ConsultBlock>}

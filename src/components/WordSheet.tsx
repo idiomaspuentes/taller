@@ -11,7 +11,8 @@ import { loadReferents } from "../dcs/referents";
 import { bookLabel } from "../domain/books";
 import { alignmentGroupsForVerse } from "../domain/helpQuoteMatch";
 import { loadEnglishScriptureChapterUsfm } from "../domain/referenceResources";
-import { parseSourceUsfm, verseTextsFromUsj } from "../domain/usfmAst";
+import type { StudySource } from "../domain/passageHelps";
+import { extractDraftVerses, sourceReadingLines, parseSourceUsfm, verseTextsFromUsj } from "../domain/usfmAst";
 import { refCards, referenceGloss, referenceQuote, selectedPronoun, visibleText, type RefCard } from "../domain/refCard";
 import { REFERENT_ORDER, referentsOf, type ReferentFile, type ReferentKind, type ReferentTarget } from "../domain/referents";
 import { describeMorph, type MorphLabel } from "../domain/morphology";
@@ -125,7 +126,10 @@ type ReadingContext = { session: GtSession | null; workspace?: Workspace };
 export const ReadingLexicon = createContext<ReadingContext>({ session: null });
 type Place = { book: string; chapter: number; verse: number };
 
+type VerseReader = typeof import("./StudyPassage").ScriptureVerse;
+
 type RefCardProps = {
+  Reader: VerseReader;
   group: AlignmentGroup;
   groups: AlignmentGroup[];
   at: Place;
@@ -154,42 +158,53 @@ function useRefGloss(strong: string, at: Place) {
 }
 
 /** The quoted words must come from a published alignment, never from a working translation. */
-function useLiteralQuote(book: string, target: ReferentTarget) {
+function useLiteralReference(book: string, target: ReferentTarget) {
   const { session } = useContext(ReadingLexicon);
   const { chapter, verse, strong, text } = target;
   const key = [book, chapter, verse, strong, text].join("|");
-  const [result, setResult] = useState<{ key: string; quote: string; session: GtSession }>();
+  const [result, setResult] = useState<{ key: string; quote: string; session: GtSession; source: StudySource }>();
   useEffect(() => {
-    if (!session || !strong) return;
+    if (!session) return;
     let alive = true;
     void loadEnglishScriptureChapterUsfm(session, "ult", book, chapter).then((loaded) => {
       if (!loaded || !alive) return;
+      const range = { chapter, from: verse, to: verse };
       const parsed = parseSourceUsfm(loaded.usfm);
+      const flat = (parsed && verseTextsFromUsj(parsed.usj, range)) ?? extractDraftVerses(loaded.usfm, range).verses;
+      const body = flat[verse];
+      if (!body) return;
       const groups = alignmentGroupsForVerse(parsed?.alignments, book, chapter, verse);
-      if (!parsed || !groups?.length) return;
-      const body = verseTextsFromUsj(parsed.usj, { chapter, from: verse, to: verse })?.[verse];
-      const quote = body && referenceQuote({ strong, text }, groups, body);
-      if (quote) setResult({ key, session, quote });
-    }).catch(() => { /* A reference is still useful without an English quotation. */ });
+      const quote = groups && referenceQuote({ strong, text }, groups, body);
+      const source = { short: loaded.meta.short, verses: sourceReadingLines(loaded.usfm, chapter, flat), alignments: parsed?.alignments };
+      setResult({ key, session, quote: quote || "", source });
+    }).catch(() => { /* Keep the plain reference when the verse is unavailable. */ });
     return () => { alive = false; };
   }, [session, key, book, chapter, verse, strong, text]);
-  return result?.key === key && result.session === session ? result.quote : "";
+  return result?.key === key && result.session === session ? result : null;
 }
 
-function RefEntry({ target, book, showHebrew, onOpen }: {
+function RefEntry({ target, book, showHebrew, onOpen, Reader }: {
+  Reader: VerseReader;
   target: ReferentTarget; book: string; showHebrew: boolean; onOpen: () => void;
 }) {
   const t = useT();
   const language = useUiLanguage();
   const ref = `${bookLabel(book, language)} ${target.chapter}:${target.verse}`;
   const gloss = visibleText(useRefGloss(asTagged(target.strong), { book, chapter: target.chapter, verse: target.verse }), showHebrew);
-  const quote = visibleText(useLiteralQuote(book, target), showHebrew);
+  const literal = useLiteralReference(book, target);
+  const quote = visibleText(literal?.quote ?? "", showHebrew);
+  const [expanded, setExpanded] = useState(false);
+  const link = literal ? (
+    <button type="button" className="ref-card__link" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {ref} · {literal.source.short}
+    </button>
+  ) : ref;
   const hebrew = target.strong.startsWith("H") || /\p{Script=Hebrew}/u.test(target.text);
   const original = <bdi lang={hebrew ? "hbo" : "grc"} dir="auto">{target.text}</bdi>;
   return (
     <div className="ref-card__entry">
       {gloss ? <h4>{gloss}</h4> : null}
-      {quote ? <p className="ref-card__quote"><span className="sp-tag">ULT</span> <span lang="en">«{quote}»</span></p> : null}
+      {quote ? <p className="ref-card__quote"><span className="sp-tag">{literal?.source.short}</span> <span lang="en">«{quote}»</span></p> : null}
       {!hebrew || showHebrew ? (
         <dl>
           <div>
@@ -203,9 +218,10 @@ function RefEntry({ target, book, showHebrew, onOpen }: {
               ) : original}
             </dd>
           </div>
-          <div><dt>{t("refCard.reference")}</dt><dd>{ref}</dd></div>
+          <div><dt>{t("refCard.reference")}</dt><dd>{link}</dd></div>
         </dl>
-      ) : <p className={gloss || quote ? "ref-card__ref" : "ref-card__place"}>{ref}</p>}
+      ) : <p className={gloss || quote ? "ref-card__ref" : "ref-card__place"}>{link}</p>}
+      {expanded && literal && <Reader source={literal.source} book={book} chapter={target.chapter} verse={target.verse} showHebrew={showHebrew} lang="en" />}
     </div>
   );
 }
@@ -223,7 +239,7 @@ function Companion({ value, selected, at, showHebrew }: {
   );
 }
 
-export function AlignedReferents({ group, groups, at, selectedWord = "", alignedWords, showHebrew = true, emphasizeHebrew, onAvailabilityChange }: RefCardProps) {
+export function AlignedReferents({ Reader, group, groups, at, selectedWord = "", alignedWords, showHebrew = true, emphasizeHebrew, onAvailabilityChange }: RefCardProps) {
   const t = useT();
   const { session, workspace } = useContext(ReadingLexicon);
   const [read, setRead] = useState<{ book: string; file: ReferentFile | null }>();
@@ -264,7 +280,7 @@ export function AlignedReferents({ group, groups, at, selectedWord = "", aligned
               {targets.map((entry, index) => (
                 <li key={index}>
                   {joint && index > 0 ? <div className="ref-card__join"><span aria-hidden="true">+</span><span className="sr-only">{t("refCard.and")}</span></div> : null}
-                  <RefEntry target={entry} book={book} showHebrew={showHebrew} onOpen={() => setTarget(entry)} />
+                  <RefEntry key={book + ":" + entry.chapter + ":" + entry.verse} Reader={Reader} target={entry} book={book} showHebrew={showHebrew} onOpen={() => setTarget(entry)} />
                 </li>
               ))}
             </ul>
