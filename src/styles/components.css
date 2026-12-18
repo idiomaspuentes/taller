@@ -10483,6 +10483,7 @@ html[data-text] .guide__count, html[data-text] .guide__skip { font-size: calc(0.
  * Loading: the shape of what is coming, with a soft sheen (`LoadingState`). Still for whoever asked for less motion.
  */
 .ld { display: grid; gap: 0.75rem; }
+.rv-screen > .ld { margin-block-start: 1rem; }
 .ld-card { display: grid; gap: 0.75rem; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .ld-list { display: grid; gap: 0.75rem; }
 .ld-block { display: grid; gap: 0.5rem; padding: 0.875rem; border-radius: var(--radius-md); background: var(--surface-muted); }
