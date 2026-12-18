@@ -16,17 +16,18 @@ try {
     <section class="rv-one" data-note-review>
       <div class="review-pair" style="max-width:44rem;margin:auto">
         <section class="note-thread">
-          <ul class="rv-comments"><li class="rv-comment">
+          <ul class="rv-comments"><li class="rv-comment review-card">
             <p class="rv-comment__meta">
-              <span class="rv-comment__who">Maria Fernanda da Silva</span>
+              <span class="review-initial">M</span><span class="rv-comment__who">Maria Fernanda da Silva</span>
               <span class="rv-comment__when">17 dez · editado</span>
               <span class="rv-comment__state">Aberto</span>
             </p>
+            <blockquote class="review-cite">Fragmento</blockquote><p class="rv-comment__text">Comentario</p>
             <div class="rv-comment__foot">
-              <button class="rv-comment__act">Marcar como resolvido</button>
+              <button class="rv-comment__resolve">Marcar como resolvido</button>
               <button class="rv-comment__act rv-comment__more">Mais</button>
             </div>
-          </li></ul>
+          </li><li class="rv-comment review-card"><p class="rv-comment__lead">Propone</p></li></ul>
         </section>
         <div class="focus-choice">
           <div class="rv-say"><div class="rv-say__row"><button class="rv-notquite">Comentar</button></div></div>
@@ -44,13 +45,23 @@ try {
   for (const width of [320, 375, 768, 1280, 1536]) {
     await page.setViewportSize({ width, height: 686 });
     const readable = await page.locator(".note-thread").evaluate(thread => {
-      const [who, when, state] = Array.from(thread.querySelectorAll(".rv-comment__meta span"), el => el.getBoundingClientRect());
+      const [who, when, state] = Array.from(thread.querySelectorAll(".rv-comment__meta span:not(.review-initial)"), el => el.getBoundingClientRect());
       const actions = Array.from(thread.querySelectorAll("button"));
       return thread.scrollWidth <= thread.clientWidth && who.right <= state.left &&
         (thread.clientWidth > 480 || when.top >= who.bottom) &&
         actions.every(button => button.offsetHeight >= 44 && button.offsetWidth >= 44);
     });
     assert.ok(readable, "Comment metadata and actions must fit at " + width);
+    const spacing = await page.locator(".note-thread").evaluate(thread => {
+      const cards = Array.from(thread.querySelectorAll(".review-card"));
+      const [first, second] = cards.map(card => card.getBoundingClientRect());
+      return {
+        inset: parseFloat(getComputedStyle(cards[0]).paddingTop),
+        gap: second.top - first.bottom,
+      };
+    });
+    assert.ok(spacing.inset >= 14, width + "px: first comment lacks top padding");
+    assert.ok(spacing.gap >= 15.9, width + "px: comment cards must be separated");
     for (const label of ["Comentar", "Añadir comentario"]) {
       await page.locator(".focus-choice .rv-notquite").evaluate((el, text) => { el.textContent = text; }, label);
       const gap = await page.locator(".focus-choice").evaluate(row => {
