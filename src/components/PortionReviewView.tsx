@@ -1254,7 +1254,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         </li>
       );
     }
-    const resolvable = (!noteFocus || !!row.resolved) && canResolveComment(row, me, { draftAuthor: author, canManage: session?.canManage });
+    const resolvable = ((!noteFocus && !focused) || !!row.resolved) && canResolveComment(row, me, { draftAuthor: author, canManage: session?.canManage });
     return (
     <li key={row.id} className="rv-comment" data-comment={row.id} data-resolved={row.resolved ? "true" : undefined} data-proposal={row.proposal ? "true" : undefined} data-used={used ? "true" : undefined}>
       {where ? <p className="rv-comment__where">{where}</p> : null}
@@ -2669,15 +2669,20 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     <WorkStep label={t(noteAfter ? "rv.nextShort" : "focus.summary")} caption={t(noteAfter ? "rv.nextShort" : "focus.summary")}
       onClick={() => noteAfter ? goEntry(noteAfter.id) : openFinish()} />
   </div></div>;
-  const summary = noteFocus ? <NoteReviewSummary passage={passageName} entries={entries} reviewed={reviewedIds}
-    asked={noteState.asked} messages={messages} name={sumName} open={goEntry} notice={notice}
-    general={<section className="focus-observations">
+  const observations = (summing && noteFocus) || (verseSummary && currentVerse) ? (
+    <section className="focus-observations">
       <h3 aria-live="polite">{t(!open.length ? "rv.pendingNone" : open.length === 1 ? "rv.pendingOne" : "rv.pendingMany").replace("{n}", String(open.length))}</h3>
       {open.map(row => {
-        const entry = row.ref ? entryAt(row.ref) : undefined;
+        const entry = noteFocus && row.ref ? entryAt(row.ref) : undefined;
+        const verse = focused && row.ref ? items.find(item => placeOf(item) === row.ref || item.ref === row.ref) : undefined;
         return <article key={row.id} className="rv-comment">
-          <button type="button" onClick={entry ? () => goEntry(entry.id) : toGeneral}>
-            {entry ? sumName(entry) : t("rv.generalTitle")}<ChevronRight size={16} aria-hidden />
+          <button type="button" onClick={() => {
+            if (noteFocus) return entry ? goEntry(entry.id) : toGeneral();
+            setVerseSummary(false);
+            if (verse) openPiece_(verse);
+            else requestAnimationFrame(() => pieces.pane.current?.querySelector(".rv-general")?.scrollIntoView({ block: "start" }));
+          }}>
+            {verse ? t("rv.verseRef").replace("{ref}", verse.ref) : entry ? sumName(entry) : t("rv.generalTitle")}<ChevronRight size={16} aria-hidden />
           </button>
           <CommentHeader author={row.by ? nameOf(row.by) : ""} at={row.at} edited={row.edited} />
           {row.proposal ? proposalRead(row.proposal, row.ref) : <CitedComment text={row.text} />}
@@ -2685,7 +2690,11 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             <div className="rv-comment__foot">{resolutionButton(row)}</div>}
         </article>;
       })}
-    </section>}
+    </section>
+  ) : null;
+  const summary = noteFocus ? <NoteReviewSummary passage={passageName} entries={entries} reviewed={reviewedIds}
+    asked={noteState.asked} messages={messages} name={sumName} open={goEntry} notice={notice}
+    general={observations}
     back={() => currentEntry ? goEntry(currentEntry.id) : setFinishing(false)} /> : (
     <section className="rv-sum" aria-labelledby="rv-sum-title">
       <div>
@@ -2913,9 +2922,11 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 </div>
               ) : null}
               {currentVerse && <Dialog open={verseSummary} onOpenChange={setVerseSummary}>
-                <DialogContent aria-describedby={undefined} className="max-w-md">
+                <DialogContent aria-describedby={undefined} className="max-w-lg verse-summary">
                   <DialogTitle className="pr-6">{t("focus.title")} · {passageName}</DialogTitle>
                   <p>{t("focus.viewed").replace("{n}", String(items.filter(other => seen.has(other.ref)).length)).replace("{total}", String(items.length))}</p>
+                  {error && <p role="alert">{localizeThread(error, language)}</p>}
+                  {observations}
                   <div className="focus-verses">
                     {items.map(other => <button key={other.key} type="button" className="focus-verse"
                       aria-current={other === currentVerse || undefined} onClick={() => {
