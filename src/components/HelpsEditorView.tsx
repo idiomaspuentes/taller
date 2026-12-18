@@ -35,7 +35,7 @@ import { answerTextId, entryPosition, helpEntries, helpTexts, helpsLeft, knownWo
 import { HelpListSheet } from "./HelpListSheet";
 import { AskedFilter } from "./AskedFilter";
 import { askedGroup, shownEntries } from "../domain/helpReviewGroups";
-import { loadReviewComments, type ReviewComment } from "../dcs/reviewComments";
+import type { ReviewComment } from "../dcs/reviewComments";
 import { openComments } from "../domain/reviewComments";
 import { proposalUsed, type PieceText } from "../domain/reviewProposals";
 import { ProposalUse } from "./ProposalUse";
@@ -103,7 +103,7 @@ import { explainError } from "../dcs/userError";
 import { LoadingState } from "./LoadingState";
 import { HelpsGuide } from "./screenGuides";
 import { guideDid } from "../guide";
-import { useDoor43Names } from "../useDoor43Names";
+import { useAuthorReview } from "./useAuthorReview";
 
 type Props = {
   ctxEncoded: string;
@@ -210,11 +210,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [discardPrompt, setDiscardPrompt] = useState(false);
   const [confirming, setConfirming] = useState(false);
   /** What the reviewers said about this draft: shown where the author corrects it. */
-  const [reviewAll, setReviewAll] = useState<ReviewComment[]>([]);
-  /** Whose draft the review is: what an author may do with a proposal is only for her own. */
-  const [reviewOwner, setReviewOwner] = useState("");
-  /** Whether that was read (there is nothing to read while the draft is not in review): the piece found open depends on it. */
-  const [reviewRead, setReviewRead] = useState(false);
+  const { setReviewSource, reviewAll, reviewOwner, reviewRead, commenter, returnLabel, alreadyDelivered, checkOpen, observeIssue } = useAuthorReview(session, ctx);
   /** The helps whose «Comentar» is open, by id: the box to leave a message about them is there. */
   const [commenting, setCommenting] = useState<ReadonlySet<string>>(() => new Set());
   /** What was typed in a box of «Comentar» and not sent, by help: closing the box on another piece does not lose it. */
@@ -305,8 +301,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     autoOpened.current = false;
     pieces.reset();
     const thisLoad = ++loading.current;
-    setReviewAll([]);
-    setReviewRead(false);
+    setReviewSource(undefined);
     setOnlyAsked(null);
     keptAsked.current = new Set();
     const lab = isLabLaunch(decoded);
@@ -461,9 +456,11 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         return { items: restored ? remote.map(put) : remote, restored };
       };
       let review: PortionPrMarker | null = null;
+      let reviewBody: string | undefined;
       if (!onTeamDraft && !lab && decoded.issueNumber > 0 && decoded.pmOrg) {
         try {
           const issue = await getPmIssue(sess, decoded.pmOrg, decoded.issueNumber);
+          observeIssue(decoded, issue);
           const visible = await resolveVisiblePortionPr({
             session: sess,
             pmOrg: decoded.pmOrg,
@@ -477,6 +474,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             head = visible.marker.head;
             setPrUrl(visible.marker.htmlUrl);
             review = visible.marker;
+            reviewBody = issue.body;
           } else {
             setPrUrl("");
           }
@@ -493,18 +491,8 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         if (there === null) opening.lostItsBranch();
       }
       // What the reviewers said is shown in the draft: the author corrects with it in view.
-      if (review) {
-        // Only what is still open: a comment given as resolved, and the author's own answers, ask nothing more.
-        const owner = decoded.username || sess.username;
-        void loadReviewComments(sess, review, owner)
-          .then((rows) => {
-            if (thisLoad !== loading.current) return;
-            setReviewOwner(owner);
-            setReviewAll(rows);
-          })
-          .catch(() => undefined)
-          .finally(() => thisLoad === loading.current && setReviewRead(true));
-      } else setReviewRead(true);
+      if (thisLoad !== loading.current) return;
+      setReviewSource(review ? { session: sess, marker: review, owner: decoded.username || sess.username, ctx: decoded, body: reviewBody, board } : null);
 
       // The group's draft a first save cuts the person's branch from (`ensureTaskBranchFromBook`), asked once.
       let groupDraft: Promise<string | undefined> | undefined;
@@ -800,6 +788,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         announce(tNow("he.savedShared"));
         return true;
       }
+      if (!(await checkOpen())) return false;
       const saved = await saveOwnHelps({
         session,
         target,
@@ -856,6 +845,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     setError("");
     try {
       const issue = await getPmIssue(session, ctx.pmOrg, ctx.issueNumber);
+      if (!observeIssue(ctx, issue)) return false;
       const board = await loadAssignmentsFromDcs(
         session,
         ctx.pmOrg,
@@ -891,7 +881,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   }
 
   // The own draft saves itself a moment after the last key; every key starts the wait again (`items` changes).
-  const autosaveBlocked = Boolean(ctx && ((isLabLaunch(ctx) && labWriteDecision(ctx).mode === "blocked") || (!shared && !ctx.book)));
+  const autosaveBlocked = alreadyDelivered || Boolean(ctx && ((isLabLaunch(ctx) && labWriteDecision(ctx).mode === "blocked") || (!shared && !ctx.book)));
   const due = autosaveDue({
     shared,
     hasSession: Boolean(session),
@@ -1000,6 +990,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       if (revision !== editCount.current) return;
       if (!(await openReview())) return;
       if (revision !== editCount.current) return;
+      if (!(await checkOpen()) || revision !== editCount.current) return;
       await completeStepFromTool({ session, pmOrg: ctx.pmOrg, issueNumber: ctx.issueNumber, stepId: ctx.stepId });
       announce(tNow("se.finished"));
       // Back to the list only when no other step of this subtarea opens: there, the next passage is offered.
@@ -1056,7 +1047,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   const { left: pending, total: toTranslate } = helpsLeft(texts, progress, unit ? "help" : "piece");
   const countKnown = sourceReady && texts.every((text) => progress[text.id]);
   // A correction of the team's helps is not the work of the step the editor was opened from (a checklist counts its own).
-  useStepWork(session, ctx, toTranslate - pending, toTranslate, { on: countKnown && !stepDone && !finishing && !shared });
+  useStepWork(session, ctx, toTranslate - pending, toTranslate, { on: countKnown && !alreadyDelivered && !stepDone && !finishing && !shared });
   /** Whether the notes or the questions of the passage are worked by pieces: how is said once, over them all. */
   const helpsHint = Boolean(unit) && texts.some((text) => !text.item.intro);
   // A draft nobody has translated a piece of is not a draft yet: there is nothing to hand in.
@@ -1212,12 +1203,13 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   }, [items, texts]);
   /** What still asks something of the author: a proposal her box already says is used holds nothing. */
   const reviewComments = useMemo(() => openComments(reviewAll, reviewOwner, boxTextAt), [reviewAll, reviewOwner, boxTextAt]);
-  /** Those, and the proposals just used, which stay in view as «Usada». */
+  /** Keep resolved feedback and applied proposals visible without counting them as pending. */
   const reviewShown = useMemo(
-    () => reviewAll.filter((row) => reviewComments.includes(row) || (row.proposal && !row.resolved && row.by.toLowerCase() !== reviewOwner.toLowerCase() && proposalUsed(row.proposal, boxTextAt(row.ref)))),
+    () => reviewAll.filter((row) => reviewComments.includes(row) || (row.by.toLowerCase() !== reviewOwner.toLowerCase() && (
+      (row.resolved && row.ref) || (row.proposal && proposalUsed(row.proposal, boxTextAt(row.ref)))
+    ))),
     [reviewAll, reviewComments, reviewOwner, boxTextAt],
   );
-  const commenter = useDoor43Names(reviewAll.map((row) => row.by));
   /** Only in her own draft, never in the team's (`shared`). */
   const ownDraft = !shared && Boolean(reviewOwner && session?.username && reviewOwner.toLowerCase() === session.username.toLowerCase());
   const commentsOn = (text: HelpText, index: number, withUsed = false) => {
@@ -1303,6 +1295,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       <li key={row.id} className="rv-comment" data-comment={row.id} data-proposal={row.proposal ? "true" : undefined}>
         {inThread && (
           <CommentHeader author={row.by ? commenter(row.by) : ""} at={row.at} edited={row.edited}>
+            {row.resolved && <span className="rv-comment__done"><Check size={14} aria-hidden /> {t("rv.resolved")}</span>}
             {reviewComments.includes(row) && <span className="rv-comment__state">{t("rv.stateOpen")}</span>}
           </CommentHeader>
         )}
@@ -1310,7 +1303,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
           <ProposalUse
             proposal={row.proposal}
             now={item ? (exact ? boxTextAt(row.ref) : undefined) : at?.box ? { text: at.box.text } : undefined}
-            own={ownDraft}
+            own={ownDraft && !row.resolved}
             what="piece"
             markdown
             onUse={(next) => {
@@ -1321,7 +1314,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         ) : (
           <CitedComment text={row.text} />
         )}
-        {!inThread && <p className="rv-comment__meta">{[withRef ? row.ref : "", row.by ? commenter(row.by) : "", when(row.at)].filter(Boolean).join(" · ")}</p>}
+        {!inThread && <p className="rv-comment__meta">{[withRef ? row.ref : "", row.resolved ? t("rv.resolved") : "", row.by ? commenter(row.by) : "", when(row.at)].filter(Boolean).join(" · ")}</p>}
       </li>
     );
   };
@@ -1534,7 +1527,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             noteThread: isNotes ? thread : null,
             beforeFinish: noteDraft ? beforeFinish : undefined,
             finishAction: finishInSummary && countKnown && toTranslate > 0 && !pending && !showSaveWarning ? finishAction : null,
-            saveStatus: noteDraft ? (
+            saveStatus: noteDraft && (!alreadyDelivered || dirty) ? (
               <div className="he-save-status" role="status" aria-atomic="true">
                 {saving ? <LoaderCircle className="motion-safe:animate-spin" size={16} aria-hidden />
                   : dirty || showSaveWarning || autosaveBlocked ? null : savedOnce ? <Check size={16} aria-hidden /> : null}
@@ -1643,13 +1636,14 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   // Keep failed saves and their retry action visible even on long notes.
   const finishInSummary = noteDraft && oneAtATime && sourceReady && entries.length > 0;
   const localWarning = t(!dirty && !localOnly ? "he.remoteOnly" : localOnly ? "he.localOnlyFail" : failedSinceEdit ? "he.bothFail" : "he.localFail");
-  const showSaveWarning = finishInSummary && (localFailed || failedSinceEdit);
-  const finishAction = ctx && !isLabLaunch(ctx) && ctx.stepId && !stepDone ? (
-    <Button type="button" className="he-finish" data-guide="he-finish" variant={pending ? "outline" : "default"} disabled={finishing || saving || openingPr || !session || !ctx.issueNumber || !items.length || nothingDone} onClick={() => { setListOpen(false); void finish(pending); }}>
-    {finishing ? t("se.finishing") : t("se.finish")}
+  const showSaveWarning = finishInSummary && (localFailed || (!alreadyDelivered && failedSinceEdit));
+  const finishAction = !alreadyDelivered && ctx && !isLabLaunch(ctx) && ctx.stepId && !stepDone ? (
+    <Button type="button" className="he-finish" style={returnLabel ? { whiteSpace: "normal", overflowWrap: "anywhere", height: "auto", minHeight: 44 } : undefined} data-guide="he-finish" variant={pending ? "outline" : "default"} disabled={finishing || saving || openingPr || !session || !ctx.issueNumber || !items.length || nothingDone} onClick={() => { setListOpen(false); void finish(pending); }}>
+    {finishing ? t("se.finishing") : returnLabel ?? t("se.finish")}
   </Button>
   ) : null;
-  const saveMessage = saving ? t("se.saving")
+  const saveMessage = alreadyDelivered ? t(localFailed ? "he.footNotSaved" : "se.onlyHere")
+    : saving ? t("se.saving")
     : showSaveWarning || autosaveBlocked ? t("he.footNotSaved")
     : dirty && !localOnly ? t("he.autoPending")
     : localOnly ? t("se.savedHere")
@@ -1660,6 +1654,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         {/* On the person's own draft saving goes by itself: the foot says how it goes, and its buttons stay. */}
         {localFailed
           ? localWarning
+          : alreadyDelivered ? t("se.alreadyDelivered")
           : !session
           ? t("he.footOffline")
           : setAside.length && !dirty && !saving && !error
@@ -1687,7 +1682,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
                     : t("he.footSaved")}
       </p>
       <div className="tool-foot__actions">
-        {shared ? (
+        {alreadyDelivered ? null : shared ? (
           // Nothing to hand in: what is corrected is saved, and the step is finished where it was opened from.
           <Button type="button" disabled={saving || !items.length || !dirty} onClick={() => void save()}>
             {saving ? t("se.saving") : t("he.save")}
@@ -1724,6 +1719,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         <StepAsk session={session} ctx={ctx} intro={!hideContext} />
       </div>
 
+      {alreadyDelivered && finishInSummary && <Alert className="mx-4 mt-3"><AlertDescription>{t("se.alreadyDelivered")}</AlertDescription></Alert>}
       {error ? (
         <Alert variant="destructive" className="mx-4 mt-3">
           <AlertDescription>{loc(error)}</AlertDescription>
@@ -1910,7 +1906,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       {/* The screen's walk: from a piece to open, through writing it, to «Terminé». */}
       <HelpsGuide ready={!busy && items.length > 0} open={Boolean(active)} watch={active ? `${active.id}:${active.index}` : ""} />
       <ConfirmDialog
-        open={discardPrompt}
+        open={!alreadyDelivered && discardPrompt}
         safe
         title={t("he.unsentTitle")}
         text={t("he.unsentWarning")}
@@ -1921,7 +1917,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         onDismiss={() => setDiscardPrompt(false)}
       />
       <ConfirmDialog
-        open={confirming && pending > 0}
+        open={!alreadyDelivered && confirming && pending > 0}
         safe
         title={t(`he.pendingTitle${unit}${pending === 1 ? "One" : "Many"}`).replace("{n}", String(pending))}
         text={t("he.pendingText")}

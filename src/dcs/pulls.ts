@@ -731,12 +731,14 @@ export async function mergePull(
   index: number,
   token: string,
   message?: string,
+  expectedHead?: string,
 ): Promise<void> {
   await request<void>(config, {
     method: "POST",
     path: `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${index}/merge`,
     token,
     body: {
+      head_commit_id: expectedHead,
       Do: "merge",
       do: "merge",
       merge_title_field: message,

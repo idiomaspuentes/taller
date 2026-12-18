@@ -308,6 +308,29 @@ export function isStepComplete(
   return seatedApprovals.length >= min;
 }
 
+/** Restore only the returned step, and only when the requesting reviewer can finish the task.
+ * The caller checks the saved revision and open comments separately before committing this transition. */
+export function approveReturnedDraft(
+  progress: TaskProgressMarker, steps: TaskStep[], step: TaskStep, login: string,
+  author: string | undefined, handsIn: boolean, returnedSha: string | undefined, approvedHead: string,
+): TaskProgressMarker | null {
+  const seat = getStepRuntime(progress, step.id);
+  const user = login.trim().toLowerCase();
+  const draft = reviewedStepId(steps, step);
+  if (!approvedHead || !handsIn || !draft || !author || !user || user === author.toLowerCase() ||
+      !returnedSha || seat.returned?.sha !== returnedSha || seat.returnedBy?.toLowerCase() !== user ||
+      !seat.assignees.some(name => name.toLowerCase() === user) ||
+      !changesPending(steps, progress, step)) return null;
+  const work = getStepRuntime(progress, draft).work;
+  if (work && work.done < work.total) return null;
+  const restored = markStepDone(progress, draft);
+  if (!isStepUnlocked(steps, restored, step.id) || !canApproveStep(login, restored, step, author)) return null;
+  const next = approveStep(restored, step, login, author, { withoutAuthor: true });
+  if (!steps.every(row => isStepDone(next, row.id))) return null;
+  // A later delivery retry must still use the exact revision approved here.
+  return withStepRuntime(next, step.id, { ...getStepRuntime(next, step.id), returned: { ...seat.returned, approvedHead } });
+}
+
 export function approveStep(
   progress: TaskProgressMarker,
   step: TaskStep,

@@ -4,7 +4,7 @@ import { dcsConfig } from "./config";
 import { getBranchSha } from "./pulls";
 import type { PortionPrMarker } from "../domain/portionPr";
 import { formatProposal, type Proposal } from "../domain/reviewProposals";
-import { editedCommentBody, glossaryComment, resolutionComment, reviewCommentsFrom, type ReviewComment } from "../domain/reviewComments";
+import { editedCommentBody, glossaryComment, isBareRequest, resolutionComment, reviewCommentsFrom, type ReviewComment } from "../domain/reviewComments";
 
 export type { ReviewComment } from "../domain/reviewComments";
 
@@ -34,6 +34,7 @@ export async function deleteReviewComment(session: GtSession, marker: PortionPrM
 
 /** Give a comment as resolved, or open it again: written on the review as a comment of its own, never an edit. */
 export async function setReviewCommentResolved(session: GtSession, marker: PortionPrMarker, comment: ReviewComment, issueNumber: number, resolved: boolean): Promise<void> {
+  if (isBareRequest(comment)) return;
   await createIssueComment(dcsConfig(session.host), marker.owner, marker.repo, marker.number, resolutionComment(comment, issueNumber, !resolved), session.token);
 }
 

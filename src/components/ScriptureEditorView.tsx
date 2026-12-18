@@ -9,7 +9,6 @@ import { toolHeading } from "./toolHeading";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
 import { GuideButton } from "./GuideButton";
 import { EditorGuide } from "./screenGuides";
-import { loadReviewComments, type ReviewComment } from "../dcs/reviewComments";
 import { openComments } from "../domain/reviewComments";
 import { proposalUsed, type PieceText, type Proposal } from "../domain/reviewProposals";
 import { boxTextWithProposal, usfmFromBoxes, verseBoxText } from "../domain/verseBoxes";
@@ -152,7 +151,7 @@ import { useUiLanguage } from "../i18n/language";
 import { localizeThread } from "../domain/threadNames";
 import { localizeName } from "../domain/templateNames";
 import { explainError, isNetworkError } from "../dcs/userError";
-import { useDoor43Names } from "../useDoor43Names";
+import { useAuthorReview } from "./useAuthorReview";
 
 const EMPTY_PANE: ScripturePane = { usfm: "", verses: {}, slots: [], meta: null };
 
@@ -445,8 +444,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [targetRepo, setTargetRepo] = useState<{ owner: string; repo: string } | null>(null);
   const [prUrl, setPrUrl] = useState("");
   /** Every comment of the review, and whose draft it is: what is still open is worked out against the boxes (below). */
-  const [reviewAll, setReviewAll] = useState<ReviewComment[]>([]);
-  const [reviewOwner, setReviewOwner] = useState("");
+  const { setReviewSource, reviewAll, reviewOwner, reviewRead, commenter, returnLabel, alreadyDelivered, checkOpen, observeIssue } = useAuthorReview(session, ctx);
   /** The person the task is assigned to (the real author of the draft); empty when unknown. */
   const [reviewAuthor, setReviewAuthor] = useState("");
   /** What the box of a place says now, in the form of the box; none when no box is of exactly that place. */
@@ -462,10 +460,11 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const reviewComments = useMemo(() => openComments(reviewAll, reviewOwner, boxTextAt), [reviewAll, reviewOwner, boxTextAt]);
   /** Those, and the proposals just used, which stay in view as «Usada» (a comment given as resolved does not). */
   const reviewShown = useMemo(
-    () => reviewAll.filter((row) => reviewComments.includes(row) || (row.proposal && !row.resolved && row.by.toLowerCase() !== reviewOwner.toLowerCase() && proposalUsed(row.proposal, boxTextAt(row.ref)))),
+    () => reviewAll.filter((row) => reviewComments.includes(row) || (row.by.toLowerCase() !== reviewOwner.toLowerCase() && (
+      (row.resolved && row.ref) || (row.proposal && proposalUsed(row.proposal, boxTextAt(row.ref)))
+    ))),
     [reviewAll, reviewComments, reviewOwner, boxTextAt],
   );
-  const commenter = useDoor43Names(reviewAll.map((row) => row.by));
   const [ult, setUlt] = useState<ScripturePane>(EMPTY_PANE);
   const [ust, setUst] = useState<ScripturePane>(EMPTY_PANE);
   const [notes, setNotes] = useState<ReferenceHelpRow[]>([]);
@@ -607,7 +606,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   // the person already opened is left as it is: it was their choice.
   const openedForComments = useRef(false);
   useEffect(() => {
-    if (openedForComments.current || !reviewComments.length || !drafts.length || !range) return;
+    if (openedForComments.current || !reviewRead || !drafts.length || !range) return;
     openedForComments.current = true;
     // The review may name the place to correct (`focus`, from «Corregir mi borrador»): that verse, if it is still
     // commented; otherwise the first commented one, in the order of the draft.
@@ -617,7 +616,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     const first = named ?? firstCommented();
     if (first && chosenVerse === undefined) showRow(first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reviewComments, drafts, range]);
+  }, [reviewRead, reviewComments, drafts, range]);
   /** The notes of a row and the word each will follow in the text as it is written now. */
   const notesOf = (d: VerseDraft): VerseNote[] => {
     const kept = [];
@@ -666,6 +665,9 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
 
   const load = useCallback(async () => {
     const gen = ++loadGen.current;
+    setReviewSource(undefined);
+    setReviewAuthor("");
+    openedForComments.current = false;
     const stillThisLoad = () => gen === loadGen.current;
     const stopRefLoading = () => {
       setUltLoading(false);
@@ -1057,6 +1059,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         void (async () => {
           try {
             const issue = await getPmIssue(sess, decoded.pmOrg, decoded.issueNumber);
+            observeIssue(decoded, issue);
             const visible = await resolveVisiblePortionPr({
               session: sess,
               pmOrg: decoded.pmOrg,
@@ -1076,14 +1079,8 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
               // Whose draft it is: the person the task is assigned to, never the viewer by default (a proposal is
               // applied only to the author's own words).
               const author = issue.assignee?.login || issue.assignees?.[0]?.login || "";
-              void loadReviewComments(sess, visible.marker, owner)
-                .then((all) => {
-                  if (!stillThisLoad()) return;
-                  setReviewOwner(owner);
-                  setReviewAuthor(author);
-                  setReviewAll(all);
-                })
-                .catch(() => undefined);
+              setReviewAuthor(author);
+              setReviewSource({ session: sess, marker: visible.marker, owner, ctx: decoded, body: issue.body });
               setBranch(head);
               await readExisting(target, [head]);
             } else {
@@ -1160,7 +1157,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const written = drafts.filter((d) => d.text.trim()).length;
   const progress = t("se.written").replace("{n}", String(written)).replace("{total}", String(drafts.length));
   // How far the draft is, for the card of its subtarea and for whoever coordinates.
-  useStepWork(session, ctx, written, drafts.length, { on: !draftLoading && !stepDone && !finishing });
+  useStepWork(session, ctx, written, drafts.length, { on: !draftLoading && !alreadyDelivered && !stepDone && !finishing });
   /** The same passage in the study tool, without the step: reading it again completes nothing. */
   const studyHref = ctx && !isLabLaunch(ctx) ? `#/solver/familiarize?ctx=${encodeURIComponent(encodeSolverLaunchContext({ ...ctx, stepId: undefined, stepName: undefined }))}` : "";
 
@@ -1175,10 +1172,10 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       : "";
   const hasGitDetails = Boolean(targetLabel || branch || ctx?.taskName || ctx?.issueNumber || createdNew || lab);
   const canRecreate = Boolean(
-    session?.token && ctx && (!lab || write?.mode === "dcs"),
+    !alreadyDelivered && session?.token && ctx && (!lab || write?.mode === "dcs"),
   );
   const offers = failedSaveOffers({ failure: saveFailure, failedSinceEdit, dirty, hasSession: Boolean(session), canRecreate });
-  const retrying = offers.retry;
+  const retrying = !alreadyDelivered && offers.retry;
   // What the editor does besides the draft, in «Más»: the glossary and the study tool open in another tab, so the
   // draft in hand stays as it is. On a wide screen they were two more buttons in the header.
   const editorMore: MoreItem[] = [
@@ -1192,7 +1189,9 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const resourceCode = ctx?.resourceName || (ctx?.resource || "tpl").toUpperCase();
   const labLocal = lab && write?.mode !== "dcs";
   const saveState: { tone: "busy" | "dirty" | "saved" | "idle"; text: string } =
-    recreating
+    alreadyDelivered
+      ? { tone: "idle", text: dirty ? t("se.unsaved") : "" }
+      : recreating
       ? { tone: "busy", text: t("se.recreating") }
       : draftLoading
         ? { tone: "busy", text: t("se.loadingDraft") }
@@ -1404,6 +1403,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       }
       const message = `TAS: ${target.book} ${ctx.ref} (${ctx.resource || "tpl"}) · #${ctx.issueNumber || "—"}`;
       // A sha Door43 refuses over the text loaded here is read again and saved over, once (`saveOwnText`).
+      if (!(await checkOpen())) return false;
       const saved = await saveOwnText({
         session,
         owner: target.owner,
@@ -1475,7 +1475,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     openingPr,
     finishing,
     hasDrafts: drafts.length > 0,
-    blocked: Boolean(ctx && isLabLaunch(ctx) && labWriteDecision(ctx).mode === "blocked"),
+    blocked: alreadyDelivered || Boolean(ctx && isLabLaunch(ctx) && labWriteDecision(ctx).mode === "blocked"),
     failedSinceEdit,
   });
   useEffect(() => {
@@ -1496,7 +1496,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     openingPr,
     finishing,
     hasDrafts: drafts.length > 0,
-    blocked: Boolean(ctx && isLabLaunch(ctx) && labWriteDecision(ctx).mode === "blocked"),
+    blocked: alreadyDelivered || Boolean(ctx && isLabLaunch(ctx) && labWriteDecision(ctx).mode === "blocked"),
     failedSinceEdit: false,
   });
   const leave = useSaveOnLeave({ pending: () => leaveDue && unsaved.current === true, save: () => save(true), busy: () => saving });
@@ -1536,9 +1536,12 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     setFinishing(true);
     setError("");
     try {
+      const revision = editCount.current;
       if (dirty && !(await save(true))) return;
+      if (revision !== editCount.current) return;
       const opened = await openReview();
-      if (!opened) return;
+      if (!opened || revision !== editCount.current) return;
+      if (!(await checkOpen()) || revision !== editCount.current) return;
       await completeStepFromTool({ session, pmOrg: ctx.pmOrg, issueNumber: ctx.issueNumber, stepId: ctx.stepId });
       announce(t("se.finished"));
       // Back to the list only when no other step of this subtarea opens: there, the next passage is offered.
@@ -1555,7 +1558,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
 
   /** «Listo para revisión»: what is not saved yet is saved first. */
   async function openPr(): Promise<boolean> {
-    if (dirty) await save(true);
+    if (dirty && !(await save(true))) return false;
     return openReview();
   }
 
@@ -1569,6 +1572,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     setError("");
     try {
       const issue = await getPmIssue(session, ctx.pmOrg, ctx.issueNumber);
+      if (!observeIssue(ctx, issue)) return false;
       const board = await loadAssignmentsFromDcs(
         session,
         ctx.pmOrg,
@@ -1682,6 +1686,12 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
 
   async function confirmRecreate() {
     if (!session || !ctx) return;
+    try {
+      if (!(await checkOpen())) return;
+    } catch (err) {
+      setRecreatePlanError(explainError(err));
+      return;
+    }
     loadGen.current += 1;
     setRecreating(true);
     setDraftLoading(true);
@@ -1816,17 +1826,17 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
               ) : undefined
             }
           />
-          <p className="scripture-editor__save-state se-head-state" data-tone={saveState.tone} role="status" data-guide="saved">
+          {saveState.text && <p className="scripture-editor__save-state se-head-state" data-tone={saveState.tone} role="status" data-guide="saved">
             <span className="scripture-editor__save-dot" aria-hidden />
             {saveState.text}
-          </p>
-          {dirty || !session ? (
+          </p>}
+          {!alreadyDelivered && (dirty || !session) ? (
             <Button type="button" size="sm" variant="ghost" className="scripture-editor__icon-btn" aria-label={saving ? t("se.savingAria") : t("se.save")} disabled={recreating || saving || !drafts.length} onClick={() => void save()}>
               <Save className="scripture-editor__action-icon" aria-hidden />
               <span className="scripture-editor__action-label">{saving ? t("se.saving") : t("se.save")}</span>
             </Button>
           ) : null}
-          {lab ? null : ctx?.stepId && !stepDone ? (
+          {lab || alreadyDelivered ? null : ctx?.stepId && !stepDone ? (
             <Button
               type="button"
               size="sm"
@@ -1834,13 +1844,14 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
               variant={pending.count ? "outline" : "default"}
               className="scripture-editor__save"
               data-guide="finish"
+              style={returnLabel ? { whiteSpace: "normal", overflowWrap: "anywhere", height: "auto", minHeight: 44, lineHeight: 1.15 } : undefined}
               disabled={recreating || finishing || openingPr || saving || sourceLoading || !session || !ctx.issueNumber || !written}
               // With verses still to write it asks first: it was taken for a way to save, and handed in one verse of three.
               onClick={() => (firstToReview !== undefined ? setAskingFinish(true) : void finish())}
             >
               <Check className="scripture-editor__action-icon" aria-hidden />
-              <span className="se-finish-label">{finishing ? t("se.finishing") : sourceLoading ? t("hs.loading") : t("se.finish")}</span>
-              <span className="se-finish-short">{finishing || sourceLoading ? "…" : t("se.finishShort")}</span>
+              <span className="se-finish-label">{finishing ? t("se.finishing") : sourceLoading ? t("hs.loading") : returnLabel ?? t("se.finish")}</span>
+              <span className="se-finish-short">{finishing || sourceLoading ? "…" : returnLabel ?? t("se.finishShort")}</span>
             </Button>
           ) : prUrl ? (
             <Button type="button" size="sm" variant="outline" className="scripture-editor__icon-btn" aria-label={t("se.openDoor43")} onClick={() => window.open(prUrl, "_blank", "noopener,noreferrer")}>
@@ -1856,6 +1867,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         </div>
       </header>
 
+      {alreadyDelivered && <Alert className="scripture-editor__alert"><AlertDescription>{t("se.alreadyDelivered")}</AlertDescription></Alert>}
       {error ? (
         <Alert variant="destructive" className="scripture-editor__alert">
           <AlertDescription>
@@ -1992,10 +2004,10 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
             {drafts.length ? <p className="se-written">{progress}</p> : null}
             {/* On a phone the header has room for «Terminé» alone: whether the draft is saved is said here, over the
                 verses. Without it, a translator looking for a way to save took «Terminé» for one. */}
-            <p className="scripture-editor__save-state se-draft-state" data-tone={saveState.tone} role="status" data-guide="saved">
+            {saveState.text && <p className="scripture-editor__save-state se-draft-state" data-tone={saveState.tone} role="status" data-guide="saved">
               <span className="scripture-editor__save-dot" aria-hidden />
               {saveState.text}
-            </p>
+            </p>}
             {/* «Guía», over the verses: on a phone the header has room for «Terminé» alone. */}
             {resourcesButton}
             <GuideButton className="se-guide" />
@@ -2106,13 +2118,13 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                                   proposal={row.proposal}
                                   now={row.ref === rowRef(d) ? boxTextAt(row.ref) : undefined}
                                   inside={row.ref !== rowRef(d)}
-                                  own={ownDraft}
+                                  own={ownDraft && !row.resolved}
                                   onUse={() => takeWords(d, row.proposal!)}
                                 />
                               ) : (
                                 <CitedComment text={row.text} />
                               )}
-                              <p className="rv-comment__meta">{[row.by ? commenter(row.by) : "", row.at ? new Date(row.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ")}</p>
+                              <p className="rv-comment__meta">{[row.resolved ? t("rv.resolved") : "", row.by ? commenter(row.by) : "", row.at ? new Date(row.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ")}</p>
                             </li>
                           ))}
                         </ul>
@@ -2400,7 +2412,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         </DialogContent>
       </Dialog>
       <Dialog
-        open={recreateOpen}
+        open={!alreadyDelivered && recreateOpen}
         onOpenChange={(open) => {
           if (recreating) return;
           setRecreateOpen(open);
@@ -2447,7 +2459,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         </DialogContent>
       </Dialog>
       <ConfirmDialog
-        open={askingFinish}
+        open={!alreadyDelivered && askingFinish}
         safe
         yesDisabled={saving || finishing || sourceLoading || openingPr || recreating}
         onDismiss={() => setAskingFinish(false)}

@@ -7,6 +7,8 @@ import {
 } from "../domain/portionPr";
 import type { GtSession } from "./auth";
 import { closeIssue, issueAssigneeLogins } from "./issues";
+import { parseTaskProgressMarker } from "../domain/taskProgress";
+import { tNow } from "../i18n/messages";
 import { loadPortionPrConflicts, mergePortionPrIfOpen } from "./portionPr";
 import { clearPrincipalPassMarks } from "./principalPass";
 import { issueProjectId, issueTaskId } from "../domain/myTasks";
@@ -29,6 +31,7 @@ export async function closeSubtask(params: {
   session: GtSession;
   pmOrg: string;
   issue: DcsIssue;
+  expectedHead?: string;
   resource: string;
   /** Project language; with it, pass marks of the touched subtareas are cleared on a verse conflict. */
   lang?: string;
@@ -42,6 +45,11 @@ export async function closeSubtask(params: {
 }): Promise<CloseSubtaskResult> {
   const { session, pmOrg, issue } = params;
   const resource = params.resource.toLowerCase();
+  const progress = parseTaskProgressMarker(issue.body);
+  const pinned = progress.doneStepIds.map(id => progress.steps?.[id]?.returned?.approvedHead).find(Boolean);
+  if (pinned && params.expectedHead && params.expectedHead !== pinned) throw new Error(tNow("rv.reviewStale"));
+  const expectedHead = pinned ?? params.expectedHead;
+  if (expectedHead !== undefined && (params.sharedDraft || !parsePortionPrMarker(issue.body))) throw new Error(tNow("rv.reviewStale"));
   if (params.sharedDraft) {
     await params.archiveShared?.().catch(() => undefined);
     await closeIssue(session, pmOrg, issue.number);
@@ -52,7 +60,7 @@ export async function closeSubtask(params: {
   if (!parsePortionPrMarker(issue.body) && (resource === "tpl" || resource === "tps") && params.ensurePr) {
     target = await params.ensurePr();
   }
-  const merge = await mergePortionPrIfOpen(session, target, pmOrg);
+  const merge = await mergePortionPrIfOpen(session, target, pmOrg, expectedHead);
   const blocked = closeIssueBlockReason(resource, merge.status);
   if (blocked) throw new Error(blocked);
   await closeIssue(session, pmOrg, issue.number);

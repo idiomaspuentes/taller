@@ -34,6 +34,7 @@ export async function handInSubtask(params: {
   contentOrg: string;
   board: AssignmentsDoc;
   issue: DcsIssue;
+  expectedHead?: string;
   nextBook: boolean | (() => Promise<boolean>);
   onStaging?: () => void;
 }): Promise<CloseSubtaskResult> {
@@ -44,6 +45,7 @@ export async function handInSubtask(params: {
     pmOrg,
     issue,
     resource,
+    expectedHead: params.expectedHead,
     lang,
     sharedDraft: !taskHasOwnDraft(board.teams, issueTaskId(issue)),
     archiveShared: () => archiveSharedDraft({ session, pmOrg, lang, contentOrg, board, issue }),

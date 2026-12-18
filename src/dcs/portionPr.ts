@@ -1,3 +1,4 @@
+import { tNow } from "../i18n/messages";
 import { mergeTsvRows } from "../domain/helpsDraft";
 import {
   createIssueComment,
@@ -362,6 +363,15 @@ export async function commentOnPortionPr(
   );
 }
 
+async function checkExpectedHead(session: GtSession, marker: PortionPrMarker, expectedHead?: string, pull?: DcsPull): Promise<void> {
+  if (expectedHead === undefined) return;
+  if (!expectedHead.trim() || (pull && (pull.merged || pull.state !== "open" || pull.head?.ref !== marker.head || pull.head.sha !== expectedHead))) {
+    throw new Error(tNow("rv.reviewStale"));
+  }
+  const tip = await getBranchSha(dcsConfig(session.host), marker.owner, marker.repo, marker.head, session.token);
+  if (tip !== expectedHead) throw new Error(tNow("rv.reviewStale"));
+}
+
 /**
  * Official Gitea PR review (APPROVED) for a claim-step Aprobar.
  * Creates the review, then submits if Gitea left it PENDING.
@@ -369,11 +379,13 @@ export async function commentOnPortionPr(
 export async function submitPortionPrApproval(
   session: GtSession,
   marker: PortionPrMarker,
-  params: { stepName: string; issueNumber: number },
+  params: { stepName: string; issueNumber: number; expectedHead?: string },
 ): Promise<DcsPullReview> {
   const pull = await loadLinkedPull(session, marker);
   const config = dcsConfig(session.host);
   const body = portionPrApprovalReviewBody(params);
+  const checkHead = () => checkExpectedHead(session, marker, params.expectedHead, pull);
+  await checkHead();
   // Door43 refuses an approval of one's own pull request (422). When a step also asks for the author's agreement,
   // it is left on the review as a comment; the approval that counts for the step is the one kept in the subtarea.
   const own = (pull.user?.login || "").toLowerCase() === session.username.toLowerCase();
@@ -384,9 +396,10 @@ export async function submitPortionPrApproval(
     marker.repo,
     marker.number,
     session.token,
-    { body, event },
+    { body, event, commit_id: params.expectedHead },
   );
   if (pullReviewNeedsSubmit(review.state) && review.id) {
+    await checkHead();
     review = await submitPullReview(
       config,
       marker.owner,
@@ -397,6 +410,8 @@ export async function submitPortionPrApproval(
       { body, event },
     );
   }
+  if (params.expectedHead !== undefined && review.commit_id && review.commit_id !== params.expectedHead) throw new Error(tNow("rv.reviewStale"));
+  await checkHead();
   return review;
 }
 
@@ -455,10 +470,14 @@ export async function mergePortionPrIfOpen(
   issue: DcsIssue,
   /** The team's organization: with it, the Taller account says how the subtarea landed (`systemComment.ts`). */
   pmOrg?: string,
+  expectedHead?: string,
 ): Promise<{ status: PortionMergeStatus; conflicts: VerseConflict[]; pullUrl?: string }> {
   const marker = parsePortionPrMarker(issue.body);
+  if (!marker && expectedHead !== undefined) throw new Error(tNow("rv.reviewStale"));
   if (!marker) return { status: "none", conflicts: [] };
   const pull = await loadLinkedPull(session, marker);
+  const checkHead = () => checkExpectedHead(session, marker, expectedHead);
+  await checkExpectedHead(session, marker, expectedHead, pull);
   const pullUrl = pull.html_url || marker.htmlUrl || undefined;
   if (pull.merged) return { status: "already", conflicts: [], pullUrl };
   const pullClosed = (pull.state ?? "").toLowerCase() === "closed";
@@ -477,7 +496,7 @@ export async function mergePortionPrIfOpen(
   const readHead = async () => {
     if (!usfmPath || !/\.usfm$/i.test(usfmPath)) return null;
     // A delivery that closed the review already removed the work branch: its archive has the same commit.
-    const tip =
+    const tip = expectedHead ||
       (await getBranchSha(config, marker.owner, marker.repo, marker.head, session.token)) ||
       (await getArchiveSha(config, marker.owner, marker.repo, archiveRef, session.token));
     if (!tip) return null;
@@ -516,7 +535,7 @@ export async function mergePortionPrIfOpen(
 
   if (!headFile) {
     // A help file is merged by Git, so its commits stay in the group draft; the tag still says which ones they were.
-    const helpTip = await getBranchSha(config, marker.owner, marker.repo, marker.head, session.token).catch(() => null);
+    const helpTip = expectedHead ?? await getBranchSha(config, marker.owner, marker.repo, marker.head, session.token).catch(() => null);
     const archiveAndDrop = async () => {
       if (!helpTip || !isArchiveRefName(archiveRef)) return;
       try {
@@ -526,6 +545,7 @@ export async function mergePortionPrIfOpen(
       }
       await dropWorkBranch();
     };
+    await checkHead();
     try {
       await mergePull(
         config,
@@ -534,8 +554,10 @@ export async function mergePortionPrIfOpen(
         marker.number,
         session.token,
         `TAS entrega #${issue.number}`,
+        expectedHead,
       );
     } catch (err) {
+      await checkHead();
       // Two passages that changed neighbouring rows of one help file do not merge as lines: put this one's rows in.
       const tables = files.map((row) => row.filename || "").filter((name) => /\.tsv$/i.test(name));
       if (!tables.length || !pull.merge_base || !marker.base) {
@@ -545,12 +567,14 @@ export async function mergePortionPrIfOpen(
       }
       for (const filepath of tables) {
         const at = { session, owner: marker.owner, repo: marker.repo, filepath };
-        const [work, ancestor] = await Promise.all([readOrNull({ ...at, branch: marker.head }), readOrNull({ ...at, branch: pull.merge_base })]);
+        const [work, ancestor] = await Promise.all([readOrNull({ ...at, branch: expectedHead ?? marker.head }), readOrNull({ ...at, branch: pull.merge_base })]);
+        if (!work && expectedHead !== undefined) throw new Error(tNow("rv.reviewStale"));
         if (!work) continue;
         for (let attempt = 0; ; attempt++) {
           const trunk = await readRepoFile({ ...at, branch: marker.base });
           const content = mergeTsvRows(trunk.text, work.text, ancestor?.text ?? "");
           if (content === trunk.text) break;
+          await checkHead();
           try {
             await writeRepoFile({ ...at, branch: marker.base, content, sha: trunk.sha, step: "trunk-merge", message: `TAS entrega #${issue.number}: filas de ${filepath}` });
             break;
@@ -560,6 +584,7 @@ export async function mergePortionPrIfOpen(
           }
         }
       }
+      await checkHead();
       await sayLanded({ subtarea: issue.number, estado: "filas" }, () => mergedComment({ by: session.username, pr: marker.number, issue: issue.number, estado: "filas", base: marker.base }).body);
       await closePull(config, marker.owner, marker.repo, marker.number, session.token);
     }
@@ -616,8 +641,12 @@ export async function mergePortionPrIfOpen(
         trunkSha = file.sha;
         return file;
       },
-      beforeWrite: (merged) => postConflicts(merged.conflicts),
+      beforeWrite: async (merged) => {
+        await checkHead();
+        await postConflicts(merged.conflicts);
+      },
       write: async (content, sha) => {
+        await checkHead();
         await writeRepoFile({
           ...repoRef,
           branch: bookRef,
@@ -646,6 +675,7 @@ export async function mergePortionPrIfOpen(
       return patchTrunkByVerse(trunkText, [head.text], { ancestor, scope });
     },
   );
+  await checkHead();
   if (!wrote) await postConflicts(result.conflicts);
 
   try {
