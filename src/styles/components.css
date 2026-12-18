@@ -9482,6 +9482,18 @@ body:has(.th-notes .snd-button) .snd-panel { top: 3.75rem; bottom: auto; max-hei
 .en-asked li[data-open="false"] { border-left-color: var(--success-500); }
 .en-asked > button { justify-self: start; }
 .task-card__coordination { margin: 0.5rem 0 0; font-size: 1rem; line-height: 1.4; font-weight: 600; color: var(--text); }
+.task-card__sent {
+  display: grid;
+  gap: .375rem;
+  margin-top: 1rem;
+  padding: .75rem;
+  border-radius: var(--radius-md);
+  background: var(--success-100);
+  font-size: .875rem;
+  line-height: 1.45;
+}
+.task-card__sent strong { display: flex; align-items: center; gap: .375rem; color: var(--success-700); }
+.task-card__sent svg { flex: none; }
 .task-card__asked { margin: 0.25rem 0 0; font-size: 0.8125rem; line-height: 1.35; color: var(--text-muted); }
 .task-card__asked[data-back="true"] { color: var(--text); font-weight: 600; }
 .hub-mention__actions { flex: 0 0 auto; display: flex; gap: 0.5rem; }
