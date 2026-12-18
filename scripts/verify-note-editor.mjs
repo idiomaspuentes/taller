@@ -20,6 +20,19 @@ try {
       import { MarkdownEditor } from "/src/components/MarkdownEditor.tsx";
       import { ProposalMarked } from "/src/components/ProposalMarked.tsx";
       import { NoteReviewDialog } from "/src/components/NoteReviewDialog.tsx";
+      import { NoteReviewThread, CommentHeader } from "/src/components/NoteReviewThread.tsx";
+      import { ProposalUse } from "/src/components/ProposalUse.tsx";
+      function Thread() {
+        const proposal = {over:{text:"Era aceptable."}, words:{text:"Fue aceptable."}};
+        const [now, onUse] = React.useState(proposal.over);
+        return React.createElement("main", {className:"he-screen"},
+          React.createElement(NoteReviewThread, {count:1},
+            React.createElement("ul", {className:"rv-comments"},
+              React.createElement("li", {className:"rv-comment"},
+                React.createElement(CommentHeader, {author:"Ana", at:"2026-12-17", edited:true}),
+                React.createElement(ProposalUse, {proposal, now, own:location.hash === "#author", onUse, what:"piece", markdown:true})
+              ))));
+      }
       function Demo() {
         const ref = React.useRef();
         const [review, setReview] = React.useState(false);
@@ -48,7 +61,7 @@ try {
               secondary:"[[rc://*/ta/man/translate/figs-metaphor]] [guía](javascript:alert)"}
           }}));
       }
-      createRoot(document.querySelector("#root")).render(React.createElement(Demo));
+      createRoot(document.querySelector("#root")).render(React.createElement(location.hash ? Thread : Demo));
     </script>`);
   for (const width of [375, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: 760 }, hasTouch: true });
@@ -200,6 +213,21 @@ try {
     await save.click();
     await modal.waitFor({state:"detached"});
     assert.deepEqual(JSON.parse(await output.textContent()), ["","Explicación corregida"]);
+    for (const role of ["shared", "author"]) {
+      await page.goto(base + "test.html#" + role);
+      await page.reload();
+      const thread = page.locator(".note-thread");
+      await thread.locator(".rv-comment__who").waitFor();
+      assert.equal(await thread.locator(".rv-comment__who").innerText(), "Ana");
+      assert.ok(await thread.evaluate(el => el.scrollWidth <= el.clientWidth));
+      const use = thread.locator("[data-use-words]");
+      assert.equal(await use.count(), role === "author" ? 1 : 0);
+      if (role === "author") {
+        await use.click();
+        await thread.locator(".pu__done").waitFor();
+        assert.equal(await use.count(), 0);
+      }
+    }
     await page.close();
   }
 } finally {

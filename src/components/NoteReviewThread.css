@@ -1,0 +1,43 @@
+:is(.rv-screen, .he-screen) .note-thread {
+  min-width:0;
+  container-type:inline-size;
+  border-top:1px solid var(--border);
+  padding-top:1.25rem;
+  margin-top:.5rem;
+  overflow-wrap:anywhere;
+}
+.note-thread h3 {
+  display:flex; align-items:center; gap:.5rem;
+  font-size:calc(1rem * var(--ts,1)); font-weight:750;
+  margin:0 0 1rem; color:var(--text);
+}
+.note-thread h3 svg { color:var(--accent-700); flex:none; }
+:is(.rv-screen, .he-screen) .note-thread .rv-comments { grid-template-columns:minmax(0,1fr); gap:0; margin:0; }
+:is(.rv-screen, .he-screen) .note-thread .rv-comment { padding:0; border:0; background:none; border-radius:0; }
+:is(.rv-screen, .he-screen) .note-thread .rv-comment + .rv-comment { border-top:1px solid var(--border); margin-top:1rem; padding-top:1.25rem; }
+:is(.rv-screen, .he-screen) .note-thread .rv-comment__meta {
+  color:var(--gray-700); font-size:calc(.875rem * var(--ts,1));
+  display:grid; grid-template-columns:auto 1fr auto;
+  gap:.125rem .5rem; align-items:baseline; margin:0 0 .625rem;
+}
+:is(.rv-screen, .he-screen) .note-thread .rv-comment__when { font-weight:500; }
+:is(.rv-screen, .he-screen) .note-thread :is(.rv-comment__state,.rv-comment__done) {
+  font-size:calc(.875rem * var(--ts,1)); font-weight:800; margin-left:auto;
+  grid-column:3; grid-row:1; white-space:normal; text-align:end;
+}
+:is(.rv-screen, .he-screen) .note-thread .rv-comment__state { color:var(--accent-700); }
+.note-thread .rv-comment .rv-comment__who { font-size:calc(.9375rem * var(--ts,1)); font-weight:800; color:var(--text); }
+.note-thread .rv-comment .rv-comment__text { margin-top:.25rem; font-size:calc(1rem * var(--ts,1)); line-height:1.55; }
+.note-thread .ab-marked del + ins { margin-inline-start:.25em; }
+:is(.rv-screen, .he-screen) .note-thread .rv-comment__lead { font-size:calc(.9375rem * var(--ts,1)); font-weight:700; }
+:is(.rv-screen, .he-screen) .note-thread .rv-comment__foot { flex-wrap:wrap; margin-top:.5rem; gap:0 1rem; }
+:is(.rv-screen, .he-screen) .note-thread .rv-comment__foot .rv-comment__act {
+  min-height:44px; min-width:44px; text-decoration:none;
+}
+:is(.rv-screen, .he-screen) .note-thread .rv-comment__foot .rv-comment__more { margin-left:auto; text-align:end; }
+:is(.rv-screen, .he-screen) .note-thread .rv-comment__foot .rv-comment__act:hover { text-decoration:underline; }
+@container (max-width:30rem) {
+  :is(.rv-screen, .he-screen) .note-thread .rv-comment__meta { grid-template-columns:minmax(0,1fr) fit-content(45%); }
+  :is(.rv-screen, .he-screen) .note-thread .rv-comment__when { grid-row:2; grid-column:1/-1; }
+  :is(.rv-screen, .he-screen) .note-thread :is(.rv-comment__state,.rv-comment__done) { grid-column:2; }
+}
