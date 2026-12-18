@@ -2284,10 +2284,10 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               editingVerse ? draft : compare ? <div className="rv-lines">{lines.map((_, i) => renderLine(i, null))}</div> : null
             ) : editingVerse && inlineSource ? (
               <div className="rv-whole">
-                {draft}
                 <VerseProposalSource selected={inlineSource} sources={sources.filter(one => one.verses[item.verse])} onSelect={chooseSource}>
                   {sourceVerse}
                 </VerseProposalSource>
+                {draft}
               </div>
             ) : focused && inlineSource ? (
               <>
