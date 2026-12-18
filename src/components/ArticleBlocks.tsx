@@ -27,6 +27,7 @@ type Props = {
   /** The article is read, not written: the open piece shows the source and what was written for it, as text. */
   readOnly?: boolean;
   notePanel?: boolean;
+  noteThread?: React.ReactNode;
   beforeFinish?: React.MutableRefObject<(() => boolean) | null>;
   finishAction?: React.ReactNode;
   saveStatus?: React.ReactNode;
@@ -159,7 +160,7 @@ const Piece = memo(function Piece({ id, index, content, pending, marks, place, d
  * keeps what it had; «Copiar el original» puts the source in the box for whoever prefers to write over it (it keeps
  * its links and its bold).
  */
-export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel, beforeFinish, finishAction, saveStatus, actionHost, book, open, onOpen, onProgress, make, hasNext, onNext, onDone, hasPrev, onPrev, arrows, stepRow, part, below, marksOf, placeOf, dotsOf, markedOf, above, beside, plain, known, hints, address, checks }: Props) {
+export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel, noteThread, beforeFinish, finishAction, saveStatus, actionHost, book, open, onOpen, onProgress, make, hasNext, onNext, onDone, hasPrev, onPrev, arrows, stepRow, part, below, marksOf, placeOf, dotsOf, markedOf, above, beside, plain, known, hints, address, checks }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const { lang } = useContext(Catalogs);
@@ -473,6 +474,7 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel
                   {field}
                   {saveStatus}
                   {suggestions}
+                  {noteThread}
                 </section>
               </>
             ) : <>
@@ -490,6 +492,7 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel
               )}
               {hints?.(row)}
               {field}
+              {noteThread}
             </>}
             {actionHost && footer ? createPortal(footer, actionHost) : null}
             {ours && !hand ? null : stepRow?.under}
@@ -498,6 +501,7 @@ export function ArticleBlocks({ id, source, value, onChange, readOnly, notePanel
           </div>
         );
       })}
+      {open === null && noteThread}
     </div>
   );
 }

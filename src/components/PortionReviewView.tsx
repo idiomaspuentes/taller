@@ -2,6 +2,7 @@ import { NoteReviewDialog } from "./NoteReviewDialog";
 import { CitedComment, QuoteAction } from "./ReviewQuote";
 import { ContextToggle } from "./ContextToggle";
 import { NoteReviewSummary } from "./NoteReviewSummary";
+import { CommentHeader, NoteReviewThread } from "./NoteReviewThread";
 import "./NoteFocus.css";
 import { createPortal } from "react-dom";
 import { WorkSource, WorkStep } from "./WorkPanel";
@@ -1075,7 +1076,6 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   // The chapter beside the review, as the editor has it: a column on a computer, the other panel on a phone.
   const helpColumn = helpMode && Boolean(range);
   const notesOf = (verse: number) => notes.filter((note) => note.verse === verse);
-  const when = (iso: string) => (iso ? new Date(iso).toLocaleDateString(language, { day: "numeric", month: "short" }) : "");
 
   // What a reviewer tells one person about one verse is often true of every verse that says the same: whoever said
   // it (or coordinates the team) keeps it as a rule of the team, from the comment itself. It was a box to write a
@@ -1196,9 +1196,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     <li key={row.id} className="rv-comment" data-comment={row.id} data-resolved={row.resolved ? "true" : undefined} data-proposal={row.proposal ? "true" : undefined} data-used={used ? "true" : undefined}>
       {where ? <p className="rv-comment__where">{where}</p> : null}
       {/* Who and when first, and what state it is in, said with a word: the text under it reads as what they said. */}
-      <p className="rv-comment__meta">
-        <span className="rv-comment__who">{row.by ? nameOf(row.by) : ""}</span>
-        <span className="rv-comment__when">{[when(row.at), row.edited ? t("rv.edited") : ""].filter(Boolean).join(" · ")}</span>
+      <CommentHeader author={row.by ? nameOf(row.by) : ""} at={row.at} edited={row.edited}>
         {row.resolved ? (
           <span className="rv-comment__done">
             <Check size={14} aria-hidden /> {t("rv.resolved")}
@@ -1210,7 +1208,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         ) : open.some((other) => other.id === row.id) ? (
           <span className="rv-comment__state">{t("rv.stateOpen")}</span>
         ) : null}
-      </p>
+      </CommentHeader>
       {row.proposal ? proposalRead(row.proposal, row.ref) : <CitedComment text={row.text} />}
       {row.proposal && mine && !used && !row.resolved && reviewOpen && open.some((other) => other.id === row.id) && (canCorrect || (sentBack && isAuthor && issue)) ? (
         // She answers a proposal by correcting her draft: the editor opens at that place, where she can use the words.
@@ -2058,12 +2056,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               <div className="review-pair" data-guide={notePage ? "note-pair" : undefined}>
                 {noteFocus && source && <WorkSource title={t("fa.note")} tools={separateChecks}>{original}</WorkSource>}
                 {translation}
-                {thread && (
-                  <section className="note-thread">
-                    <h3><MessageSquare size={17} aria-hidden />{t(about.length === 1 ? "rv.metaCommentsOne" : "rv.metaCommentsMany").replace("{n}", String(about.length))}</h3>
-                    {thread}
-                  </section>
-                )}
+                <NoteReviewThread count={about.length}>{thread}</NoteReviewThread>
                 {noteFocus && entry && !pending && <div className="focus-choice">
                   {actions}
                   {canMark && !ownRequests.has(entry.id) && (reviewed ?

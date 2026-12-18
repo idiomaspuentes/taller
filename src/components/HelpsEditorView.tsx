@@ -1,3 +1,4 @@
+import { CommentHeader, NoteReviewThread } from "./NoteReviewThread";
 import { CitedComment } from "./ReviewQuote";
 import { Catalogs, type CatalogRepo } from "./LinkPicker";
 import { resolveResourceRepo } from "../domain/roles";
@@ -1296,9 +1297,15 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
    */
   const commentRow = (row: ReviewComment, withRef = false, at?: { item?: HelpsDraftItem; box?: { text: string; write: (markdown: string) => void } }) => {
     const item = at?.item;
+    const inThread = isNotes && !!item;
     const exact = Boolean(item && verseOf(item) && row.ref === rowRef(item) && rowRef(item) !== verseOf(item));
     return (
       <li key={row.id} className="rv-comment" data-comment={row.id} data-proposal={row.proposal ? "true" : undefined}>
+        {inThread && (
+          <CommentHeader author={row.by ? commenter(row.by) : ""} at={row.at} edited={row.edited}>
+            {reviewComments.includes(row) && <span className="rv-comment__state">{t("rv.stateOpen")}</span>}
+          </CommentHeader>
+        )}
         {row.proposal ? (
           <ProposalUse
             proposal={row.proposal}
@@ -1314,7 +1321,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         ) : (
           <CitedComment text={row.text} />
         )}
-        <p className="rv-comment__meta">{[withRef ? row.ref : "", row.by ? commenter(row.by) : "", when(row.at)].filter(Boolean).join(" · ")}</p>
+        {!inThread && <p className="rv-comment__meta">{[withRef ? row.ref : "", row.by ? commenter(row.by) : "", when(row.at)].filter(Boolean).join(" · ")}</p>}
       </li>
     );
   };
@@ -1468,6 +1475,9 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   );
   /** One help as the screen shows it: by pieces, or whole in a box. */
   const shownHelp = (item: HelpsDraftItem) => {
+    const rows = commentsOfVerse(item, true);
+    const list = rows.length ? <ul className="rv-comments">{rows.map((row) => commentRow(row, false, { item }))}</ul> : null;
+    const thread = isNotes && list ? <NoteReviewThread count={rows.length}>{list}</NoteReviewThread> : list;
     const main = textOf.get(item.id);
     const answer = textOf.get(answerTextId(item.id));
     // The source says how a help is shown (by pieces, or whole in a box): until it is read, none is.
@@ -1518,9 +1528,10 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         // source over an empty box. Its verse is said once, over the first help of that verse.
         <div key={item.id} id={`help-at-${item.id}`} className="he-note">
           {verseOf(item) ? firstOfVerse.get(verseOf(item)) === item.id && !oneAtATime ? <h2 className="he-note__ref">{verseOf(item)}</h2> : null : <p className="scripture-editor__source">{item.meta}</p>}
-          {commentsOfVerse(item, true).length ? <ul className="rv-comments">{commentsOfVerse(item, true).map((row) => commentRow(row, false, { item }))}</ul> : null}
+          {!isNotes && thread}
           {piecesOf(main, {
             notePanel: isNotes,
+            noteThread: isNotes ? thread : null,
             beforeFinish: noteDraft ? beforeFinish : undefined,
             finishAction: finishInSummary && countKnown && toTranslate > 0 && !pending && !showSaveWarning ? finishAction : null,
             saveStatus: noteDraft ? (
@@ -1563,7 +1574,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             </>
           )}
         </div>
-        {commentsOfVerse(item, true).length ? <ul className="rv-comments">{commentsOfVerse(item, true).map((row) => commentRow(row, false, { item }))}</ul> : null}
+        {!isNotes && thread}
         {isNotes && !hideContext && item.chapter && item.verse ? <NoteQuote sources={sources} book={(ctx?.book || "").toUpperCase()} chapter={item.chapter} verse={item.verse} quote={item.quote ?? ""} occurrence={item.occurrence ?? 1} noVerse={withColumn} /> : null}
         {sourceHelps[item.id]?.text ? (
           // What is being translated: the help as the source package has it.
@@ -1611,6 +1622,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
             ) : null}
           </>
         )}
+        {isNotes && thread}
         {answerBox(item)}
       </div>
     );
