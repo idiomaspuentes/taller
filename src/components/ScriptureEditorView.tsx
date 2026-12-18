@@ -1,3 +1,4 @@
+import { CommentHeader, NoteReviewThread } from "./NoteReviewThread";
 import { useSaveDiagnostics } from "./SaveDiagnostics";
 import { recordSaveFailure, type SaveTrigger } from "../dcs/saveDiagnostics";
 import { createPortal } from "react-dom";
@@ -2179,24 +2180,29 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                     <div className="scripture-editor__verse-body">
                       {/* What the review said of this verse, over it while it is the one being corrected. */}
                       {activeVerse === d.from && shownOf(d).length ? (
-                        <ul className="rv-comments se-row-comments">
-                          {shownOf(d).map((row) => (
-                            <li key={row.id} className="rv-comment" data-comment={row.id} data-proposal={row.proposal ? "true" : undefined}>
-                              {row.proposal ? (
-                                <ProposalUse
-                                  proposal={row.proposal}
-                                  now={row.ref === rowRef(d) ? boxTextAt(row.ref) : undefined}
-                                  inside={row.ref !== rowRef(d)}
-                                  own={ownDraft && !row.resolved}
-                                  onUse={() => takeWords(d, row.proposal!)}
-                                />
-                              ) : (
-                                <CitedComment text={row.text} />
-                              )}
-                              <p className="rv-comment__meta">{[row.resolved ? t("rv.resolved") : "", row.by ? commenter(row.by) : "", row.at ? new Date(row.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ")}</p>
-                            </li>
-                          ))}
-                        </ul>
+                        <NoteReviewThread count={shownOf(d).length}>
+                          <ul className="rv-comments se-row-comments">
+                            {shownOf(d).map((row) => (
+                              <li key={row.id} className="rv-comment review-card" data-comment={row.id} data-proposal={row.proposal ? "true" : undefined}>
+                                <CommentHeader author={row.by ? commenter(row.by) : ""} at={row.at} edited={row.edited}>
+                                  {row.resolved ? <span className="rv-comment__done"><Check size={14} aria-hidden /> {t("rv.resolved")}</span>
+                                    : reviewComments.includes(row) && <span className="rv-comment__state">{t("rv.stateOpen")}</span>}
+                                </CommentHeader>
+                                {row.proposal ? (
+                                  <ProposalUse
+                                    proposal={row.proposal}
+                                    now={row.ref === rowRef(d) ? boxTextAt(row.ref) : undefined}
+                                    inside={row.ref !== rowRef(d)}
+                                    own={ownDraft && !row.resolved}
+                                    onUse={() => takeWords(d, row.proposal!)}
+                                  />
+                                ) : (
+                                  <CitedComment text={row.text} />
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </NoteReviewThread>
                       ) : null}
                       {activeVerse === d.from && selected && range && ctx?.book ? (
                         <div className="se-peek work-reader">

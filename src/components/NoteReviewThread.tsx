@@ -18,7 +18,8 @@ export function NoteReviewThread({ count, children }: { count: number; children:
   );
 }
 
-export function CommentHeader({ author, at, edited, children }: {
+export function CommentHeader({ author, at, edited, children, card = true }: {
+  card?: boolean;
   author: string;
   at: string;
   edited?: boolean;
@@ -29,6 +30,7 @@ export function CommentHeader({ author, at, edited, children }: {
   const date = at ? new Date(at).toLocaleDateString(language, { day: "numeric", month: "short" }) : "";
   return (
     <p className="rv-comment__meta">
+      {card && author && <span className="review-initial" aria-hidden>{Array.from(author.replace(/^@/, ""))[0]?.toLocaleUpperCase(language)}</span>}
       <span className="rv-comment__who">{author}</span>
       <span className="rv-comment__when">{[date, edited ? t("rv.edited") : ""].filter(Boolean).join(" · ")}</span>
       {children}
