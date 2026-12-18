@@ -79,6 +79,7 @@ import {
   type DraftLaunch,
   type KeptDraft,
 } from "../domain/draftCache";
+import { DraftRecovery } from "./DraftRecovery";
 import { KeptDraftNote } from "./KeptDraftNote";
 import {
   chapterMarkup,
@@ -645,6 +646,10 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   /** The last save failed, and since then nothing was typed nor did the connection come back (see `textAutosaveDue`). */
   const [failedSinceEdit, setFailedSinceEdit] = useState(false);
   /** How the last save failed (`SaveFailure`): what the editor offers after it depends on it. */
+  type Revision = { text: string; sha: string; branch: string };
+  const [conflict, setConflict] = useState<Revision>();
+  const [comparison, compare] = useState<{ local: Record<string, string>; file: Revision }>();
+  const savingNow = useRef(false);
   const [saveFailure, setSaveFailure] = useState<SaveFailure>("");
   const [savedOnce, setSavedOnce] = useState(false);
   const [loadStuck, setLoadStuck] = useState(false);
@@ -705,6 +710,9 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     const opening = draftCacheOpening(launch, cache);
     /** The draft of this passage that this opening set aside, when it did. */
     let changedUnder: KeptDraft<DraftCacheEntry> | null = null;
+    setConflict(undefined);
+    setSaveFailure("");
+    compare(undefined);
     setSetAside(kept.aside);
     unsaved.current = cache?.unsaved;
     typedOver.current = cache?.typedOver;
@@ -1172,10 +1180,10 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       : "";
   const hasGitDetails = Boolean(targetLabel || branch || ctx?.taskName || ctx?.issueNumber || createdNew || lab);
   const canRecreate = Boolean(
-    !alreadyDelivered && session?.token && ctx && (!lab || write?.mode === "dcs"),
+    !conflict && saveFailure !== "conflict" && !alreadyDelivered && session?.token && ctx && (!lab || write?.mode === "dcs"),
   );
   const offers = failedSaveOffers({ failure: saveFailure, failedSinceEdit, dirty, hasSession: Boolean(session), canRecreate });
-  const retrying = !alreadyDelivered && offers.retry;
+  const retrying = !alreadyDelivered && !conflict && offers.retry;
   // What the editor does besides the draft, in «Más»: the glossary and the study tool open in another tab, so the
   // draft in hand stays as it is. On a wide screen they were two more buttons in the header.
   const editorMore: MoreItem[] = [
@@ -1199,7 +1207,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
           ? { tone: "busy", text: t("se.saving") }
           : // The saving stopped by itself after a failure: said, so that «Reintentar» is looked for (#98).
             offers.saidFailed
-            ? { tone: "dirty", text: t("se.saveFailed") }
+            ? { tone: "dirty", text: t("se.notSavedRemote") }
           : dirty
             ? { tone: "dirty", text: t("se.unsaved") }
             : !session
@@ -1338,6 +1346,8 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
    * connection or «Guardar» (`failedWithNothingTyped`).
    */
   async function save(quiet = false): Promise<boolean> {
+    if (savingNow.current || draftLoading || bootPending || comparison) return false;
+    savingNow.current = true;
     const editsAtStart = editCount.current;
     // A finish confirmation can already be open while the autosave is still loading the project.
     setSaving(true);
@@ -1346,6 +1356,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       setFailedSinceEdit(failedWithNothingTyped({ ok, hasSession: Boolean(session), editsAtStart, editsNow: editCount.current }));
       return ok;
     } finally {
+      savingNow.current = false;
       setSaving(false);
     }
   }
@@ -1387,6 +1398,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     }
     const head = branch || portionPrBranchFromCtx(ctx);
     setSaveFailure("");
+    setConflict(undefined);
     setError("");
     try {
       // Saving text must not erase the word alignment of the words that did not change.
@@ -1420,6 +1432,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         username: ctx.username || session.username,
         issueNumber: ctx.issueNumber,
         loaded: usfm,
+        onConflict: setConflict,
       });
       recordOwnSave(
         { host: session.host, username: session.username, pmOrg: ctx.pmOrg },
@@ -1475,7 +1488,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     openingPr,
     finishing,
     hasDrafts: drafts.length > 0,
-    blocked: alreadyDelivered || Boolean(ctx && isLabLaunch(ctx) && labWriteDecision(ctx).mode === "blocked"),
+    blocked: alreadyDelivered || draftLoading || bootPending || !!comparison || Boolean(ctx && isLabLaunch(ctx) && labWriteDecision(ctx).mode === "blocked"),
     failedSinceEdit,
   });
   useEffect(() => {
@@ -1496,13 +1509,17 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     openingPr,
     finishing,
     hasDrafts: drafts.length > 0,
-    blocked: alreadyDelivered || Boolean(ctx && isLabLaunch(ctx) && labWriteDecision(ctx).mode === "blocked"),
+    blocked: alreadyDelivered || draftLoading || bootPending || !!comparison || Boolean(ctx && isLabLaunch(ctx) && labWriteDecision(ctx).mode === "blocked"),
     failedSinceEdit: false,
   });
   const leave = useSaveOnLeave({ pending: () => leaveDue && unsaved.current === true, save: () => save(true), busy: () => saving });
   /** «Cerrar» could not save: whether to leave what was typed on this device and go. */
   const [leaveFailed, setLeaveFailed] = useState(false);
   async function goBack() {
+    if (unsaved.current && (draftLoading || bootPending || conflict)) {
+      setLeaveFailed(true);
+      return;
+    }
     if (await leave()) onClose();
     else setLeaveFailed(true);
   }
@@ -1831,7 +1848,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
             {saveState.text}
           </p>}
           {!alreadyDelivered && (dirty || !session) ? (
-            <Button type="button" size="sm" variant="ghost" className="scripture-editor__icon-btn" aria-label={saving ? t("se.savingAria") : t("se.save")} disabled={recreating || saving || !drafts.length} onClick={() => void save()}>
+            <Button type="button" size="sm" variant="ghost" className="scripture-editor__icon-btn" aria-label={saving ? t("se.savingAria") : t("se.save")} disabled={draftLoading || bootPending || recreating || saving || !drafts.length} onClick={() => void save()}>
               <Save className="scripture-editor__action-icon" aria-hidden />
               <span className="scripture-editor__action-label">{saving ? t("se.saving") : t("se.save")}</span>
             </Button>
@@ -1871,7 +1888,19 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       {error ? (
         <Alert variant="destructive" className="scripture-editor__alert">
           <AlertDescription>
-            <p>{loc(error)}</p>
+            <p>{conflict ? t("se.otherVersion") : loc(error)}</p>
+            <div className="flex flex-wrap gap-2">
+            {dirty && range && <Button size="sm" variant="outline" onClick={() => {
+              const text = drafts.map(row => range.chapter + ":" + slotLabel(row) + " " + row.text).join("\n\n");
+              const link = document.createElement("a");
+              link.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+              link.download = [ctx?.book, resourceCode, range.chapter, range.from, range.to].join("-") + ".txt";
+              link.click();
+              window.setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+            }}>{t("se.downloadDraft")}</Button>}
+            {conflict && !alreadyDelivered && <Button size="sm" variant="outline" disabled={saving || recreating}
+              onClick={() => compare({ local: slotTexts(drafts), file: conflict })}>{t("se.compareDraft")}</Button>}
+            </div>
             {/* After a failed save the saving stopped by itself: trying again is offered where it says why (#98). Without
                 a connection, making the draft again would not help: what was written waits on this device (#97). */}
             {retrying || offers.recreate ? (
@@ -2039,6 +2068,34 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
               {t(reviewComments.length === 1 ? "se.reviewNoteOne" : "se.reviewNoteMany").replace("{n}", String(reviewComments.length))}
             </button>
           ) : null}
+          {comparison && range && <DraftRecovery chapter={range.chapter} local={comparison.local}
+            remote={slotTexts(extractDraftVerses(comparison.file.text, range).slots)} cancel={() => compare(undefined)}
+            apply={texts => {
+              if (alreadyDelivered || saving || recreating) return;
+              const file = comparison.file;
+              const remote = extractDraftVerses(file.text, range).slots;
+              const next = remote.map(d => ({ ...d, text: texts[slotKey(d)]! }));
+              // Rebase on exactly the file shown. A further edit on Door43 must be rejected again.
+              typedOver.current = slotTexts(remote);
+              setUsfm(file.text);
+              setSha(file.sha);
+              setBranch(file.branch);
+              editCount.current++;
+              unsaved.current = next.some((row, i) => row.text !== remote[i]!.text);
+              setDirty(unsaved.current);
+              setSavedOnce(!unsaved.current);
+              setDrafts(next);
+              persistLocal(next, file.branch);
+              setFailedSinceEdit(false);
+              setSaveFailure("");
+              setConflict(undefined);
+              setError("");
+              compare(undefined);
+            }} />}
+          {!dirty && !draftLoading && !bootPending && !alreadyDelivered && sha && usfm && branch && setAside.filter(d => d.why === "changed").map(({ key, entry }) =>
+            <Button key={key} variant="outline" disabled={saving || recreating} onClick={() => compare({
+              local: entry.verses, file: { text: usfm, sha, branch },
+            })}>{t("se.recoverDraft")} · {new Date(entry.savedAt).toLocaleString(language)}</Button>)}
           <KeptDraftNote
             drafts={setAside.map(({ key, entry, why }) => ({
               key,
@@ -2479,7 +2536,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
           if (first) window.setTimeout(() => editRow(first, null), 0);
         }}
       />
-      <ConfirmDialog open={leaveFailed} safe title={t("sl.title")} text={t("sl.text")} yes={t("sl.leave")} no={t("sl.stay")} onYes={onClose} onNo={() => setLeaveFailed(false)} />
+      <ConfirmDialog open={leaveFailed} safe title={t("sl.title")} text={t("se.leaveUnsaved")} yes={t("sl.leave")} no={t("sl.stay")} onYes={onClose} onNo={() => setLeaveFailed(false)} />
     </div>
   );
 }

@@ -46,7 +46,7 @@ export function textAutosaveDue(s: TextAutosaveState): boolean {
  * anywhere, so nothing failed.
  */
 /**
- * How the last save failed. `conflict`: the text changed in Door43 (the message says to open the task again).
+ * How the last save failed. `conflict`: Door43 refused the file revision.
  * `network`: no answer. `refused`: it was never sent (a write the lab blocks, a draft with no place to go), so trying
  * again says the same. `other`: Door43 answered with something else.
  */
@@ -61,8 +61,8 @@ export function failedSaveOffers(p: { failure: SaveFailure; failedSinceEdit: boo
   const stopped = p.failedSinceEdit && p.dirty && p.hasSession;
   return {
     saidFailed: stopped && p.failure !== "refused",
-    retry: stopped && (p.failure === "network" || p.failure === "other"),
-    recreate: p.canRecreate && !(p.failedSinceEdit && p.failure === "network"),
+    retry: stopped && (p.failure === "network" || p.failure === "other" || p.failure === "conflict"),
+    recreate: p.canRecreate && p.failure !== "conflict" && !(p.failedSinceEdit && p.failure === "network"),
   };
 }
 

@@ -1652,7 +1652,7 @@ const putsOf = (calls: Call[]) => calls.filter((c) => (c.method === "PUT" || c.m
 const textWork = portionPrBranchName({ book: "NEH", username: "ana", taskId: "tpl-draft", issueNumber: 41 });
 const textTrunk = "\\id NEH\n\\c 1\n\\v 1\n";
 const textLoaded = "\\id NEH\n\\c 1\n\\v 1 Lo que ana guardó\n";
-const saveAnasText = (loaded: string) =>
+const saveAnasText = (loaded: string, onConflict?: (file: { text: string }) => void) =>
   saveOwnText({
     session,
     owner: "es-419_gl",
@@ -1661,6 +1661,7 @@ const saveAnasText = (loaded: string) =>
     content: "\\id NEH\n\\c 1\n\\v 1 Lo que ana escribe ahora\n",
     message: "TAS: NEH 1:1",
     branch: textWork,
+    onConflict,
     sha: "sha-old",
     book: "NEH",
     resource: "tpl",
@@ -1697,10 +1698,22 @@ const textPuts = (calls: Call[]) => calls.filter((c) => (c.method === "PUT" || c
     gitLike: true,
   });
   let failure: unknown;
-  await saveAnasText(textLoaded).catch((err) => (failure = err));
+  let other = "";
+  await saveAnasText(textLoaded, file => { other = file.text; }).catch((err) => (failure = err));
+  assert(other.includes("Escrito desde otra pantalla"), "texto: permite comparar sin salir");
   assert(writeRefusedStatus(failure) === 409, `texto: otro texto en la rama es un conflicto (got ${failure})`);
   assert(textPuts(fake.calls).length === 1, "texto: y no se intenta otra vez");
   assert(fake.files[`${textWork}:16-NEH.usfm`]!.includes("Escrito desde otra pantalla"), "texto: lo que había se queda");
+}
+
+{
+  const fake = installFakeDcs({
+    branches: { master: "abc123master", "borrador/neh/tpl-draft": "trunksha", [textWork]: "worksha" },
+    files: { "borrador/neh/tpl-draft:16-NEH.usfm": textTrunk, [textWork + ":16-NEH.usfm"]: textLoaded.replace("guardó", "escribe ahora") },
+    gitLike: true,
+  });
+  const saved = await saveAnasText(textLoaded);
+  assert(saved.sha && textPuts(fake.calls).length === 1, "texto: reconoce un guardado ya recibido sin repetirlo");
 }
 
 // #86: Nehemías 1:10–11 TPS. Elisha's review is PR 32 (`trabajo/neh/tps/elisha/1637`); the reviewer, abelper8, opened
