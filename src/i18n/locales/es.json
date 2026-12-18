@@ -3493,6 +3493,8 @@
   "rv.metaOpenOne": "{n} abierto",
   "rv.metaOpenMany": "{n} abiertos",
   "rv.sourceOf": "Lo que traduce · {name}",
+  "rv.showChapter": "Ver capítulo {n} completo",
+  "rv.hideChapter": "Ocultar capítulo {n}",
   "rv.reviewingNow": "Revisando ahora",
   "rv.tapToSee": "Toque {piece} para ver su fuente.",
   "rv.seeBeforeOne": "Ver 1 comentario antes",

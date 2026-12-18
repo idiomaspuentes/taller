@@ -39,7 +39,7 @@
 .ref-card dd { margin: 0; display: flex; align-items: center; min-height: 44px; font-weight: 700; }
 .ref-card bdi { font: 500 1.25em/1.35 var(--font-original); }
 .ref-card[data-emphasis] bdi[lang="hbo"] { font-size: 1.625em; }
-.ref-card button {
+.ref-card :is(dd > button, .ref-card__link) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -54,7 +54,13 @@
   font: inherit;
   cursor: pointer;
 }
-.ref-card button:hover { background: var(--accent-200); }
-.ref-card button:focus-visible { outline: 2px solid var(--accent-600); outline-offset: 2px; }
+.ref-card :is(dd > button, .ref-card__link):hover { background: var(--accent-200); }
+.ref-card :is(dd > button, .ref-card__link):focus-visible { outline: 2px solid var(--accent-600); outline-offset: 2px; }
 .ref-card__companion { margin-top: 1.5rem; }
 .ref-card small { display: block; margin-top: 1rem; }
+
+.ref-card .ref-card__entry button.ref-card__link {
+  background:transparent; padding:0; text-decoration:underline; text-underline-offset:.18em;
+  font-size:1rem; font-weight:650;
+}
+.ref-card .ref-card__entry button.ref-card__link:hover { background:var(--accent-50); }

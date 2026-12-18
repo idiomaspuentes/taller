@@ -219,6 +219,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const [savingMarks, setSavingMarks] = useState(0);
   const [confirmNotes, setConfirmNotes] = useState<"approve" | "changes" | null>(null);
   const [verseSummary, setVerseSummary] = useState(false);
+  const [chapterOpen, setChapterOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [openItem, setOpenItem] = useState<string | null>(null);
   /** The places that were on the screen at some moment: what the foot counts as read. */
@@ -1787,6 +1788,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     }
     pieces.pane.current?.querySelector(`.rv-item[data-place="${CSS.escape(placeOf(item))}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
+  useEffect(() => { if (!contextOpen) setChapterOpen(false); }, [contextOpen]);
   const withColumn = !focused && wide && textResource && Boolean(ownSource) && !articleFiles.length && items.some((item) => item.chapter && !item.help);
   const colSource = colRead === "other" && otherSource ? otherSource : ownSource;
   const sourceAt = (verse: number) => colSource?.verses[verse] ? colSource : sources.find((source) => source.verses[verse]);
@@ -2946,6 +2948,23 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                   </div>
                 </DialogContent>
               </Dialog>}
+              {currentVerse && contextOpen && range ? (
+                <section className="rv-context-chapter">
+                  <button type="button" aria-expanded={chapterOpen} aria-controls="rv-full-chapter" onClick={() => setChapterOpen(!chapterOpen)}>
+                    <BookOpen size={17} aria-hidden />
+                    {t(chapterOpen ? "rv.hideChapter" : "rv.showChapter").replace("{n}", String(range.chapter))}
+                    <ChevronDown size={17} aria-hidden />
+                  </button>
+                  <div id="rv-full-chapter" hidden={!chapterOpen}>
+                    {chapterOpen && <ChapterColumn
+                      sources={colSource ? [colSource, ...sources.filter(source => source !== colSource)] : sources}
+                      book={book} chapter={range.chapter} from={range.from} to={range.to}
+                      focus={{ verse: currentVerse.verse, quote: "", occurrence: 1, whole: true, question: false }}
+                      highlightLabel={t("rv.reviewingNow")} intro={false} done={helpSourcesDone} lang={sourceLang || "en"}
+                    />}
+                  </div>
+                </section>
+              ) : null}
               {currentVerse && contextOpen ? (
                 <nav className="rv-context" id="rv-context" aria-label={passageName}>
                   {!general.length && !boxes.has(GENERAL_BOX) ? (
