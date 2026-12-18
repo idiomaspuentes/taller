@@ -44,7 +44,7 @@ export type StepRuntime = {
   opened?: StepDone;
 };
 
-export type StepReturned = { sha: string; seated: string[] };
+export type StepReturned = { sha: string; seated: string[]; approvedHead?: string };
 
 export type StepDone = { by: string; at: string };
 
@@ -190,7 +190,8 @@ function normalizeWork(raw: unknown): StepWork | undefined {
 function normalizeReturned(raw: unknown): StepReturned | undefined {
   const row = raw as Partial<StepReturned> | null;
   if (!row || typeof row !== "object" || typeof row.sha !== "string" || !row.sha.trim()) return undefined;
-  return { sha: row.sha.trim(), seated: normalizeLoginList(row.seated) };
+  return { sha: row.sha.trim(), seated: normalizeLoginList(row.seated),
+    ...(typeof row.approvedHead === "string" && row.approvedHead.trim() ? { approvedHead: row.approvedHead.trim() } : {}) };
 }
 
 /** The marks of a review, only well formed ones: a login, a place and a stamp, all text. */
@@ -320,7 +321,12 @@ export function stampDoneSteps(before: TaskProgressMarker, after: TaskProgressMa
   if (!closed.length && !reopened.length) return { marker: after, closed };
   const steps: Record<string, StepRuntime> = { ...(after.steps ?? {}) };
   for (const id of closed) steps[id] = { ...(steps[id] ?? { assignees: [], approvals: [] }), done: { by: by.trim(), at }, sources: undefined };
-  for (const id of reopened) if (steps[id]) steps[id] = { ...steps[id]!, done: undefined, sources: undefined };
+  for (const id of reopened) if (steps[id]) {
+    const runtime = steps[id]!;
+    const returned = runtime.returned;
+    steps[id] = { ...runtime, done: undefined, sources: undefined,
+      ...(returned?.approvedHead ? { returned: { sha: returned.sha, seated: returned.seated } } : {}) };
+  }
   return { marker: { schema: TASK_PROGRESS_SCHEMA, doneStepIds: after.doneStepIds, steps }, closed };
 }
 

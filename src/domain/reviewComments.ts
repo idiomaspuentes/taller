@@ -187,7 +187,8 @@ export function openComments(
  * whose writer is no longer there). Never the author of the draft, whose part is to answer it.
  */
 export function canResolveComment(comment: ReviewComment, login: string, opts: { draftAuthor?: string; canManage?: boolean }): boolean {
-  if (comment.informational || !login.trim() || same(login, opts.draftAuthor) || same(comment.by, opts.draftAuthor)) return false;
+  if (comment.informational || isBareRequest(comment)) return false;
+  if (!login.trim() || same(login, opts.draftAuthor) || same(comment.by, opts.draftAuthor)) return false;
   return same(comment.by, login) || Boolean(opts.canManage);
 }
 

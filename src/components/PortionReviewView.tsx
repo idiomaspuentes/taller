@@ -23,7 +23,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { holdAt } from "./pieceMotion";
 import type { DcsIssue } from "@ip-lms/dcs-client";
-import { BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, MessageSquare } from "lucide-react";
+import { BookOpen, Check, CircleCheck, ChevronDown, ChevronLeft, ChevronRight, MessageSquare } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { loadSession, type GtSession } from "../dcs/auth";
@@ -37,7 +37,7 @@ import { commentOnPortionPr, ensurePortionPr, getPmIssue, isNotFound, loadLinked
 import type { DcsPull } from "../dcs/pulls";
 import { readRepoFile } from "../dcs/repoFile";
 import { deleteReviewComment, editProposal, editReviewComment, loadReviewComments, markReviewCommentInGlossary, proposeWords, readReturnedSha, setReviewCommentResolved, type ReviewComment as Comment } from "../dcs/reviewComments";
-import { canEditComment, canResolveComment, commentWords, openComments } from "../domain/reviewComments";
+import { canEditComment, canResolveComment, isBareRequest, commentWords, openComments } from "../domain/reviewComments";
 import { pieceTextAt, type PieceFile } from "../domain/pieceTextAt";
 import { proposalUsed, samePiece, type PieceText, type Proposal } from "../domain/reviewProposals";
 import { ProposalMarked, markedMarkdown, markedWords } from "./ProposalMarked";
@@ -58,7 +58,8 @@ import { helpsTsvFilename } from "../domain/helpsTarget";
 import { parseTsvTable } from "../prep/tsv";
 import { DEFAULT_PM_CONFIG } from "../domain/roles";
 import { decodeSolverLaunchContext, openSolverApp, type SolverLaunchContext } from "../domain/solverLaunch";
-import { approveStep, askForChanges, canApproveStep, canAskForChanges, canChangeReview, canClaimStep, canTakeBack, changeReview, changesPending, claimStep, handedInAgain, isEligibleForStep, isStepUnlocked, readersOfMyDraft, reviewedStepId, takeBack, takenBackByAuthor } from "../domain/stepClaim";
+import { useReviewRefresh } from "./useReviewRefresh";
+import { approveReturnedDraft, approveStep, askForChanges, canApproveStep, canAskForChanges, canChangeReview, canClaimStep, canTakeBack, changeReview, changesPending, claimStep, handedInAgain, isEligibleForStep, isStepUnlocked, readersOfMyDraft, reviewedStepId, takeBack, takenBackByAuthor } from "../domain/stepClaim";
 import { allStepsDone, getStepRuntime, isStepDone, parseTaskProgressMarker, reviewMarksOf, withReviewMark } from "../domain/taskProgress";
 import { isReviewed, noteProgress, textStamp } from "../domain/reviewMarks";
 import { saveReviewMark } from "../dcs/reviewMarks";
@@ -225,6 +226,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   /** The places of the pieces on the screen, in reading order: which one is the last. */
   const [readingKeys, setReadingKeys] = useState<string[]>([]);
   /** Touching «Estoy de acuerdo» before the last piece was seen asks first. */
+  const [confirmReturn, setConfirmReturn] = useState(false);
+  const [snapshot, setSnapshot] = useState("");
   const [agreeAsk, setAgreeAsk] = useState(false);
   /** After «Pedir cambios»: what happens next, in a short window. */
   const [askedWindow, setAskedWindow] = useState(false);
@@ -315,8 +318,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const [error, setError] = useState("");
 
   /** `owner`: who wrote the draft, whose word does not close what was said about it. */
+  const commentRead = useRef(0);
   const loadComments = useCallback(async (sess: GtSession, linked: PortionPrMarker, owner?: string) => {
-    setComments(await loadReviewComments(sess, linked, owner));
+    const request = ++commentRead.current;
+    const rows = await loadReviewComments(sess, linked, owner);
+    if (request !== commentRead.current) return;
+    setComments(rows);
     setCommentsRead(true);
   }, []);
 
@@ -328,6 +335,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     if (!ctx.issueNumber) return void setError(tNow("pr.noIssue"));
     if (!range) return void setError(tNow("fa.badRef").replace("{ref}", ctx.ref));
     setBusy(true);
+    setSnapshot("");
+    ++commentRead.current;
     setError("");
     try {
       const [nextIssue, board] = await Promise.all([getPmIssue(sess, ctx.pmOrg, ctx.issueNumber), loadAssignmentsFromDcs(sess, ctx.pmOrg, ctx.lang, ctx.projectId, ctx.contentOrg).catch(() => null)]);
@@ -379,6 +388,15 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       }
       const [nextPull, files] = await Promise.all([loadLinkedPull(sess, linked), loadLinkedPullFiles(sess, linked).catch(() => [])]);
       setPull(nextPull);
+      // A returned draft can be accepted only at the revision actually displayed.
+      const revision = nextPull.head?.sha;
+      let pinnedAll = Boolean(revision);
+      const readDraft = async (path: string) => {
+        const pinned = revision ? await readAt(path, revision) : null;
+        if (pinned !== null) return pinned;
+        pinnedAll = false;
+        return readAt(path, linked.head);
+      };
       void loadComments(sess, linked, nextIssue.assignee?.login || nextIssue.assignees?.[0]?.login || undefined).catch(() => {
         setComments([]);
         setCommentsRead(true);
@@ -410,7 +428,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         // A draft of articles: each one is a piece, whole.
         const read = await Promise.all(
           articles.map(async (name) => {
-            const [head, base, atStart] = await Promise.all([readAt(name, linked.head), readAt(name, linked.base), readStart(name)]);
+            const [head, base, atStart] = await Promise.all([readDraft(name), readAt(name, linked.base), readStart(name)]);
             return { filename: name, ...reviewedTexts({ head, base, start: atStart }) };
           }),
         );
@@ -418,7 +436,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         // The article as it reads: the files that were worked on, and with them the title and the line under it of
         // an Academy article even when nobody touched them (a title left in the source language is to be seen too).
         const files = articleFilesOf(articles, ctx.resource === "academia");
-        const texts = await Promise.all(files.map(async (file) => read.find((row) => row.filename === file.filename)?.now ?? (await readAt(file.filename, linked.head)) ?? (await readAt(file.filename, linked.base)) ?? ""));
+        const texts = await Promise.all(files.map(async (file) => read.find((row) => row.filename === file.filename)?.now ?? (await readDraft(file.filename)) ?? (await readAt(file.filename, linked.base)) ?? ""));
+        if (pinnedAll && revision) setSnapshot(revision);
         setArticleFiles(files.map((file, index) => ({ ...file, text: texts[index]! })));
         setHeadFiles(files.map((file, index) => ({ filename: file.filename, text: texts[index]! })));
         // The source of each file, from the source package of the project: what each piece is read against, and
@@ -433,11 +452,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       // A draft handed in as the team's text changed no file: its rows are read in the file of the task's resource.
       const filename = reviewedFilename(names, ctx.resource, ctx.book);
       const read = (branch: string) => readAt(filename, branch);
-      const [head, base, atStart] = await Promise.all([read(linked.head), read(linked.base), readStart(filename)]);
+      const [head, base, atStart] = await Promise.all([readDraft(filename), read(linked.base), readStart(filename)]);
       const { now: text, before } = reviewedTexts({ head, base, start: atStart });
       // The plan says whose each introduction is; a subtarea of one introduction has no rows of its passage to review.
       const inventory = ctx.resource === "notas" && /\.tsv$/i.test(filename) ? await loadInventoryFromDcs(sess, ctx.pmOrg, ctx.lang, ctx.book).catch(() => null) : null;
       setItems(introsApart(board?.settings) && introOnlyIds(ctx, inventory) ? [] : reviewItems({ filename, now: text, before, range }));
+      if (pinnedAll && revision && head === text) setSnapshot(revision);
       setHeadFiles([{ filename, text }]);
       if ((ctx.resource === "notas" || ctx.resource === "preguntas") && /\.tsv$/i.test(filename)) {
         const questions = ctx.resource === "preguntas";
@@ -584,6 +604,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const handedIn = (issue?.state ?? "open").toLowerCase() === "closed" || Boolean(pull?.merged);
   // What was said may be changed while the review is open (see `canEditComment`).
   const reviewOpen = !stepDone && !handedIn;
+  useReviewRefresh(Boolean(reviewOpen && session && marker && commentsRead && !busy && !acting), async signal => {
+    if (!session || !marker) return;
+    const request = ++commentRead.current;
+    const rows = await loadReviewComments(session, marker, author);
+    if (!signal.aborted && request === commentRead.current) setComments(rows);
+  }, marker);
   // Whoever reviewed and approved may come back to the review until it is handed in (see `canChangeReview`).
   const canChange = Boolean(step && me && canChangeReview(me, steps, progress, step, author, handedIn));
   // Every step is done and the subtarea is the person's: what is left is to hand the text to the group, here where the
@@ -659,12 +685,21 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     return pieceTextAt({ files, range, introSources: Object.fromEntries(intros.map((row) => [row.key, row.source])) });
   };
 
-  const approve = (completeNotes = false) =>
+  const approve = (completeNotes = false, direct = false) =>
     act(async () => {
       if (!session || !ctx || !step) return;
       const fresh = await getPmIssue(session, ctx.pmOrg, ctx.issueNumber);
       const current = parseTaskProgressMarker(fresh.body);
-      if (!canApproveStep(me, current, step, author)) {
+      const expectedHead = direct ? snapshot : undefined;
+      const resume = (now: typeof current, row: typeof fresh) => {
+        const pr = parsePortionPrMarker(row.body);
+        const owner = row.assignee?.login || row.assignees?.[0]?.login;
+        if (!expectedHead || !pr || !marker || pr.number !== marker.number || pr.owner !== marker.owner ||
+            pr.repo !== marker.repo || pr.head !== marker.head || pr.base !== marker.base ||
+            row.state === "closed" || !owner || owner !== author) return null;
+        return approveReturnedDraft(now, steps, step, me, owner, handsIn, runtime?.returned?.sha, expectedHead);
+      };
+      if (direct ? !resume(current, fresh) : !isStepUnlocked(steps, current, step.id) || !canApproveStep(me, current, step, author)) {
         setIssue(fresh);
         throw new Error(tNow("mt.cannotApproveStep"));
       }
@@ -682,7 +717,18 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           throw new Error(tNow("rv.cannotApproveOpen"));
         }
       }
-      if (linked && stepNeedsOpenPortionPr(step)) await submitPortionPrApproval(session, linked, { stepName: step.name, issueNumber: fresh.number });
+      if (expectedHead && linked) {
+        const live = await loadLinkedPull(session, linked);
+        if (live.merged || live.state !== "open" || live.head?.sha !== expectedHead) throw new Error(tNow("rv.reviewStale"));
+      }
+      if (linked && stepNeedsOpenPortionPr(step)) await submitPortionPrApproval(session, linked, { stepName: step.name, issueNumber: fresh.number, expectedHead });
+      if (direct && linked) {
+        const latest = await loadReviewComments(session, linked, author);
+        if (openComments(latest, author, textAt).length) {
+          setComments(latest);
+          throw new Error(tNow("rv.cannotApproveOpen"));
+        }
+      }
       // Nothing is open (checked above): the reviewer's approval closes the step and hands the work in, and the author
       // is told, not asked (#85). Read again, the subtarea's author is whoever has it now.
       // Saved on the subtarea read once more (see `updateTaskProgress`): the checks above took a while, and a mark or a
@@ -699,7 +745,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           // Already given meanwhile (from another device), or the step closed by the others: the review in Door43 is
           // approved above, and that is so here too; nothing is written and nothing said to be wrong.
           if (isStepDone(now, step.id) || getStepRuntime(now, step.id).approvals.some((login) => login.toLowerCase() === me.toLowerCase())) return now;
-          return canApproveStep(me, now, step, owner) ? approveStep(completeNotes ? markAllNotes(now) : now, step, me, owner, { withoutAuthor: alone }) : null;
+          if (direct) return resume(completeNotes ? markAllNotes(now) : now, issue);
+          return isStepUnlocked(steps, now, step.id) && canApproveStep(me, now, step, owner) ? approveStep(completeNotes ? markAllNotes(now) : now, step, me, owner, { withoutAuthor: alone }) : null;
         },
         refused: setIssue,
       });
@@ -715,8 +762,18 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           if (!plan) throw new Error(tNow("pr.noPlan"));
           board = plan;
           const where = { session, pmOrg: ctx.pmOrg, lang: ctx.lang, contentOrg: ctx.contentOrg, board };
-          handed = await handInSubtask({ ...where, issue: saved, nextBook: noLaterBookOpen(where) });
+          handed = await handInSubtask({ ...where, expectedHead, issue: saved, nextBook: noLaterBookOpen(where) });
         } catch (err) {
+          if (expectedHead && err instanceof Error && err.message === tNow("rv.reviewStale")) {
+            // Reopen only our own stale approval. A newer review may have superseded it.
+            await updateTaskProgress({ session, pmOrg: ctx.pmOrg, issueNumber: ctx.issueNumber, change: (now, latest) => {
+              const active = getStepRuntime(now, step.id);
+              if (latest.state === "closed" || active.returned?.approvedHead !== expectedHead) return null;
+              return changeReview(now, steps, step, me, owner);
+            } });
+            await load();
+            throw err;
+          }
           // The approval is saved and the step done: the author's card offers «Entregar», as before this rule.
           await load().catch(() => undefined);
           throw new Error(tNow("rv.handInFailed").replace("{err}", explainError(err)));
@@ -1140,6 +1197,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
    * `source`: the source of what the comment is about, whose words a rule made from it may be said to be about.
    * `place`: what it is about, as its words lead to the glossary (see `underWords`); none for the whole draft.
    */
+  const resolutionButton = (row: Comment) => (
+    <button type="button" className="rv-comment__act" data-resolve={!row.resolved || undefined} disabled={acting} onClick={() => void resolve(row, Boolean(row.resolved))}>
+      {!row.resolved && <CircleCheck size={18} aria-hidden />}
+      {t(row.resolved ? "rv.reopen" : "rv.resolve")}
+    </button>
+  );
   const commentRow = (row: Comment, source?: string | null, place?: Place, where?: string) => {
     const { kept, used, editable, canRule } = factsOf(row);
     if (editing === row.id && editable) {
@@ -1191,7 +1254,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         </li>
       );
     }
-    const resolvable = canResolveComment(row, me, { draftAuthor: author, canManage: session?.canManage });
+    const resolvable = (!noteFocus || !!row.resolved) && canResolveComment(row, me, { draftAuthor: author, canManage: session?.canManage });
     return (
     <li key={row.id} className="rv-comment" data-comment={row.id} data-resolved={row.resolved ? "true" : undefined} data-proposal={row.proposal ? "true" : undefined} data-used={used ? "true" : undefined}>
       {where ? <p className="rv-comment__where">{where}</p> : null}
@@ -1220,9 +1283,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         <div className="rv-comment__foot">
           {resolvable ? (
             // Whoever made the comment says when it is answered: the review is not approved while one is open.
-            <button type="button" className="rv-comment__act" disabled={acting} onClick={() => void resolve(row, Boolean(row.resolved))}>
-              {t(row.resolved ? "rv.reopen" : "rv.resolve")}
-            </button>
+            resolutionButton(row)
           ) : null}
           {editable || canRule ? (
             <button type="button" className="rv-comment__act rv-comment__more" disabled={acting} aria-label={t("rv.moreTitle")} aria-haspopup="dialog" onClick={() => setMenuFor(row.id)}>
@@ -1518,6 +1579,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const missing =
     items.filter((item) => item.help && item.state !== "removed" && sourceRows[item.key] && rowPending(item)).length +
     Object.values(pieces.counts).reduce((sum, count) => sum + Math.max(0, count.total - count.done), 0);
+  const requestedReturn = Boolean(sentBack && !mine && !byAuthor && askedByMe && handsIn && reviewOpen);
+  const directReady = requestedReturn && comments.some(row => row.by.toLowerCase() === me.toLowerCase() &&
+    !row.informational && !isBareRequest(row) && (row.resolved || row.proposal)) && !!snapshot && !busy && commentsRead && !open.length && !missing &&
+    roundReady && (!helpMode || helpsReady) && (items.length > 0 || articleFiles.length > 0) &&
+    !items.some(item => item.state === "empty") && step &&
+    approveReturnedDraft(progress, steps, step, me, author, handsIn, runtime?.returned?.sha, snapshot);
   const askFinish = canSendBack && !mine && !open.length && missing > 0;
   const askFinishNow = () => whenSent(() => void comment("", t(missing === 1 ? "rv.missingAutoOne" : "rv.missingAutoMany").replace("{n}", String(missing)), true).then((ok) => ok && setAskedWindow(true)));
   // What counts as read: the last piece was on the screen once (in a second round, the last one that changed). If the
@@ -1546,7 +1613,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const tally = reviewTally(entries, group.ids.filter((id) => openAtIds.has(id)), new Set([...visited, ...reviewedIds]));
   // The decision is about the whole review, never about the help in view: in helps it is taken on a screen of its own,
   // with all of it counted there. The foot says how the whole stands, and leads there.
-  const decidesApart = helpMode && helpsReady && !mine && !stepDone && !approved && !canDeliver && canApprove && entries.length > 0;
+  const decidesApart = helpMode && helpsReady && !mine && !stepDone && !approved && !canDeliver && (canApprove || (isNotes && requestedReturn)) && entries.length > 0;
   const summing = finishing && decidesApart;
   const noteFocus = isNotes && decidesApart;
   const notePage = noteFocus && currentEntry?.kind === "help" && !summing;
@@ -2252,7 +2319,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const piecesTotal = inPieces.reduce((sum, id) => sum + (pieces.counts[id]?.total ?? 0), 0);
   // What is said about a piece is shown with the piece; the rest is about the whole draft.
   // A proposal about a row that is no longer in the draft has no piece to be read under: it goes here, with its place.
-  const general = comments.filter((row) => !row.ref || !(items.some((item) => (item.ref === row.ref || placeOf(item) === row.ref) && !(row.proposal && item.state === "removed")) || pieceRefs.has(row.ref)));
+  const general = comments.filter(row => !isBareRequest(row)).filter((row) => !row.ref || !(items.some((item) => (item.ref === row.ref || placeOf(item) === row.ref) && !(row.proposal && item.state === "removed")) || pieceRefs.has(row.ref)));
   const openPiece = currentVerse?.ref ?? (openItem || pieces.active ? (placeInView() ?? null) : null);
 
   // Whoever comes to review finds the first piece open: where to start, and how the rest is opened.
@@ -2438,7 +2505,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       {t("rv.openDraft")}
     </Button>
   ) : null;
-  const decideButtons = canDeliver ? (
+  const returnAction = directReady ? (
+    <Button type="button" variant={noteFocus ? "default" : "outline"} disabled={acting} onClick={() => whenSent(() => setConfirmReturn(true), true)}>
+      {t(noteFocus ? "rv.returnApprove" : "rv.reviewDelivery")}
+    </Button>
+  ) : null;
+  const decideButtons = requestedReturn ? (isNotes ? null : returnAction) : canDeliver ? (
     <>
       <Button type="button" disabled={acting} onClick={() => whenSent(deliver, true)}>
         {t("rv.deliver")}
@@ -2523,7 +2595,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const messages = new Map<string, string[]>();
   if (summing && noteFocus) for (const row of comments) {
     const id = row.ref && entryAt(row.ref)?.id;
-    if (!id || row.resolved) continue;
+    if (!id || row.resolved || open.includes(row)) continue;
     const preview = row.proposal?.words.text ?? commentWords(row).words.replace(/^> [^\n]+\n+/, "").replace(/<!--ip-quote:[^]*$/, "").trim();
     messages.set(id, [...(messages.get(id) ?? []), preview]);
   }
@@ -2546,7 +2618,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     } else void approve(true);
   });
   const sendDisabled = acting || !!savingMarks;
-  const noteSend = <div className="focus-send">
+  const noteSend = requestedReturn ? (
+    <div className="focus-send">
+      <span><strong className="block">{t("rv.wholeTask").replace("{passage}", passageName)}</strong>{directReady ? leftNotes ? t(leftNotes === 1 ? "focus.one" : "focus.warn").replace("{n}", String(leftNotes)) : t("rv.returnReady") : mineOpen.length ? t("rv.returnOpen") : status}</span>
+      {returnAction}
+    </div>
+  ) : <div className="focus-send">
     {open.length && !canAsk ? <span>{status}</span> : <>
       <span>{askFinish ? t("focus.missing") : outcome}</span>
       {askFinish && <Button type="button" disabled={sendDisabled} variant="outline" onClick={() => setConfirmNotes("approve")}>
@@ -2576,7 +2653,21 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   </div></div>;
   const summary = noteFocus ? <NoteReviewSummary passage={passageName} entries={entries} reviewed={reviewedIds}
     asked={noteState.asked} messages={messages} name={sumName} open={goEntry} notice={notice}
-    general={generalOpen.length ? <button type="button" onClick={toGeneral}>{t("rv.generalTitle")} · {generalOpen.length}</button> : null}
+    general={<section className="focus-observations">
+      <h3 aria-live="polite">{t(!open.length ? "rv.pendingNone" : open.length === 1 ? "rv.pendingOne" : "rv.pendingMany").replace("{n}", String(open.length))}</h3>
+      {open.map(row => {
+        const entry = row.ref ? entryAt(row.ref) : undefined;
+        return <article key={row.id} className="rv-comment">
+          <button type="button" onClick={entry ? () => goEntry(entry.id) : toGeneral}>
+            {entry ? sumName(entry) : t("rv.generalTitle")}<ChevronRight size={16} aria-hidden />
+          </button>
+          <CommentHeader author={row.by ? nameOf(row.by) : ""} at={row.at} edited={row.edited} />
+          {row.proposal ? proposalRead(row.proposal, row.ref) : <CitedComment text={row.text} />}
+          {canResolveComment(row, me, { draftAuthor: author, canManage: session?.canManage }) &&
+            <div className="rv-comment__foot">{resolutionButton(row)}</div>}
+        </article>;
+      })}
+    </section>}
     back={() => currentEntry ? goEntry(currentEntry.id) : setFinishing(false)} /> : (
     <section className="rv-sum" aria-labelledby="rv-sum-title">
       <div>
@@ -2651,7 +2742,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   ]
     .filter(Boolean)
     .join(" · ");
-  const statusLine = canDeliver ? t("rv.deliverLine") : decidesApart ? tallyLine : status;
+  const statusLine = directReady ? t("rv.returnReady") : requestedReturn && mineOpen.length ? t("rv.returnOpen") : canDeliver ? t("rv.deliverLine") : decidesApart ? tallyLine : status;
   const footButtons = decidesApart && decideButtons ? (
     <Button type="button" variant="outline" disabled={acting} onClick={openFinish}>
       {t(noteFocus ? "focus.summary" : "rv.finishShort")}
@@ -2670,7 +2761,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   // Without a draft there is nothing to read yet: the empty state says so, and a second line saying "you can read it" contradicted it.
   // A reviewer going through helps keeps the count of the whole in view, even with nothing to decide yet.
   const hasFoot = Boolean(statusLine && marker && (fixButton || decideButtons || decidesApart));
-  const holdDecision = focused && !atEnd && canApprove && !approved && !stepDone;
+  const holdDecision = focused && !atEnd && (canApprove || requestedReturn) && !approved && !stepDone;
   const stateOver = Boolean(statusLine && marker && !hasFoot);
   const endGroup = Boolean(marker && !hasFoot);
   const noteReading = isNotes && helpMode && !!currentEntry && currentEntry.kind !== "intro" && !summing && !finishing;
@@ -3009,6 +3100,13 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           onClose={() => setListOpen(false)}
         />
       ) : null}
+      {confirmReturn && <ConfirmDialog
+        open={confirmReturn} safe title={t("rv.returnConfirm").replace("{passage}", passageName)}
+        text={[noteFocus && noteState.bulk.size ? t(noteState.bulk.size === 1 ? "focus.oneConfirm" : "focus.confirm") : "", t("rv.returnExplain").replace("{who}", author ? nameOf(author) : t("rv.theAuthor"))].filter(Boolean).join(" ")}
+        yes={t("rv.returnApprove")} no={t("rv.cancelEdit")}
+        onNo={() => setConfirmReturn(false)}
+        onYes={() => { setConfirmReturn(false); if (directReady) void approve(noteFocus, true); }}
+      />}
       <ConfirmDialog
         open={agreeAsk}
         safe

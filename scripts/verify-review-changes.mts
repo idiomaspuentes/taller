@@ -4,12 +4,14 @@
  */
 import assert from "node:assert/strict";
 import type { DcsIssue } from "@ip-lms/dcs-client";
+import { setReviewCommentResolved } from "../src/dcs/reviewComments";
+import { PORTION_PR_SCHEMA } from "../src/domain/portionPr";
 import { refComment } from "../src/domain/commentPlace";
-import { NOTE_FYI, openComments, canResolveComment, canEditComment, commentWords, editedCommentBody, reviewCommentsFrom, resolutionComment, type ReviewComment } from "../src/domain/reviewComments";
-import { approveStep, canChangeReview, changeReview, claimStep, readersOfMyDraft } from "../src/domain/stepClaim";
+import { NOTE_FYI, isBareRequest, openComments, canResolveComment, canEditComment, commentWords, editedCommentBody, reviewCommentsFrom, resolutionComment, type ReviewComment } from "../src/domain/reviewComments";
+import { approveReturnedDraft, askForChanges, approveStep, canChangeReview, changeReview, claimStep, readersOfMyDraft } from "../src/domain/stepClaim";
 import { buildBoard } from "../src/domain/myTasksBoard";
 import { emptyCursor } from "../src/domain/readCursor";
-import { encodeTaskProgressMarker, isStepDone, getStepRuntime, type TaskProgressMarker } from "../src/domain/taskProgress";
+import { parseTaskProgressMarker, stampDoneSteps, encodeTaskProgressMarker, isStepDone, getStepRuntime, type TaskProgressMarker } from "../src/domain/taskProgress";
 import type { AssignmentsDoc, TaskStep } from "../src/domain/types";
 
 let passed = 0;
@@ -79,6 +81,52 @@ test("el mensaje que la app escribe sola al pedir cambios no se cambia", () => {
   assert.equal(canEditComment(rows[0]!, rows, REVIEWER, { reviewOpen: true }), false);
 });
 
+const notices = reviewCommentsFrom([
+  "@abelper8 Pido cambios: Te dejé 2 comentarios en el borrador.",
+  "Pido cambios: Le dejé 1 comentario en el borrador.",
+  "@abelper8 Pido cambios: Le dejé 3 comentarios en el borrador.",
+  "Pido cambios: Queda 1 parte sin traducir.",
+  "Pido cambios: Quedan 2 partes sin traducir.",
+  "Peço mudanças: Deixei 1 comentário no rascunho.",
+  "@abelper8 Peço mudanças: Deixei 2 comentários no rascunho.",
+  "Peço mudanças: Falta 1 parte por traduzir.",
+  "Peço mudanças: Faltam 2 partes por traduzir.",
+].map((body, i) => said(i + 1, REVIEWER, body)), AUTHOR);
+
+test("los avisos automáticos en español y portugués no bloquean la revisión ni se pueden resolver o reabrir", () => {
+  assert.equal(notices.length, 9);
+  assert.deepEqual(openComments(notices, AUTHOR), []);
+  for (const notice of notices) {
+    assert.ok(isBareRequest(notice), notice.text);
+    const closed = { ...notice, resolved: { by: REVIEWER, at: notice.at } };
+    for (const comment of [notice, closed]) {
+      assert.equal(canResolveComment(comment, REVIEWER, { draftAuthor: AUTHOR }), false);
+      assert.equal(canResolveComment(comment, "coord", { canManage: true }), false);
+    }
+  }
+});
+
+test("una petición con palabras propias o con referencia sigue pendiente y se puede resolver", () => {
+  const comments = [
+    { ...notices[0]!, text: notices[0]!.text + " Revise el verbo." },
+    { ...notices[5]!, ref: "1:3" },
+  ];
+  assert.deepEqual(openComments([...notices, ...comments], AUTHOR), comments);
+  for (const comment of comments) assert.ok(canResolveComment(comment, REVIEWER, { draftAuthor: AUTHOR }));
+});
+
+// A direct API call must stop before reading the session or sending an event.
+{
+  const session = { get host(): string { return assert.fail("No debe acceder a Door43"); }, username: REVIEWER, token: "" };
+  const marker = { schema: PORTION_PR_SCHEMA, owner: "test", repo: "test", number: 1, htmlUrl: "", head: "work", base: "main", issueNumber: 2 };
+  for (const notice of notices) {
+    await setReviewCommentResolved(session, marker, notice, marker.issueNumber, true);
+    await setReviewCommentResolved(session, marker, { ...notice, resolved: { by: REVIEWER, at: notice.at } }, marker.issueNumber, false);
+  }
+  passed++;
+  console.log("ok  la API no escribe eventos de resolución ni reapertura para avisos automáticos");
+}
+
 test("al cambiar un comentario se conserva dónde está y que pide cambios; solo cambian sus palabras", () => {
   const row: ReviewComment = { id: 1, by: REVIEWER, ref: "1:3", text: `@${AUTHOR} Pido cambios: Falta «el».`, at: "", raw: refComment("NEH", "1:3", `@${AUTHOR} Pido cambios: Falta «el».`) };
   assert.deepEqual(commentWords(row), { lead: `@${AUTHOR} Pido cambios: `, words: "Falta «el»." });
@@ -107,6 +155,26 @@ const steps = [
 const pares = steps[1]!;
 const start: TaskProgressMarker = { schema: "gateway-task-progress-2", doneStepIds: ["borrador"], steps: {} } as TaskProgressMarker;
 const seated = claimStep(start, pares, REVIEWER);
+test("solo quien pidió correcciones puede entregar una devolución completa y vigente", () => {
+  const back = askForChanges(seated, steps, pares, REVIEWER, "reviewed");
+  const accept = (p = back, user = REVIEWER, sha = "reviewed", handsIn = true) =>
+    approveReturnedDraft(p, steps, pares, user, AUTHOR, handsIn, sha, "accepted");
+  assert.deepEqual(accept()?.doneStepIds, ["borrador", "pares"]);
+  assert.deepEqual(accept()?.steps?.pares?.approvals, [REVIEWER]);
+  const saved = parseTaskProgressMarker(encodeTaskProgressMarker(accept()!));
+  assert.equal(saved.steps?.pares?.returned?.approvedHead, "accepted");
+  const reopened = changeReview(saved, steps, pares, REVIEWER, AUTHOR, false);
+  assert.equal(stampDoneSteps(saved, reopened, REVIEWER, "now").marker.steps?.pares?.returned?.approvedHead, undefined);
+  assert.deepEqual(back.doneStepIds, []);
+  assert.equal(accept(seated), null);
+  assert.equal(accept(back, AUTHOR), null);
+  assert.equal(accept(back, "other"), null);
+  assert.equal(accept(back, REVIEWER, "stale"), null);
+  assert.equal(accept(back, REVIEWER, "reviewed", false), null);
+  assert.equal(accept({ ...back, steps: { ...back.steps, pares: { ...back.steps!.pares!, returnedBy: AUTHOR } } }), null);
+  assert.equal(accept({ ...back, steps: { ...back.steps, borrador: { approvals: [], assignees: [], work: {done: 8, total: 9} } } }), null);
+});
+
 const reviewed = approveStep(seated, pares, REVIEWER, AUTHOR);
 const agreed = approveStep(reviewed, pares, AUTHOR, AUTHOR);
 
