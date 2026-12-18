@@ -15,6 +15,19 @@ try {
   await page.setContent(`<main class="rv-screen" data-note-focus>
     <section class="rv-one" data-note-review>
       <div class="review-pair" style="max-width:44rem;margin:auto">
+        <section class="note-thread">
+          <ul class="rv-comments"><li class="rv-comment">
+            <p class="rv-comment__meta">
+              <span class="rv-comment__who">Maria Fernanda da Silva</span>
+              <span class="rv-comment__when">17 dez · editado</span>
+              <span class="rv-comment__state">Aberto</span>
+            </p>
+            <div class="rv-comment__foot">
+              <button class="rv-comment__act">Marcar como resolvido</button>
+              <button class="rv-comment__act rv-comment__more">Mais</button>
+            </div>
+          </li></ul>
+        </section>
         <div class="focus-choice">
           <div class="rv-say"><div class="rv-say__row"><button class="rv-notquite">Comentar</button></div></div>
           <button class="btn">De acuerdo</button>
@@ -30,6 +43,14 @@ try {
   for (const [, file] of sheets) await page.addStyleTag({ path: resolve(dist, file) });
   for (const width of [320, 375, 768, 1280, 1536]) {
     await page.setViewportSize({ width, height: 686 });
+    const readable = await page.locator(".note-thread").evaluate(thread => {
+      const [who, when, state] = Array.from(thread.querySelectorAll(".rv-comment__meta span"), el => el.getBoundingClientRect());
+      const actions = Array.from(thread.querySelectorAll("button"));
+      return thread.scrollWidth <= thread.clientWidth && who.right <= state.left &&
+        (thread.clientWidth > 480 || when.top >= who.bottom) &&
+        actions.every(button => button.offsetHeight >= 44 && button.offsetWidth >= 44);
+    });
+    assert.ok(readable, "Comment metadata and actions must fit at " + width);
     for (const label of ["Comentar", "Añadir comentario"]) {
       await page.locator(".focus-choice .rv-notquite").evaluate((el, text) => { el.textContent = text; }, label);
       const gap = await page.locator(".focus-choice").evaluate(row => {
