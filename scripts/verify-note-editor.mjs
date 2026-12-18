@@ -32,7 +32,13 @@ try {
             ref.current.insertAtCursor(link,{lang:"es-419",book:"NEH"});
           }},"Verse"),
           React.createElement("button",{id:"review",onClick:()=>setReview(true)},"Review"),
-          review && React.createElement(NoteReviewDialog,{title:"2:6",book:"NEH",lang:"es-419",
+          React.createElement("button",{id:"edit",onClick:()=>setReview("edit")},"Edit"),
+          React.createElement("button",{id:"empty",onClick:()=>setReview("empty")},"Empty"),
+          review === "edit" || review === "empty" ? React.createElement(NoteReviewDialog,{editing:true,title:"Nehemías 2:6",book:"NEH",lang:"es-419",
+            original:"As in [verse 5](../02/05.md).",draft:review === "empty" ? "" : "  En el versículo [5](../02/05.md), **fue** aceptable.",
+            startWhy:"Más claro",busy:false,close:()=>setReview(false),
+            propose:async (text, why)=>{onChange(JSON.stringify([text,why]));return true}
+          }) : review && React.createElement(NoteReviewDialog,{title:"2:6",book:"NEH",lang:"es-419",
             original:"As in [verse 5](../02/05.md).",draft:"En el versículo [verse 5](../02/05.md).",
             busy:false,close:()=>setReview(false),propose:async text=>{onChange(text);return true}}),
           React.createElement("output", null, value),
@@ -162,6 +168,38 @@ try {
     assert.equal(await proposal.locator("em").innerText(), "aceptable");
     assert.equal(await proposal.locator("a").count(), 0);
     assert.ok(await proposal.evaluate(el => el.scrollWidth <= el.clientWidth));
+    const modal = page.locator(".nr-dialog");
+    const save = modal.locator(".nr-foot button").last();
+    await page.locator("#edit").click();
+    assert.equal(await modal.locator(".nr-options:visible").count(), 0);
+    assert.equal(await modal.locator(".note-link-chip").count(), 1);
+    assert.equal(await modal.locator(".mde-box strong").innerText(), "fue");
+    assert.doesNotMatch(await modal.innerText(), /\.md|\*\*/);
+    assert.equal(await modal.locator("textarea").inputValue(), "Más claro");
+    assert.equal(await save.isDisabled(), true);
+    await modal.locator("textarea").fill("Otra explicación");
+    page.once("dialog", d => d.accept());
+    await modal.locator(".nr-foot button").first().click();
+    await page.locator("#edit").click();
+    assert.equal(await modal.locator("textarea").inputValue(), "Más claro");
+    await modal.locator("textarea").fill("");
+    await save.click();
+    await modal.waitFor({state:"detached"});
+    assert.deepEqual(JSON.parse(await output.textContent()), ["  En el versículo [5](../02/05.md), **fue** aceptable.",null]);
+    await page.locator("#edit").click();
+    await modal.locator(".mde-box").focus();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" Otra frase.");
+    await save.click();
+    await modal.waitFor({state:"detached"});
+    const [words,why] = JSON.parse(await output.textContent());
+    assert.equal(words.trim(), "En el versículo [5](../02/05.md), **fue** aceptable. Otra frase.");
+    assert.equal(why, "Más claro");
+    await page.locator("#empty").click();
+    await modal.locator("textarea").fill("Explicación corregida");
+    await save.click();
+    await modal.waitFor({state:"detached"});
+    assert.deepEqual(JSON.parse(await output.textContent()), ["","Explicación corregida"]);
     await page.close();
   }
 } finally {

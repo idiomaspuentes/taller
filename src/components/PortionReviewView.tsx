@@ -1145,6 +1145,25 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     if (editing === row.id && editable) {
       if (row.proposal) {
         const proposal = row.proposal;
+        const save = (words: PieceText, why?: string) => changeComment(row, words.text, {
+          proposal: { over: textAt?.(row.ref) ?? proposal.over, words, ...(why ? { why } : {}) },
+          visible: proposalSentence(words),
+        });
+        if (isNotes && proposal.words.secondary === undefined) {
+          const item = items.find(candidate => placeOf(candidate) === row.ref);
+          const entry = entries.find(candidate => candidate.id === item?.key);
+          const title = entry
+            ? t("rv.sumNote").replace("{ref}", bookLabel(book, language) + " " + entry.ref).replace("{n}", String(entries.indexOf(entry) + 1))
+            : passageName;
+          return (
+            <li key={row.id} className="rv-comment rv-comment--editing" data-comment={row.id}>
+              <NoteReviewDialog editing title={title} book={book} lang={ctx?.lang} org={ctx?.pmOrg}
+                original={(item && sourceRows[item.key]?.text) ?? source ?? ""}
+                draft={proposal.words.text} startWhy={proposal.why} busy={acting}
+                close={() => setEditing(0)} propose={(text, why) => save({ text }, why)} />
+            </li>
+          );
+        }
         return (
           <li key={row.id} className="rv-comment rv-comment--editing" data-comment={row.id}>
             <ProposalBox
@@ -1153,7 +1172,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               startWhy={proposal.why}
               busy={acting}
               onCancel={() => setEditing(0)}
-              onSend={(words, why) => void changeComment(row, words.text, { proposal: { over: textAt?.(row.ref) ?? proposal.over, words, ...(why ? { why } : {}) }, visible: proposalSentence(words) })}
+              onSend={(words, why) => void save(words, why)}
             />
           </li>
         );
