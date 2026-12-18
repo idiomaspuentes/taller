@@ -90,7 +90,12 @@ export function ProposalMarked({ proposal, against, markdown = false }: { propos
       <p className="rv-comment__text ab-marked">{marked(was.text, proposal.words.text)}</p>
       {proposal.words.secondary !== undefined ? <p className="rv-comment__text ab-marked">{marked(was.secondary ?? "", proposal.words.secondary)}</p> : null}
       {formatOnly ? <p className="rv-comment__text pu__format">{t("rv.formatOnly")}</p> : null}
-      {proposal.why ? <p className="rv-comment__text">{proposal.why}</p> : null}
+      {proposal.why?.trim() && (
+        <div className="rv-proposal-reason">
+          <p className="rv-comment__lead">{t("nr.why")}</p>
+          <p className="rv-comment__text">{proposal.why}</p>
+        </div>
+      )}
     </div>
   );
 }
