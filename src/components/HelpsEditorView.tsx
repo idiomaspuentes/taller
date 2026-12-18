@@ -213,7 +213,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [discardPrompt, setDiscardPrompt] = useState(false);
   const [confirming, setConfirming] = useState(false);
   /** What the reviewers said about this draft: shown where the author corrects it. */
-  const { setReviewSource, reviewAll, reviewOwner, reviewRead, commenter, returnLabel, alreadyDelivered, checkOpen, observeIssue } = useAuthorReview(session, ctx);
+  const { rememberUse, savedUses, setReviewSource, reviewAll, reviewOwner, reviewRead, commenter, returnLabel, alreadyDelivered, checkOpen, observeIssue } = useAuthorReview(session, ctx);
   /** The helps whose «Comentar» is open, by id: the box to leave a message about them is there. */
   const [commenting, setCommenting] = useState<ReadonlySet<string>>(() => new Set());
   /** What was typed in a box of «Comentar» and not sent, by help: closing the box on another piece does not lose it. */
@@ -821,6 +821,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       keepFiles(nextFiles);
       keepBranch(saved.branch);
       settleSaved(saved.branch, nextFiles);
+      await savedUses();
       if (!quiet) announce(tNow("se.savedIn"));
       return true;
     } catch (err) {
@@ -1212,7 +1213,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   /** Keep resolved feedback and applied proposals visible without counting them as pending. */
   const reviewShown = useMemo(
     () => reviewAll.filter((row) => reviewComments.includes(row) || (row.by.toLowerCase() !== reviewOwner.toLowerCase() && (
-      (row.resolved && row.ref) || (row.proposal && proposalUsed(row.proposal, boxTextAt(row.ref)))
+      row.accepted || (row.resolved && row.ref) || (row.proposal && proposalUsed(row.proposal, boxTextAt(row.ref)))
     ))),
     [reviewAll, reviewComments, reviewOwner, boxTextAt],
   );
@@ -1309,13 +1310,16 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
         {row.proposal ? (
           <ProposalUse
             proposal={row.proposal}
+            accepted={row.accepted}
             now={item ? (exact ? boxTextAt(row.ref) : undefined) : at?.box ? { text: at.box.text } : undefined}
             own={ownDraft && !row.resolved}
             what="piece"
             markdown
             onUse={(next) => {
               if (item && exact) updateItem(item.id, { text: noteToTsv(next.text), ...(next.secondary !== undefined ? { secondary: noteToTsv(next.secondary) } : {}) });
-              else at?.box?.write(next.text);
+              else if (at?.box) at.box.write(next.text);
+              else return;
+              rememberUse(row);
             }}
           />
         ) : (

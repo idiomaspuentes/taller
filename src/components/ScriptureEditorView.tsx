@@ -13,7 +13,7 @@ import { MoreMenu, type MoreItem } from "./MoreMenu";
 import { GuideButton } from "./GuideButton";
 import { EditorGuide } from "./screenGuides";
 import { openComments } from "../domain/reviewComments";
-import { proposalUsed, type PieceText, type Proposal } from "../domain/reviewProposals";
+import { proposalUsed, type PieceText } from "../domain/reviewProposals";
 import { boxTextWithProposal, usfmFromBoxes, verseBoxText } from "../domain/verseBoxes";
 import { ProposalUse } from "./ProposalUse";
 import { studyNotesProps } from "./StudyNotesDrawer";
@@ -448,7 +448,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [targetRepo, setTargetRepo] = useState<{ owner: string; repo: string } | null>(null);
   const [prUrl, setPrUrl] = useState("");
   /** Every comment of the review, and whose draft it is: what is still open is worked out against the boxes (below). */
-  const { setReviewSource, reviewAll, reviewOwner, reviewRead, commenter, returnLabel, alreadyDelivered, checkOpen, observeIssue } = useAuthorReview(session, ctx);
+  const { rememberUse, savedUses, setReviewSource, reviewAll, reviewOwner, reviewRead, commenter, returnLabel, alreadyDelivered, checkOpen, observeIssue } = useAuthorReview(session, ctx);
   /** The person the task is assigned to (the real author of the draft); empty when unknown. */
   const [reviewAuthor, setReviewAuthor] = useState("");
   /** What the box of a place says now, in the form of the box; none when no box is of exactly that place. */
@@ -465,7 +465,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   /** Those, and the proposals just used, which stay in view as «Usada» (a comment given as resolved does not). */
   const reviewShown = useMemo(
     () => reviewAll.filter((row) => reviewComments.includes(row) || (row.by.toLowerCase() !== reviewOwner.toLowerCase() && (
-      (row.resolved && row.ref) || (row.proposal && proposalUsed(row.proposal, boxTextAt(row.ref)))
+      row.accepted || (row.resolved && row.ref) || (row.proposal && proposalUsed(row.proposal, boxTextAt(row.ref)))
     ))),
     [reviewAll, reviewComments, reviewOwner, boxTextAt],
   );
@@ -592,9 +592,13 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   /** Only in her own draft: the review is also read by others who open it. */
   const ownDraft = Boolean(reviewAuthor && session?.username && reviewAuthor.toLowerCase() === session.username.toLowerCase());
   /** «Usar estas palabras»: the words go into the box as if typed (the marks of its lines and its notes are kept apart, as they are when typing). */
-  const takeWords = (d: VerseDraft, proposal: Proposal) => {
+  const takeWords = (d: VerseDraft, row: (typeof reviewAll)[number]) => {
+    const proposal = row.proposal;
+    if (!proposal) return;
     const next = boxTextWithProposal(d, proposal);
-    if (next !== null) updateVerse(slotKey(d), next);
+    if (next === null) return;
+    updateVerse(slotKey(d), next);
+    rememberUse(row);
   };
   /** The first row a comment of the review is about, to correct it with the comment in view. */
   const firstCommented = () => drafts.find((d) => commentsOf(d).length);
@@ -1472,6 +1476,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       }
       setSavedOnce(true);
       setSaveFailure("");
+      await savedUses();
       if (!quiet) announce(t("se.savedIn"));
       return true;
     } catch (err) {
@@ -2349,10 +2354,11 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                                 {row.proposal ? (
                                   <ProposalUse
                                     proposal={row.proposal}
+                                    accepted={row.accepted}
                                     now={row.ref === rowRef(d) ? boxTextAt(row.ref) : undefined}
                                     inside={row.ref !== rowRef(d)}
                                     own={ownDraft && !row.resolved}
-                                    onUse={() => takeWords(d, row.proposal!)}
+                                    onUse={() => takeWords(d, row)}
                                   />
                                 ) : (
                                   <CitedComment text={row.text} />
