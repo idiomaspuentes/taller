@@ -1,3 +1,5 @@
+import { useSaveDiagnostics } from "./SaveDiagnostics";
+import { recordSaveFailure, type SaveTrigger } from "../dcs/saveDiagnostics";
 import { CommentHeader, NoteReviewThread } from "./NoteReviewThread";
 import { CitedComment } from "./ReviewQuote";
 import { Catalogs, type CatalogRepo } from "./LinkPicker";
@@ -201,6 +203,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [openingPr, setOpeningPr] = useState(false);
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
+  const diagnostics = useSaveDiagnostics(ctx?.resource === "notas" ? "notes" : ctx?.resource === "preguntas" ? "questions" : "helps");
   const [localFailed, setLocalFailed] = useState(false);
   /** Whether the step this editor was opened for is already completed: finishing it is then not offered again. */
   const [stepDone, setStepDone] = useState(false);
@@ -612,6 +615,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       unsaved: unsaved.current,
       typedOver: typedOver.current,
     });
+    diagnostics.noteLocal(kept);
     if (alive.current) setLocalFailed(!kept);
     return kept;
   }
@@ -634,7 +638,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
    * second with the sha the first replaced, were refused as a conflict. `quiet`: the save by itself, which the foot
    * tells; no announcement.
    */
-  async function save(opts: { quiet?: boolean } = {}): Promise<boolean> {
+  async function save(opts: { quiet?: boolean; trigger?: SaveTrigger } = {}): Promise<boolean> {
     for (let running = inFlight.current; running; running = inFlight.current) {
       const ok = await running.promise;
       if (inFlight.current === running) inFlight.current = null;
@@ -656,7 +660,8 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     }
   }
 
-  async function saveNow({ quiet = false }: { quiet?: boolean }): Promise<boolean> {
+  async function saveNow({ quiet = false, trigger = "manual" }: { quiet?: boolean; trigger?: SaveTrigger }): Promise<boolean> {
+    const started = Date.now();
     if (!ctx || !target) return false;
     // Read from refs: a save that follows another must write the keys typed meanwhile, over the sha it left.
     const items = itemsRef.current;
@@ -819,6 +824,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
       if (!quiet) announce(tNow("se.savedIn"));
       return true;
     } catch (err) {
+      recordSaveFailure(diagnostics.editor, trigger, Boolean(kept), started, err, err instanceof HelpsConflictError);
       if (!shared) keepFiles(nextFiles);
       setConflicted(err instanceof HelpsConflictError);
       setError(explainError(err));
@@ -830,7 +836,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
 
   /** «Listo para revisión»: what is not saved yet is saved first. Returns whether the review is open. */
   async function openPr(): Promise<boolean> {
-    if (dirty && !(await save())) return false;
+    if (dirty && !(await save({ trigger: "finish" }))) return false;
     return openReview();
   }
 
@@ -897,7 +903,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   });
   useEffect(() => {
     if (!due) return;
-    const timer = window.setTimeout(() => void save({ quiet: true }), AUTOSAVE_DELAY_MS);
+    const timer = window.setTimeout(() => void save({ quiet: true, trigger: "auto" }), AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
     // `save` reads what it writes from refs; a new `save` each render is not a reason to wait again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -918,7 +924,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     blocked: autosaveBlocked,
     failedSinceEdit: false,
   });
-  const leave = useSaveOnLeave({ pending: () => leaveDue && unsaved.current === true, save: () => save({ quiet: true }) });
+  const leave = useSaveOnLeave({ pending: () => leaveDue && unsaved.current === true, save: () => save({ quiet: true, trigger: "leave" }) });
   /** «Volver» could not save: whether to leave what was typed on this device and go. */
   const [leaveFailed, setLeaveFailed] = useState(false);
   const needsExitChoice = dirty && (shared || localFailed);
@@ -926,7 +932,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   const sharedExit = useSharedExit({
     pending: needsExitChoice,
     onClose,
-    save: async () => (await save()) && (localOnly || !unsaved.current),
+    save: async () => (await save({ trigger: "leave" })) && (localOnly || !unsaved.current),
   });
   async function goBack() {
     if (needsExitChoice) return sharedExit.ask();
@@ -986,7 +992,7 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
     try {
       const restored = beforeFinish.current?.();
       const revision = editCount.current;
-      if ((dirty || restored) && !(await save())) return;
+      if ((dirty || restored) && !(await save({ trigger: "finish" }))) return;
       if (revision !== editCount.current) return;
       if (!(await openReview())) return;
       if (revision !== editCount.current) return;
@@ -1710,7 +1716,9 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
   return (
     <Catalogs.Provider value={{ host: session?.host || DEFAULT_HOST, lang: ctx?.lang, repos: catalog ? [catalog, sourcePkg] : [sourcePkg] }}>
     <div className="scripture-editor fam he-screen" data-note-draft={noteDraft || undefined} data-pane={withColumn ? pane : undefined}>
+      {diagnostics.dialog}
       <ToolHeader
+        more={[diagnostics.menu]}
         title={title}
         onBack={() => void goBack()}
         meta={[ctx?.stepName ? localizeName(ctx.stepName, language) : "", ctx?.taskName ? localizeName(ctx.taskName, language) : ""].filter(Boolean).join(" · ") || undefined}
