@@ -20,20 +20,22 @@ type Props = {
   draft: string;
   busy: boolean;
   close: () => void;
-  comment: (body: string) => Promise<boolean>;
   propose: (words: string, why?: string) => Promise<boolean>;
-};
+} & (
+  | { editing: true; startWhy?: string; comment?: never }
+  | { editing?: false; startWhy?: never; comment: (body: string) => Promise<boolean> }
+);
 
-export function NoteReviewDialog({ title, book, org, lang, original, draft, busy, close, comment, propose }: Props) {
+export function NoteReviewDialog({ title, book, org, lang, original, draft, busy, close, comment, propose, editing, startWhy }: Props) {
   const t = useT();
   const context = { lang, book };
   const heading = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const editor = useRef<MarkdownEditorHandle>(null);
-  const [ask, setAsk] = useState(false);
-  const [rewrite, setRewrite] = useState(false);
+  const [ask, setAsk] = useState(Boolean(editing));
+  const [rewrite, setRewrite] = useState(Boolean(editing));
   const [links, setLinks] = useState(false);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(startWhy ?? "");
   const [value, setValue] = useState(draft);
   const latest = useRef(value);
   const [failed, setFailed] = useState(false);
@@ -46,8 +48,10 @@ export function NoteReviewDialog({ title, book, org, lang, original, draft, busy
     present.splice(i, 1);
     return false;
   });
+  const changed = !samePiece({ text: value }, { text: draft });
+  const reasonChanged = note.trim() !== (startWhy ?? "").trim();
   const ready = replacing
-    ? Boolean(value.trim()) && !samePiece({ text: value }, { text: draft })
+    ? (Boolean(value.trim()) && changed) || (editing && reasonChanged && !changed)
     : Boolean(note.trim()) && (!ask || Boolean(quote.parts));
 
   useEffect(() => {
@@ -68,8 +72,8 @@ export function NoteReviewDialog({ title, book, org, lang, original, draft, busy
     if (!ready || busy || links) return;
     if (!replacing && value !== draft && !window.confirm(t("nr.leaveRewrite"))) return;
     setFailed(false);
-    const ok = replacing
-      ? await propose(value.trim(), note.trim() || undefined)
+    const ok = editing || replacing
+      ? await propose(editing ? (changed ? value : draft) : value.trim(), note.trim() || undefined)
       : await comment((ask ? "" : NOTE_FYI + "\n") + quote.body(note));
     if (ok) close();
     else setFailed(true);
@@ -78,7 +82,7 @@ export function NoteReviewDialog({ title, book, org, lang, original, draft, busy
   function exit() {
     if (busy) return;
     if (links) editor.current?.closeLinkPanel();
-    else if ((!note.trim() && value === draft) || window.confirm(t("wf.discard"))) close();
+    else if ((!reasonChanged && value === draft) || window.confirm(t("wf.discard"))) close();
   }
 
   return createPortal(
@@ -86,19 +90,19 @@ export function NoteReviewDialog({ title, book, org, lang, original, draft, busy
       onCancel={e => { e.preventDefault(); exit(); }}>
       <div className="nr-head">
         <div>
-          <h2 id={heading}>{t(links ? "nr.insert" : "rv.notQuite")}</h2>
+          <h2 id={heading}>{t(links ? "nr.insert" : editing ? "nr.editProposal" : "rv.notQuite")}</h2>
           <small>{title}</small>
         </div>
         <button type="button" aria-label={t("se.close")} disabled={busy} onClick={exit}><X aria-hidden /></button>
       </div>
       <div className="nr-body" data-linking={links || undefined}>
-        <fieldset disabled={busy} className="nr-options" hidden={links} aria-label={t("nr.kind")}>
+        <fieldset disabled={busy} className="nr-options" hidden={editing || links} aria-label={t("nr.kind")}>
           <label><input type="radio" name="kind" checked={!ask} onChange={() => setAsk(false)} />
             <MessageSquare aria-hidden />{t("nr.comment")}</label>
           <label><input type="radio" name="kind" checked={ask} onChange={() => setAsk(true)} />
             <Pencil aria-hidden />{t("nr.change")}</label>
         </fieldset>
-        <fieldset disabled={busy} className="nr-options nr-methods" hidden={!ask || links} aria-label={t("nr.change")}>
+        <fieldset disabled={busy} className="nr-options nr-methods" hidden={editing || !ask || links} aria-label={t("nr.change")}>
           <label><input type="radio" name="method" checked={!rewrite} onChange={() => setRewrite(false)} />
             <Quote aria-hidden />{t("nr.fragment")}</label>
           <label><input type="radio" name="method" checked={rewrite} onChange={() => setRewrite(true)} />
@@ -146,7 +150,7 @@ export function NoteReviewDialog({ title, book, org, lang, original, draft, busy
       </div>
       <div className="nr-foot" hidden={links}>
         <button type="button" disabled={busy} onClick={exit}>{t("rv.cancelEdit")}</button>
-        <button type="button" disabled={busy || !ready} onClick={submit}>{t(busy ? "wf.saving" : ask ? "rv.sendProposal" : "rv.comment")}</button>
+        <button type="button" disabled={busy || !ready} onClick={submit}>{t(busy ? "wf.saving" : editing ? "rv.saveEdit" : ask ? "rv.sendProposal" : "rv.comment")}</button>
       </div>
     </dialog>, document.body,
   );
