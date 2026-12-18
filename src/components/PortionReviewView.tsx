@@ -2011,6 +2011,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             })}
           </div>
       );
+      const thread = commentList(about, `v:${item.key}`, (row) => commentRow(row, itemSource, { chapter: item.chapter, verse: item.verse, text }));
       const agreeNote = () => {
         if (isNotes && editingHere()) return;
         if (!entry || !canMark || savingMarks || acting) return;
@@ -2057,6 +2058,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               <div className="review-pair" data-guide={notePage ? "note-pair" : undefined}>
                 {noteFocus && source && <WorkSource title={t("fa.note")} tools={separateChecks}>{original}</WorkSource>}
                 {translation}
+                {thread && (
+                  <section className="note-thread">
+                    <h3><MessageSquare size={17} aria-hidden />{t(about.length === 1 ? "rv.metaCommentsOne" : "rv.metaCommentsMany").replace("{n}", String(about.length))}</h3>
+                    {thread}
+                  </section>
+                )}
                 {noteFocus && entry && !pending && <div className="focus-choice">
                   {actions}
                   {canMark && !ownRequests.has(entry.id) && (reviewed ?
@@ -2091,7 +2098,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             ) : null}
             {!isNotes && separateChecks}
           </div>
-          {commentList(about, `v:${item.key}`, (row) => commentRow(row, itemSource, { chapter: item.chapter, verse: item.verse, text }))}
+          {!isNotes && thread}
           {noteFocus ? (pending ? actions : null) : isNotes && reviewBar && !boxes.has(actionKey) && !proposals.has(actionKey)
             ? createPortal(actions, reviewBar) : actions}
           {markFailed === item.key ? <p className="rv-help__error">{markFailedLine}</p> : null}
