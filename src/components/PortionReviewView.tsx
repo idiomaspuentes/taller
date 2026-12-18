@@ -23,7 +23,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { holdAt } from "./pieceMotion";
 import type { DcsIssue } from "@ip-lms/dcs-client";
-import { BookOpen, Check, CircleCheck, ChevronDown, ChevronLeft, ChevronRight, MessageSquare } from "lucide-react";
+import { BookOpen, Check, CircleCheck, ChevronDown, ChevronRight, MessageSquare } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { loadSession, type GtSession } from "../dcs/auth";
@@ -1359,7 +1359,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
    * proposal can be made; without it «Comentar» goes straight to the comment. The author does not comment on her own
    * draft: she has her «Responder». The box sends with «Enviar comentario», so the screen never shows «Comentar» twice.
    */
-  const sayUnder = (params: { key: string; ref: string; initial?: PieceText; placeholder: string; guide?: boolean; label?: string; note?: { title: string; original: string; more: boolean }; previous?: React.ReactNode; next?: React.ReactNode }) => {
+  const sayUnder = (params: { key: string; ref: string; initial?: PieceText; placeholder: string; guide?: boolean; label?: string; more?: boolean; note?: { title: string; original: string; more: boolean }; previous?: React.ReactNode; next?: React.ReactNode }) => {
     const { key, ref, initial, placeholder, guide, next } = params;
     const proposing = proposals.get(key);
     const choose = (on: boolean) => setChoosing((now) => { const next = new Set(now); if (on) next.add(key); else next.delete(key); return next; });
@@ -1433,12 +1433,18 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           data-guide={guide ? "rv-comment" : undefined}
           aria-expanded={initial ? choosingNow : undefined}
           onClick={() => {
-            if (initial) return choose(!choosingNow);
+            if (initial) {
+              choose(!choosingNow);
+              if (focused && !choosingNow) requestAnimationFrame(() => {
+                pieces.pane.current?.querySelector(".rv-verse-discussion .rv-say")?.scrollIntoView({ block: "nearest" });
+              });
+              return;
+            }
             openBox(key);
             show(key, "comment");
           }}
         >
-          <MessageSquare size={16} aria-hidden /> {t("rv.notQuite")}
+          <MessageSquare size={16} aria-hidden /> {t(params.more ? "focus.added" : "rv.notQuite")}
         </button>
         {busyHere ? null : next}
         </div>
@@ -2024,8 +2030,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           ) : null}
         </div>
         <div className="rv-line-pair">
-          <div><b>{ctx?.resource.toUpperCase()}</b><p>{lines[i]}</p></div>
           <div><b>{inlineSource?.short}</b>{sourceText}</div>
+          <div><b>{ctx?.resource.toUpperCase()}</b><p>{lines[i]}</p></div>
         </div>
         {lineComment(i)}
       </section>
@@ -2166,6 +2172,26 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       );
     }
 
+    const thread = isOpen ? commentList(about, `v:${item.key}`, (row) => commentRow(row, itemSource, { chapter: item.chapter, verse: item.verse, text })) : null;
+    const commentAction = isOpen && !editingVerse ? (
+      <div className="rv-say" data-slot="not-quite">
+        {sayUnder({
+          key: `v:${item.key}`,
+          ref: place,
+          initial: item.state === "removed" || item.state === "empty" || pending ? undefined : textAt?.(place),
+          placeholder: t("rv.commentOn").replace("{ref}", item.ref),
+          guide: item.key === guideItem,
+          more: focused && about.length > 0,
+          label: compare ? t("rv.commentVerse") : undefined,
+          next: !focused && nextItem ? (
+            <button type="button" className="rv-next"
+              onClick={() => openPiece_(nextItem)}>
+              {t(text ? "rv.nextVerse" : "rv.nextPiece").replace("{ref}", text ? String(nextItem.verse) : nextItem.ref)}
+            </button>
+          ) : null,
+        })}
+      </div>
+    ) : null;
     return (
       <li key={item.key} className="rv-item rv-piece" data-guide={item.key === guideItem ? "rv-item" : undefined} data-piece="" data-ref={item.ref} data-place={place} data-row={help ? item.key : undefined} data-state={pending ? "same" : item.state} data-open={isOpen ? "true" : undefined} data-changed={round ? "true" : undefined}>
         {/* Closed, a piece is its place and its text: touching it opens what goes with it, under. Not a <button>: the
@@ -2210,8 +2236,20 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           ) : null}
         </div> : null}
         {isOpen ? (
-          <div className="rv-piece__more" data-draft-review={(text && !help) || undefined}>
-            {/* What the piece is read against, and what helps to read it: one band, the only box of the piece. */}
+          <div className="rv-piece__more" data-draft-review={(text && !help) || undefined}
+            data-verse-view={focused && !editingVerse && inlineSource ? compare ? "lines" : "whole" : undefined}>
+            {focused && !editingVerse && inlineSource && <>
+              <div className="rv-compare-bar" data-guide="rv-compare">
+                <ReviewSourceBar label="" selected={inlineSource} sources={sources.filter(one => one.verses[item.verse])} onSelect={chooseSource} />
+                {paired ? (
+                  <div className="rv-source__switch" role="group" aria-label={t("rv.compareMode")}>
+                    <button type="button" aria-pressed={!compare} onClick={() => setByLine(false)}>{t("rv.whole")}</button>
+                    <button type="button" aria-pressed={compare} onClick={() => setByLine(true)}>{t("rv.byLine")}</button>
+                  </div>
+                ) : null}
+              </div>
+              {!paired && Math.max(count, lines.length) > 1 ? <p className="rv-unpaired">{t("rv.noPair")}</p> : null}
+            </>}
             <div className="rv-band">
             {editingVerse && inlineSource ? (
               <div className="rv-whole">
@@ -2222,26 +2260,14 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               </div>
             ) : focused && inlineSource ? (
               <>
-                <div className="rv-compare-bar" data-guide="rv-compare">
-                  {paired ? (
-                    <div className="rv-source__switch" role="group" aria-label={t("rv.compareMode")}>
-                      <button type="button" aria-pressed={!compare} onClick={() => setByLine(false)}>{t("rv.whole")}</button>
-                      <button type="button" aria-pressed={compare} onClick={() => setByLine(true)}>{t("rv.byLine")}</button>
-                    </div>
-                  ) : null}
-                  <ReviewSourceBar label="" selected={inlineSource} sources={sources.filter(one => one.verses[item.verse])} onSelect={chooseSource} />
-                </div>
-                {!paired && Math.max(count, lines.length) > 1 ? <p className="rv-unpaired">{t("rv.noPair")}</p> : null}
-                {compare && (round || (teamMarks && item.state === "changed")) ? draft : null}
                 <div className={compare ? "rv-lines" : "rv-whole"}>
-                  {compare ? null : draft}
                   <div className="rv-source">
                     {compare ? null : <h2>{t("rv.focusSource").replace("{name}", inlineSource.short)}</h2>}
                     {sourceVerse}
                   </div>
                 </div>
               </>
-            ) : focused ? draft : text && item.chapter ? (
+            ) : focused ? (editingVerse ? draft : null) : text && item.chapter ? (
               sourceBand(item, item.key === guideItem, inlineSource && checks)
             ) : (
               versesOf(item.verse)
@@ -2266,39 +2292,23 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             ) : null}
             {separateChecks}
             </div>
-            {focused && !compare ? lines.map((_, i) => lineComment(i)) : null}
-            {commentList(about, `v:${item.key}`, (row) => commentRow(row, itemSource, { chapter: item.chapter, verse: item.verse, text }))}
-            {/* «Comentar»: other words for this piece, or a comment. */}
-            {editingVerse ? (
-              <div className="rv-say rv-edit-actions">
-                <VerseProposalActions draft={editingVerse} busy={acting}
-                  onCancel={() => closeProposal(verseBox)}
-                  onSend={() => void propose(verseBox, place, editingVerse.over, editingVerse.words, editingVerse.why?.trim() || undefined)} />
+            {focused && !editingVerse ? (
+              <div className="review-pair rv-verse-discussion">
+                {!compare || round || (teamMarks && item.state === "changed") ? draft : null}
+                {!compare && lines.map((_, i) => lineComment(i))}
+                <NoteReviewThread count={about.length}>{thread}</NoteReviewThread>
+                {commentAction}
               </div>
-            ) : (
-              <div className="rv-say" data-slot="not-quite">
-                {sayUnder({
-                  key: `v:${item.key}`,
-                  ref: place,
-                  initial: item.state === "removed" || item.state === "empty" || pending ? undefined : textAt?.(place),
-                  placeholder: t("rv.commentOn").replace("{ref}", item.ref),
-                  guide: item.key === guideItem,
-                  label: compare ? t("rv.commentVerse") : undefined,
-                  previous: previousVerse ? (
-                    <button type="button" className="rv-previous" aria-label={t("rv.previousVerse").replace("{ref}", previousVerse.ref)} onClick={() => openPiece_(previousVerse)}>
-                      <ChevronLeft size={16} aria-hidden /> {t("rv.previousShort")}
-                    </button>
-                  ) : null,
-                  next: nextItem ? (
-                    <button type="button" className="rv-next" data-guide={focused ? "rv-advance" : undefined}
-                      aria-label={focused ? t("rv.forwardVerse").replace("{ref}", nextItem.ref) : undefined}
-                      onClick={() => openPiece_(nextItem)}>
-                      {focused ? <>{t("rv.nextShort")} <ChevronRight size={16} aria-hidden /></> : t(text ? "rv.nextVerse" : "rv.nextPiece").replace("{ref}", text ? String(nextItem.verse) : nextItem.ref)}
-                    </button>
-                  ) : null,
-                })}
-              </div>
-            )}
+            ) : <>
+              {thread}
+              {editingVerse ? (
+                <div className="rv-say rv-edit-actions">
+                  <VerseProposalActions draft={editingVerse} busy={acting}
+                    onCancel={() => closeProposal(verseBox)}
+                    onSend={() => void propose(verseBox, place, editingVerse.over, editingVerse.words, editingVerse.why?.trim() || undefined)} />
+                </div>
+              ) : commentAction}
+            </>}
           </div>
         ) : null}
       </li>
@@ -2645,6 +2655,14 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const noteIndex = currentEntry ? inView.indexOf(currentEntry) : -1;
   const noteBefore = inView[noteIndex - 1];
   const noteAfter = inView[noteIndex + 1];
+  const nextVerse = currentVerse && items.slice(verseIndex + 1).find(item => placeOf(item) !== placeOf(currentVerse));
+  const verseNav = currentVerse && !verseDraft && !choosing.has(verseBox) && !boxes.has(verseBox) && !editing && (
+    <div className="review-bar"><div className="work-actions focus-nav">
+      {previousVerse && <WorkStep back label={t("rv.previousVerse").replace("{ref}", previousVerse.ref)} onClick={() => openPiece_(previousVerse)} />}
+      <span aria-live="polite">{t("rv.verseProgress").replace("{n}", String(verseIndex + 1)).replace("{total}", String(items.length))}</span>
+      {nextVerse && <WorkStep guide="rv-advance" label={t("rv.forwardVerse").replace("{ref}", nextVerse.ref)} onClick={() => openPiece_(nextVerse)} />}
+    </div></div>
+  );
   const noteNav = <div className="review-bar" data-note-review><div className="work-actions focus-nav">
     {noteBefore && <WorkStep back label={t("rv.previousShort")} onClick={() => goEntry(noteBefore.id)} />}
     <span aria-live="polite">{t("focus.count").replace("{n}", String(noteIndex + 1)).replace("{total}", String(inView.length))}</span>
@@ -2889,7 +2907,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 <div className="rv-position" tabIndex={-1} role="group" aria-label={currentVerse.ref}>
                   <ContextToggle expanded={contextOpen} onToggle={() => setContextOpen(!contextOpen)} />
                   <button type="button" aria-haspopup="dialog" onClick={() => setVerseSummary(true)}>
-                    {t("focus.summary")} · {t("rv.verseProgress").replace("{n}", String(verseIndex + 1)).replace("{total}", String(items.length))}
+                    {t("focus.summary")}
                   </button>
                   {seeOpen && holdDecision ? <div className="rv-position-comments">{seeOpen}</div> : null}
                 </div>
@@ -3066,6 +3084,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
 
           {noteReading && !noteFocus && <div className="review-end">{reviewFooter}</div>}
         </div>
+          {verseNav}
           {notePage ? noteNav : noteReading && <div className="review-bar" data-note-review ref={setReviewBar} />}
           {summing && noteFocus && noteSend}
           {helpColumn && !hideChapter && (!noteReading || pane === "chapter") ? (
