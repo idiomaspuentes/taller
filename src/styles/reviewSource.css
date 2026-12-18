@@ -356,3 +356,16 @@
 
 .rv-screen .rv-preview-mode { margin-bottom: .875rem; }
 .rv-screen .rv-preview-mode button { flex: 1; font-size: calc(.9375rem * var(--ts, 1)); }
+
+.rv-screen .rv-split[data-sidebar] {
+  display:grid; grid-template-columns:clamp(20rem,30vw,30rem) minmax(0,1fr);
+  grid-template-rows:minmax(0,1fr); --fam-gutter:0rem;
+}
+.rv-context-side {
+  min-width:0; overflow-y:auto; overscroll-behavior:contain; overflow-wrap:anywhere;
+  padding:1rem 1.25rem; border-inline-end:1px solid var(--border); background:var(--surface);
+}
+.rv-context-side h2 { font-size:calc(1.125rem * var(--ts,1)); font-weight:800; margin-bottom:.5rem; }
+.rv-context-side .rv-context { margin-top:1rem; padding-top:.75rem; border-top:1px solid var(--border); }
+.rv-context-side .rv-context button[aria-current] { box-shadow:inset 3px 0 var(--primary); }
+.rv-context-side .rv-context button b { flex:none; }
