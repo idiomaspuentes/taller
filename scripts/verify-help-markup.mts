@@ -264,12 +264,14 @@ test("una propuesta en un artículo se compara como se lee, sin asteriscos", () 
   // link that goes elsewhere, is still a change of the comparison.
   assert.equal(showsChange(diffStyled('con** "medio hin"** de', 'con **"medio hin"** de')), false, "solo el formato");
   assert.equal(showsChange(diffStyled("un tercio", "un cuarto")), true);
-  for (const [a, b] of [["# Título", "Título"], ["* a\n* b", "1. a\n2. b"], ["> a", "a"]]) {
+  for (const [a, b] of [["# Título", "Título"], ["> a", "a"]]) {
     assert.ok(diffStyled(a!, b!).some((part) => part.kind !== "same"), `${a} → ${b}`);
     assert.equal(showsChange(diffStyled(a!, b!)), false, `${a} → ${b} no se ve`);
   }
   assert.equal(showsChange(diffStyled("[x](http://a)", "[x](http://b)")), true, "un enlace que va a otra parte se marca");
   // Lines stay lines: an item of a list, a quote under another.
+  assert.ok(showsChange(diffStyled("1. Uno", "2. Uno")));
+  assert.ok(showsChange(diffStyled("* a\n* b", "1. a\n2. b")));
   assert.deepEqual(styledWords("* uno\n* dos").map((word) => word.shape ?? word.text), ["ul*", "uno", "\n", "ul*", "dos"]);
 });
 

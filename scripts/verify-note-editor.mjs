@@ -18,6 +18,7 @@ try {
       import React from "react";
       import { createRoot } from "react-dom/client";
       import { MarkdownEditor } from "/src/components/MarkdownEditor.tsx";
+      import { ProposalMarked } from "/src/components/ProposalMarked.tsx";
       import { NoteReviewDialog } from "/src/components/NoteReviewDialog.tsx";
       function Demo() {
         const ref = React.useRef();
@@ -34,7 +35,12 @@ try {
           review && React.createElement(NoteReviewDialog,{title:"2:6",book:"NEH",lang:"es-419",
             original:"As in [verse 5](../02/05.md).",draft:"En el versículo [verse 5](../02/05.md).",
             busy:false,close:()=>setReview(false),propose:async text=>{onChange(text);return true}}),
-          React.createElement("output", null, value));
+          React.createElement("output", null, value),
+          React.createElement(ProposalMarked, {markdown:true, proposal:{
+            over:{text:"En el versículo [verse 5](../02/05.md), **era** *aceptable*. [5](../../mat/02/05.md)"},
+            words:{text:"En el versículo [5](../02/05.md), **fue** *aceptable*. [5](../../mrk/02/05.md)",
+              secondary:"[[rc://*/ta/man/translate/figs-metaphor]] [guía](javascript:alert)"}
+          }}));
       }
       createRoot(document.querySelector("#root")).render(React.createElement(Demo));
     </script>`);
@@ -146,6 +152,16 @@ try {
     await page.locator(".nr-editor .note-fix .note-actions button").last().click();
     await page.locator(".nr-foot button").last().click();
     assert.equal(await output.textContent(),"En el versículo [5](../02/05.md).");
+    const proposal = page.locator("[data-proposal-read]");
+    assert.doesNotMatch(await proposal.innerText(), /\.md|rc:|javascript:|\*|\[|\]/);
+    assert.equal(await proposal.locator(".proposal-link[title='2:5']").count(), 1);
+    assert.equal((await proposal.locator(".proposal-link[title='2:5'] del").innerText()).trim(), "verse");
+    assert.match(await proposal.innerText(), /Mateo 2:5/);
+    assert.match(await proposal.innerText(), /Marcos 2:5/);
+    assert.equal(await proposal.locator("ins strong").innerText(), "fue");
+    assert.equal(await proposal.locator("em").innerText(), "aceptable");
+    assert.equal(await proposal.locator("a").count(), 0);
+    assert.ok(await proposal.evaluate(el => el.scrollWidth <= el.clientWidth));
     await page.close();
   }
 } finally {

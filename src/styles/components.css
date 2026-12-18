@@ -12571,6 +12571,9 @@ html[data-text] .signed-in-as {
 }
 .ab-text[data-piece] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 0.5rem; min-height: 44px; }
 .ab-text[data-piece] .rv-dots { padding-top: 0.5rem; }
+.proposal-link { color: var(--accent-700); overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 0.14em; }
+.proposal-link svg { display: inline; vertical-align: -0.08em; margin-inline-end: 0.2em; }
+.proposal-link del { text-decoration: line-through; }
 .ab-marked { margin: 0; white-space: pre-wrap; }
 .ab-marked ins { padding: 0 0.125rem; border-radius: 3px; background: var(--success-100); color: var(--success-700); text-decoration: none; }
 .ab-marked del { padding: 0 0.125rem; border-radius: 3px; background: color-mix(in srgb, var(--destructive) 10%, transparent); color: var(--text-muted); }
