@@ -1,12 +1,12 @@
 import { StepAskBody, TeamRuleChecks, stepAsks } from "./StepAsk";
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, MoreHorizontal } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { bookLabel } from "../domain/books";
 import { formatRelativeEs, previewLine } from "../domain/attention";
 import { placedPreview } from "../commentPlaceText";
 import type { BoardCard } from "../domain/myTasksBoard";
-import { canApproveStep, canClaimStep, closesInItsTool, isStepActor, isStepUnlocked, stepClaimMode } from "../domain/stepClaim";
+import { canApproveStep, canClaimStep, closesInItsTool, handedInAgain, isStepActor, isStepUnlocked, stepClaimMode } from "../domain/stepClaim";
 import { versionsByKind, type SourceKind } from "../domain/sourceVersions";
 import { getStepRuntime, parseTaskProgressMarker } from "../domain/taskProgress";
 import { localized, stepActionLabel } from "../domain/processes";
@@ -179,8 +179,17 @@ export function TaskCard(props: Props) {
   // The steps of what waits or is set aside too (who closed each, «Terminé…»): not of what is done.
   const showSteps = steps.length > 0 && state !== "decide" && state !== "proposals" && card.situation.morePart !== "done";
   // The line that left the face, first in the panel, only where it says what the card no longer does.
-  const status = words.line && (words.told || statusInDetails(card)) ? words.line : "";
-  const hasDetails = Boolean(status) || showSteps || Boolean(waitingSince) || arrivals.length > 0 || Boolean(goesTo);
+  const sent = state === "unopened" || state === "beingReviewed" || state === "noReviewer";
+  const resent = sent && steps.some(step => handedInAgain(steps, progress, step));
+  const oldActivity = sent && card.activity.latest && Date.parse(card.activity.latest.at) <= lastClosed;
+  const preview = activity && (
+    <p className="task-card__activity">
+      <span>{activity}</span>
+      {card.activity.latest && <time dateTime={card.activity.latest.at}>{formatRelativeEs(card.activity.latest.at, now, language)}</time>}
+    </p>
+  );
+  const status = !sent && state !== "changesAsked" && words.line && (words.told || statusInDetails(card)) ? words.line : "";
+  const hasDetails = state === "unopened" || Boolean(status) || showSteps || Boolean(waitingSince) || arrivals.length > 0 || Boolean(goesTo);
 
   const menuItems: { id: string; label: string; run: () => void; danger?: boolean }[] = [];
   const hasTool = action.kind === "begin" || action.kind === "continue";
@@ -282,7 +291,11 @@ export function TaskCard(props: Props) {
           </button>
         ) : null}
         {state === "coordination" ? <p className="task-card__coordination">{words.line}</p> : null}
-        {state === "noAgreement" || state === "needsCounted" || state === "unopened" ? <p className="task-card__asked">{words.line}</p> : null}
+        {state === "noAgreement" || state === "needsCounted" || state === "changesAsked" ? <p className="task-card__asked">{words.line}</p> : null}
+        {sent && <div className="task-card__sent">
+          <strong><CheckCircle2 size={17} aria-hidden />{t(resent ? "tc.sentAgain" : "tc.sent")}</strong>
+          {words.line && <span>{words.line}</span>}
+        </div>}
         {/* Begun before the team agreed on what it waits for: this person already answered everything there. */}
         {card.ahead ? (
           <p className="task-card__asked">
@@ -306,19 +319,14 @@ export function TaskCard(props: Props) {
           </details>
         ) : null}
 
-        {activity ? (
-          <p className="task-card__activity">
-            <span>{activity}</span>
-            {card.activity.latest ? <time dateTime={card.activity.latest.at}>{formatRelativeEs(card.activity.latest.at, now, language)}</time> : null}
-          </p>
-        ) : null}
+        {!oldActivity && preview}
 
         {props.takenBy ? (
           // Taken by somebody else a moment before: said where the person pressed, until the list is read again.
           <p className="task-card__taken" role="status">
             {t("tb.alreadyTaken").replace("{who}", nameOf(props.takenBy))}
           </p>
-        ) : words.button ? (
+        ) : words.button && state !== "unopened" ? (
           <div className="task-card__actions" data-take={props.onTake ? (props.lead ? "under" : "row") : undefined}>
             {props.lead ? (
               <Button type="button" size="lg" className="task-card__action" disabled={props.busy} onClick={props.onPrimary}>
@@ -374,6 +382,12 @@ export function TaskCard(props: Props) {
           </button>
           {detailsOpen ? (
             <div className="task-card__more-info" id={detailsId}>
+              {state === "unopened" && words.button && (
+                <button type="button" className="task-card__go" disabled={props.busy} onClick={props.onPrimary}>
+                  {words.button}<ChevronRight aria-hidden />
+                </button>
+              )}
+              {oldActivity && preview}
               {status ? <p className="task-card__detail task-card__detail--status">{status}</p> : null}
               {waitingSince ? <p className="task-card__detail">{waitingSince}</p> : null}
               {arrivals.map((row, at) => (

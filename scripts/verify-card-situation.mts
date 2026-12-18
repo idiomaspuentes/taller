@@ -174,7 +174,7 @@ await test("7: mi borrador terminado que nadie abrió sigue conmigo, para retoma
   assert.ok(!card.situation.who?.length);
   const words = cardWords(card, { t: (k) => k, language: "es", externalTool: false, now: new Date() });
   assert.equal(words.line, "tc.line.noReviewer");
-  assert.equal(words.button, "rv.correct");
+  assert.equal(words.button, "tc.btn.retake");
   // Offered in case it was finished by mistake: never the filled button.
   assert.equal(nextCard(board), undefined);
 });
@@ -212,6 +212,7 @@ await test("7b: entregado otra vez tras cambios, sin que quien revisa abriera la
   is(card, "unopened", "mine", { who: ["bea"] });
   const words = cardWords(card, { t: (k) => k, language: "es", externalTool: false, now: new Date() });
   assert.equal(words.line, "mw.notOpenedYet");
+  assert.equal(words.button, "tc.btn.retake");
 });
 
 await test("7c: en cuanto quien revisa abre la versión nueva, la tarjeta se va de lo mío", () => {
