@@ -173,12 +173,24 @@ export function WordGrammar({ at, source, index, word, showHebrew }: Props) {
     <div className="sp-grammar">
       {group.sources.length > 1 && <p>{t("grammar.group")}</p>}
       {group.sources.map((original, i) => {
-        const lines = describeMorph(original.morph).map(labels => labels.map(label =>
-          "key" in label ? t(`mo.${label.key}` as MessageKey) : label.text).join(", ")).filter(Boolean);
+        const parts = describeMorph(original.morph).map(labels => {
+          const names = labels.map(label => "key" in label ? t(`mo.${label.key}` as MessageKey) : label.text);
+          const type = labels[1];
+          const split = type && "key" in type && type.key === "pronominal" ? 2 : 1;
+          return { title: names.slice(0, split).join(" "), traits: names.slice(split).join(", ") };
+        });
         return <section key={i}>
           <small>{t("grammar.form").replace("{source}", source.short)}</small>
           <h3>«{phrase}» {(greek || showHebrew) && <bdi lang={greek ? "grc" : "hbo"}>{original.content}</bdi>}</h3>
-          {lines.map((line, n) => <p className="sp-form-line" key={n}>{line}</p>)}
+          {parts.length === 1 && <p className="sp-form-line">{[parts[0]!.title, parts[0]!.traits].filter(Boolean).join(", ")}</p>}
+          {parts.length > 1 && <ol className="sp-form-parts">
+            {parts.map(({ title, traits }, n) => (
+              <li key={n}>
+                <strong className="sp-form-line">{title}</strong>
+                {traits && <span className="sp-form-line">{traits}</span>}
+              </li>
+            ))}
+          </ol>}
           {strongParts(original.strong).map(part => <Entry key={strongCode(part)} part={part} at={at} showHebrew={showHebrew} />)}
         </section>;
       })}
