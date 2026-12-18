@@ -189,7 +189,7 @@ export function TaskCard(props: Props) {
     </p>
   );
   const status = !sent && state !== "changesAsked" && words.line && (words.told || statusInDetails(card)) ? words.line : "";
-  const hasDetails = state === "unopened" || Boolean(status) || showSteps || Boolean(waitingSince) || arrivals.length > 0 || Boolean(goesTo);
+  const hasDetails = Boolean(status) || showSteps || Boolean(waitingSince) || arrivals.length > 0 || Boolean(goesTo);
 
   const menuItems: { id: string; label: string; run: () => void; danger?: boolean }[] = [];
   const hasTool = action.kind === "begin" || action.kind === "continue";
@@ -326,9 +326,9 @@ export function TaskCard(props: Props) {
           <p className="task-card__taken" role="status">
             {t("tb.alreadyTaken").replace("{who}", nameOf(props.takenBy))}
           </p>
-        ) : words.button && state !== "unopened" ? (
+        ) : words.button ? (
           <div className="task-card__actions" data-take={props.onTake ? (props.lead ? "under" : "row") : undefined}>
-            {props.lead ? (
+            {props.lead && state !== "unopened" ? (
               <Button type="button" size="lg" className="task-card__action" disabled={props.busy} onClick={props.onPrimary}>
                 {props.busy && !taking ? t("tb.working") : words.button}
               </Button>
@@ -382,11 +382,6 @@ export function TaskCard(props: Props) {
           </button>
           {detailsOpen ? (
             <div className="task-card__more-info" id={detailsId}>
-              {state === "unopened" && words.button && (
-                <button type="button" className="task-card__go" disabled={props.busy} onClick={props.onPrimary}>
-                  {words.button}<ChevronRight aria-hidden />
-                </button>
-              )}
               {oldActivity && preview}
               {status ? <p className="task-card__detail task-card__detail--status">{status}</p> : null}
               {waitingSince ? <p className="task-card__detail">{waitingSince}</p> : null}
