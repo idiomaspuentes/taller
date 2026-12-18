@@ -18,13 +18,11 @@
 .ref-card h3:has(~ ul:not([data-kind="single"])) { color: var(--text); font-size: 1.125em; }
 .ref-card h4, .ref-card .ref-card__place {
   margin: 0;
-  font-weight: 850;
-  font-size: 1.625em;
-  line-height: 1.2;
-  letter-spacing: -0.025em;
+  font-weight: 700;
+  font-size: 1em;
+  line-height: 1.45;
 }
 .ref-card ul { margin: 0; padding: 0; list-style: none; }
-.ref-card ul:not([data-kind="single"]) h4 { font-size: 1.25em; }
 .ref-card .ref-card__uncertain { font-size: 0.9375em; }
 .ref-card [data-kind="possible"] li { border-inline-start: 3px solid var(--border-strong); padding-inline-start: 0.75rem; margin-block: 0.875rem; }
 .ref-card__join { display: flex; gap: 0.625rem; align-items: center; margin: 0.5rem 0; font-size: 1.5em; line-height: 1; color: var(--accent-700); font-weight: 800; }
