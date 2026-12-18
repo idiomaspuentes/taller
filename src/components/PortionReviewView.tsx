@@ -1530,6 +1530,19 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   const focused = textResource && !mine && !!marker && items.length > 0 && items.every(item => item.chapter && !item.help);
   const currentVerse = focused ? items.find(item => placeOf(item) === openItem)
     ?? items.find(item => item.ref === ctx?.focus) ?? items[0] : undefined;
+  const [visibleComment, setVisibleComment] = useState<number>();
+  const singleComment = wide && contextOpen && currentVerse && open.length === 1 ? open[0]?.id : undefined;
+  useEffect(() => {
+    setVisibleComment(undefined);
+    const root = pieces.pane.current;
+    const card = singleComment && root?.querySelector('.rv-verse-discussion [data-comment="' + singleComment + '"]');
+    if (!card || !root) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      setVisibleComment(entry?.isIntersecting ? singleComment : undefined);
+    }, { root });
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [singleComment, currentVerse?.key, pieces.pane]);
   const verseBox = currentVerse ? `v:${currentVerse.key}` : "";
   const proposingVerse = currentVerse && (!boxes.has(verseBox) || shown.get(verseBox) === "proposal")
     ? proposals.get(verseBox) : undefined;
@@ -1779,7 +1792,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     flushSync(() => {
       pieces.setActive(null);
       setOpenItem(placeOf(item));
-      setContextOpen(false);
+      if (!wide) setContextOpen(false);
     });
     if (focused) {
       pieces.pane.current?.scrollTo(0, 0);
@@ -1806,19 +1819,24 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     );
   };
   const openVerseItem = items.find((item) => placeOf(item) === openItem && item.chapter && !item.help);
+  const chapterSide = Boolean(wide && contextOpen && currentVerse && range && colSource);
   const sourceColumn = () => {
-    if (!withColumn || !range || !colSource) return null;
-    const verses: number[] = [];
-    for (let verse = range.from; verse <= range.to; verse++) if (sourceAt(verse)) verses.push(verse);
+    if ((!withColumn && !chapterSide) || !range || !colSource) return null;
+    const verses = chapterSide ? Object.keys(colSource.verses).map(Number).sort((a, b) => a - b) : [];
+    if (!chapterSide) for (let verse = range.from; verse <= range.to; verse++) if (sourceAt(verse)) verses.push(verse);
+    const active = chapterSide ? currentVerse : openVerseItem;
+    const numbered = active && chapterSide && byLine && !verseDraft && canPairReviewLines(
+      active, (textAt?.(placeOf(active))?.text ?? active.now).split(/\r?\n/), reviewLineCount(colSource, active.verse),
+    );
     return (
       <aside className="rv-col" aria-label={t("rv.sourceOf").replace("{name}", colSource.short)}>
         <div className="rv-col__top">
-          <ReviewSourceBar label={passageName} selected={colSource} sources={sources} onSelect={chooseSource} />
+          <ReviewSourceBar label={chapterSide ? bookLabel(book, language) + " " + range.chapter : passageName} selected={colSource} sources={sources} onSelect={chooseSource} />
         </div>
         <div className="rv-col__text" lang="en">
           {verses.map((verse) => {
             const target = items.find((item) => item.verse === verse && item.chapter && !item.help);
-            const inHand = openVerseItem?.verse === verse;
+            const inHand = active?.verse === verse;
             const source = sourceAt(verse)!;
             return (
               <div key={verse} className="rv-col__verse" data-v={verse} data-in-hand={inHand || undefined} aria-current={inHand || undefined}>
@@ -1827,6 +1845,9 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                 <ReviewSourceVerse
                   source={source} other={source === ownSource ? otherSource : ownSource}
                   book={book} chapter={range.chapter} verse={verse} guide={inHand && target?.key === guideItem} showNumber defer={!inHand} notes={notes}
+                  renderLine={inHand && numbered ? (i, content) => (
+                    <div className="rv-source-line" key={i}><b>{t("rv.lineName").replace("{n}", String(i + 1))}</b>{content}</div>
+                  ) : undefined}
                   numberControl={target && !inHand ? (
                     <button type="button" className="rv-col__vn" aria-label={t("rv.verseRef").replace("{ref}", target.ref)} onClick={() => openPiece_(target)}>
                       {verse}
@@ -2038,7 +2059,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           ) : null}
         </div>
         <div className="rv-line-pair">
-          <div><b>{inlineSource?.short}</b>{sourceText}</div>
+          {!chapterSide && <div><b>{inlineSource?.short}</b>{sourceText}</div>}
           <div><b>{ctx?.resource.toUpperCase()}</b><p>{lines[i]}</p></div>
         </div>
         {lineComment(i)}
@@ -2248,7 +2269,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             data-verse-view={focused && !editingVerse && inlineSource ? compare ? "lines" : "whole" : undefined}>
             {focused && !editingVerse && inlineSource && <>
               <div className="rv-compare-bar" data-guide="rv-compare">
-                <ReviewSourceBar label="" selected={inlineSource} sources={sources.filter(one => one.verses[item.verse])} onSelect={chooseSource} />
+                {chapterSide ? checks : <ReviewSourceBar label="" selected={inlineSource} sources={sources.filter(one => one.verses[item.verse])} onSelect={chooseSource} />}
                 {paired ? (
                   <div className="rv-source__switch" role="group" aria-label={t("rv.compareMode")}>
                     <button type="button" aria-pressed={!compare} onClick={() => setByLine(false)}>{t("rv.whole")}</button>
@@ -2259,7 +2280,9 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               {!paired && Math.max(count, lines.length) > 1 ? <p className="rv-unpaired">{t("rv.noPair")}</p> : null}
             </>}
             <div className="rv-band">
-            {editingVerse && inlineSource ? (
+            {chapterSide && inlineSource ? (
+              editingVerse ? draft : compare ? <div className="rv-lines">{lines.map((_, i) => renderLine(i, null))}</div> : null
+            ) : editingVerse && inlineSource ? (
               <div className="rv-whole">
                 {draft}
                 <VerseProposalSource selected={inlineSource} sources={sources.filter(one => one.verses[item.verse])} onSelect={chooseSource}>
@@ -2377,7 +2400,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       if (entry) goEntry(entry.id);
       return;
     }
-    if (focused) setContextOpen(false);
+    if (focused && !wide) setContextOpen(false);
     const item = items.find((other) => placeOf(other) === ref) ?? items.find((other) => other.ref === ref);
     if (!item) return;
     flushSync(() => {
@@ -2473,6 +2496,12 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     if (verse && !helpMode) document.querySelector(`.rv-col [data-v="${verse}"]`)?.scrollIntoView({ block: "nearest" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openItem, withColumn]);
+  useEffect(() => {
+    if (!chapterSide) return;
+    const verse = document.querySelector<HTMLElement>(".rv-split[data-sidebar] .rv-col__verse[data-in-hand]");
+    const scroll = verse?.parentElement;
+    if (verse && scroll) scroll.scrollTop += verse.getBoundingClientRect().top - scroll.getBoundingClientRect().top - scroll.clientHeight * .2;
+  }, [chapterSide, currentVerse?.verse, colSource, byLine]);
 
   // Opened from a comment about a verse: its row is brought to the top.
   const rowFocused = useRef(false);
@@ -2820,6 +2849,45 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             </div>
           ) : null);
 
+  const verseContext = currentVerse && contextOpen && !chapterSide ? (
+    <>
+      {range ? (
+        <section className="rv-context-chapter">
+          <button type="button" aria-expanded={chapterOpen} aria-controls="rv-full-chapter" onClick={() => setChapterOpen(!chapterOpen)}>
+            <BookOpen size={17} aria-hidden />
+            {t(chapterOpen ? "rv.hideChapter" : "rv.showChapter").replace("{n}", String(range.chapter))}
+            <ChevronDown size={17} aria-hidden />
+          </button>
+          <div id="rv-full-chapter" hidden={!chapterOpen}>
+            {chapterOpen && <ChapterColumn
+              sources={colSource ? [colSource, ...sources.filter(source => source !== colSource)] : sources}
+              book={book} chapter={range.chapter} from={range.from} to={range.to}
+              focus={{ verse: currentVerse.verse, quote: "", occurrence: 1, whole: true, question: false }}
+              highlightLabel={t("rv.reviewingNow")} intro={false} done={helpSourcesDone} lang={sourceLang || "en"}
+            />}
+          </div>
+        </section>
+      ) : null}
+      <nav className="rv-context" id="rv-context" aria-label={passageName}>
+        {!general.length && !boxes.has(GENERAL_BOX) ? (
+          <button type="button" onClick={() => {
+            if (!wide) setContextOpen(false);
+            openBox(GENERAL_BOX);
+            requestAnimationFrame(() => pieces.pane.current?.querySelector(".rv-general")?.scrollIntoView({ block: "center" }));
+          }}>
+            <MessageSquare size={16} aria-hidden /> {t("rv.sayGeneral")}
+          </button>
+        ) : null}
+        {items.map(other => (
+          <button type="button" key={other.key} aria-current={other === currentVerse || undefined} onClick={() => openPiece_(other)}>
+            <b>{other.ref}</b> <span>{textAt?.(other.ref)?.text || other.now || t("rv.notWritten")}
+            {dotsAt(other.ref).talk ? <MessageSquare size={16} aria-label={t("rv.generalTitle")} /> : null}</span>
+          </button>
+        ))}
+      </nav>
+    </>
+  ) : null;
+
   return (
     <div className="scripture-editor fam rv-screen" data-pane={helpColumn && !hideChapter ? pane : undefined} data-note-focus={noteFocus || undefined}>
       <ToolHeader
@@ -2847,7 +2915,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
       {busy ? (
         <LoadingState shape="tool" label={t("pr.loading")} />
       ) : issue && range ? (
-        <div className="fam__split rv-split" data-col={(withColumn || (helpColumn && !hideChapter)) && marker ? "true" : undefined}>
+        <div className="fam__split rv-split" data-sidebar={chapterSide || undefined} data-col={(withColumn || (helpColumn && !hideChapter)) && marker ? "true" : undefined}>
         {marker && !hideChapter ? (
           helpColumn ? (
             // The chapter of the notes and the questions, as «Traducir notas» has it: it follows the one in hand.
@@ -2926,7 +2994,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                   <button type="button" aria-haspopup="dialog" onClick={() => setVerseSummary(true)}>
                     {t("focus.summary")}
                   </button>
-                  {seeOpen && holdDecision ? <div className="rv-position-comments">{seeOpen}</div> : null}
+                  {seeOpen && holdDecision && !(singleComment && visibleComment === singleComment) ? <div className="rv-position-comments">{seeOpen}</div> : null}
                 </div>
               ) : null}
               {currentVerse && <Dialog open={verseSummary} onOpenChange={setVerseSummary}>
@@ -2948,42 +3016,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                   </div>
                 </DialogContent>
               </Dialog>}
-              {currentVerse && contextOpen && range ? (
-                <section className="rv-context-chapter">
-                  <button type="button" aria-expanded={chapterOpen} aria-controls="rv-full-chapter" onClick={() => setChapterOpen(!chapterOpen)}>
-                    <BookOpen size={17} aria-hidden />
-                    {t(chapterOpen ? "rv.hideChapter" : "rv.showChapter").replace("{n}", String(range.chapter))}
-                    <ChevronDown size={17} aria-hidden />
-                  </button>
-                  <div id="rv-full-chapter" hidden={!chapterOpen}>
-                    {chapterOpen && <ChapterColumn
-                      sources={colSource ? [colSource, ...sources.filter(source => source !== colSource)] : sources}
-                      book={book} chapter={range.chapter} from={range.from} to={range.to}
-                      focus={{ verse: currentVerse.verse, quote: "", occurrence: 1, whole: true, question: false }}
-                      highlightLabel={t("rv.reviewingNow")} intro={false} done={helpSourcesDone} lang={sourceLang || "en"}
-                    />}
-                  </div>
-                </section>
-              ) : null}
-              {currentVerse && contextOpen ? (
-                <nav className="rv-context" id="rv-context" aria-label={passageName}>
-                  {!general.length && !boxes.has(GENERAL_BOX) ? (
-                    <button type="button" onClick={() => {
-                      setContextOpen(false);
-                      openBox(GENERAL_BOX);
-                      requestAnimationFrame(() => pieces.pane.current?.querySelector(".rv-general")?.scrollIntoView({ block: "center" }));
-                    }}>
-                      <MessageSquare size={16} aria-hidden /> {t("rv.sayGeneral")}
-                    </button>
-                  ) : null}
-                  {items.map(other => (
-                    <button type="button" key={other.key} aria-current={other === currentVerse || undefined} onClick={() => openPiece_(other)}>
-                      <b>{other.ref}</b> <span>{textAt?.(other.ref)?.text || other.now || t("rv.notWritten")}
-                      {dotsAt(other.ref).talk ? <MessageSquare size={16} aria-label={t("rv.generalTitle")} /> : null}</span>
-                    </button>
-                  ))}
-                </nav>
-              ) : null}
+              {verseContext}
               {showChangesToggle && !summing ? (
                 <div className="rv-bar">
                   <label className="rv-toggle">
@@ -3081,7 +3114,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
               )}
 
               {/* With one note at a time, what is about the whole passage waits under the last. */}
-              <section className="rv-general" hidden={focused ? !general.length && !boxes.has(GENERAL_BOX) : helpMode && (summing || currentId !== lastShown?.id)}>
+              <section className="rv-general" hidden={focused && !chapterSide ? !general.length && !boxes.has(GENERAL_BOX) : helpMode && (summing || currentId !== lastShown?.id)}>
                 {/* What was said about the whole passage, under its own title, before the way to add to it. */}
                 {general.length || focused ? <h3 className="rv-general__title">{t(article ? "rv.generalTitleArticle" : "rv.generalTitle")}</h3> : null}
                 {commentList(general, "g:", (row) => commentRow(row, undefined, undefined, row.ref || undefined))}
