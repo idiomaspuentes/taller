@@ -68,3 +68,22 @@
 .verse-summary .rv-comment__meta { display:flex; flex-wrap:wrap; gap:.25rem .625rem; }
 .verse-summary .rv-comment__who { font-weight:700; }
 .verse-summary .rv-comment__text { margin-top:.5rem; }
+
+.rv-screen .rv-comment .rv-comment__meta:has(.rv-comment__resolve) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:0 .625rem;
+}
+.rv-screen .rv-comment .rv-comment__state:has(.rv-comment__resolve) {
+  display:flex; align-items:center; flex-wrap:wrap; gap:0 .875rem; white-space:normal;
+}
+.rv-screen .rv-comment .rv-comment__resolve {
+  display:inline-flex; align-items:center; gap:.25rem; min-height:44px;
+  padding:0; background:transparent; border:none; color:var(--accent-700);
+  font-size:inherit; font-weight:500; text-align:start;
+}
+.rv-comment__resolve svg { flex:none; }
+.rv-comment__resolve:hover { text-decoration:underline; }
+@container (max-width:30rem) {
+  .rv-screen .note-thread .rv-comment .rv-comment__state:has(.rv-comment__resolve) {
+    width:100%; justify-content:space-between;
+  }
+}

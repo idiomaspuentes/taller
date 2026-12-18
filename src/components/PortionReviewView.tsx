@@ -1254,7 +1254,9 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         </li>
       );
     }
-    const resolvable = ((!noteFocus && !focused) || !!row.resolved) && canResolveComment(row, me, { draftAuthor: author, canManage: session?.canManage });
+    const canResolve = canResolveComment(row, me, { draftAuthor: author, canManage: session?.canManage });
+    const inHeader = (noteFocus || focused) && !row.resolved && canResolve;
+    const resolvable = canResolve && !inHeader;
     return (
     <li key={row.id} className="rv-comment" data-comment={row.id} data-resolved={row.resolved ? "true" : undefined} data-proposal={row.proposal ? "true" : undefined} data-used={used ? "true" : undefined}>
       {where ? <p className="rv-comment__where">{where}</p> : null}
@@ -1269,7 +1271,14 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             <Check size={14} aria-hidden /> {t("rv.usedBy").replace("{who}", draftOwner ? nameOf(draftOwner) : t("rv.theAuthor"))}
           </span>
         ) : open.some((other) => other.id === row.id) ? (
-          <span className="rv-comment__state">{t("rv.stateOpen")}</span>
+          <span className="rv-comment__state">
+            {t("rv.stateOpen")}
+            {inHeader && (
+              <button type="button" className="rv-comment__resolve" disabled={acting} onClick={() => void resolve(row, false)}>
+                <Check size={16} aria-hidden /> {t("rv.resolve")}
+              </button>
+            )}
+          </span>
         ) : null}
       </CommentHeader>
       {row.proposal ? proposalRead(row.proposal, row.ref) : <CitedComment text={row.text} />}
