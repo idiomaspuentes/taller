@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { refComment } from "../src/domain/commentPlace";
 import { pieceTextAt } from "../src/domain/pieceTextAt";
-import { canEditComment, openComments, reviewCommentsFrom } from "../src/domain/reviewComments";
+import { acceptanceComment, resolutionComment, canEditComment, openComments, reviewCommentsFrom } from "../src/domain/reviewComments";
 import {
   formatProposal,
   parseProposal,
@@ -53,6 +53,26 @@ test("una propuesta escrita y leída da los mismos datos", () => {
   assert.ok(!row!.text.includes("<!--"), "el marcador no se lee como texto");
   assert.ok(row!.text.startsWith("Propongo:"));
   assert.equal(withoutProposalMarker(body).includes("taller-proposal"), false);
+});
+
+test("una aceptación explícita sobrevive a cambios posteriores, solo para esa propuesta y versión", () => {
+  const body = formatProposal("EST", "1:3", p, "Propongo otro texto");
+  const proposal = said(1, REVIEWER, body);
+  const [row] = reviewCommentsFrom([proposal], AUTHOR);
+  const marker = acceptanceComment(1, row!.proposalVersion!, 91);
+  const accepted = said(3, AUTHOR, marker);
+  const edited = () => ({ text: "En el tercer año de su reinado hizo un gran banquete" });
+  const comments = reviewCommentsFrom([accepted, proposal, said(2, REVIEWER, body)], AUTHOR);
+  assert.equal(comments.length, 2);
+  assert.equal(comments[0]!.accepted, true);
+  assert.deepEqual(openComments(comments, AUTHOR, edited).map(r => r.id), [2]);
+  assert.equal(canEditComment(comments[0]!, comments, REVIEWER, { reviewOpen: true }), false);
+  for (const rows of [
+    [proposal, said(3, REVIEWER, marker)],
+    [{ ...proposal, updated_at: "2026-12-18T00:00:00Z" }, accepted],
+    [proposal, accepted, said(4, REVIEWER, resolutionComment(row!, 91, true))],
+    [said(1, REVIEWER, refComment("EST", "1:3", "Comentario")), accepted],
+  ]) assert.equal(openComments(reviewCommentsFrom(rows, AUTHOR), AUTHOR, edited).length, 1);
 });
 
 test("un comentario de antes se lee igual", () => {

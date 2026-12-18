@@ -15,6 +15,7 @@ import { ProposalMarked } from "./ProposalMarked";
 
 export function ProposalUse(props: {
   proposal: Proposal;
+  accepted?: boolean;
   /** What the box of exactly this place says now; none when no box is of exactly this place. */
   now?: PieceText;
   /** A box holds the place, joined with others or in another shape (a bridge): there is no box of exactly this place. */
@@ -29,12 +30,12 @@ export function ProposalUse(props: {
 }) {
   const t = useT();
   const { proposal, now, inside, own, what = "verse", markdown, onUse } = props;
-  const used = proposalUsed(proposal, now);
+  const used = props.accepted || proposalUsed(proposal, now);
   const next = own && now && !used ? proposalInto(now, proposal) : null;
   const changed = own && !used && !next && (Boolean(now) || Boolean(inside));
   return (
     <div className="pu" data-proposal-use data-used={used ? "true" : undefined}>
-      <ProposalMarked proposal={proposal} against={now} markdown={markdown} />
+      <ProposalMarked proposal={proposal} against={props.accepted ? undefined : now} markdown={markdown} />
       {used ? (
         <p className="pu__done" data-used="true">
           <Check size={12} aria-hidden /> {t("pu.used")}

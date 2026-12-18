@@ -39,7 +39,18 @@ export type ReviewComment = {
   raw?: string;
   /** Other words proposed for the place (`reviewProposals`); `text` is then the sentence that is read, without its marker. */
   proposal?: Proposal;
+  accepted?: boolean;
+  proposalVersion?: string;
 };
+
+const PROPOSAL_ACCEPTED = "proposal-accepted";
+
+export function acceptanceComment(id: number, version: string, issue: number): string {
+  return formatChatEvent({
+    type: PROPOSAL_ACCEPTED, emitter: "tas", issue, summary: "Propuesta usada",
+    data: { comment: id, version },
+  });
+}
 
 export const COMMENT_RESOLVED = "comment-resolved";
 export const COMMENT_REOPENED = "comment-reopened";
@@ -51,9 +62,11 @@ const same = (a: string | undefined, b: string | undefined) => Boolean(a && b) &
 
 /**
  * The conversation of a draft's review, oldest first, each comment with how it stands. `draftAuthor`: whoever wrote
- * the draft does not close what was said about it, so an event of theirs counts for nothing.
+ * the draft does not close what was said about it, but can accept a specific version of a proposal.
  */
 export function reviewCommentsFrom(rows: RawComment[], draftAuthor?: string): ReviewComment[] {
+  const accepted = new Set<string>();
+  const reopened = new Map<number, number>();
   const standing = new Map<number, { by: string; at: string } | null>();
   const kept = new Map<number, string>();
   // In the order they were written: the last word about a comment says how it stands.
@@ -63,9 +76,13 @@ export function reviewCommentsFrom(rows: RawComment[], draftAuthor?: string): Re
     if (!event || !target) continue;
     // Whoever keeps a decision from a comment may be its writer or the author of the draft: it counts from anyone.
     if (event.type === COMMENT_IN_GLOSSARY) kept.set(target, String(event.data?.entry ?? ""));
+    if (event.type === PROPOSAL_ACCEPTED && same(row.user?.login, draftAuthor) && row.id > target) {
+      accepted.add(JSON.stringify([target, event.data?.version]));
+    }
     if (event.type !== COMMENT_RESOLVED && event.type !== COMMENT_REOPENED) continue;
     const by = row.user?.login ?? "";
     if (same(by, draftAuthor)) continue;
+    if (event.type === COMMENT_REOPENED) reopened.set(target, row.id);
     standing.set(target, event.type === COMMENT_RESOLVED ? { by, at: row.created_at ?? "" } : null);
   }
   return rows
@@ -76,6 +93,8 @@ export function reviewCommentsFrom(rows: RawComment[], draftAuthor?: string): Re
       const parsed = parsedAny && parsedAny.ref === parseRefComment(row.body ?? "").ref ? parsedAny : null;
       // The place is the one the comment already carries; the data of the proposal are its words.
       const proposal: Proposal | undefined = parsed ? { over: parsed.over, words: parsed.words, ...(parsed.why ? { why: parsed.why } : {}) } : undefined;
+      // A delayed retry must not accept an edited or explicitly reopened proposal.
+      const proposalVersion = JSON.stringify([row.updated_at || row.created_at || "", reopened.get(row.id) ?? 0]);
       const resolved = standing.get(row.id);
       // Door43 gives a comment the same time for both when it is written; a later one is an edit.
       const edited = Date.parse(row.updated_at ?? "") - Date.parse(row.created_at ?? "") > 1000;
@@ -91,7 +110,7 @@ export function reviewCommentsFrom(rows: RawComment[], draftAuthor?: string): Re
           return { ...place, text: withoutProposalMarker(place.text) };
         })(),
         raw: row.body ?? "",
-        ...(proposal ? { proposal } : {}),
+        ...(proposal ? { proposal, proposalVersion, accepted: accepted.has(JSON.stringify([row.id, proposalVersion])) } : {}),
         ...(resolved ? { resolved } : {}),
         ...(kept.has(row.id) ? { glossary: kept.get(row.id)! } : {}),
         ...(edited ? { edited } : {}),
@@ -119,7 +138,7 @@ function answered(comment: ReviewComment, all: ReviewComment[]): boolean {
  */
 export function canEditComment(comment: ReviewComment, all: ReviewComment[], login: string, opts: { reviewOpen: boolean; kept?: boolean; used?: boolean }): boolean {
   if (!opts.reviewOpen || !login.trim() || !same(comment.by, login)) return false;
-  if (comment.resolved || comment.glossary !== undefined || opts.kept || opts.used || isBareRequest(comment)) return false;
+  if (comment.accepted || comment.resolved || comment.glossary !== undefined || opts.kept || opts.used || isBareRequest(comment)) return false;
   return !answered(comment, all);
 }
 
@@ -177,7 +196,7 @@ export function openComments(
   return comments.filter((comment) => {
     if (comment.informational || comment.resolved || same(comment.by, draftAuthor) || isBareRequest(comment)) return false;
     // A proposal that the piece now says is used. Once the step is closed it is not compared with anything.
-    if (comment.proposal && (frozen || (textAt && proposalUsed(comment.proposal, textAt(comment.ref))))) return false;
+    if (comment.proposal && (comment.accepted || frozen || (textAt && proposalUsed(comment.proposal, textAt(comment.ref))))) return false;
     return true;
   });
 }

@@ -4,7 +4,7 @@ import { dcsConfig } from "./config";
 import { getBranchSha } from "./pulls";
 import type { PortionPrMarker } from "../domain/portionPr";
 import { formatProposal, type Proposal } from "../domain/reviewProposals";
-import { editedCommentBody, glossaryComment, isBareRequest, resolutionComment, reviewCommentsFrom, type ReviewComment } from "../domain/reviewComments";
+import { acceptanceComment, editedCommentBody, glossaryComment, isBareRequest, resolutionComment, reviewCommentsFrom, type ReviewComment } from "../domain/reviewComments";
 
 export type { ReviewComment } from "../domain/reviewComments";
 
@@ -30,6 +30,10 @@ export async function deleteReviewComment(session: GtSession, marker: PortionPrM
   // A comment's id is unique in its repository (as for editing it); Door43 lets only its writer take it back.
   const path = `/repos/${encodeURIComponent(marker.owner)}/${encodeURIComponent(marker.repo)}/issues/comments/${comment.id}`;
   await request<void>(dcsConfig(session.host), { method: "DELETE", path, token: session.token });
+}
+
+export async function recordProposalUse(session: GtSession, marker: PortionPrMarker, issue: number, id: number, version: string): Promise<void> {
+  await createIssueComment(dcsConfig(session.host), marker.owner, marker.repo, marker.number, acceptanceComment(id, version, issue), session.token);
 }
 
 /** Give a comment as resolved, or open it again: written on the review as a comment of its own, never an edit. */

@@ -711,7 +711,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         const said = await loadReviewComments(session, linked, owner);
         // A proposal the draft now says is used and holds nothing: the files that have one are read again from the
         // head, as the author may have corrected meanwhile. A piece that is no longer there counts as open.
-        const proposed = said.filter((row) => row.proposal && !row.resolved);
+        const proposed = said.filter((row) => row.proposal && !row.resolved && !row.accepted);
         const textAt = proposed.length ? await readTextAt(linked, proposed) : undefined;
         if (openComments(said, owner, textAt, stepDone).length) {
           setComments(said);
@@ -1185,7 +1185,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   /** What may be done with a comment now: the choices of its «…» sheet, and whether it was used (a proposal the draft says). */
   const factsOf = (row: Comment) => {
     const kept = Boolean(ruleMadeFrom(teamRules, String(row.id))) || decided.includes(String(row.id));
-    const used = Boolean(row.proposal) && reviewOpen && proposalUsed(row.proposal!, textAt?.(row.ref));
+    const used = Boolean(row.accepted) || (Boolean(row.proposal) && reviewOpen && proposalUsed(row.proposal!, textAt?.(row.ref)));
     const editable = canEditComment(row, comments, me, { reviewOpen, kept, used });
     // A proposal is not a sentence to keep as a rule: its words are the piece's own.
     const canRule = !row.proposal && !kept && row.glossary === undefined && Boolean(teamName && ofTeam && (managesRules || row.by.toLowerCase() === me.toLowerCase()));
@@ -1193,7 +1193,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
   };
   /** The words of a proposal as they are read: what changed over the piece, marked. */
   const formattedHelp = article || isNotes || ctx?.resource === "preguntas";
-  const proposalRead = (proposal: Proposal, ref: string) => <ProposalMarked proposal={proposal} against={mine && reviewOpen ? textAt?.(ref) : undefined} markdown={formattedHelp} />;
+  const proposalRead = (proposal: Proposal, row: Comment) => <ProposalMarked proposal={proposal} against={mine && reviewOpen && !row.accepted ? textAt?.(row.ref) : undefined} markdown={formattedHelp} />;
   /**
    * `source`: the source of what the comment is about, whose words a rule made from it may be said to be about.
    * `place`: what it is about, as its words lead to the glossary (see `underWords`); none for the whole draft.
@@ -1275,7 +1275,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           <span className="rv-comment__state">{t("rv.stateOpen")}</span>
         ) : null}
       </CommentHeader>
-      {row.proposal ? proposalRead(row.proposal, row.ref) : <CitedComment text={row.text} />}
+      {row.proposal ? proposalRead(row.proposal, row) : <CitedComment text={row.text} />}
       {row.proposal && mine && !used && !row.resolved && reviewOpen && open.some((other) => other.id === row.id) && (canCorrect || (sentBack && isAuthor && issue)) ? (
         // She answers a proposal by correcting her draft: the editor opens at that place, where she can use the words.
         <Button type="button" variant="outline" className="rv-comment__fix" data-fix-draft disabled={acting} onClick={() => whenSent(() => void (canCorrect ? correct(row.ref) : act(() => openDraft(issue!, row.ref))), true)}>
@@ -1929,7 +1929,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     // What was said about this note. A comment from before names only the verse: it goes once, with the first of them.
     const place = placeOf(item);
     const about = comments.filter((row) => (row.ref === place || (place !== item.ref && firstOfVerse && row.ref === item.ref)) && !(row.proposal && item.state === "removed"));
-    const saidByMe = about.some((row) => !row.informational && !row.resolved && row.by.toLowerCase() === me.toLowerCase());
+    const saidByMe = about.some((row) => !row.informational && !row.accepted && !row.resolved && row.by.toLowerCase() === me.toLowerCase());
     // One piece open at a time; one with words written in its box stays open (A1).
     const isOpen = item === currentVerse || openItem === place || Boolean(boxes.get(`v:${item.key}`)?.trim()) || proposalTouched(`v:${item.key}`);
     const openHere = about.filter((row) => open.includes(row)).length;
@@ -2722,7 +2722,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
             {verse ? t("rv.verseRef").replace("{ref}", verse.ref) : entry ? sumName(entry) : t("rv.generalTitle")}<ChevronRight size={16} aria-hidden />
           </button>
           <CommentHeader card={false} author={row.by ? nameOf(row.by) : ""} at={row.at} edited={row.edited} />
-          {row.proposal ? proposalRead(row.proposal, row.ref) : <CitedComment text={row.text} />}
+          {row.proposal ? proposalRead(row.proposal, row) : <CitedComment text={row.text} />}
           {canResolveComment(row, me, { draftAuthor: author, canManage: session?.canManage }) &&
             <div className="rv-comment__foot">{resolutionButton(row)}</div>}
         </article>;
