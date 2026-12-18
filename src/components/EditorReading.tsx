@@ -8,7 +8,7 @@ import type { GlossaryEntry } from "../domain/glossary";
 import { glossaryTarget, type GlossaryTarget } from "../domain/glossaryFromDraft";
 import { groupOfWordAt, originalOfWord, type SourceLine, type StudyHelp, type StudySource } from "../domain/passageHelps";
 import type { RefRange } from "../domain/usfmEdit";
-import { useUiLanguage } from "../i18n/language";
+import { CommentHeader } from "./NoteReviewThread";
 import { useT } from "../i18n/messages";
 import { GlossaryAsk, GlossaryDone, GlossaryPart, type GlossaryPlace, type GlossarySaved } from "./GlossaryFromWord";
 import { HelpMarkdownView } from "./HelpMarkdownView";
@@ -223,14 +223,17 @@ export function LooseComments({ rows }: { rows: ReviewComment[] }) {
 
 /** Comments of the review, with who made them (and the place they name, when they are not under it). */
 function Comments({ rows, withPlace }: { rows: ReviewComment[]; withPlace?: boolean }) {
-  const language = useUiLanguage();
+  const t = useT();
   const nameOf = useDoor43Names(rows.map((row) => row.by));
   return (
     <ul className="rv-comments se-read__comments">
       {rows.map((row) => (
-        <li key={row.id} className="rv-comment">
+        <li key={row.id} className="rv-comment review-card">
+          {withPlace && row.ref && <p className="rv-comment__where">{row.ref}</p>}
+          <CommentHeader author={row.by ? nameOf(row.by) : ""} at={row.at} edited={row.edited}>
+            <span className="rv-comment__state">{t("rv.stateOpen")}</span>
+          </CommentHeader>
           <CitedComment text={row.text} />
-          <p className="rv-comment__meta">{[withPlace ? row.ref : "", row.by ? nameOf(row.by) : "", row.at ? new Date(row.at).toLocaleDateString(language, { day: "numeric", month: "short" }) : ""].filter(Boolean).join(" · ")}</p>
         </li>
       ))}
     </ul>

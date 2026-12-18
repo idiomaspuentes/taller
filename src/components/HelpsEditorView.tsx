@@ -1295,10 +1295,11 @@ export function HelpsEditorView({ ctxEncoded, onClose, announce }: Props) {
    */
   const commentRow = (row: ReviewComment, withRef = false, at?: { item?: HelpsDraftItem; box?: { text: string; write: (markdown: string) => void } }) => {
     const item = at?.item;
-    const inThread = isNotes && !!item;
+    const inThread = isNotes;
     const exact = Boolean(item && verseOf(item) && row.ref === rowRef(item) && rowRef(item) !== verseOf(item));
     return (
-      <li key={row.id} className="rv-comment" data-comment={row.id} data-proposal={row.proposal ? "true" : undefined}>
+      <li key={row.id} className={inThread ? "rv-comment review-card" : "rv-comment"} data-comment={row.id} data-proposal={row.proposal ? "true" : undefined}>
+        {inThread && withRef && row.ref && <p className="rv-comment__where">{row.ref}</p>}
         {inThread && (
           <CommentHeader author={row.by ? commenter(row.by) : ""} at={row.at} edited={row.edited}>
             {row.resolved && <span className="rv-comment__done"><Check size={14} aria-hidden /> {t("rv.resolved")}</span>}

@@ -23,7 +23,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { holdAt } from "./pieceMotion";
 import type { DcsIssue } from "@ip-lms/dcs-client";
-import { BookOpen, Check, CircleCheck, ChevronDown, ChevronRight, MessageSquare } from "lucide-react";
+import { BookOpen, Check, CircleCheck, Ellipsis, ChevronDown, ChevronRight, MessageSquare } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { loadSession, type GtSession } from "../dcs/auth";
@@ -1254,14 +1254,14 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         </li>
       );
     }
-    const canResolve = canResolveComment(row, me, { draftAuthor: author, canManage: session?.canManage });
-    const inHeader = (noteFocus || focused) && !row.resolved && canResolve;
-    const resolvable = canResolve && !inHeader;
+    const card = noteFocus || focused;
+    const pending = open.some(other => other.id === row.id);
+    const resolvable = (!card || pending || !!row.resolved) && canResolveComment(row, me, { draftAuthor: author, canManage: session?.canManage });
     return (
-    <li key={row.id} className="rv-comment" data-comment={row.id} data-resolved={row.resolved ? "true" : undefined} data-proposal={row.proposal ? "true" : undefined} data-used={used ? "true" : undefined}>
+    <li key={row.id} className={card ? "rv-comment review-card" : "rv-comment"} data-comment={row.id} data-resolved={row.resolved ? "true" : undefined} data-proposal={row.proposal ? "true" : undefined} data-used={used ? "true" : undefined}>
       {where ? <p className="rv-comment__where">{where}</p> : null}
       {/* Who and when first, and what state it is in, said with a word: the text under it reads as what they said. */}
-      <CommentHeader author={row.by ? nameOf(row.by) : ""} at={row.at} edited={row.edited}>
+      <CommentHeader card={card} author={row.by ? nameOf(row.by) : ""} at={row.at} edited={row.edited}>
         {row.resolved ? (
           <span className="rv-comment__done">
             <Check size={14} aria-hidden /> {t("rv.resolved")}
@@ -1270,15 +1270,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           <span className="rv-comment__done" data-used="true">
             <Check size={14} aria-hidden /> {t("rv.usedBy").replace("{who}", draftOwner ? nameOf(draftOwner) : t("rv.theAuthor"))}
           </span>
-        ) : open.some((other) => other.id === row.id) ? (
-          <span className="rv-comment__state">
-            {t("rv.stateOpen")}
-            {inHeader && (
-              <button type="button" className="rv-comment__resolve" disabled={acting} onClick={() => void resolve(row, false)}>
-                <Check size={16} aria-hidden /> {t("rv.resolve")}
-              </button>
-            )}
-          </span>
+        ) : pending ? (
+          <span className="rv-comment__state">{t("rv.stateOpen")}</span>
         ) : null}
       </CommentHeader>
       {row.proposal ? proposalRead(row.proposal, row.ref) : <CitedComment text={row.text} />}
@@ -1292,11 +1285,15 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
         <div className="rv-comment__foot">
           {resolvable ? (
             // Whoever made the comment says when it is answered: the review is not approved while one is open.
-            resolutionButton(row)
+            card && !row.resolved ? (
+              <button type="button" className="rv-comment__resolve" disabled={acting} onClick={() => void resolve(row, false)}>
+                <Check size={16} aria-hidden /> {t("rv.resolve")}
+              </button>
+            ) : resolutionButton(row)
           ) : null}
           {editable || canRule ? (
             <button type="button" className="rv-comment__act rv-comment__more" disabled={acting} aria-label={t("rv.moreTitle")} aria-haspopup="dialog" onClick={() => setMenuFor(row.id)}>
-              {t("rv.more")}
+              {card ? <Ellipsis size={20} aria-hidden /> : t("rv.more")}
             </button>
           ) : null}
         </div>
@@ -2693,7 +2690,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
           }}>
             {verse ? t("rv.verseRef").replace("{ref}", verse.ref) : entry ? sumName(entry) : t("rv.generalTitle")}<ChevronRight size={16} aria-hidden />
           </button>
-          <CommentHeader author={row.by ? nameOf(row.by) : ""} at={row.at} edited={row.edited} />
+          <CommentHeader card={false} author={row.by ? nameOf(row.by) : ""} at={row.at} edited={row.edited} />
           {row.proposal ? proposalRead(row.proposal, row.ref) : <CitedComment text={row.text} />}
           {canResolveComment(row, me, { draftAuthor: author, canManage: session?.canManage }) &&
             <div className="rv-comment__foot">{resolutionButton(row)}</div>}
