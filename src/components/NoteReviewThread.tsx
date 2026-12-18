@@ -4,12 +4,13 @@ import { useUiLanguage } from "../i18n/language";
 import { useT } from "../i18n/messages";
 import "./NoteReviewThread.css";
 
-export function NoteReviewThread({ count, children }: { count: number; children: ReactNode }) {
+export function NoteReviewThread({ count, children, verse }: { count: number; verse?: string; children: ReactNode }) {
   const t = useT();
   if (!count) return null;
   return (
     <section className="note-thread">
       <h3>
+        {verse && <span className="note-thread__verse">{t("rv.verseRef").replace("{ref}", verse)}</span>}
         <MessageSquare size={17} aria-hidden />
         {t(count === 1 ? "rv.metaCommentsOne" : "rv.metaCommentsMany").replace("{n}", String(count))}
       </h3>

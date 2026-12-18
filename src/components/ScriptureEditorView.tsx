@@ -2148,6 +2148,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                 const next = drafts[index + 1];
                 const prev = index > 0 ? drafts[index - 1] : undefined;
                 const inside = rowInRange(d, range);
+                const verseComments = activeVerse === d.from ? shownOf(d) : [];
                 const difference = shorter.get(d.from);
                 const joinable = Boolean(next && canJoinRows(d, next, range));
                 const row = (
@@ -2179,10 +2180,10 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                     </div>
                     <div className="scripture-editor__verse-body">
                       {/* What the review said of this verse, over it while it is the one being corrected. */}
-                      {activeVerse === d.from && shownOf(d).length ? (
-                        <NoteReviewThread count={shownOf(d).length}>
+                      {verseComments.length ? (
+                        <NoteReviewThread verse={rowRef(d)} count={verseComments.length}>
                           <ul className="rv-comments se-row-comments">
-                            {shownOf(d).map((row) => (
+                            {verseComments.map((row) => (
                               <li key={row.id} className="rv-comment review-card" data-comment={row.id} data-proposal={row.proposal ? "true" : undefined}>
                                 <CommentHeader author={row.by ? commenter(row.by) : ""} at={row.at} edited={row.edited}>
                                   {row.resolved ? <span className="rv-comment__done"><Check size={14} aria-hidden /> {t("rv.resolved")}</span>
@@ -2228,7 +2229,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                             <div className="se-peek__own" data-guide="words">
                               <div className="se-peek__head">
                                 <b>
-                                  <span className="se-peek__num">{label}</span>
+                                  {!verseComments.length && <span className="se-peek__num">{label}</span>}
                                   {t("sa.sourceNamed").replace("{name}", tag(own))}
                                 </b>
                                 {contextExpanded && hasSupport ? (
