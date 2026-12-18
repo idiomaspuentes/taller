@@ -1,3 +1,5 @@
+import { useSaveDiagnostics } from "./SaveDiagnostics";
+import { recordSaveFailure, type SaveTrigger } from "../dcs/saveDiagnostics";
 import { createPortal } from "react-dom";
 import { ContextToggle } from "./ContextToggle";
 import "./ScriptureEditorFocus.css";
@@ -650,6 +652,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   const [conflict, setConflict] = useState<Revision>();
   const [comparison, compare] = useState<{ local: Record<string, string>; file: Revision }>();
   const savingNow = useRef(false);
+  const diagnostics = useSaveDiagnostics(ctx?.resource === "tps" ? "tps" : ctx?.resource === "tpl" ? "tpl" : "scripture");
   const [saveFailure, setSaveFailure] = useState<SaveFailure>("");
   const [savedOnce, setSavedOnce] = useState(false);
   const [loadStuck, setLoadStuck] = useState(false);
@@ -885,7 +888,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
           return hit ? { ...d, text: hit.text } : d;
         });
         // What was written before Door43 answered is kept with the rows it has now, and with what they are typed over.
-        saveDraftCache(launch, { verses: slotTexts(next), savedAt: Date.now(), branch: head || cache?.branch || fallbackBranch, unsaved: true, typedOver: now });
+        diagnostics.noteLocal(saveDraftCache(launch, { verses: slotTexts(next), savedAt: Date.now(), branch: head || cache?.branch || fallbackBranch, unsaved: true, typedOver: now }));
         return next;
       });
       if (!editedVerses.current.size) unsaved.current = usedCache;
@@ -1187,6 +1190,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   // What the editor does besides the draft, in «Más»: the glossary and the study tool open in another tab, so the
   // draft in hand stays as it is. On a wide screen they were two more buttons in the header.
   const editorMore: MoreItem[] = [
+    diagnostics.menu,
     ...(!lab && ctx && range
       ? [{ id: "glossary", label: t("gl.open"), hint: t("mm.glossaryHint"), href: `#/glosario?libro=${encodeURIComponent(ctx.book)}&c=${range.chapter}&de=${range.from}&a=${range.to}${ctx.resource === "tps" ? "&texto=tps" : ""}` }]
       : []),
@@ -1292,13 +1296,15 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
 
   function persistLocal(nextDrafts: VerseDraft[], nextBranch: string) {
     if (!ctx) return;
-    saveDraftCache(keptDraftOf(ctx, session), {
+    const kept = saveDraftCache(keptDraftOf(ctx, session), {
       verses: slotTexts(nextDrafts),
       savedAt: Date.now(),
       branch: nextBranch,
       unsaved: unsaved.current,
       typedOver: typedOver.current,
     });
+    diagnostics.noteLocal(kept);
+    return kept;
   }
 
   function updateVerse(key: string, text: string) {
@@ -1345,14 +1351,14 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
    * A save that fails with nothing typed since it began stops the saving by itself until another key, the
    * connection or «Guardar» (`failedWithNothingTyped`).
    */
-  async function save(quiet = false): Promise<boolean> {
+  async function save(quiet = false, trigger: SaveTrigger = quiet ? "finish" : "manual"): Promise<boolean> {
     if (savingNow.current || draftLoading || bootPending || comparison) return false;
     savingNow.current = true;
     const editsAtStart = editCount.current;
     // A finish confirmation can already be open while the autosave is still loading the project.
     setSaving(true);
     try {
-      const ok = await saveNow(quiet, editsAtStart);
+      const ok = await saveNow(quiet, editsAtStart, trigger);
       setFailedSinceEdit(failedWithNothingTyped({ ok, hasSession: Boolean(session), editsAtStart, editsNow: editCount.current }));
       return ok;
     } finally {
@@ -1362,13 +1368,14 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   }
 
   /** What was written while the save was on its way (`editsAtStart`) is neither called saved nor kept over. */
-  async function saveNow(quiet: boolean, editsAtStart: number): Promise<boolean> {
+  async function saveNow(quiet: boolean, editsAtStart: number, trigger: SaveTrigger): Promise<boolean> {
+    const started = Date.now();
     if (!ctx || !range) {
       // Nothing was sent, nor kept here: neither «quedó en este teléfono» nor «Reintentar».
       setSaveFailure("refused");
       return false;
     }
-    persistLocal(drafts, branch);
+    const localCopy = Boolean(persistLocal(drafts, branch));
     if (!session) {
       if (!quiet) announce(t("se.savedLocalAnnounce"));
       return false;
@@ -1396,6 +1403,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       setError(target.error);
       return false;
     }
+    let changedOnServer = false;
     const head = branch || portionPrBranchFromCtx(ctx);
     setSaveFailure("");
     setConflict(undefined);
@@ -1432,7 +1440,10 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         username: ctx.username || session.username,
         issueNumber: ctx.issueNumber,
         loaded: usfm,
-        onConflict: setConflict,
+        onConflict: file => {
+          changedOnServer = true;
+          setConflict(file);
+        },
       });
       recordOwnSave(
         { host: session.host, username: session.username, pmOrg: ctx.pmOrg },
@@ -1463,6 +1474,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
       if (!quiet) announce(t("se.savedIn"));
       return true;
     } catch (err) {
+      recordSaveFailure(diagnostics.editor, trigger, localCopy, started, err, changedOnServer);
       const refused = writeRefusedStatus(err);
       setSaveFailure(refused === 409 || refused === 422 ? "conflict" : isNetworkError(err) ? "network" : "other");
       setError(
@@ -1493,7 +1505,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
   });
   useEffect(() => {
     if (!due) return;
-    const timer = window.setTimeout(() => void save(true), AUTOSAVE_DELAY_MS);
+    const timer = window.setTimeout(() => void save(true, "auto"), AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [due, drafts]);
@@ -1512,7 +1524,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
     blocked: alreadyDelivered || draftLoading || bootPending || !!comparison || Boolean(ctx && isLabLaunch(ctx) && labWriteDecision(ctx).mode === "blocked"),
     failedSinceEdit: false,
   });
-  const leave = useSaveOnLeave({ pending: () => leaveDue && unsaved.current === true, save: () => save(true), busy: () => saving });
+  const leave = useSaveOnLeave({ pending: () => leaveDue && unsaved.current === true, save: () => save(true, "leave"), busy: () => saving });
   /** «Cerrar» could not save: whether to leave what was typed on this device and go. */
   const [leaveFailed, setLeaveFailed] = useState(false);
   async function goBack() {
@@ -2415,6 +2427,7 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
         <div ref={setStepBar} className="se-step-bar" />
       </div>
 
+      {diagnostics.dialog}
       <Dialog open={summaryOpen} onOpenChange={setSummaryOpen}>
         <DialogContent className="max-w-md" aria-label={t("focus.summary")}>
           <DialogHeader>
