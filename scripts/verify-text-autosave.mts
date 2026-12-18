@@ -62,7 +62,7 @@ test("tras un guardado fallido: lo que se dice y se ofrece depende de cómo fall
     failedSaveOffers({ failure, failedSinceEdit: true, dirty: true, hasSession: true, canRecreate: true, ...over });
   assert.deepEqual(after("network"), { saidFailed: true, retry: true, recreate: false }, "sin red: reintentar, no rehacer el borrador");
   assert.deepEqual(after("other"), { saidFailed: true, retry: true, recreate: true });
-  assert.deepEqual(after("conflict"), { saidFailed: true, retry: false, recreate: true }, "tras un conflicto, reintentar no cambia nada");
+  assert.deepEqual(after("conflict"), { saidFailed: true, retry: true, recreate: false }, "un conflicto no invita a rehacer el borrador");
   assert.deepEqual(after("refused"), { saidFailed: false, retry: false, recreate: true }, "no se envió: ni «quedó en este teléfono» ni reintentar");
   assert.deepEqual(after("network", { failedSinceEdit: false }), { saidFailed: false, retry: false, recreate: true }, "otra tecla o la red de vuelta: el guardado sigue solo");
   assert.deepEqual(after("network", { dirty: false }).retry, false, "nada por guardar");

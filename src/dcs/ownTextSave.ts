@@ -9,6 +9,7 @@ import { writeRefusedStatus } from "./repoFile";
 export type TextSave = Parameters<typeof saveUsfmOnPortionBranch>[0] & {
   /** The book's text as the editor loaded it (or last wrote it) on `branch`. */
   loaded: string;
+  onConflict?: (file: { text: string; sha: string; branch: string }) => void;
 };
 
 export type TextSaved = Awaited<ReturnType<typeof saveUsfmOnPortionBranch>>;
@@ -39,7 +40,14 @@ export async function saveOwnText(p: TextSave): Promise<TextSaved> {
   } catch (err) {
     if (!shaRefused(err)) throw err;
     const now = await tryReadExistingBookUsfm({ session: p.session, owner: p.owner, repo: p.repo, filepath: p.filepath, branches: [p.branch] }).catch(() => null);
-    if (!now?.sha || now.sha === p.sha || now.text !== p.loaded) throw err;
+    if (!now?.sha || now.branch !== p.branch) throw err;
+    // A previous PUT may have succeeded even though its response never reached the editor.
+    if (now.text === p.content) return { sha: now.sha, branch: p.branch };
+    if (now.text !== p.loaded) {
+      p.onConflict?.({ text: now.text, sha: now.sha, branch: p.branch });
+      throw err;
+    }
+    if (now.sha === p.sha) throw err;
     const saved = await saveUsfmOnPortionBranch({ ...p, sha: now.sha });
     return { ...saved, sha: saved.sha ?? now.sha };
   }
