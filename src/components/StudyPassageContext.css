@@ -36,6 +36,12 @@
 .sp-grammar h3 { font: 700 1.18em/1.45 Georgia, serif; margin: 3px 0 14px; }
 .sp-grammar h4, .sp-grammar p { margin: 8px 0; }
 .sp-grammar .sp-form-line::first-letter { text-transform: uppercase; }
+.sp-grammar .sp-form-parts { margin: 0; padding-inline-start: 1.5em; list-style: decimal; }
+.sp-form-parts li { padding-inline-start: .25em; }
+.sp-form-parts li::marker { color: var(--accent-700); font-weight: 700; }
+.sp-form-parts li + li { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.sp-form-parts .sp-form-line { display: block; }
+.sp-form-parts strong { margin-bottom: 4px; }
 .sp-lex-entry, .sp-grammar section + section {
   border-top: 1px solid #dbe5f8;
   padding-top: 16px;
