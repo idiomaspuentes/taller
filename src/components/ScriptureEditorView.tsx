@@ -2178,32 +2178,6 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                       ) : null}
                     </div>
                     <div className="scripture-editor__verse-body">
-                      {/* What the review said of this verse, over it while it is the one being corrected. */}
-                      {activeVerse === d.from && shownOf(d).length ? (
-                        <NoteReviewThread count={shownOf(d).length}>
-                          <ul className="rv-comments se-row-comments">
-                            {shownOf(d).map((row) => (
-                              <li key={row.id} className="rv-comment review-card" data-comment={row.id} data-proposal={row.proposal ? "true" : undefined}>
-                                <CommentHeader author={row.by ? commenter(row.by) : ""} at={row.at} edited={row.edited}>
-                                  {row.resolved ? <span className="rv-comment__done"><Check size={14} aria-hidden /> {t("rv.resolved")}</span>
-                                    : reviewComments.includes(row) && <span className="rv-comment__state">{t("rv.stateOpen")}</span>}
-                                </CommentHeader>
-                                {row.proposal ? (
-                                  <ProposalUse
-                                    proposal={row.proposal}
-                                    now={row.ref === rowRef(d) ? boxTextAt(row.ref) : undefined}
-                                    inside={row.ref !== rowRef(d)}
-                                    own={ownDraft && !row.resolved}
-                                    onUse={() => takeWords(d, row.proposal!)}
-                                  />
-                                ) : (
-                                  <CitedComment text={row.text} />
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                        </NoteReviewThread>
-                      ) : null}
                       {activeVerse === d.from && selected && range && ctx?.book ? (
                         <div className="se-peek work-reader">
                           <ReviewSourceBar label={rowRef(d)} selected={selected} sources={available}
@@ -2362,6 +2336,31 @@ export function ScriptureEditorView({ ctxEncoded, onClose, announce }: Props) {
                             {next && !recreating && <WorkStep editing label={t("se.nextVerse").replace("{ref}", next ? (range ? `${range.chapter}:${slotLabel(next)}` : slotLabel(next)) : "")} onClick={() => stepTo(next)} />}
                           </div>, stepBar)}
                         </>
+                      ) : null}
+                      {activeVerse === d.from && shownOf(d).length ? (
+                        <NoteReviewThread count={shownOf(d).length}>
+                          <ul className="rv-comments se-row-comments">
+                            {shownOf(d).map((row) => (
+                              <li key={row.id} className="rv-comment review-card" data-comment={row.id} data-proposal={row.proposal ? "true" : undefined}>
+                                <CommentHeader author={row.by ? commenter(row.by) : ""} at={row.at} edited={row.edited}>
+                                  {row.resolved ? <span className="rv-comment__done"><Check size={14} aria-hidden /> {t("rv.resolved")}</span>
+                                    : reviewComments.includes(row) && <span className="rv-comment__state">{t("rv.stateOpen")}</span>}
+                                </CommentHeader>
+                                {row.proposal ? (
+                                  <ProposalUse
+                                    proposal={row.proposal}
+                                    now={row.ref === rowRef(d) ? boxTextAt(row.ref) : undefined}
+                                    inside={row.ref !== rowRef(d)}
+                                    own={ownDraft && !row.resolved}
+                                    onUse={() => takeWords(d, row.proposal!)}
+                                  />
+                                ) : (
+                                  <CitedComment text={row.text} />
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </NoteReviewThread>
                       ) : null}
                       {!inside ? (
                         <p className="scripture-editor__verse-note">
