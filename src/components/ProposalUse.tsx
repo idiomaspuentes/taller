@@ -23,7 +23,7 @@ export function ProposalUse(props: {
   own: boolean;
   /** What the piece is called in the line about its shape: a verse, or any other piece. */
   what?: "verse" | "piece";
-  /** The piece is of an article: its bold and italics are read, not shown as asterisks. */
+  /** The piece contains Markdown: its bold and italics are read, not shown as asterisks. */
   markdown?: boolean;
   onUse: (next: PieceText) => void;
 }) {

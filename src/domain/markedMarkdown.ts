@@ -20,7 +20,11 @@ function wordsOf(nodes: Inline[], b: boolean, i: boolean, out: StyledWord[], hre
     if (node.t === "text") {
       for (const word of node.v.match(/\S+\s*|\s+/g) ?? []) out.push({ text: word, ...(b ? { b: true as const } : {}), ...(i ? { i: true as const } : {}), ...(href ? { href } : {}) });
     } else if (node.t === "br") out.push({ text: "\n" });
-    else if (node.t === "rc") out.push({ text: `[[${node.href}]]` });
+    else if (node.t === "rc") {
+      const slug = node.href.split("/").filter(Boolean).pop() ?? "";
+      const title = slug.split("-").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+      out.push({ text: title, href: node.href });
+    }
     else if (node.t === "b") wordsOf(node.c, true, i, out, href);
     else if (node.t === "i") wordsOf(node.c, b, true, out, href);
     else wordsOf(node.c, b, i, out, node.href);
@@ -35,7 +39,8 @@ export function styledWords(md: string): StyledWord[] {
     lines.forEach((line, at) => {
       if (index || at) out.push({ text: "\n" });
       const shape = block.t === "h" ? `h${block.level}` : block.t === "ul" ? `ul${block.marker}` : block.t === "ol" ? "ol" : block.t === "quote" ? `q${block.depth ?? 1}` : "p";
-      out.push({ text: "", shape });
+      const marker = block.t === "ol" ? ((block.start ?? 1) + at) + ". " : block.t === "ul" ? "• " : "";
+      out.push({ text: marker, shape });
       wordsOf(line, false, false, out);
     });
   });

@@ -39,7 +39,7 @@ import { deleteReviewComment, editProposal, editReviewComment, loadReviewComment
 import { canEditComment, canResolveComment, commentWords, openComments } from "../domain/reviewComments";
 import { pieceTextAt, type PieceFile } from "../domain/pieceTextAt";
 import { proposalUsed, samePiece, type PieceText, type Proposal } from "../domain/reviewProposals";
-import { ProposalMarked } from "./ProposalMarked";
+import { ProposalMarked, markedMarkdown, markedWords } from "./ProposalMarked";
 import { VerseProposalActions, VerseProposalEditor, VerseProposalSource } from "./VerseProposalEditor";
 import { ProposalBox, type ProposalDraft } from "./ProposalBox";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -50,7 +50,7 @@ import { explainError, glossarySaveError } from "../dcs/userError";
 import { bookLabel } from "../domain/books";
 import { parsePortionPrMarker, stepNeedsOpenPortionPr, translatorLoginFromHead, type PortionPrMarker } from "../domain/portionPr";
 import { loadEnglishHelpsForRange, loadNotesForRange, type ReferenceHelpRow } from "../domain/referenceResources";
-import { canPairReviewLines, articleItems, changedSince, diffWords, filesThen, helpRowRef, introItems, pendingParts, refComment, lastPieceToSee, articlesToReview, reviewItems, reviewedFilename, reviewedTexts, secondRoundFor, wordsKnownFrom, type IntroItem, type ReviewItem } from "../domain/reviewItems";
+import { canPairReviewLines, articleItems, changedSince, filesThen, helpRowRef, introItems, pendingParts, refComment, lastPieceToSee, articlesToReview, reviewItems, reviewedFilename, reviewedTexts, secondRoundFor, wordsKnownFrom, type IntroItem, type ReviewItem } from "../domain/reviewItems";
 import { selectTsvRowsForPortion, tsvRowId } from "../domain/helpsDraft";
 import { introOnlyIds, introOptions, introsApart } from "../domain/intros";
 import { helpsTsvFilename } from "../domain/helpsTarget";
@@ -1134,7 +1134,8 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
     return { kept, used, editable, canRule };
   };
   /** The words of a proposal as they are read: what changed over the piece, marked. */
-  const proposalRead = (proposal: Proposal, ref: string) => <ProposalMarked proposal={proposal} against={mine && reviewOpen ? textAt?.(ref) : undefined} markdown={article} />;
+  const formattedHelp = article || isNotes || ctx?.resource === "preguntas";
+  const proposalRead = (proposal: Proposal, ref: string) => <ProposalMarked proposal={proposal} against={mine && reviewOpen ? textAt?.(ref) : undefined} markdown={formattedHelp} />;
   /**
    * `source`: the source of what the comment is about, whose words a rule made from it may be said to be about.
    * `place`: what it is about, as its words lead to the glossary (see `underWords`); none for the whole draft.
@@ -1603,7 +1604,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
                   ? t("rv.keptOut")
                   : t("rv.onlyRead");
 
-  const marked = (before: string, now: string) => diffWords(before, now).map((part, index) => (part.kind === "same" ? part.text : part.kind === "added" ? <ins key={index}>{part.text}</ins> : <del key={index}>{part.text}</del>));
+  const marked = formattedHelp ? markedMarkdown : markedWords;
   /** A piece of the second round that changed: what it said when the draft went back against what it says now, as the editor box has it. */
   const markedAt = (place: string): React.ReactNode | null => {
     if (!changedSet.has(place)) return null;
@@ -1835,7 +1836,7 @@ export function PortionReviewView({ ctxEncoded, mode, onClose, announce }: Props
 
     const readText = () => {
       if (help) {
-        if (item.state === "removed") return <p className="rv-item__text"><del>{[help.before, help.beforeSecondary].filter(Boolean).join("\n")}</del></p>;
+        if (item.state === "removed") return <p className="rv-item__text">{markedMarkdown([help.before, help.beforeSecondary].filter(Boolean).join("\n"), "")}</p>;
         if (pending) {
           // Of a question, the part that was translated is still read; the other is said to be missing.
           return (
