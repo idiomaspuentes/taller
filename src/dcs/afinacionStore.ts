@@ -172,6 +172,8 @@ export async function saveCorrection(params: {
   chapter: number;
   verse: number;
   text: string;
+  proposedBy?: string;
+  linkAuthors?: Record<string, string>;
   /** Why, as one line: it goes with the change in the history of the file. */
   reason: string;
   book: string;
@@ -207,13 +209,17 @@ export async function saveCorrection(params: {
     if (usfm === current.text) return { clearedVerses: [], reducedVerses: [], usfm: current.text };
     const why = params.reason.trim();
     try {
-      await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, filepath, {
+      const saved = await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, filepath, {
         content: usfm,
         message: `TAS: corrección ${params.book.toUpperCase()} ${params.chapter}:${params.verse}${why ? ` · ${why}` : ""}`,
         sha: current.sha,
         branch: target.branch,
         token: session.token,
       });
+      if (current.text.includes("\\zaln-s") || usfm.includes("\\zaln-s")) {
+        await import("./alignmentHistory").then(({ recordCorrectedBoxes }) =>
+          recordCorrectedBoxes(params, saved.commit.sha, current.text, usfm)).catch(() => undefined);
+      }
       // The verse is corrected: a record that could not be written does not undo it.
       await import("./correctionLog")
         .then(({ appendMyCorrection }) =>

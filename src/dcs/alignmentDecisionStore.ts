@@ -520,6 +520,7 @@ export async function closeAlignmentDecision(params: {
           chapter: data.chapter,
           verse: data.verse,
           text: newText,
+          proposedBy: data.by,
           reason: `propuesta de @${data.by} aceptada por el equipo`,
           before: oldText,
           ...(inLines ? { lines: true, ...(saved0?.leads?.length ? { leads: saved0.leads } : {}) } : {}),
@@ -534,6 +535,7 @@ export async function closeAlignmentDecision(params: {
           chapter: data.chapter,
           verse: data.verse,
           groups: proposed,
+          proposedBy: data.by,
           source: data.source,
         });
         newHash = currentVerseHash(saved.usfm, data.book, data.chapter, data.verse, data.source);

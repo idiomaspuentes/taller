@@ -1,0 +1,49 @@
+.al-last-change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+  direction: ltr;
+  font-weight: 400;
+  font-size: .925rem;
+  line-height: 1.45;
+  color: #425879;
+  margin-top: 6px;
+}
+.al-last-change svg { flex-shrink: 0; color: #526c95; }
+.al-last-change time { white-space: nowrap; }
+.al-last-change time::before { content: "·"; padding-right: 7px; }
+.ac .al-last-change { grid-column: 1 / -1; margin: 0 0 6px; }
+.al-log {
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+.al-log-entry {
+  display: grid;
+  gap: 10px;
+  padding-block: 14px 4px;
+  border-top: 1px solid var(--border);
+}
+.al-log-entry header { display: grid; gap: 2px; }
+.al-log-entry time, .al-log-entry small, .al-log-entry > div > span {
+  font-size: .91rem;
+  color: #425879;
+}
+.al-log-pair {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 12px;
+  background: #e2f5f0;
+  border-radius: 10px;
+  padding: 6px 12px;
+  margin-top: 4px;
+}
+.al-log-before .al-log-pair { background: #eff3fa; }
+.al-log-pair bdi { font: 1.35rem/1.6 var(--font-original); }
+.al-log-pair span { font-size: 1rem; font-weight: 600; }
+.al-log button { min-height: 44px; color: var(--primary); font-weight: 600; }

@@ -11,8 +11,9 @@ import { commentOnIssue, listProjectOpenIssues } from "../dcs/issues";
 import { openVersesAhead } from "../domain/waits";
 import { namedLast, refComment } from "../domain/commentPlace";
 import { AlignmentCompare, type CompareSide } from "./AlignmentCompare";
+import { LastAlignmentChange, useAlignmentHistory } from "./AlignmentHistory";
 import { AlignmentStudy } from "./AlignmentStudy";
-import { BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Link2, MessageSquare, Redo2, Undo2, X } from "lucide-react";
+import { BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Link2, MessageSquare, Plus, Redo2, Undo2, X } from "lucide-react";
 import { ToolHeader } from "./ToolHeader";
 import { GuidePurpose, guideDid, taskGuideKeys } from "../guide";
 import { AligningGuide } from "./tuningGuides";
@@ -624,6 +625,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   /** «Verla»: the question about the correction of the verse in view, opened by whoever is not asked it now. */
   const [compareHeader, setCompareHeader] = useState<HTMLDivElement | null>(null);
   const [compareOpen,setCompareOpen] = useState(false);
+  const [readingCurrent, setReadingCurrent] = useState(true);
   const [compared,setCompared] = useState<string[]>();
   const [pairTab, setPairTab] = useState<"draft" | "links">();
   const [seeingFix, setSeeingFix] = useState(false);
@@ -942,7 +944,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     return Math.max(0, thresholds.minAgree - (point?.agree ?? 0));
   };
   // Everybody a verse may be said to be with, by the name they go by.
-  const nameOf = useDoor43Names([...decisions.map((d) => d.reviewer), ...proposals.proposals.flatMap((p) => [p.by, ...(p.versions ?? []).map((v) => v.by)])]);
+  const historyState = useAlignmentHistory(session, data, baseVerse, baseVerse && opened[baseVerse.verse], !busy && !listOpen);
+  const nameOf = useDoor43Names([historyState.legacy?.by, ...historyState.edits.flatMap(e => [e.by, e.proposedBy, ...e.added.map(box => box.alignedBy)]), ...decisions.map((d) => d.reviewer), ...proposals.proposals.flatMap((p) => [p.by, ...(p.versions ?? []).map((v) => v.by)])]);
   // In a shared step there is no «Alinear / Revisar» to choose (Abel, 3 December 2026): a verse nobody finished is
   // aligned, one somebody finished is reviewed. The two tabs were one more thing to learn before the first word.
   // A proposal made from the review stays in the review while words are moved: the moved links change the verse's
@@ -1456,6 +1459,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     setPairTab(undefined);
     setCompareOpen(false);
     setCompared(undefined);
+    setReadingCurrent(true);
     setSeeingFix(seeFixOn.current !== null && seeFixOn.current === verse?.verse);
     seeFixOn.current = null;
     setFixAnswerError("");
@@ -3059,10 +3063,15 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     !talkHere && !fixHere && !editable && !openHere.length && !stepDone && (mine || authoredByMe(verse));
   const reviewingQuestion = objecting;
   const reviewPage = reviewing || teamPage || reviewingQuestion || !!answeredPage;
-  const proposalCount = (classicPair ?? visibleOptions).filter(o=>o.choice !== "current").length;
-  const inComparison = compareOpen && comparingTeam && !!(comparing || classicPair);
+  const proposalAuthors = (classicPair ?? visibleOptions).filter(o => o.choice !== "current").map(o => nameOf(o.by));
+  const proposalCount = proposalAuthors.length;
+  const authorList = proposalCount > 2
+    ? t("tc.morePeople").replace("{list}", proposalAuthors.slice(0,2).join(", ")).replace("{n}", String(proposalCount - 2))
+    : new Intl.ListFormat(language).format(proposalAuthors);
+  const inComparison = compareOpen && comparingTeam && proposalCount > 0;
   const workspace = ctx ? workspaceOfOrg(tallerConfig, ctx.pmOrg) : undefined;
-  const study = session && data && verse ? {session, data, verse, groups, pkg, ctx, workspace, onClose:()=>setSheet(null)} : undefined;
+  const savedHistory = { ...historyState, nameOf };
+  const study = session && data && verse ? {session, data, verse, groups, history:savedHistory, pkg, ctx, workspace, onClose:()=>setSheet(null)} : undefined;
   const pairNotice = pair && (
     <aside className="av-related">
       <p>{t(pair.blocked ? "av.sharedWords" : pair.affected.size ? "alignCompare.partial" : "av.separate")}</p>
@@ -3251,6 +3260,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, verseKey, workspace]);
   const sheetBox = sheet ? boxes.find((b) => b.id === sheet.boxId) : undefined;
+  const inspectedBox = sheet?.alternative && verse
+    ? deriveAlignmentBoxes(verse.original, sheet.alternative.groups, verse.draft).find(box => box.targetTokenIndices.includes(sheet.refIndex))
+    : sheetBox;
 
   const chapterActions = [
     { id: "chapter", label: t("al.readChapter"), hint: t("mm.chapterHint"), pressed: pane === "chapter", onSelect: () => setPane(pane === "chapter" ? "align" : "chapter") },
@@ -3500,7 +3512,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       />
       {session && data && verse && (sheet || pane === "chapter") && (
         <AlignmentStudy fromSummary={atSummary} session={session} data={data} verse={verse} groups={groups} pkg={pkg} ctx={ctx}
-          workspace={workspace} wordIndex={sheet?.refIndex} alternative={sheet?.alternative}
+          workspace={workspace} history={savedHistory} boxWords={inspectedBox?.targetTokenIndices.map(i => verse.original[i]!)} wordIndex={sheet?.refIndex} alternative={sheet?.alternative}
           onClose={() => { setSheet(null); setPane("align"); }}
           onSeparate={sheet && !sheet.alternative && !fixing && !askingFix && editable && !saving && !pendingCopy && sheetBox && sheetBox.targetTokens.length > 1 && sheetBox.groupIndex !== null ? () => separateWord(sheet.boxId, sheet.refIndex) : undefined}
         />
@@ -3821,19 +3833,37 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             {!inComparison && !!retired.length && <p className="ac-retired" role="status">
               {t("alignCompare.retired").replace("{who}", new Intl.ListFormat(language).format(retired.map(o => nameOf(o.by)))).replace("{res}", resource)}
             </p>}
-            {!inComparison && (comparing || classicPair) && <div className="ac-launch">
-              <button type="button" data-proposal="links" onClick={()=>setCompareOpen(true)}>
-                {t(proposalCount === 1 ? "alignCompare.one" : "alignCompare.count").replace("{n}",String(proposalCount))}<ChevronRight size={18}/>
-              </button>
-              {pair && <button type="button" onClick={()=>setPairTab("draft")}>{t("av.viewDraft")} · {resource}<ChevronRight size={18}/></button>}
-            </div>}
-            {!inComparison && (comparing || classicPair) && <AlignmentPreview verse={verse} groups={current} rtl={data.originalRtl}
-              author={t("al.optionCurrent") + " · " + resource} originalLabel={data.originalLabel} onInspect={inspectOriginal}>
-              {!fixHere && canDiscuss && !talkTally.decided && <button className="ac-new" type="button" onClick={openFix} disabled={saving}>{t("ao.changeDraft")}</button>}
-            </AlignmentPreview>}
-            {reopened && <AlignmentPreview verse={verse} groups={current} rtl={data.originalRtl}
-              author={reviewers ? t("al.optionAuthor").replace("{who}", reviewers) : resource}
-              originalLabel={data.originalLabel} onInspect={inspectOriginal} />}
+            {!inComparison && (comparing || classicPair) && (proposalCount > 0 || pair) && (
+              <div className="ac-launch">
+                {proposalCount > 0 && <div className="ac-offer">
+                  <div className="ac-authors">
+                    {proposalCount === 1 && <span className="ac-avatar" aria-hidden>{Array.from(proposalAuthors[0]!.replace(/^@/, ""))[0]?.toUpperCase()}</span>}
+                    <div>
+                      <strong>{t(proposalCount === 1 ? "alignCompare.one" : "alignCompare.count").replace("{n}",String(proposalCount))}</strong>
+                      <span>{authorList}</span>
+                    </div>
+                  </div>
+                  <button type="button" data-proposal="links" onClick={()=>setCompareOpen(true)}>
+                    <Columns2 size={18} aria-hidden/>{t("alignCompare.compare")}
+                  </button>
+                </div>}
+                {pair && <button type="button" className="ac-draft-link" onClick={()=>setPairTab("draft")}>
+                  {t("av.viewDraft")} · {resource}<ChevronRight size={18} aria-hidden/>
+                </button>}
+              </div>
+            )}
+            {!inComparison && study && (comparing || classicPair || reopened) && (
+              <AlignmentCompare verse={verse} rtl={data.originalRtl} originalLabel={data.originalLabel}
+                study={study} resource={resource} onInspect={inspectOriginal}
+                currentView={{reading:readingCurrent, onChange:setReadingCurrent}}
+                sides={[{id:"current", name:reopened && reviewers ? t("al.optionAuthor").replace("{who}", reviewers) : t("al.optionCurrent"), groups:current,
+                  footer: !reopened && !fixHere && canDiscuss && !talkTally.decided && (
+                    <button className="ac-suggest" type="button" onClick={openFix} disabled={saving}>
+                      <Plus size={18} aria-hidden/>{t("ao.changeDraft")}
+                    </button>
+                  ),
+                }]}/>
+            )}
             {inComparison && study && (
               <AlignmentOptions study={study} resource={resource} header={compareHeader} affected={pair?.affected} fixLine={pendingWording} approved={projected?.change} verseLabel={verseTitle} initial={compared} onPair={setCompared}
                 onFix={()=>setPairTab("draft")} onComment={(choice,text)=>answerTalk("revise",text,undefined,choice)} originalLabel={data.originalLabel} onInspect={inspectOriginal} comparisonOnly={!!classicPair} options={classicPair ?? visibleOptions.map(option => ({
@@ -3969,7 +3999,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 <span>{t(current.length ? "al.hubResume" : "al.listFree")}</span>
               </header>
               <AlignmentPreview verse={verse} groups={current} rtl={data.originalRtl} originalLabel={data.originalLabel}
-                onInspect={inspectOriginal} author={resource}>
+                onInspect={inspectOriginal} author={t("al.optionCurrent") + " · " + resource} lastChange={<LastAlignmentChange history={savedHistory} />}>
                 <div className="av-take">
                   <p>{t(current.length ? (complete ? "al.takeHintAligned" : "al.resumeHint") : "al.takeHint")}</p>
                   <Button type="button" size="lg" onClick={() => void takeVerse()} disabled={saving} data-guide="al-take">
@@ -3988,7 +4018,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                   <Redo2 size={17} aria-hidden />{t("al.reopenVerse")}
                 </button>}
               </header>
-              <AlignmentPreview verse={verse} groups={current} rtl={data.originalRtl} author={reviewers ? t("al.optionAuthor").replace("{who}", reviewers) : ""}
+              <AlignmentPreview verse={verse} groups={current} rtl={data.originalRtl} lastChange={<LastAlignmentChange history={savedHistory} />} author={reviewers ? t("al.optionAuthor").replace("{who}", reviewers) : ""}
                 originalLabel={data.originalLabel} onInspect={inspectOriginal} />
               {decisionNotes}
               {!!tally?.answers.length && <details className="av-agreed-details">

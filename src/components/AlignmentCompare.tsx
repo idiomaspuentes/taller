@@ -6,6 +6,7 @@ import type { AlignmentGroup } from "@usfm-tools/types";
 import type { AlignmentVerse } from "../dcs/alignmentLoad";
 import { useT } from "../i18n/messages";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
+import { LastAlignmentChange } from "./AlignmentHistory";
 import { useComparisonReferences, type AlignmentStudyProps } from "./AlignmentStudy";
 import "./AlignmentCompare.css";
 
@@ -28,6 +29,7 @@ type Props = {
   sides: CompareSide[];
   onInspect: (index: number, side: CompareSide) => void;
   reviewActions?: ReactNode;
+  currentView?: {reading: boolean; onChange: (reading: boolean) => void};
   marking?: { selected: (indices: number[]) => boolean; toggle: (indices: number[]) => void; busy: boolean };
   initial?: string[];
   onPair?: (ids: string[]) => void;
@@ -88,7 +90,9 @@ export function AlignmentCompare(props: Props) {
     const panel = root.current?.closest(".av-discussion");
     if (panel) panel.scrollTop = 0;
   }
-  const [reading, setReading] = useState(single && !props.marking);
+  const [localReading, setLocalReading] = useState(single && !props.marking);
+  const reading = props.currentView?.reading ?? localReading;
+  const setReading = props.currentView?.onChange ?? setLocalReading;
   const [mark, setMark] = useState(true);
   const [selection, select] = useState<Hit>();
   const [hover, preview] = useState<Hit>();
@@ -187,6 +191,7 @@ export function AlignmentCompare(props: Props) {
     return <article dir={single && !reading ? direction : undefined} key={s.id} aria-label={s.name} data-active={side === (single ? 0 : active)}>
       {!single && <div className="ac-head"><button type="button" aria-haspopup="dialog" aria-label={t("alignCompare.change")+" "+s.name} onClick={()=>openPicker(side)}>{avatar(s)}{s.name}<ChevronDown size={16}/></button>
         <small>{s.pending ? <><Clock3 size={15} aria-hidden/> {t("alignCompare.pending").replace("{res}",resource)}</> : total(boxes.length)}</small></div>}
+      {single && s.id === "current" && props.study.history && <LastAlignmentChange history={props.study.history}/>}
       {reading ? <>{line(true)}{line(false)}</> : starts.map((start,b) =>
         <div key={start} className="ac-boxes" dir={direction}>{boxes.filter(x => x.source[0]! >= start && x.source[0]! < (starts[b+1] ?? Infinity)).map(box)}</div>)}
       <div className="ac-end">
@@ -210,7 +215,7 @@ export function AlignmentCompare(props: Props) {
   }
   const candidates = sides.filter(s => s.id !== picker?.[1-(slot ?? 0)]?.id &&
     [s.name,s.note].join(" ").toLocaleLowerCase().includes(filter.trim().toLocaleLowerCase()));
-  return <div className="ac" ref={root} data-single={single} data-guide={single ? "al-read" : undefined}>
+  return <div className="ac" data-current={props.currentView ? true : undefined} ref={root} data-single={single} data-guide={single ? "al-read" : undefined}>
     {props.header && createPortal(chooser,props.header)}
     {props.marking ? <p className="ac-instruction">{t("al.objectHint")}</p> : <div className="ac-controls">
       {!single && <div className="ac-tabs">{shown.map((s,i) =>
@@ -226,6 +231,7 @@ export function AlignmentCompare(props: Props) {
         </div>
       )}</div>}
       <div className="ac-tools">
+        {props.currentView && <h3>{shown[0]?.name}</h3>}
         <button type="button" onClick={()=>{setReading(!reading);resetScroll();}}>{reading ? <Grid2X2 size={18}/> : <BookOpen size={18}/>}{t(reading?"alignCompare.grid":"alignCompare.read")}</button>
         {!single && <button type="button" role="switch" aria-checked={mark} onClick={()=>setMark(!mark)}><span/>{t("alignCompare.mark")}</button>}
         {!single && !props.header && chooser}

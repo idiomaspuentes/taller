@@ -108,12 +108,13 @@ function AlignmentText({verse, rtl, originalLabel, onInspect, originals, drafts}
   );
 }
 
-export function AlignmentPreview({groups, author, children, ...props}: TextProps & {groups: AlignmentGroup[]; author: string; children?: ReactNode}) {
+export function AlignmentPreview({groups, author, lastChange, children, ...props}: TextProps & {groups: AlignmentGroup[]; author: string; lastChange?: ReactNode; children?: ReactNode}) {
   const t = useT();
   const {verse, rtl, onInspect} = props;
   return (
     <div className="al-options ao-agreed">
       {author && <strong>{author}</strong>}
+      {lastChange}
       <AlignmentText {...props} />
       {children}
       {!!groups.length && <div className="ao-pairs" dir={rtl ? "rtl" : "ltr"}>

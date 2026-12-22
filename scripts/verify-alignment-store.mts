@@ -6,6 +6,8 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import type { GtSession } from "../src/dcs/auth";
+import { loadAlignmentHistory } from "../src/dcs/alignmentHistory";
+import { boxHistory, changedBoxes, insertEdit, linksFingerprint } from "../src/domain/alignmentHistory";
 import { alignmentLayerPath, saveVerseAlignment } from "../src/dcs/alignmentStore";
 import type { OriginalWordToken, WordToken } from "@usfm-tools/editor-core";
 import { addSourcesToBox } from "@usfm-ast/alignment-box-model";
@@ -25,6 +27,7 @@ const put = (branch: string, path: string, text: string) => files.set(key(branch
 /** Run once, right before the next write, to simulate somebody else writing first. */
 let beforeNextWrite: (() => void) | null = null;
 let writes = 0;
+let historyOffline = false;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -48,6 +51,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     }
     return json({ message: "not found" }, 404);
   }
+  if (historyOffline && path.startsWith("checkings/alignment-history/")) return json({}, 503);
   const body = JSON.parse(String(init?.body ?? "{}")) as { content: string; sha?: string; branch?: string };
   const target = key(body.branch ?? "main", path);
   if (beforeNextWrite) {
@@ -60,7 +64,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   if (!current && body.sha) return json({ message: "not found" }, 404);
   writes++;
   files.set(target, { text: Buffer.from(body.content, "base64").toString("utf-8"), sha: `sha${++counter}` });
-  return json({ content: { sha: files.get(target)!.sha }, commit: { sha: "c", message: "m" } });
+  return json({ content: { sha: files.get(target)!.sha }, commit: { sha: "c"+counter, message: "m" } });
 }) as typeof fetch;
 
 const session = (username: string) => ({ host: "http://fake.local", token: "t", username }) as unknown as GtSession;
@@ -82,6 +86,68 @@ const groups1 = addSourcesToBox(s1, t1, addSourcesToBox(s1, t1, [], "u0", [0]), 
 const groups2 = addSourcesToBox(s2, t2, [], "u0", [0]);
 const layer = () => JSON.parse(files.get(key("tit/tpl", alignmentLayerPath(source, "TIT")))!.text);
 const draftNow = () => files.get(key("tit/tpl", draftPath))!.text;
+
+await test("el historial distingue una propuesta aceptada de quien la aplicó y conserva las cajas al unir y separar", async () => {
+  const repo = { ...target, branch: "tit/historial" };
+  const params = { target: repo, filepath: draftPath, book: "TIT", chapter: 1, verse: 1, source };
+  put(repo.branch, draftPath, draft);
+  const read = () => loadAlignmentHistory(session("bea"), repo, "TIT 1:1");
+  const first = await saveVerseAlignment({ ...params, session: session("ana"), groups: groups1 });
+  assert.equal((await read())[0]?.result, linksFingerprint(first.stored));
+  await saveVerseAlignment({ ...params, session: session("bea"), groups: first.stored });
+  assert.equal((await read()).length, 1, "no atribuye un cambio a quien volvió a guardar lo mismo");
+  const joined = [{ sources: groups1.flatMap(g => g.sources), targets: groups1.flatMap(g => g.targets) }];
+  await saveVerseAlignment({ ...params, session: session("bea"), proposedBy: "carla", groups: joined });
+  const all = boxHistory(await read(), s1);
+  assert.equal(all[0]?.kind, "joined");
+  assert.equal(all[0]?.before.length, 2);
+  assert.equal(all[0]?.edit.by, "bea");
+  assert.equal(all[0]?.edit.proposedBy, "carla");
+  await saveVerseAlignment({ ...params, session: session("ana"), groups: groups1 });
+  await saveVerseAlignment({ ...params, session: session("bea"), groups: groups1.slice(1) });
+  assert.deepEqual(boxHistory(await read(), [s1[0]!]).map(row => row.kind), ["removed", "split", "joined", "aligned"]);
+  assert.deepEqual(boxHistory(await read(), [s1[1]!]).map(row => row.kind), ["split", "joined", "aligned"]);
+  assert.equal((await loadAlignmentHistory(session("ana"), repo, "TIT 1:2")).length, 0);
+});
+
+await test("el historial de una palabra repetida sigue su aparición, aunque cambie de lugar la caja", async () => {
+  const boxes = [1, 2].map(n => ({
+    sources: [{ ...groups1[0]!.sources[0]!, content: "מֶלֶךְ", occurrence: n, occurrences: 2 }],
+    targets: [{ ...groups1[0]!.targets[0]!, word: "rey", occurrence: n, occurrences: 2 }],
+  }));
+  assert.equal(changedBoxes(boxes, boxes.slice().reverse()), undefined);
+  const delta = changedBoxes(boxes, boxes.slice(0, 1))!;
+  const edits = [{ ...delta, commit: "a", by: "ana", at: new Date().toISOString() }];
+  const rows = (n: number) => boxHistory(edits, [{ surface: "מֶלֶךְ", occurrence: n }]);
+  assert.equal(rows(1).length, 0);
+  assert.equal(rows(2)[0]?.kind, "removed");
+});
+
+await test("un corte al guardar el historial permite recuperar el cambio sin duplicarlo ni repetir el borrador", async () => {
+  const repo = { ...target, branch: "tit/historial-pendiente" };
+  const params = { target: repo, filepath: draftPath, book: "TIT", chapter: 1, verse: 1, source, session: session("ana") };
+  put(repo.branch, draftPath, draft);
+  historyOffline = true;
+  await saveVerseAlignment({ ...params, groups: groups1 });
+  const sha = files.get(key(repo.branch, draftPath))!.sha;
+  historyOffline = false;
+  assert.equal((await loadAlignmentHistory(session("bea"), repo, "TIT 1:1")).length, 0);
+  const read = () => loadAlignmentHistory(session("ana"), repo, "TIT 1:1");
+  assert.equal((await read())[0]?.by, "ana");
+  assert.equal((await read()).length, 1);
+  assert.equal(files.get(key(repo.branch, draftPath))!.sha, sha);
+});
+
+await test("un registro que llegó tarde respeta el orden de los cambios y admite deshacer", async () => {
+  const event = (commit: string, previous: string, result: string) => ({
+    by: "ana", at: commit, commit, previous, result, removed: [], added: [],
+  });
+  const log = [event("2", "a", "b")];
+  insertEdit(log, event("1", "", "a"));
+  insertEdit(log, event("3", "b", "a"));
+  insertEdit(log, event("1", "", "a"));
+  assert.deepEqual(log.map(e => e.commit), ["3", "2", "1"]);
+});
 
 await test("alinear un versículo escribe las marcas en el borrador y la capa de alineación", async () => {
   put("tit/tpl", draftPath, draft);

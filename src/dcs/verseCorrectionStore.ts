@@ -148,7 +148,7 @@ export async function saveVerseCorrection(params: SaveVerseCorrectionParams): Pr
       const from = rebased ? oldText : before.newText;
       return {
         ...file,
-        ...(rebased ? { baseGroups: base, baseHash: currentVerseHash(draft.text, book, params.chapter, params.verse, params.source) } : {}),
+        ...(rebased ? { linkAuthors: undefined, baseGroups: base, baseHash: currentVerseHash(draft.text, book, params.chapter, params.verse, params.source) } : {}),
         newText,
         reasons: params.reasons,
         note: params.note.trim(),
@@ -197,7 +197,14 @@ export async function saveCorrectionLinks(params: { session: GtSession; target: 
     const theirs = file.proposed ?? [];
     if (currentVersion(file).newText !== currentVersion(correction).newText) throw new AlignmentClash(theirs, "");
     if (params.opened !== undefined && linksFingerprint(theirs) !== params.opened) throw new AlignmentClash(theirs, "");
-    return { ...file, proposed: params.groups };
+    const old = new Set(theirs.map(group => linksFingerprint([group])));
+    const linkAuthors: Record<string, string> = {};
+    for (const group of params.groups) {
+      const key = linksFingerprint([group]);
+      const author = old.has(key) ? file.linkAuthors?.[key] : session.username;
+      if (author) linkAuthors[key] = author;
+    }
+    return { ...file, proposed: params.groups, linkAuthors };
   });
   return next.proposed ?? [];
 }
@@ -394,6 +401,8 @@ async function applyAccepted(params: Parameters<typeof closeVerseCorrection>[0],
         text: version.newText,
         lines: file.lines !== false,
         leads: file.leads,
+        proposedBy: version.by,
+        linkAuthors: file.proposed ? file.linkAuthors : undefined,
         reason: `corrección de @${version.by} aceptada por el equipo`,
         before: version.oldText,
         reasons: (version.reasons ?? []) as CorrectionReason[],
@@ -432,7 +441,7 @@ async function applyAccepted(params: Parameters<typeof closeVerseCorrection>[0],
       if (!(await held())) return undefined;
       usfm = (await saveVerseAlignment({
         session, target, filepath: params.draftFilepath, book, chapter: p.chapter, verse: p.verse,
-        groups: file.proposed, source: params.source, opened: linksFingerprint(latest),
+        groups: file.proposed, proposedBy: version.by, linkAuthors: file.linkAuthors, source: params.source, opened: linksFingerprint(latest),
         validateDraft(text) {
           if (correctionStanding(file, draftVerseLines(text, p.chapter, p.verse)) !== "aplicada") throw new ChangedVerse();
         },
@@ -515,7 +524,7 @@ export async function withdrawVerseCorrection(params: { session: GtSession; targ
     const original = new Set(file.baseGroups?.map((group) => linksFingerprint([group])));
     const back = linksAdded(now, carried.filter((group) => !original.has(linksFingerprint([group]))));
     if (linksFingerprint(back) !== linksFingerprint(now)) {
-      await saveVerseAlignment({ session, target, filepath: params.draftFilepath, book, chapter: p.chapter, verse: p.verse, groups: back, source: params.source,
+      await saveVerseAlignment({ session, target, filepath: params.draftFilepath, book, chapter: p.chapter, verse: p.verse, groups: back, source: params.source, linkAuthors: file.linkAuthors,
         validateDraft(text) {
           if (currentVerseHash(text, book, p.chapter, p.verse, params.source) !== currentVerseHash(fresh.text, book, p.chapter, p.verse, params.source)) throw new AlignmentClash([], "");
         } });
