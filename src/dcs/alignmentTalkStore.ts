@@ -3,11 +3,14 @@ import type { AlignmentGroup } from "@usfm-tools/types";
 import type { GtSession } from "./auth";
 import { dcsConfig } from "./config";
 import { appendMyDecision, isShaConflict, isWriteRace, raceDelay, readRepoFile, type RepoTarget } from "./afinacionStore";
-import { saveVerseAlignment, type AlignmentSourceRef } from "./alignmentStore";
-import { currentVerseHash, draftWordsOf } from "./alignmentDecisionStore";
+import { alignmentOfDraft, draftVerseKey, linksFingerprint, saveVerseAlignment, type AlignmentSourceRef } from "./alignmentStore";
+import { alignmentConflict, mergeCorrectionLinks } from "../domain/alignmentConflict";
+import { correctionStanding, currentVersion, draftVerseLines, flatText } from "../domain/verseCorrection";
+import { tokensFromText } from "../domain/verseEditView";
+import { currentVerseHash, draftWordsOf, loadProposalFiles } from "./alignmentDecisionStore";
 import { alignmentHash } from "../domain/alignmentHash";
 import { PROPOSAL_SCHEMA, RESULT_SCHEMA, newDecisionId, proposalPath, resultPath, type DecisionKind, type ProposalFile, type ResultFile } from "../domain/alignmentDecision";
-import { LATE_RETAKE_MS, lateNoticeLeft, talkItemId, talkLatePath, talkOutcome, type LateClaim, type LateNoticeFile, type TalkTally } from "../domain/alignmentTalk";
+import { LATE_RETAKE_MS, alignmentVoteError, lateNoticeLeft, talkAnswerId, talkLatePath, talkOutcome, usesAlignmentVotes, type LateClaim, type LateNoticeFile, type TalkTally } from "../domain/alignmentTalk";
 import type { ReviewDecision } from "../domain/reviewRound";
 
 /**
@@ -52,6 +55,7 @@ export async function openVerseTalk(params: {
   note: string;
   /** Fingerprint of the verse as it was when the person disagreed: the suggestion applies only to that version. */
   baseHash: string;
+  baseGroups?: AlignmentGroup[];
   proposed?: AlignmentGroup[];
   aligners: string[];
   sessionId: string;
@@ -79,8 +83,9 @@ export async function openVerseTalk(params: {
     by: session.username,
     createdAt: now.toISOString(),
     baseHash: params.baseHash,
+    baseGroups: params.baseGroups,
     note,
-    via: "talk",
+    via: params.kind === "proposal" ? "talk-v2" : "talk",
     aligners: [...new Set(params.aligners.filter((a) => a.trim() && a.trim().toLowerCase() !== session.username.toLowerCase()))],
     ...(params.kind === "proposal" ? { proposed: params.proposed } : {}),
   };
@@ -103,14 +108,26 @@ export async function openVerseTalk(params: {
 
 /**
  * An answer in the conversation, in this person's decisions file: `approved` stands with what was suggested,
- * `rejected` with the verse as it is, `revise` only says something (`note`).
+ * `rejected` with the verse as it is, `revise` carries a message or an explicit alignment vote.
  */
-export async function answerVerseTalk(params: { session: GtSession; target: RepoTarget; talk: ProposalFile; status: "approved" | "rejected" | "revise"; note?: string; sessionId: string; now?: Date }): Promise<ReviewDecision> {
-  const { talk } = params;
+export async function answerVerseTalk(params: {
+  session: GtSession;
+  target: RepoTarget;
+  talk: ProposalFile;
+  status: "approved" | "rejected" | "revise";
+  note?: string;
+  alignmentVote?: ReviewDecision["alignmentVote"];
+  alignmentCommentOn?: string;
+  sessionId: string;
+  now?: Date;
+}): Promise<ReviewDecision> {
+  const { talk, alignmentVote } = params;
   const note = params.note?.trim();
-  if (params.status === "revise" && !note) throw new Error("Escriba un mensaje.");
+  const error = alignmentVoteError(talk, params);
+  if (error) throw new Error(error);
+  if (!alignmentVote && params.status === "revise" && !note) throw new Error("Escriba un mensaje.");
   const decision: ReviewDecision = {
-    itemId: talkItemId(talk.chapter, talk.verse),
+    itemId: talkAnswerId(talk),
     ref: { start: { chapter: talk.chapter, verse: talk.verse } },
     sessionId: params.sessionId,
     stageId: "afinacion",
@@ -119,6 +136,8 @@ export async function answerVerseTalk(params: { session: GtSession; target: Repo
     timestamp: (params.now ?? new Date()).toISOString(),
     textHash: talk.baseHash,
     proposalId: talk.id,
+    ...(alignmentVote ? { alignmentVote } : {}),
+    ...(params.alignmentCommentOn ? {alignmentCommentOn:params.alignmentCommentOn} : {}),
     ...(note ? { note } : {}),
   };
   await appendMyDecision(params.session, params.target, talk.book, decision);
@@ -233,8 +252,8 @@ export async function dropLateNotice(session: GtSession, target: RepoTarget, tal
 export type TalkClose = { outcome: ResultFile["outcome"] | "ya-cerrada" | "sigue"; result?: ResultFile };
 
 /**
- * Ends a settled conversation, once. What was suggested is written into the draft only if the verse is still as it
- * was when it was suggested; otherwise it ends `caducada`, and nothing is written. Two people closing at once write
+ * Ends a settled conversation, carrying independent changes across an accepted correction.
+ * Overlap waits for a pending correction and expires after it is accepted. Two people closing at once write
  * one result; the second finds it there. Whoever comes after a close cut off halfway finishes it.
  */
 export async function closeVerseTalk(params: {
@@ -249,38 +268,88 @@ export async function closeVerseTalk(params: {
   now?: Date;
 }): Promise<TalkClose> {
   const { session, target, talk, tally } = params;
+  const alternatives = usesAlignmentVotes(talk);
+  const winner = tally.options?.find((option) => option.choice === tally.winner);
+  if (alternatives !== Boolean(tally.options) ||
+      (alternatives && tally.decided && (!winner || winner.holds.length || tally.decided !== (winner.choice === "current" ? "current" : "theirs")))) {
+    throw new Error("El recuento no corresponde a esta conversación.");
+  }
   if (!tally.decided && !params.stale) throw new Error("La conversación todavía no se decidió.");
   const path = resultPath(talk.book, talk.chapter, talk.verse, talk.id);
   const there = await readRepoFile(session, target, path);
   if (there) return { outcome: "ya-cerrada", result: JSON.parse(there.text) as ResultFile };
   let outcome: ResultFile["outcome"] = !tally.decided ? "caducada" : talkOutcome(talk, tally.decided);
-  if (!tally.decided) {
-    // Seen stale by a screen that may have read the draft before it changed: only the draft itself says so.
-    const current = await readRepoFile(session, target, params.draftFilepath);
-    if (!current) throw new Error("No se encontró el borrador grupal de este libro.");
-    if (currentVerseHash(current.text, talk.book, talk.chapter, talk.verse, params.source) === talk.baseHash) return { outcome: "sigue" };
-  }
   let newHash: string | undefined;
-  if (outcome === "aceptada") {
-    const current = await readRepoFile(session, target, params.draftFilepath);
-    if (!current) throw new Error("No se encontró el borrador grupal de este libro.");
-    const hashNow = currentVerseHash(current.text, talk.book, talk.chapter, talk.verse, params.source);
-    const proposed = talk.proposed ?? [];
-    if (hashNow === alignmentHash(draftWordsOf(current.text, talk.chapter, talk.verse), proposed)) {
-      // Somebody applied it a moment ago and was cut off before writing the result: the draft already has it.
-      newHash = hashNow;
-    } else if (hashNow !== talk.baseHash) {
-      outcome = "caducada";
-    } else {
+  if (!tally.decided || outcome === "aceptada") {
+    const { book, chapter, verse } = talk;
+    const { source, draftFilepath } = params;
+    const proposed = alternatives && tally.decided ? winner?.groups : talk.proposed;
+    if (outcome === "aceptada" && !proposed) throw new Error("Falta la alineación acordada.");
+    for (let attempt = 1; ; attempt++) {
+      const current = await readRepoFile(session, target, draftFilepath);
+      if (!current) throw new Error("No se encontró el borrador grupal de este libro.");
+      const hashNow = currentVerseHash(current.text, book, chapter, verse, source);
+      if (!tally.decided && hashNow === talk.baseHash) return { outcome: "sigue" };
+      const latest = alignmentOfDraft(current.text, book, source).verses[draftVerseKey(current.text, book, chapter, verse)] ?? [];
+      const lines = draftVerseLines(current.text, chapter, verse);
+      const words = draftWordsOf(current.text, chapter, verse);
+      const files = await loadProposalFiles(session, target, book, talk);
+      const corrections = files.proposals.filter((p) => p.via === "verse");
+      const base = talk.baseGroups ?? (hashNow === talk.baseHash ? latest :
+        corrections.find((p) => p.baseHash === talk.baseHash && p.baseGroups)?.baseGroups);
+      let groups = hashNow === talk.baseHash ? proposed : null;
+      // Treat the links already written as the edited side of a three-way merge. Only the
+      // winner's delta is carried across, even if more links changed after the correction.
+      if (base && proposed && !groups && alignmentHash(words, base) === talk.baseHash) {
+        groups = mergeCorrectionLinks({ ...talk, oldText: lines, newText: lines, proposed: latest }, base, proposed);
+      }
+      for (const correction of corrections) {
+        const result = files.results.find((r) => r.id === correction.id);
+        if (!result || result.applying) {
+          if (!tally.decided || !base || !proposed || correctionStanding(correction, lines) !== "vigente" ||
+              alignmentConflict(correction, base, proposed)) return { outcome: "sigue" };
+          continue;
+        }
+        if (groups || !base || !proposed || result.outcome !== "aceptada") continue;
+        const version = result.wording ?? currentVersion(correction);
+        const applied = { ...correction, versions: [], oldText: version.oldText, newText: version.newText };
+        if (correctionStanding(applied, lines) !== "aplicada") continue;
+        const oldWords = tokensFromText(flatText(version.oldText), "").map((w) => w.surface);
+        if (alignmentHash(oldWords, base) !== talk.baseHash) continue;
+        groups = mergeCorrectionLinks({ ...applied, proposed: latest }, base, proposed);
+        // Interrupted between the draft and the result.
+        if (!groups) {
+          const expected = mergeCorrectionLinks(applied, base, proposed);
+          if (expected && linksFingerprint(expected) === linksFingerprint(latest)) groups = latest;
+        }
+      }
+      // An undecided ballot still shows the old draft. Once no correction is pending, archive it.
+      if (!tally.decided) break;
+      if (proposed && linksFingerprint(latest) === linksFingerprint(proposed) &&
+          (!base || alignmentHash(words, base) === talk.baseHash)) groups = latest;
+      if (!groups) {
+        outcome = "caducada";
+        break;
+      }
+      if (linksFingerprint(latest) === linksFingerprint(groups)) {
+        newHash = hashNow;
+        break;
+      }
+      class DraftMoved extends Error {}
       try {
-        const saved = await saveVerseAlignment({ session, target, filepath: params.draftFilepath, book: talk.book, chapter: talk.chapter, verse: talk.verse, groups: proposed, source: params.source });
-        newHash = currentVerseHash(saved.usfm, talk.book, talk.chapter, talk.verse, params.source);
+        const saved = await saveVerseAlignment({
+          session, target, filepath: draftFilepath, book, chapter, verse, groups, source,
+          validateDraft(text) {
+            if (currentVerseHash(text, book, chapter, verse, source) !== hashNow) throw new DraftMoved();
+          },
+        });
+        newHash = currentVerseHash(saved.usfm, book, chapter, verse, source);
+        break;
       } catch (err) {
-        // Two people closing it at once: whoever wrote first also writes the result, which the next reading finds.
-        if (!isWriteRace(err)) throw err;
+        if (!(err instanceof DraftMoved) && !isWriteRace(err)) throw err;
         const after = await readRepoFile(session, target, path);
         if (after) return { outcome: "ya-cerrada", result: JSON.parse(after.text) as ResultFile };
-        throw err;
+        if (attempt >= 3) throw err;
       }
     }
   }
@@ -296,7 +365,8 @@ export async function closeVerseTalk(params: {
     how: "conversacion",
     at: (params.now ?? new Date()).toISOString(),
     agreed: outcome === "caducada" ? [] : tally.agreed,
-    proposer: talk.by,
+    // Future reviews identify the author by the accepted links, including a third alternative.
+    proposer: outcome === "aceptada" ? winner?.by ?? talk.by : talk.by,
     baseHash: talk.baseHash,
     ...(newHash ? { newHash } : {}),
   };

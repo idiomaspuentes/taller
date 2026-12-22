@@ -89,6 +89,23 @@ Esto es lo que tC4 no hace y Taller sí:
 - **Nada escondido sin que se note.** Una pestaña dice cuánto hay dentro («Notas 3»). Cuando algo cambia de lugar, una línea lo dice una sola vez.
 - **Portugués a 375 px.** Las palabras son más largas; cada pantalla se mide también en `pt`.
 
+#### Consulta de palabras en todas las pantallas
+
+Al tocar una palabra del texto original (hebreo, arameo o griego) se abre su ficha.
+La misma regla vale para las palabras de versiones alineadas al original, como ULT y UST.
+Se aplica en lectura, cajas, contexto, comparaciones y diálogos, incluida la propia ficha.
+El borrador conserva sus acciones de selección y edición.
+
+- Identificar la aparición por versión, referencia y posición, incluso cuando se repite la misma palabra.
+- Mostrar el grupo completo de cada versión. Si hay varias palabras de origen, permitir consultar cada una.
+  Si falta la alineación, indicarlo sin atribuir datos de otra aparición.
+- Al pasar el ratón sobre una palabra del original, de una versión alineada o del borrador, resaltar su
+  correspondencia en ambos idiomas y en cada alternativa visible. Al retirar el puntero, restaurar la
+  selección previa. Esta vista previa no abre la ficha ni modifica la alineación.
+- Conservar la selección, la posición y el trabajo en curso al consultar y al cerrar. La consulta también se
+  abre con el teclado. Cuando el toque edita la alineación, ofrecer un acceso visible a la ficha y conservar
+  la pulsación larga y el clic derecho como atajos.
+
 ### 12. Jerarquía y aire
 
 Abel lo ha pedido varias veces (la última, el 16 de octubre, en «Acuerdo del equipo»): una pantalla se lee por
@@ -226,6 +243,7 @@ Antes de dar por hecho un cambio visible, se recorre a 375 px como lo haría alg
 - [ ] ¿Algo queda fijo sin necesidad, o tapa la caja con el teclado abierto?
 - [ ] ¿Hay algún icono sin palabra?
 - [ ] ¿Las ayudas que se ven son las del versículo en que se trabaja?
+- [ ] ¿Se puede consultar cada palabra del original y de las versiones alineadas, distinguir repeticiones y volver sin perder la selección?
 - [ ] Al terminar, ¿a dónde lleva la app?
 - [ ] ¿Cada grupo tiene más aire alrededor (24–32 px) que entre sus partes (8–12 px)? Medido.
 - [ ] ¿Hay alguna etiqueta suelta entre dos grupos, o una caja dentro de otra?

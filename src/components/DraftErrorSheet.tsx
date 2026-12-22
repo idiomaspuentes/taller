@@ -1,3 +1,4 @@
+import { OriginalWords } from "./OriginalSummary";
 import { type ReactNode, useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -18,7 +19,7 @@ import type { SolverLaunchContext } from "../domain/solverLaunch";
 const REASONS: readonly CorrectionReason[] = ["spelling", "punctuation", "missing", "wordChoice", "meaning", "other"];
 
 /** A text the verse is read against while it is corrected: the original (with the words to look at marked) or the English. */
-export type DraftErrorSource = { id: string; label: string; words: string[]; reading?: ReactNode; marked?: Set<number>; lang?: string; rtl?: boolean; original?: boolean };
+export type DraftErrorSource = { id: string; label: string; words: string[]; reading?: ReactNode; marked?: Set<number>; lang?: string; rtl?: boolean; original?: boolean; onInspect?: (index: number) => void };
 
 /**
  * «El borrador tiene un error» (screens E2 and E3 of the design approved on 4 December 2026). The verse opens whole,
@@ -29,6 +30,7 @@ export type DraftErrorSource = { id: string; label: string; words: string[]; rea
  */
 export function DraftErrorSheet({
   open,
+  review,
   refLabel,
   verseText,
   start,
@@ -47,6 +49,7 @@ export function DraftErrorSheet({
   cite,
 }: {
   open: boolean;
+  review?: { editOnly?: boolean; label: string; back: () => void; quote: (message: string) => void };
   /** «Tito 1:1» */
   refLabel: string;
   /** The verse as the draft has it, in its lines. */
@@ -71,6 +74,9 @@ export function DraftErrorSheet({
   cite?: { session: GtSession | null | undefined; ctx: SolverLaunchContext | null | undefined; chapter: number; verse: number };
 }) {
   const t = useT();
+  const [step, setStep] = useState<"quote" | "edit" | "preview">("quote");
+  const [selection, setSelection] = useState<number[]>([]);
+  const [explanation, setExplanation] = useState("");
   const [text, setText] = useState(start?.text ?? verseText);
   const [reasons, setReasons] = useState<CorrectionReason[]>(start?.reasons ?? []);
   const [note, setNote] = useState(start?.note ?? "");
@@ -83,6 +89,9 @@ export function DraftErrorSheet({
   if (shown !== last) {
     setLast(shown);
     if (open) {
+      setStep(review?.editOnly ? "edit" : "quote");
+      setSelection([]);
+      setExplanation("");
       setText(start?.text ?? verseText);
       setReasons(start?.reasons ?? []);
       setNote(start?.note ?? "");
@@ -91,10 +100,10 @@ export function DraftErrorSheet({
   }
   // The first field takes the cursor, so whoever opens the sheet can write at once.
   useEffect(() => {
-    if (!open) return;
+    if (!open || review) return;
     const timer = window.setTimeout(() => document.getElementById("de-verse")?.focus(), 60);
     return () => window.clearTimeout(timer);
-  }, [open, refLabel]);
+  }, [open, refLabel, review]);
 
   const source = sources.find((s) => s.id === sourceId) ?? sources[0];
   const was = start?.text ?? verseText;
@@ -104,6 +113,72 @@ export function DraftErrorSheet({
   const pieces = differs ? wordDiff(flatText(verseText), flatText(text)) : [];
   const added = differs ? newWordCount(verseText, text) : 0;
   const saying = reasons.length > 0 || Boolean(note.trim());
+
+  if (review && open) {
+    const quoting = step === "quote";
+    const preview = step === "preview";
+    const words = verseText.trim().split(/\s+/);
+    const first = Math.min(...selection);
+    const lastWord = Math.max(...selection);
+    const picked = words.slice(first, lastWord + 1);
+    const ready = quoting ? picked.length > 0 && !!explanation.trim() : changed;
+    function submit() {
+      if (!ready || busy || !review) return;
+      if (quoting) review.quote(t("av.excerpt").replace("{text}", picked.join(" ")) + "\n" + explanation.trim());
+      else if (preview) onSave(normLines(text), [], note.trim());
+      else setStep("preview");
+    }
+    return <Dialog open onOpenChange={next => { if (!next && !busy) onClose(); }}>
+      <DialogContent className="fix-sheet av-draft">
+        <header className="fx-head">
+          <DialogTitle className="fx-title">{t(preview ? "av.check" : review.editOnly ? "ao.changeDraft" : "av.draftTitle")}</DialogTitle>
+          <p className="ws-meta">{review.label}</p>
+        </header>
+        <div className="fx-body" key={preview ? "preview" : "compose"}>
+          {preview ? <>
+            <p className="al-diff de-diff">{pieces.map((piece, i) => <span key={i}>
+              {i ? " " : ""}{piece.kind === "del" ? <del>{piece.text}</del> : piece.kind === "ins" ? <ins>{piece.text}</ins> : piece.text}
+            </span>)}</p>
+            {!pieces.some(p => p.kind !== "same") && <p style={{whiteSpace:"pre-wrap"}}>{text}</p>}
+            {note.trim() && <p>{note}</p>}
+            <p className="ws-meta">{rule}</p>
+          </> : <>
+            {!review.editOnly && <div className="av-switch">
+              <button type="button" aria-pressed={quoting} disabled={busy} onClick={() => setStep("quote")}>{t("av.cite")}</button>
+              <button type="button" aria-pressed={!quoting} disabled={busy} onClick={() => setStep("edit")}>{t("rv.proposeWords")}</button>
+            </div>}
+            {quoting ? <>
+              <p>{t("av.pick")}</p>
+              <div className="av-pick">{words.map((w,i) => <button key={i} type="button" disabled={busy}
+                aria-pressed={first <= i && i <= lastWord}
+                onClick={() => setSelection(prev => prev.length === 1 ? [...prev,i] : [i])}>{w}</button>)}</div>
+              <div className="av-count">
+                <span role="status">{t(!picked.length ? "av.none" : picked.length === 1 ? "av.one" : "av.many").replace("{n}", String(picked.length))}</span>
+                <button type="button" className="af-link" disabled={!picked.length || busy} onClick={() => setSelection([])}>{t("av.clear")}</button>
+              </div>
+            </> : <div className="fx-field de-field">
+              <label className="af-lbl" htmlFor="de-verse">{t("rv.yourProposal")}</label>
+              <VerseField id="de-verse" text={text} shape={shape} pattern={pattern} markup={markup} hints={hints}
+                hintContext={hintSource ? { ref: refLabel, sourceName: hintSource.name, source: hintSource.text, translation: text } : undefined}
+                disabled={busy} onChange={setText} />
+            </div>}
+            <label className="fx-field">
+              <span className="af-lbl">{t("av.explain")} {!quoting && <small>({t("rv.optionalReason")})</small>}</span>
+              <textarea className="af-textarea" rows={2} disabled={busy} required={quoting} value={quoting ? explanation : note}
+                placeholder={t("av.why")} onChange={e => (quoting ? setExplanation : setNote)(e.target.value)} />
+            </label>
+          </>}
+          {error && <p className="ws-error" role="alert">{error}</p>}
+        </div>
+        <footer className="fx-foot">
+          <button type="button" className="af-link" disabled={busy} onClick={preview ? () => setStep("edit") : review.back}>{t(preview ? "rv.editComment" : review.editOnly ? "af.cancel" : "af.back")}</button>
+          <Button type="button" size="lg" disabled={busy || !ready} onClick={submit}>
+            {t(busy ? "af.saving" : quoting ? "av.saveReply" : preview ? "av.saveDraft" : "av.check")}
+          </Button>
+        </footer>
+      </DialogContent>
+    </Dialog>;
+  }
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next || busy ? undefined : onClose())}>
@@ -126,7 +201,7 @@ export function DraftErrorSheet({
                 </div>
               ) : null}
               {source.reading ?? <p className={source.original ? "fx-ref__text af-orig de-source__text" : "fx-ref__text de-source__text"} lang={source.lang} dir={source.rtl ? "rtl" : undefined}>
-                {source.words.map((word, i) => (
+                {source.onInspect ? <OriginalWords words={source.words.map(surface => ({ surface }))} marked={source.marked} onInspect={source.onInspect} /> : source.words.map((word, i) => (
                   <span key={i}>
                     {i ? " " : ""}
                     {source.marked?.has(i) ? <mark className="de-empty">{word}</mark> : word}

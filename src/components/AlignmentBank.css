@@ -1,0 +1,201 @@
+/* Scope these rules to the workspace, away from review cards and the guide. */
+.al-work-bank.al-bank { min-height: 196px; max-height: clamp(196px, 29dvh, 16rem); }
+.al-work-bank.al-bank[data-open] { max-height: 70dvh; }
+.al-work-bank .al-bank__words {
+  gap: 6px;
+  padding: 3px 3px 8px;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+}
+.al-work-bank .al-bank__foot button,
+.al-work-bank .al-bank__bar button { min-height: 44px; min-width: 44px; }
+/* Keep the reading preview and the guide independent of the editable workspace. */
+.af.al .al-layout .al-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(154px, 100%), 1fr));
+  gap: 12px;
+}
+.af.al .al-layout .al-work-bank .al-bank__words { gap: 6px 4px; }
+.af.al .al-layout .al-work-bank .al-word,
+.af.al .al-layout .al-work-box .al-box__body .al-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 7px;
+  border: 1px solid #aadcd6;
+  border-radius: 8px;
+  background: white;
+  color: #085951;
+  font: 700 calc(.9375rem * var(--ts, 1))/1.35 var(--font-sans);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  user-select: none;
+  touch-action: pan-y;
+  cursor: grab;
+}
+.af.al .al-layout .al-work-bank .al-word {
+  padding-inline: 11px;
+  font-size: calc(1rem * var(--ts, 1));
+  color: #153d88;
+  border-color: #b6ccf3;
+  background: #f5f9ff;
+}
+.af.al .al-layout .al-work-bank .al-word[data-aligned] {
+  border: 1px dashed #dfe5ee;
+  background: #f3f5f9;
+  color: #65738a;
+  opacity: 1;
+  cursor: default;
+  pointer-events: none;
+}
+.af.al .al-layout .al-work-bank .al-word[data-selected],
+.af.al .al-layout .al-work-box .al-box__body .al-chip[data-selected] {
+  color: white;
+  background: #164fc6;
+  border-color: #164fc6;
+}
+.af.al .al-layout :is(.al-chip, .al-word)[data-dragging] { opacity: .45; }
+
+/* Position the counter independently of the baseline and Hebrew vowel marks. */
+.af.al .al-layout .al-work-bank .al-word:has(.al-occ),
+.af.al .al-layout .al-work-box .al-box__body .al-chip:has(.al-occ),
+.af.al .al-layout .al-work-box .al-ref__word:has(.al-occ) {
+  position: relative;
+  padding-right: 18px;
+}
+.af.al .al-layout .al-occ {
+  position: absolute;
+  right: 4px;
+  top: 3px;
+  margin: 0;
+  font: 400 .6875rem/1.1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+  pointer-events: none;
+}
+
+.af.al .al-layout .al-work-box.al-box {
+  min-width: 0;
+  min-height: 0;
+  align-self: stretch;
+  justify-content: space-between;
+  padding: 4px;
+  gap: 2px;
+  border: 1px solid #cbd8ef;
+  border-radius: 12px;
+  background: white;
+  user-select: none;
+  cursor: pointer;
+}
+.af.al .al-layout .al-work-box[data-merged] { grid-column: 1 / -1; }
+.af.al .al-layout .al-work-box.al-box[data-hint] { border-color: #4979c7; background: #f5f9ff; }
+.af.al .al-layout .al-work-box.al-box:is([data-selected], [data-over]) {
+  border-color: #205de3;
+  background: #edf4ff;
+  box-shadow: 0 0 0 2px #205de3;
+}
+.af.al .al-layout .al-work-box .al-box__head {
+  position: relative;
+  min-height: 44px;
+  padding: 0;
+  gap: 0;
+  border: 0;
+}
+/* The check stays on the physical left; the words inherit the original's direction. */
+.af.al .al-layout .al-box__select {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 8px;
+}
+.af.al .al-layout .al-box__select span {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border: 1.5px solid #94abd0;
+  background: white;
+  border-radius: 6px;
+}
+.af.al .al-layout .al-box__select[aria-pressed="true"] span {
+  color: white;
+  background: #1655d1;
+  border-color: #1655d1;
+}
+.af.al .al-layout .al-box__select svg { width: 15px; height: 15px; }
+.af.al .al-layout .al-box__refs {
+  justify-content: center;
+  align-items: center;
+  min-width: 0;
+  gap: 0;
+  padding: 0 5px 0 44px;
+}
+.af.al .al-layout .al-work-box[data-merged] .al-box__refs { padding-right: 44px; }
+.af.al .al-layout .al-work-box .al-ref {
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.af.al .al-layout .al-work-box .al-ref .al-ref__word {
+  color: #142444;
+  font: 500 calc(1.4375rem * var(--ts, 1))/1.6 var(--font-original);
+  text-decoration: underline dotted #6c94e7 1.5px;
+  text-underline-offset: 6px;
+}
+.af.al .al-layout .al-work-box .al-box__body {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-content: center;
+  justify-content: center;
+  min-height: 48px;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  border: 1px dashed #b3c9ec;
+  background: #f5f9ff;
+}
+.af.al .al-layout .al-box__body:dir(rtl) { direction: rtl; }
+.af.al .al-layout .al-box__body:has(.al-chip) {
+  min-height: 54px;
+  border-color: transparent;
+  background: #e2f6f2;
+}
+.af.al .al-layout .al-box__empty { border: 0; color: #164ec9; font-size: 1.375rem; }
+.af.al .al-layout :is(.al-work-box button, .al-word):focus-visible {
+  outline: 2px solid #175fc7;
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .af.al .al-layout .al-work-box:not([data-selected], [data-over], [data-hint]):hover { border-color: #85aeeb; }
+  .af.al .al-layout .al-ref:hover { background: #ffedb5; }
+  .af.al .al-layout .al-work-box .al-chip:enabled:not([data-selected]):hover,
+  .af.al .al-layout .al-work-bank .al-word:enabled:not([data-selected]):hover {
+    background: #e9f1ff;
+    border-color: #4979c7;
+  }
+}
+@media (max-width: 850px) {
+  .af.al .al-layout .al-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(136px, 100%), 1fr));
+    gap: 8px 10px;
+  }
+  .af.al .al-layout .al-work-box .al-ref { padding-inline: 2px; }
+  .af.al .al-layout .al-work-box .al-ref .al-ref__word { font-size: calc(1.3125rem * var(--ts, 1)); }
+  .af.al .al-layout .al-work-box .al-box__body { padding: 2px; min-height: 46px; }
+  .af.al .al-layout .al-work-box .al-box__body:has(.al-chip) { min-height: 54px; }
+}

@@ -151,6 +151,7 @@ export type AligningState = {
   minAgree: number;
   /** The shared step answers with «Sí, está bien» / «No del todo…», not the three answers of a review. */
   twoAnswers?: boolean;
+  reviewPage?: boolean;
 };
 
 export function AligningGuide({ ready, state: s }: { ready: boolean; state: AligningState }) {
@@ -158,7 +159,9 @@ export function AligningGuide({ ready, state: s }: { ready: boolean; state: Alig
   const fill = (key: MessageKey, values: Record<string, string>) => Object.entries(values).reduce((text, [name, value]) => text.split(`{${name}}`).join(value), t(key));
   const step = (id: string, rest: Omit<GuideStep, "id" | "seenKey" | "flow">): GuideStep => ({ id, seenKey: `flow:alinear-${s.mode}`, flow: true, ...rest });
   if (s.mode === "alinear") return <AligningIndex ready={ready} state={s} />;
-  const answer = s.proposing
+  const answer = s.reviewPage
+    ? { kind: "tap" as const, target: "al-yes", text: fill("guide.alAgree", { yes: t("rv.approved") }), sub: fill("guide.alAgreeTwoSub", { no: t("rv.notQuite") }) }
+    : s.proposing
     ? { kind: "do" as const, target: "al-actionbar", text: fill("guide.alPropose", { button: t("al.sendProposal") }) }
     : s.objecting
       ? { kind: "do" as const, target: "al-actionbar", text: fill("guide.alObject", { button: t("al.sendObjection") }) }
@@ -166,8 +169,8 @@ export function AligningGuide({ ready, state: s }: { ready: boolean; state: Alig
         ? { kind: "tap" as const, target: "al-actionbar", text: fill("guide.alAgree", { yes: t("af.yesFine") }), sub: fill("guide.alAgreeTwoSub", { no: t("af.notQuite") }) }
         : { kind: "tap" as const, target: "al-actionbar", text: fill("guide.alAgree", { yes: t("rv.approved") }), sub: fill("guide.alAgreeSub", { revise: t("rv.revise"), object: t("rv.rejected") }) };
   const steps: GuideStep[] = [
-    step("read", { target: "al-read", text: fill("guide.alRead", { orig: s.orig, res: s.res }), done: s.answered, hide: ["al-question", "al-actionbar", "al-verses", "al-round"] }),
-    step("question", { target: "al-question", text: t("guide.alQuestion"), done: s.answered, hide: ["al-actionbar", "al-verses", "al-round"] }),
+    step("read", { target: "al-read", text: s.reviewPage ? t("ar.reviewHint") : fill("guide.alRead", { orig: s.orig, res: s.res }), done: s.answered, hide: ["al-question", "al-actionbar", "al-verses", "al-round"] }),
+    step("question", { target: s.reviewPage ? "al-comment" : "al-question", text: t(s.reviewPage ? "al.question" : "guide.alQuestion"), done: s.answered, hide: ["al-actionbar", "al-verses", "al-round"] }),
     step("answer", { ...answer, until: ["al:answered"], done: s.answered, hide: ["al-verses", "al-round"] }),
     // How a verse comes to be reviewed, said once it has an answer: the panel of the round has nothing to say yet.
     step("next", { target: "al-verses", text: fill("guide.alAnswered", { n: String(s.minAgree) }), after: ["al:answered"] }),

@@ -5,13 +5,13 @@ import type { ReviewDecision } from "./reviewRound";
 
 /**
  * A disagreement about the alignment of a verse, talked over in the verse (Abel, 3–4 December 2026): no subtarea and
- * no votes. Bea says «No del todo…» on a verse Ana aligned; Ana decides first. If she agrees, Bea's alignment is
+ * no separate ballot. Bea says «No del todo…» on a verse Ana aligned; Ana decides first. If she agrees, Bea's alignment is
  * applied and the third person reviews it like any other. If she leaves it as it is, the verse goes first to the next
  * person, who sees both; when two people stand on the same side, that side stays. Past its time, whoever coordinates
  * is given it too, and answers as one more person: they never decide alone.
  *
- * Kept like a correction in the verse (`verseCorrection.ts`): a `ProposalFile` with `via: "talk"` and no issue, and the
- * answers in each person's decisions file under `al-talk:c:v`. This module is the pure part.
+ * The proposal's route fixes the protocol for its lifetime, even when an interrupted opening is retried.
+ * Both routes use the same proposal and result paths and separate items in each person's decisions file.
  */
 
 /** Each person's stance and messages on a conversation of the verse are kept under this item. */
@@ -24,8 +24,16 @@ export const talkLateId = (chapter: number, verse: number) => `al-talk-late:${ch
  */
 export const talkLatePath = (book: string, chapter: number, verse: number, id: string) => `checkings/proposals/${book.trim().toUpperCase()}.${chapter}-${verse}.${id}.late.json`;
 
-export function isTalk(p: Pick<ProposalFile, "via">): boolean {
-  return p.via === "talk";
+export function usesAlignmentVotes(p: Pick<ProposalFile, "via" | "kind">): boolean {
+  return p.via === "talk-v2" && p.kind === "proposal";
+}
+
+export function talkAnswerId(p: Pick<ProposalFile, "via" | "kind" | "chapter" | "verse">): string {
+  return usesAlignmentVotes(p) ? `al-talk-v2:${p.chapter}:${p.verse}` : talkItemId(p.chapter, p.verse);
+}
+
+export function isTalk(p: Pick<ProposalFile, "via" | "kind">): boolean {
+  return p.via === "talk" || usesAlignmentVotes(p);
 }
 
 /** Conversations in the verse nobody has closed. */
@@ -44,13 +52,31 @@ export function firstOpenTalk(open: ProposalFile[], chapter: number, verse: numb
 const key = (login: string) => login.trim().toLowerCase();
 
 /** The answers given to this conversation, in time order. */
-function answersTo(decisions: ReviewDecision[], talk: Pick<ProposalFile, "id" | "chapter" | "verse">): ReviewDecision[] {
-  const item = talkItemId(talk.chapter, talk.verse);
-  return decisions.filter((d) => d.itemId === item && d.proposalId === talk.id).sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+function answersTo(decisions: ReviewDecision[], talk: ProposalFile): ReviewDecision[] {
+  const item = talkAnswerId(talk);
+  return decisions.filter((d) => d.itemId === item && d.proposalId === talk.id && !alignmentVoteError(talk, d))
+    .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
 }
 
 /** One thing said in the conversation: why it was opened, each message, and each side taken (with words or without). */
-export type TalkMessage = { by: string; at: string; note: string; stance?: "theirs" | "current" };
+export type TalkMessage = { by: string; at: string; note: string; alignmentCommentOn?: string; stance?: "theirs" | "current"; alignmentVote?: ReviewDecision["alignmentVote"] };
+
+/** Reject invalid writes and ignore the same malformed decisions when replaying a shared file. */
+export function alignmentVoteError(talk: ProposalFile, answer: Pick<ReviewDecision, "status" | "note" | "alignmentVote" | "alignmentCommentOn">): string | undefined {
+  if (answer.alignmentCommentOn !== undefined && (!usesAlignmentVotes(talk) || answer.status !== "revise" ||
+      answer.alignmentVote || !answer.note?.trim() || typeof answer.alignmentCommentOn !== "string" || !answer.alignmentCommentOn.trim())) {
+    return "El comentario debe referirse a una alternativa y no incluir un voto.";
+  }
+  if (!usesAlignmentVotes(talk)) return answer.alignmentVote ? "Esta respuesta no admite alternativas." : undefined;
+  if (answer.status !== "revise") return "Esta respuesta no admite votos binarios. Elija una de las alternativas.";
+  if (!answer.alignmentVote) return;
+  const { choice, hold, groups } = answer.alignmentVote;
+  if (typeof choice !== "string" || !choice.trim() || choice !== choice.trim()) return "Elija una alternativa.";
+  if (hold && !answer.note?.trim()) return "Explique qué cambios pide.";
+  if (groups !== undefined && (hold || choice === "current" || choice === "theirs" || !Array.isArray(groups))) {
+    return "Solo una alternativa nueva puede incluir una alineación.";
+  }
+}
 
 /** What was said, oldest first: the note it was opened with, then every message and every side taken. A side with no
  * words is still said: whoever answers next has to see both sides to weigh them. */
@@ -60,13 +86,19 @@ export function talkMessages(talk: ProposalFile, decisions: ReviewDecision[]): T
   for (const d of answersTo(decisions, talk)) {
     const note = d.note?.trim() ?? "";
     const stance = d.status === "approved" ? ("theirs" as const) : d.status === "rejected" ? ("current" as const) : undefined;
-    if (!note && !stance) continue;
-    out.push({ by: d.reviewer, at: d.timestamp, note, ...(stance ? { stance } : {}) });
+    const { alignmentVote } = d;
+    if (!note && !stance && !alignmentVote) continue;
+    out.push({ by: d.reviewer, at: d.timestamp, note, ...(d.alignmentCommentOn ? {alignmentCommentOn:d.alignmentCommentOn} : {}), ...(stance ? { stance } : {}), ...(alignmentVote ? { alignmentVote } : {}) });
   }
   return out;
 }
 
+export type TalkOption = { choice: string; by: string; groups: AlignmentGroup[]; supporters: string[]; holds: string[] };
+
 export type TalkTally = {
+  /** Proposals only. An accepted alternative still reports "theirs" to two-sided callers. */
+  options?: TalkOption[];
+  winner?: string;
   /** Who stands with what was suggested (its author first), and who with the verse as it is, in the order they said it. */
   withTheirs: string[];
   withCurrent: string[];
@@ -97,10 +129,84 @@ export const TALK_SIDE = 2;
 
 /**
  * Where a conversation stands. Each person's newest stance counts (`approved`: with what was suggested; `rejected`:
- * with the verse as it is; `revise`: words only). The answers are gone through in the order they were given, and the
+ * with the verse as it is; `revise`: words or an explicit choice). The answers are gone through in time order, and the
  * first side to have two people who count for the minimum (`countsForMinimum`) stays.
  */
-export function tallyTalk(params: { talk: ProposalFile; decisions: ReviewDecision[]; levels: Record<string, PersonLevel>; now: Date }): TalkTally {
+export function tallyTalk(params: {
+  talk: ProposalFile;
+  decisions: ReviewDecision[];
+  levels: Record<string, PersonLevel>;
+  now: Date;
+  /** The proposal stores only the fingerprint of the current alignment. */
+  currentGroups?: AlignmentGroup[];
+}): TalkTally {
+  if (!usesAlignmentVotes(params.talk)) return tallyBinaryTalk(params);
+  const { talk } = params;
+  const proposer = key(talk.by);
+  const aligners = (talk.aligners ?? []).filter((a) => key(a) !== proposer);
+  const counts = (login: string) => countsForMinimum(params.levels[key(login)]);
+  const options = new Map<string, TalkOption>();
+  function add(choice: string, by: string, groups: AlignmentGroup[]) {
+    const option: TalkOption = { choice, by, groups, supporters: [], holds: [] };
+    options.set(choice, option);
+    return option;
+  }
+  const current = add("current", aligners[0] ?? "", params.currentGroups ?? []);
+  const theirs = add("theirs", talk.by, talk.proposed ?? []);
+  theirs.supporters.push(talk.by);
+  let winner: string | undefined;
+  let agreedAt: string[] = [];
+  const spoke = new Set<string>();
+  let lastBy = talk.by;
+  for (const d of answersTo(params.decisions, talk)) {
+    lastBy = d.reviewer;
+    const vote = d.alignmentVote;
+    if (!vote) continue;
+    const who = key(d.reviewer);
+    const { choice } = vote;
+    let option = options.get(choice);
+    if (vote.groups) {
+      // An id names immutable links, even if the same creation is replayed.
+      if (option) continue;
+      option = add(choice, d.reviewer, vote.groups);
+    }
+    if (!option) continue;
+    spoke.add(who);
+    for (const side of options.values()) {
+      side.supporters = side.supporters.filter((login) => key(login) !== who);
+      side.holds = side.holds.filter((login) => key(login) !== who);
+    }
+    if (vote.hold) option.holds.push(d.reviewer);
+    else option.supporters.push(d.reviewer);
+    // Moving a hold may also release a majority on another option.
+    const sides = [...options.values()];
+    const ready = sides.find((side) => !side.holds.length && side.supporters.filter(counts).length >= TALK_SIDE);
+    if (ready) {
+      winner = ready.choice;
+      agreedAt = [...ready.supporters, ...sides.filter((side) => side !== ready).flatMap((side) => side.supporters)];
+      break;
+    }
+  }
+  const deadline = deadlineFrom(new Date(talk.createdAt), DECISION_DAYS);
+  const end = Date.parse(deadline);
+  return {
+    withTheirs: theirs.supporters,
+    withCurrent: current.supporters,
+    options: [...options.values()],
+    winner,
+    ...(winner ? { decided: winner === "current" ? "current" : "theirs" } : {}),
+    agreed: agreedAt,
+    withdrawn: false,
+    aligners,
+    lastBy,
+    alignersSpoke: !aligners.length || aligners.some((a) => spoke.has(key(a))),
+    late: Number.isFinite(end) && params.now.getTime() >= end,
+    deadline,
+  };
+}
+
+/** Unversioned conversations must settle exactly as they do on production clients. */
+function tallyBinaryTalk(params: { talk: ProposalFile; decisions: ReviewDecision[]; levels: Record<string, PersonLevel>; now: Date }): TalkTally {
   const { talk } = params;
   const proposer = key(talk.by);
   const aligners = (talk.aligners ?? []).filter((a) => key(a) !== proposer);
@@ -166,7 +272,7 @@ export function tallyTalk(params: { talk: ProposalFile; decisions: ReviewDecisio
 export function waitsOn(tally: TalkTally, talk: Pick<ProposalFile, "by">, login: string, _opts: { coordinates?: (login: string) => boolean } = {}): boolean {
   const me = key(login);
   if (!me || tally.decided || me === key(talk.by)) return false;
-  if ([...tally.withTheirs, ...tally.withCurrent].some((p) => key(p) === me)) return false;
+  if (participants(tally).some((p) => key(p) === me)) return false;
   if (tally.late) return true;
   if (!tally.alignersSpoke) return tally.aligners.some((a) => key(a) === me);
   return true;
@@ -312,10 +418,14 @@ export async function noticeLateOnce(ops: {
   return { said: true };
 }
 
+function participants(tally: TalkTally): string[] {
+  return tally.options?.flatMap((option) => [...option.supporters, ...option.holds]) ?? [...tally.withTheirs, ...tally.withCurrent];
+}
+
 /** Who a closed conversation tells: those who took part, and, apart, those seated it now leaves the verse to review. */
 export function toldOnClose(params: { talk: ProposalFile; tally: TalkTally; outcome: ResultFile["outcome"]; seated: string[]; decisions: ReviewDecision[] }): { took: string[]; review: string[] } {
   const { talk, tally } = params;
-  const took = [...new Set([talk.by, ...(talk.aligners ?? []), ...tally.withTheirs, ...tally.withCurrent])];
+  const took = [...new Set([talk.by, ...(talk.aligners ?? []), ...participants(tally)])];
   // Realigned or ended stale: there is nothing new to review yet.
   if (params.outcome !== "aceptada" && params.outcome !== "mantenida") return { took, review: [] };
   const out = new Set([...took, ...tally.agreed].map(key));

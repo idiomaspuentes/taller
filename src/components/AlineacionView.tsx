@@ -1,12 +1,18 @@
 import { ScriptureVerse } from "./StudyPassage";
+import { useAlignmentDraft } from "./useAlignmentDraft";
+import { AlignmentHub, AlignmentJump } from "./AlignmentHub";
+import { AlignmentReading } from "./AlignmentReading";
+import "./AlignmentWorkspace.css";
+import "./AlignmentBank.css";
 import { toolHeading } from "./toolHeading";
 import { backWord } from "./backWord";
 import { draftTaskId } from "../dcs/afinacionLoad";
 import { commentOnIssue, listProjectOpenIssues } from "../dcs/issues";
 import { openVersesAhead } from "../domain/waits";
 import { namedLast, refComment } from "../domain/commentPlace";
-import { ChapterReader } from "./ChapterReader";
-import { Check, ChevronLeft, Redo2, Undo2 } from "lucide-react";
+import { AlignmentCompare, type CompareSide } from "./AlignmentCompare";
+import { AlignmentStudy } from "./AlignmentStudy";
+import { BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Link2, MessageSquare, Redo2, Undo2, X } from "lucide-react";
 import { ToolHeader } from "./ToolHeader";
 import { GuidePurpose, guideDid, taskGuideKeys } from "../guide";
 import { AligningGuide } from "./tuningGuides";
@@ -66,7 +72,7 @@ import {
   type ReviewStance,
 } from "../domain/reviewRound";
 import { AlignmentBoxes } from "./AlignmentBoxes";
-import { boxKey, objectedBoxKeys, sameText, tokensFromText, viewFromTokens } from "../domain/verseEditView";
+import { boxKey, sameText, tokensFromText, viewFromTokens } from "../domain/verseEditView";
 import { decodeSolverLaunchContext, type SolverLaunchContext } from "../domain/solverLaunch";
 import { DEFAULT_SOURCE_PACKAGE, resolveSourcePackage, type SourcePackage } from "../domain/sourcePackage";
 import type { ProjectTask } from "../domain/types";
@@ -81,9 +87,9 @@ import { explainError } from "../dcs/userError";
 import { tallerConfig, workspaceOfOrg } from "../config";
 import { lexiconRepos, loadLexiconEntry } from "../dcs/lexicon";
 import { glossesInclude, strongParts, type LexiconFile } from "../domain/lexicon";
-import { WordSheet } from "./WordSheet";
-import { referentKey } from "../domain/referents";
+
 import { DraftErrorSheet, type DraftErrorSource } from "./DraftErrorSheet";
+import { pendingAlignmentChoices, projectAlignmentChoices } from "../domain/alignmentConflict";
 import { CorrectionQuestion } from "./CorrectionQuestion";
 import { CorrectionClosed } from "./CorrectionClosed";
 import { asksMe, carriedOver, correctionAnswers, correctionStanding, correctionSummary, correctionVersionHash, currentVersion, firstOpenCorrection, flatText, isVerseCorrection, newWordIndices, openCorrections, tallyVerseCorrection } from "../domain/verseCorrection";
@@ -92,8 +98,11 @@ import { askRedoAfterCorrection, redoSaid } from "../dcs/redoAfterCorrection";
 import type { CorrectionReason } from "../domain/correctionLog";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ConversationReference } from "./ConversationReference";
-import { TalkInVerse } from "./TalkInVerse";
-import { dealsTo, agreementsOf, alignmentChanges, firstOpenTalk, isTalk, noticeLateOnce, openTalks, tallyTalk, talkItemId, talkLateId, talkMessages, toldOnClose, waitingOf, waitsOn, type TalkTally } from "../domain/alignmentTalk";
+import { OriginalWords } from "./OriginalSummary";
+import { AlignmentPreview, AlignmentOptions } from "./AlignmentOptions";
+import { bookLabel } from "../domain/books";
+import { TalkInVerse, TeamMessages } from "./TalkInVerse";
+import { dealsTo, agreementsOf, alignmentChanges, firstOpenTalk, isTalk, noticeLateOnce, openTalks, tallyTalk, talkAnswerId, talkLateId, talkMessages, toldOnClose, waitingOf, waitsOn, type TalkTally } from "../domain/alignmentTalk";
 import { answerVerseTalk, claimLateNotice, closeVerseTalk, holdsLateNotice, markLateNoticeTold, openVerseTalk } from "../dcs/alignmentTalkStore";
 import { clockAheadMs } from "../useNow";
 import { usePresence } from "./usePresence";
@@ -189,8 +198,18 @@ function verseComplete(verse: AlignmentVerse, groups: AlignmentGroup[]): boolean
   return verse.draft.length > 0 && computeAlignedSourceIndices(verse.draft, boxes).every(Boolean);
 }
 
+function occurrenceLabel(token: WordToken) {
+  return tNow("al.occurrenceOf").replace("{n}", String(token.occurrence)).replace("{total}", String(token.occurrences));
+}
+
 function Occurrence({ token }: { token: WordToken }) {
-  return token.occurrences > 1 ? <sup className="al-occ">{token.occurrence}</sup> : null;
+  if (token.occurrences <= 1) return null;
+  return (
+    <>
+      <span className="al-occ" dir="ltr" aria-hidden>{token.occurrence}</span>
+      <span className="sr-only">, {occurrenceLabel(token)}</span>
+    </>
+  );
 }
 
 /** A draft word in the bank: tap to select, long-press or drag to put it in a box. */
@@ -222,6 +241,15 @@ function BankWord({
     data: { type: "word", indices: dragIndices } satisfies DragData,
     disabled: disabled || aligned,
   });
+  if (aligned) {
+    return (
+      <span className="al-word" data-aligned="true">
+        {token.surface}
+        <Occurrence token={token} />
+        <span className="sr-only">, {tNow("al.wordPlaced")}</span>
+      </span>
+    );
+  }
   return (
     <button
       type="button"
@@ -231,12 +259,11 @@ function BankWord({
       className="al-word"
       data-guide={guide}
       data-fresh={fresh ? "true" : undefined}
-      data-aligned={aligned ? "true" : undefined}
       data-selected={selected ? "true" : undefined}
       data-dragging={isDragging ? "true" : undefined}
-      disabled={disabled && !aligned ? true : undefined}
+      disabled={disabled}
       aria-pressed={selected}
-      onClick={() => !aligned && onTap(index)}
+      onClick={() => onTap(index)}
     >
       {token.surface}
       <Occurrence token={token} />
@@ -244,50 +271,45 @@ function BankWord({
   );
 }
 
-/**
- * A word already placed in a box. A touch takes it in hand, to put it in another box or back in the bank (the ×
- * beside every word made a 32 px target per word and a second way to do one thing); dragging still works.
- */
+/** A word already placed in a box: a tap toggles selection, a drag moves it. */
 function PlacedWord({
   token,
   boxId,
   transIndex,
   disabled,
-  held,
-  onPick,
+  selected,
+  onTapWord,
 }: {
   token: WordToken;
   boxId: string;
   transIndex: number;
   disabled: boolean;
-  /** This word is the one in hand. */
-  held: boolean;
-  onPick: () => void;
+  selected: boolean;
+  onTapWord: (index: number) => void;
 }) {
-  const t = useT();
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `chip-${boxId}-${transIndex}`,
     data: { type: "chip", boxId, transIndex } satisfies DragData,
     disabled,
   });
   return (
-    <span className="al-chip" data-guide="al-chip" data-dragging={isDragging ? "true" : undefined} data-held={held ? "true" : undefined} data-no-box-select>
-      <button
-        type="button"
-        ref={setNodeRef}
-        {...listeners}
-        {...attributes}
-        className="al-chip__word"
-        data-no-box-select
-        disabled={disabled ? true : undefined}
-        aria-pressed={disabled ? undefined : held}
-        aria-label={disabled ? undefined : t("al.pickFromBox").replace("{w}", token.surface)}
-        onClick={disabled ? undefined : onPick}
-      >
-        {token.surface}
-        <Occurrence token={token} />
-      </button>
-    </span>
+    <button
+      type="button"
+      ref={setNodeRef}
+      {...listeners}
+      {...attributes}
+      className="al-chip al-chip__word"
+      data-guide="al-chip"
+      data-dragging={isDragging ? "true" : undefined}
+      data-selected={selected ? "true" : undefined}
+      data-no-box-select
+      disabled={disabled}
+      aria-pressed={selected}
+      onClick={() => onTapWord(transIndex)}
+    >
+      {token.surface}
+      <Occurrence token={token} />
+    </button>
   );
 }
 
@@ -299,10 +321,10 @@ function Box({
   hinted,
   editable,
   placing,
-  held,
   onTap,
   onWord,
-  onPickWord,
+  selectedWords,
+  onTapWord,
 }: {
   box: AlignmentBoxModel;
   draft: WordToken[];
@@ -315,19 +337,22 @@ function Box({
   /** A word of the draft is in hand: a touch anywhere on the box puts it there. */
   placing: boolean;
   /** The index in the draft of the word in hand, when it was taken from a box. */
-  held: number | null;
   onTap: (boxId: string) => void;
   /** A word of the original was tapped: show what it means. */
   onWord: (boxId: string, refIndex: number) => void;
-  onPickWord: (boxId: string, transIndex: number) => void;
+  selectedWords: number[];
+  onTapWord: (index: number) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: boxDropId(box.id), data: { boxId: box.id }, disabled: !editable });
   const merged = box.targetTokens.length > 1;
+  const label = box.targetTokens.map((token) => token.surface).join(" ");
+  const action = tNow(placing ? "al.placeInBox" : "al.selectBox").replace("{word}", label);
   return (
     <div
       ref={setNodeRef}
       role="group"
-      className="al-box"
+      className="al-box al-work-box"
+      aria-label={label}
       data-merged={merged ? "true" : undefined}
       data-compact={compact ? "true" : undefined}
       data-selected={selected ? "true" : undefined}
@@ -339,6 +364,11 @@ function Box({
       }}
     >
       <div className="al-box__head">
+        {editable && (
+          <button type="button" className="al-box__select" aria-label={action} aria-pressed={selected} data-no-box-select onClick={() => onTap(box.id)}>
+            <span aria-hidden>{selected && <Check size={16} strokeWidth={3} />}</span>
+          </button>
+        )}
         <div className="al-box__refs">
           {box.targetTokens.map((tok, i) => {
             const refIndex = box.targetTokenIndices[i] ?? 0;
@@ -347,35 +377,35 @@ function Box({
                 key={refIndex}
                 type="button"
                 className="al-ref"
-                aria-label={tNow("lx.wordAria").replace("{word}", tok.surface)}
+                aria-label={placing && editable ? action : tNow("lx.wordAria").replace("{word}", tok.surface) + (tok.occurrences > 1 ? ", " + occurrenceLabel(tok) : "")}
                 // With a word in hand, the word of the original is the box: «toca la caja de la palabra que traduce»
                 // sent the finger to it, and it opened its meaning instead of taking the word.
                 onClick={() => (placing && editable ? onTap(box.id) : onWord(box.id, refIndex))}
                 data-no-box-select
               >
-                {/* No English gloss (Abel, 4-12): what the word means is a touch away, in the language of the team. */}
-                <span className="al-ref__word">{tok.surface}</span>
+                <span className="al-ref__word" dir="auto">{tok.surface}<Occurrence token={tok} /></span>
               </button>
             );
           })}
         </div>
-        {compact ? (
-          <span className="al-box__plus" aria-hidden>
-            +
-          </span>
-        ) : null}
       </div>
-      <div className="al-box__body">
+      <div className="al-box__body" dir="auto">
         {box.alignedSourceWords.length === 0 ? (
-          <span className="al-box__empty" aria-hidden>
-            {editable ? "+" : "—"}
-          </span>
+          <span className="al-box__empty" aria-hidden>{editable ? "+" : "—"}</span>
         ) : (
           box.alignedSourceWords.map((aw) => {
             const at = transIndexForAlignedWord(draft, aw);
             const token = at !== null ? draft[at] : undefined;
             return token && at !== null ? (
-              <PlacedWord key={`${aw.word}-${aw.occurrence}`} token={token} boxId={box.id} transIndex={at} disabled={!editable} held={held === at} onPick={() => onPickWord(box.id, at)} />
+              <PlacedWord
+                key={at}
+                token={token}
+                boxId={box.id}
+                transIndex={at}
+                disabled={!editable}
+                selected={selectedWords.includes(at)}
+                onTapWord={onTapWord}
+              />
             ) : (
               <span key={`${aw.word}-${aw.occurrence}`} className="al-chip">
                 {aw.word}
@@ -391,7 +421,7 @@ function Box({
 const BANK_HEIGHT_KEY = "taller.al-bank-height";
 // The least the bank can be: its bar, one line of the verse and its foot. Lower, the foot with the grip is cut off
 // and there is no way to make it taller again.
-const BANK_MIN = 144;
+const BANK_MIN = 196;
 
 function savedBankHeight(): number | null {
   try {
@@ -406,13 +436,28 @@ function savedBankHeight(): number | null {
  * The words of the draft, in a box whose height the person chooses: dragging its bottom edge, or with a button
  * that opens it to the whole verse and back. Reading the verse well is part of deciding the alignment.
  */
-function Bank({ children, editable, foot }: { children: ReactNode; editable: boolean; foot?: ReactNode }) {
+function Bank({ children, editable, foot, verseKey }: { children: ReactNode; editable: boolean; foot?: ReactNode; verseKey?: string | number }) {
   const t = useT();
   const { setNodeRef, isOver } = useDroppable({ id: BANK_ID, disabled: !editable });
   const [height, setHeight] = useState<number | null>(() => savedBankHeight());
   const [open, setOpen] = useState(false);
   const drag = useRef<{ y: number; h: number; last?: number } | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
+  // Scroll only the bank. If a source tab is open, wait until the draft is visible.
+  const positioned = useRef<string | number>();
+  useEffect(() => {
+    const words = box.current?.querySelector<HTMLElement>(".al-bank__words");
+    if (!words) return;
+    if (words.dir !== "auto") words.dir = "auto";
+    if (positioned.current === verseKey || words.hidden || !words.childElementCount) return;
+    const first = words.querySelector<HTMLElement>(".al-word:not([data-aligned])");
+    const offset = first ? first.getBoundingClientRect().top - words.getBoundingClientRect().top + words.scrollTop : 0;
+    words.scrollTop = first && offset + first.offsetHeight > words.clientHeight
+      ? Math.max(0, offset - parseFloat(getComputedStyle(words).paddingTop))
+      : 0;
+    positioned.current = verseKey;
+  }, [verseKey, children]);
+
   const keep = (h: number | null) => {
     setHeight(h);
     try {
@@ -422,14 +467,14 @@ function Bank({ children, editable, foot }: { children: ReactNode; editable: boo
       /* the size is a convenience */
     }
   };
-  const max = () => Math.round(window.innerHeight * 0.7);
+  const max = () => Math.max(BANK_MIN, Math.round(window.innerHeight * 0.7));
   return (
     <div
       ref={(node) => {
         setNodeRef(node);
         box.current = node;
       }}
-      className="al-bank"
+      className="al-bank al-work-bank"
       data-guide="al-bank"
       data-over={isOver ? "true" : undefined}
       data-open={open ? "true" : undefined}
@@ -456,16 +501,25 @@ function Bank({ children, editable, foot }: { children: ReactNode; editable: boo
             drag.current = { ...drag.current, last: next };
             setHeight(next);
           }}
+          onPointerCancel={() => { drag.current = null; }}
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+            e.preventDefault();
+            const h = box.current?.getBoundingClientRect().height ?? BANK_MIN;
+            setOpen(false);
+            keep(Math.max(BANK_MIN, Math.min(max(), h + (e.key === "ArrowDown" ? 48 : -48))));
+          }}
           onPointerUp={() => {
             // The height dragged to is kept for next time (read from the drag: the state may not be updated yet).
             if (drag.current?.last) keep(drag.current.last);
             drag.current = null;
           }}
+          onClick={(e) => { if (e.detail === 0) setOpen(!open); }}
           onDoubleClick={() => setOpen(!open)}
         >
           <span aria-hidden />
         </button>
-        <button type="button" className="af-link al-bank__size" onClick={() => setOpen(!open)}>
+        <button type="button" className="af-link al-bank__size" aria-expanded={open} onClick={() => setOpen(!open)}>
           {t(open ? "al.bankLess" : "al.bankMore")}
         </button>
       </div>
@@ -495,6 +549,8 @@ function withCorrections(data: AlineacionData, files: { proposals: ProposalFile[
       const p = firstOpenCorrection(open, data.chapter, v.verse);
       const form = data.forms[v.verse];
       if (!p || !form || correctionStanding(p, form.lines) !== "vigente") return v;
+      const talk = firstOpenTalk(openTalks(files.proposals, files.results), data.chapter, v.verse);
+      if (talk?.kind === "proposal" && talk.baseHash === alignmentFingerprint(v.draft, v.groups)) return v;
       const text = flatText(currentVersion(p).newText);
       const sid = v.draft[0]?.verseSid ?? `${data.book} ${data.chapter}:${v.verse}`;
       return { ...v, draft: tokensFromText(text, sid), text, groups: p.proposed ?? [] };
@@ -539,7 +595,11 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const [dealAsk, setDealAsk] = useState<{ skip: number[] } | null>(null);
   const dealingNow = useRef(false);
   const [dealing, setDealing] = useState(false);
-  const [listOpen, setListOpen] = useState(false);
+  const [listOpen, setListOpen] = useState(true);
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [readingBusy, setReadingBusy] = useState(false);
+  const [readingMode, setReadingMode] = useState<boolean | null>(null);
+  const [focusBox, setFocusBox] = useState<number | null>(null);
   const [awayOpen, setAwayOpen] = useState(false);
   /** The sheet of who is away reads the decisions again as it opens: until then its buttons wait (#270). */
   const [awayReading, setAwayReading] = useState(false);
@@ -562,6 +622,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   /** What went wrong inside the correction sheet: shown there, not behind it. */
   const [fixError, setFixError] = useState("");
   /** «Verla»: the question about the correction of the verse in view, opened by whoever is not asked it now. */
+  const [compareHeader, setCompareHeader] = useState<HTMLDivElement | null>(null);
+  const [compareOpen,setCompareOpen] = useState(false);
+  const [compared,setCompared] = useState<string[]>();
+  const [pairTab, setPairTab] = useState<"draft" | "links">();
   const [seeingFix, setSeeingFix] = useState(false);
   /** A verse opened from the line of corrections above (E8): its correction is shown as a question when it opens. */
   const seeFixOn = useRef<number | null>(null);
@@ -581,27 +645,27 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const [history, setHistory] = useState<Record<number, { past: AlignmentGroup[][]; future: AlignmentGroup[][] }>>({});
   const [selectedWords, setSelectedWords] = useState<number[]>([]);
   /** The word in hand was taken from this box (to move it, or give it back to the bank), not from the bank. */
-  const [heldFrom, setHeldFrom] = useState<string | null>(null);
   /** «Empezar de nuevo» asks before it empties every box of the verse. */
   const [restartOpen, setRestartOpen] = useState(false);
   /** The proposal is moved first; why is asked for when it is sent, in its own sheet (#278). */
   const [whyOpen, setWhyOpen] = useState(false);
   /** The text the bank shows: the draft (the one whose words are placed), the original, or the English. */
+  const [bankOptions, setBankOptions] = useState(false);
   const [bankText, setBankText] = useState<"draft" | "orig" | "ref">("draft");
-  const bankWords = useRef<HTMLDivElement | null>(null);
   const [selectedBoxes, setSelectedBoxes] = useState<string[]>([]);
   /** The lexicon entry of each word of the original of the verse in view, by its place in the verse. */
   const [verseLex, setVerseLex] = useState<Record<number, LexiconFile>>({});
   /** The word of the original whose meaning is shown over the tool. */
-  const [sheet, setSheet] = useState<{ boxId: string; refIndex: number } | null>(null);
+  const [sheet, setSheet] = useState<{ boxId: string; refIndex: number; alternative?: CompareSide } | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [proposals, setProposals] = useState<{ proposals: ProposalFile[]; results: ResultFile[] }>({ proposals: [], results: [] });
   const decisions = useMemo(() => carriedOver(decisionsRead, proposals), [decisionsRead, proposals]);
   /** A proposal being written: the alignment as it was, to put back if it is cancelled or sent. */
   /** `fromClash`: proposed after somebody else saved another alignment of the verse while this one was being done. */
-  const [proposing, setProposing] = useState<{ base: AlignmentGroup[]; text: string; tokens: WordToken[] | null; fromClash?: boolean; clashWho?: string; whyOptional?: boolean; inReview?: boolean } | null>(null);
+  const [proposing, setProposing] = useState<{ base: AlignmentGroup[]; text: string; tokens: WordToken[] | null; fromClash?: boolean; clashWho?: string; whyOptional?: boolean; alternativeFor?: string; inReview?: boolean } | null>(null);
   /** «No del todo…» over a verse that came aligned: the two ways to say why, and the way back to the question. */
+  const [roundOpen, setRoundOpen] = useState(false);
   const [noSheet, setNoSheet] = useState(false);
   const [objecting, setObjecting] = useState(false);
   /** What went wrong answering in the conversation of the verse, said under its answers. */
@@ -649,10 +713,11 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       const loaded = await loadAlineacion({ session, ctx: decoded, sourceTaskId, pkg: resolveSourcePackage(board?.settings) });
       // Everything is read before anything is shown: a verse must not look unfinished for a moment
       // because the decisions and answers about it have not arrived yet.
+      if (!loaded.verses.length) throw new Error(tNow("se.noVerses"));
       const repoTarget = { owner: loaded.draft.owner, repo: loaded.draft.repo, branch: loaded.draft.branch };
       const [files, loadedProposals] = await Promise.all([
         loadDecisionFiles(session, repoTarget, loaded.book),
-        loadProposalFiles(session, repoTarget, loaded.book).catch(() => ({ proposals: [], results: [] })),
+        loadProposalFiles(session, repoTarget, loaded.book),
       ]);
       setDecisions(mergeDecisionFiles(files));
       setNow(Date.now());
@@ -768,8 +833,26 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     const p = talkOf(v);
     return Boolean(p && !talkStale(p, v) && waitsOn(talkTallyOf(p), p, login, { coordinates }));
   };
-  /** The verse changed outside the conversation since it was suggested: nobody is asked; it is closed as `caducada`. */
-  const talkStale = (p: ProposalFile, v: AlignmentVerse) => p.baseHash !== hashOf(v);
+  // Keep the original ballot for persistence. Only project its groups onto the accepted text for display.
+  function projection(p: ProposalFile, v: AlignmentVerse) {
+    const base = p.baseGroups ?? proposals.proposals.find(f => f.via === "verse" && f.chapter === p.chapter &&
+      f.verse === p.verse && f.baseHash === p.baseHash && f.baseGroups)?.baseGroups;
+    if (!base || !p.proposed || p.kind !== "proposal") return null;
+    for (const fix of proposals.proposals) {
+      if (fix.via !== "verse" || fix.chapter !== p.chapter || fix.verse !== p.verse) continue;
+      const result = proposals.results.find(r => r.id === fix.id && !r.applying && r.outcome === "aceptada");
+      if (!result) continue;
+      const change = result.wording ?? currentVersion(fix);
+      const {oldText, newText} = change;
+      if (alignmentFingerprint(tokensFromText(flatText(oldText), ""), base) !== p.baseHash ||
+          alignmentFingerprint(tokensFromText(flatText(newText), ""), linksOf(v)) !== hashOf(v)) continue;
+      const alternatives = talkTallyOf(p).options ?? [{choice:"theirs", groups:p.proposed}];
+      const choices = projectAlignmentChoices({...fix,versions:[],oldText,newText},base,linksOf(v),alternatives);
+      if (choices.active.size > 1) return {...choices,change};
+    }
+    return null;
+  }
+  const talkStale = (p: ProposalFile, v: AlignmentVerse) => p.baseHash !== hashOf(v) && !projection(p, v);
   /** The correction of the draft open in a verse, if any: one per verse. */
   const fixOf = (v: AlignmentVerse): ProposalFile | undefined =>
     data ? firstOpenCorrection(openCorrections(proposals.proposals, proposals.results), data.chapter, v.verse) : undefined;
@@ -781,6 +864,14 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   };
   /** Whether the verse is shown with its correction: the draft still says what it corrects. */
   const fixShown = (v: AlignmentVerse) => fixStanding(v) === "vigente";
+  function pendingPair(p: ProposalFile | undefined, v: AlignmentVerse) {
+    const fix = fixOf(v);
+    if (!fix || !fixShown(v) || p?.kind !== "proposal" || !p.proposed) return null;
+    const choices = p.baseHash !== hashOf(v) && projection(p,v);
+    const options = choices ? [...choices.active].map(([choice,groups])=>({choice,groups}))
+      : talkTallyOf(p).options ?? [{choice:"theirs",groups:p.proposed}];
+    return pendingAlignmentChoices(fix, choices ? linksOf(v) : p.baseGroups ?? linksOf(v), options);
+  }
   /** Objections that prospered and asked for an adjustment nobody has made yet. */
   const realignFor = (v: AlignmentVerse) =>
     data ? proposals.results.filter((r) => r.outcome === "realinear" && r.chapter === data.chapter && r.verse === v.verse && r.baseHash === hashOf(v)) : [];
@@ -930,7 +1021,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   }
   // A burst of events (an answer, its close, a mark) is one reading, and one reading at a time.
   const readTimer = useRef<number | undefined>(undefined);
-  const reading = useRef({ busy: false, again: false });
+  const refreshStatus = useRef({ busy: false, again: false });
   /** A conversation changed the draft while this person had work in hand: the verses are read again at the next chance. */
   const staleDraft = useRef(false);
   // Read after an await: whether this person has work in hand now, not when the reading started.
@@ -990,11 +1081,11 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   }
   async function readAgain() {
     if (!session || !data) return;
-    if (reading.current.busy) {
-      reading.current.again = true;
+    if (refreshStatus.current.busy) {
+      refreshStatus.current.again = true;
       return;
     }
-    reading.current.busy = true;
+    refreshStatus.current.busy = true;
     try {
       const target = repoOf(data);
       const [files, fresh] = await Promise.all([loadDecisionFiles(session, target, data.book).catch(() => null), loadProposalFiles(session, target, data.book).catch(() => null)]);
@@ -1003,9 +1094,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       // itself to whoever is waiting. Verses with work in hand here keep what they have.
       await refreshNow.current();
     } finally {
-      reading.current.busy = false;
-      if (reading.current.again) {
-        reading.current.again = false;
+      refreshStatus.current.busy = false;
+      if (refreshStatus.current.again) {
+        refreshStatus.current.again = false;
         readSoon();
       }
     }
@@ -1315,14 +1406,6 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     if (awayEnded) setDealAsk({ skip: [] });
   }, [awayEnded]);
 
-  // On arrival, whoever is seated on the open step is given their verse. Once.
-  const placed = useRef(false);
-  useEffect(() => {
-    if (!shared || !data || busy || placed.current || seated === null || stepDone) return;
-    placed.current = true;
-    if (iAmSeated) setDealAsk({ skip: [] });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shared, data, busy, seated, stepDone]);
 
   /** «Fuera por unos días», by whoever coordinates; `days` 0 says they are back. In the coordinator's own file. */
   async function markAway(login: string, days: number): Promise<boolean> {
@@ -1359,41 +1442,36 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     await askNext();
   }
 
-  // A step that is one person's opens where that person is needed too: on the verse the team asked to adjust, or
-  // the first one left to align; in a review, on the first verse waiting for their answer. It opened on the first
-  // verse, finished or not, and whoever was called back had to find which one.
-  const arrived = useRef(false);
-  useEffect(() => {
-    if (shared || !data || busy || arrived.current) return;
-    arrived.current = true;
-    const asked = data.verses.findIndex((v) => realignFor(v).length > 0);
-    const at = mode === "alinear" ? (asked >= 0 ? asked : data.verses.findIndex((v) => !isDone(v))) : data.verses.findIndex(pendingForMe);
-    if (at > 0) setPosition(at);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shared, data, busy, proposals]);
 
   useEffect(() => {
     setSelectedWords([]);
     setSelectedBoxes([]);
-    // A word taken from a box of another verse is not in hand here.
-    setHeldFrom(null);
+    setReadingMode(null);
+    setReadingBusy(false);
+    setFocusBox(null);
     setNote("");
     setObjecting(false);
     setObjectWords([]);
     setSentIssue(null);
+    setPairTab(undefined);
+    setCompareOpen(false);
+    setCompared(undefined);
     setSeeingFix(seeFixOn.current !== null && seeFixOn.current === verse?.verse);
     seeFixOn.current = null;
     setFixAnswerError("");
   }, [verse?.verse]);
 
+  // Selection indices only identify words in the exact text and grouping that was displayed.
+  const selectionBasis = JSON.stringify([verse?.original, verse?.draft, current]);
+  useEffect(() => { clearSelection(); setDragging(null); }, [selectionBasis]);
+
   function clearSelection() {
     setSelectedWords([]);
     setSelectedBoxes([]);
-    setHeldFrom(null);
   }
 
   function change(next: AlignmentGroup[] | null) {
-    if (!verse || !next) return;
+    if (!verse || !next || saving) return;
     const before = current;
     setHistory((prev) => {
       const h = prev[verse.verse] ?? { past: [], future: [] };
@@ -1404,11 +1482,11 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     clearSelection();
   }
 
-  const canUndo = Boolean(verse && (history[verse.verse]?.past.length ?? 0) > 0);
-  const canRedo = Boolean(verse && (history[verse.verse]?.future.length ?? 0) > 0);
+  const canUndo = !saving && Boolean(verse && (history[verse.verse]?.past.length ?? 0) > 0);
+  const canRedo = !saving && Boolean(verse && (history[verse.verse]?.future.length ?? 0) > 0);
 
   function undo() {
-    if (!verse) return;
+    if (!verse || saving || pendingCopy) return;
     const h = history[verse.verse];
     const back = h?.past[h.past.length - 1];
     if (!h || !back) return;
@@ -1419,7 +1497,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   }
 
   function redo() {
-    if (!verse) return;
+    if (!verse || saving || pendingCopy) return;
     const h = history[verse.verse];
     const ahead = h?.future[0];
     if (!h || !ahead) return;
@@ -1437,48 +1515,36 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
   function tapWord(index: number) {
     setSelectedBoxes([]);
-    // A word taken from a box is put down when a word of the bank is chosen: one hand, one kind of word in it.
-    if (heldFrom) {
-      setHeldFrom(null);
-      setSelectedWords([index]);
-      return;
-    }
-    setSelectedWords((prev) => (prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index]));
-  }
-
-  /** A word in a box is touched: it goes in hand, to be put in another box or back in the bank. Touched again, it is put down. */
-  function pickWord(boxId: string, index: number) {
-    setSelectedBoxes([]);
-    if (heldFrom === boxId && selectedWords.length === 1 && selectedWords[0] === index) {
-      clearSelection();
-      return;
-    }
-    setHeldFrom(boxId);
-    setSelectedWords([index]);
-  }
-
-  /** The word taken from a box goes back to the bank: what the × did. */
-  function giveBack() {
-    if (!heldFrom || selectedWords.length !== 1) return;
-    removeWord(heldFrom, selectedWords[0]!);
+    setSelectedWords((prev) => {
+      if (prev.length && aligned[prev[0]!] !== aligned[index]) return [index];
+      return prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index].sort((a, b) => a - b);
+    });
   }
 
   function tapBox(boxId: string) {
     if (selectedWords.length) {
-      // Its own box again: nothing moves, the word is put down.
-      if (heldFrom === boxId) {
-        clearSelection();
-        return;
-      }
       put(boxId, selectedWords);
       return;
     }
     setSelectedBoxes((prev) => (prev.includes(boxId) ? prev.filter((id) => id !== boxId) : [...prev, boxId]));
   }
 
-  function removeWord(boxId: string, transIndex: number) {
-    if (!verse) return;
-    change(removeSourcesFromBox(verse.original, verse.draft, current, boxId, [transIndex]));
+  function returnWords(indices: number[]) {
+    if (!verse || !indices.length) return;
+    // A removal can renumber groups, so resolve each box against the updated links.
+    let next = current;
+    for (const box of boxes) {
+      const remove = orderedAlignedTransIndices(box, verse.draft).filter(i => indices.includes(i));
+      if (!remove.length) continue;
+      const live = deriveAlignmentBoxes(verse.original, next, verse.draft)
+        .find(b => b.targetTokenIndices[0] === box.targetTokenIndices[0]);
+      if (live) next = removeSourcesFromBox(verse.original, verse.draft, next, live.id, remove);
+    }
+    if (next !== current) change(next);
+  }
+
+  function carried(index: number) {
+    return selectedWords.includes(index) ? selectedWords : [index];
   }
 
   function join() {
@@ -1514,8 +1580,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
   function onDragStart(e: DragStartEvent) {
     const data = e.active.data.current as DragData | undefined;
-    if (data?.type === "word") setDragging(verse?.draft[data.indices[0]!]?.surface ?? null);
-    if (data?.type === "chip") setDragging(verse?.draft[data.transIndex]?.surface ?? null);
+    if (data?.type === "word") setDragging(data.indices.map(i => verse?.draft[i]?.surface).join(" "));
+    if (data?.type === "chip") setDragging(carried(data.transIndex).map(i => verse?.draft[i]?.surface).join(" "));
   }
 
   function onDragEnd(e: DragEndEvent) {
@@ -1530,8 +1596,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       const group = from.indices.length ? from.indices : [];
       put(toBox, group);
     } else if (from.type === "chip") {
-      if (toBox && toBox !== from.boxId) put(toBox, [from.transIndex]);
-      else if (overId === BANK_ID) removeWord(from.boxId, from.transIndex);
+      const indices = carried(from.transIndex);
+      if (toBox && (toBox !== from.boxId || indices.length > 1)) put(toBox, indices);
+      else if (overId === BANK_ID) returnWords(indices);
     }
   }
 
@@ -1577,6 +1644,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           ).stored;
       if (fix) setProposals((prev) => ({ ...prev, proposals: prev.proposals.map((p) => (p.id === fix.id ? { ...p, proposed: stored } : p)) }));
       setGroups((prev) => ({ ...prev, [target.verse]: stored }));
+      draft.clearSaved(target.verse);
       setOpened((prev) => ({ ...prev, [target.verse]: linksFingerprint(stored) }));
       setDirty((prev) => ({ ...prev, [target.verse]: false }));
       announce(t("al.saved").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(target)}`));
@@ -1645,6 +1713,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     const { verse: at, theirs } = clash;
     setGroups((prev) => ({ ...prev, [at]: theirs }));
     setOpened((prev) => ({ ...prev, [at]: linksFingerprint(theirs) }));
+    draft.clearSaved(at);
     setDirty((prev) => ({ ...prev, [at]: false }));
     setHistory((prev) => ({ ...prev, [at]: { past: [], future: [] } }));
     setClash(null);
@@ -1724,7 +1793,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       });
       setFixing(false);
       setSeeingFix(false);
-      announce(t("de.saved").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(verse)}`));
+      announce(t("de.saved").replace("{ref}", verseTitle));
       await load();
     } catch (err) {
       setFixError(explainError(err));
@@ -1764,6 +1833,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       const decision = await answerVerseCorrection({ session, target: repoOf(data), correction: fix, status, ...(why ? { note: why } : {}), sessionId: String(ctx.issueNumber || ctx.taskId) });
       setDecisions((prev) => [...prev, decision]);
       setSeeingFix(false);
+      setPairTab("links");
       announce(t(status === "approved" ? "de.agreed" : status === "revise" ? "de.doubted" : "de.preferred"));
       // Whoever wrote the wording is told what the team does not see the same way: they answer it by adjusting it.
       if (status !== "approved" && why) {
@@ -1937,9 +2007,12 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   }
 
   /** `whyOptional`: «Creo que va de otra manera» over a verse that came aligned; the words first, why only if wanted. */
-  function startProposal(whyOptional = false) {
+  function startProposal(whyOptional = false, alternativeFor?: string) {
     if (!verse || !baseVerse) return;
-    setProposing({ base: current, text: baseVerse.text, tokens: null, inReview: true, ...(whyOptional ? { whyOptional } : {}) });
+    setReadingMode(false);
+    setFinished(null);
+    requestAnimationFrame(() => document.querySelector(".af.al .al-viewbar")?.scrollIntoView({block:"start"}));
+    setProposing({ base: current, text: baseVerse.text, tokens: null, inReview: true, alternativeFor, ...(whyOptional ? { whyOptional } : {}) });
     setObjecting(false);
     setNote("");
     setSentIssue(null);
@@ -1955,7 +2028,13 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     clearSelection();
   }
 
+  function originalKey(v: AlignmentVerse, index: number) {
+    const token = v.original[index]!;
+    return token.surface + "#" + token.occurrence;
+  }
+
   function startObjection() {
+    setFinished(null);
     setObjecting(true);
     setProposing(null);
     setObjectWords([]);
@@ -1970,13 +2049,30 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   }
 
   /** Sends the proposal or the objection: it becomes a decision of the team in its own subtarea. */
-  async function sendDecision(kind: "proposal" | "objection") {
+  async function sendDecision(kind: "proposal" | "objection", draftQuote?: string) {
     if (!session || !data || !verse || !ctx) return;
     const base = kind === "proposal" && proposing ? proposing.base : current;
     // What the verse was when the proposal was made: the hash, the card and "who aligned it" use this version.
     const was = baseVerse ?? verse;
     const textChanged = kind === "proposal" && Boolean(proposing) && !sameText(proposing!.text, was.text);
-    if (shared) return sendTalk(kind, base, was);
+    if (shared && proposing?.alternativeFor) {
+      const talk = talkOf(was);
+      if (kind !== "proposal" || talk?.id !== proposing.alternativeFor || talkStale(talk, was) || talkTallyOf(talk).decided) {
+        setError(t("al.talkAlready"));
+        return;
+      }
+      if (!verseComplete(was, current) || textChanged) {
+        setError(t("al.finishLinks"));
+        return;
+      }
+      if (visibleOptions.some(option => alignmentFingerprint(was.draft, option.groups) === alignmentFingerprint(was.draft, current))) {
+        setError(t("al.sameOption"));
+        return;
+      }
+      if (await answerTalk("revise", note, { choice: crypto.randomUUID(), groups: current })) cancelProposal();
+      return;
+    }
+    if (shared) return sendTalk(kind, base, was, draftQuote);
     setSaving(true);
     setError("");
     try {
@@ -1992,7 +2088,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         chapter: data.chapter,
         verse: verse.verse,
         kind,
-        note,
+        note: draftQuote ?? note,
         baseHash: alignmentFingerprint(was.draft, base),
         before: base,
         ...(kind === "proposal" ? { proposed: current } : { words: objectWords }),
@@ -2004,6 +2100,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       });
       if (kind === "proposal") cancelProposal();
       else cancelObjection();
+      if (draftQuote) setFixing(false);
       const [files, loadedProposals] = await Promise.all([loadDecisionFiles(session, target, data.book), loadProposalFiles(session, target, data.book)]);
       setDecisions(mergeDecisionFiles(files));
       setProposals(loadedProposals);
@@ -2012,7 +2109,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       announce(n("al.decisionOpened", opened.issue.number));
       guideDid("al:answered");
     } catch (err) {
-      setError(explainError(err));
+      (draftQuote ? setFixError : setError)(explainError(err));
     } finally {
       setSaving(false);
     }
@@ -2022,7 +2119,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
    * The shared step: «No del todo…» (and «Proponer la mía») opens a conversation in the verse, with no subtarea
    * (entrega 4). Whoever aligned the verse is told, and decides first.
    */
-  async function sendTalk(kind: "proposal" | "objection", base: AlignmentGroup[], was: AlignmentVerse) {
+  async function sendTalk(kind: "proposal" | "objection", base: AlignmentGroup[], was: AlignmentVerse, draftQuote?: string) {
     if (!session || !data || !verse || !ctx) return;
     setSaving(true);
     setError("");
@@ -2036,7 +2133,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       const already = open && !talkStale(open, verse) ? open : undefined;
       const same = (p: ProposalFile) => p.by.trim().toLowerCase() === me && p.kind === kind && p.baseHash === baseHash && (kind !== "proposal" || JSON.stringify(p.proposed ?? []) === JSON.stringify(current));
       if (already && !same(already)) {
-        setError(t("al.talkAlready"));
+        (draftQuote ? setFixError : setError)(t("al.talkAlready"));
         return;
       }
       const { talk, answer: mineNow } = await openVerseTalk({
@@ -2047,25 +2144,26 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         chapter: data.chapter,
         verse: verse.verse,
         kind,
-        note,
+        note: draftQuote ?? note,
         baseHash,
-        ...(kind === "proposal" ? { proposed: current } : {}),
+        ...(kind === "proposal" ? { proposed: current, baseGroups: base } : {}),
         aligners: first,
         sessionId: String(ctx.issueNumber || ctx.taskId),
       });
       if (kind === "proposal") cancelProposal();
       else cancelObjection();
+      if (draftQuote) setFixing(false);
       setDecisions((prev) => [...prev, mineNow]);
       setProposals((prev) => ({ ...prev, proposals: [...prev.proposals.filter((x) => x.id !== talk.id), talk] }));
       setFinished({ verse: verse.verse, kind: "sent", talk: talk.id });
-      tellOthers({ type: "taller:talk", item: talkItemId(data.chapter, verse.verse) });
+      tellOthers({ type: "taller:talk", item: talkAnswerId(talk) });
       // Said where Door43 tells them: whoever decides first, or, with nobody, the others seated in the step.
       const told = talk.aligners?.length ? talk.aligners : (seated ?? []).filter((login) => login !== me);
       void sayInStep(verse, t(kind === "proposal" ? "al.talkSaidOpen" : "al.talkSaidDoubt"), told);
       announce(t("al.talkSent"));
       guideDid("al:answered");
     } catch (err) {
-      setError(explainError(err));
+      (draftQuote ? setFixError : setError)(explainError(err));
     } finally {
       setSaving(false);
     }
@@ -2083,26 +2181,48 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   }
 
   /** An answer in the conversation of the verse: a side, or only words. Closing it, when settled, is done below. */
-  async function answerTalk(status: "approved" | "rejected" | "revise", text?: string): Promise<boolean> {
+  async function answerTalk(status: "approved" | "rejected" | "revise", text?: string, alignmentVote?: ReviewDecision["alignmentVote"], alignmentCommentOn?: string): Promise<boolean> {
     if (!session || !data || !verse || !ctx) return false;
     const p = talkOf(verse);
     if (!p) return false;
+    const related = pendingPair(p,verse);
+    if (related && !alignmentVote?.hold && (alignmentVote?.groups ? related.conflicts(alignmentVote.groups)
+      : related.affected.has(alignmentVote?.choice ?? (status === "approved" ? "theirs" : "")))) {
+      if (alignmentVote?.groups) setError(t("av.sharedWords"));
+      return false;
+    }
+    if (projected && alignmentVote) {
+      if (alignmentVote.groups) {
+        const original = projected.originalGroups(alignmentVote.groups);
+        if (!original) {
+          setError(t("alignCompare.newBase"));
+          return false;
+        }
+        alignmentVote = {...alignmentVote, groups:original};
+      } else if (!projected.active.has(alignmentVote.choice)) return false;
+    }
     setSaving(true);
     setTalkError("");
     try {
       const before = talkTallyOf(p);
-      const decision = await answerVerseTalk({ session, target: repoOf(data), talk: p, status, note: text, sessionId: String(ctx.issueNumber || ctx.taskId) });
+      const decision = await answerVerseTalk({ session, target: repoOf(data), talk: p, status, alignmentVote, alignmentCommentOn, note: text, sessionId: String(ctx.issueNumber || ctx.taskId) });
       const after = tallyTalk({ talk: p, decisions: [...decisions, decision], levels: teamLevels, now: new Date(Date.now() + clockAheadMs) });
       setDecisions((prev) => [...prev, decision]);
       setNow(Date.now());
-      tellOthers({ type: "taller:talk", item: talkItemId(data.chapter, verse.verse) });
+      tellOthers({ type: "taller:talk", item: talkAnswerId(p) });
       const proposer = p.by;
+      if (alignmentVote) {
+        announce(t("al.voteSaved"));
+        if (!after.decided) void sayInStep(verse, t("al.talkSaidNext"), waitingOf(after, p, seated ?? [], { coordinates }));
+        return true;
+      }
       if (status === "revise") {
+        const author = before.options?.find(o => o.choice === alignmentCommentOn)?.by || proposer;
         // Words only, to whom they were written («Escribirle a …»): whoever suggested it, or, for them, whoever
         // aligned it (with nobody, those who already spoke).
         const to =
-          proposer.trim().toLowerCase() !== me
-            ? [proposer]
+          author.trim().toLowerCase() !== me
+            ? [author]
             : p.aligners?.length
               ? p.aligners
               : [...before.withTheirs, ...before.withCurrent, ...talkMessages(p, decisions).map((m) => m.by)].filter((login) => login.trim().toLowerCase() !== me).length
@@ -2122,7 +2242,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       guideDid("al:answered");
       return true;
     } catch (err) {
-      setTalkError(explainError(err));
+      if (proposing?.alternativeFor) setError(explainError(err));
+      else setTalkError(explainError(err));
       return false;
     } finally {
       setSaving(false);
@@ -2149,12 +2270,6 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const complete = verse ? verseComplete(verse, current) : false;
   const pendingWords = aligned.filter((a) => !a).length;
   const oneBox = selectedBoxes.length === 1 ? boxes.find((b) => b.id === selectedBoxes[0]) : undefined;
-  // On a new verse the bank shows the first word still to place, not the start of a verse already half done.
-  useEffect(() => {
-    const first = bankWords.current?.querySelector<HTMLElement>(".al-word:not([data-aligned])");
-    first?.scrollIntoView({ block: "nearest" });
-  }, [verse?.verse]);
-  /** The first word still to place: named in the hint before anything is placed. */
   /**
    * The word the guide asks to place first: a name if the verse has one still to place (its box is the easiest to
    * find), else the first word left.
@@ -2164,7 +2279,6 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     const name = verse.draft.findIndex((token, i) => i > 0 && !aligned[i] && /^\p{Lu}/u.test(token.surface));
     return name >= 0 ? name : verse.draft.findIndex((_, i) => !aligned[i]);
   }, [verse, aligned]);
-  const nextWord = verse ? verse.draft.find((_, i) => !aligned[i])?.surface : undefined;
   /**
    * The boxes the lexicon points to for the word of the draft in hand: those whose word of the original has it,
    * or a form of it, among its glosses. A hint for where to look, said as such; the person decides.
@@ -2177,17 +2291,37 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     return out;
   }, [boxes, selectedWords, verse, verseLex]);
   const hintedWords = boxes.filter((box) => hinted.has(box.id)).map((box) => box.targetTokens.map((token) => token.surface).join(" "));
+  const canEmpty = boxes.some(box => selectedBoxes.includes(box.id) && box.alignedSourceWords.length > 0);
   const canSeparate = Boolean(oneBox && oneBox.groupIndex !== null && (oneBox.targetTokens.length > 1 || oneBox.alignedSourceWords.length > 1));
   const title = mode === "alinear" ? t("al.titleAlign") : t("al.titleReview");
   // Decisions of a subtarea (opened before this delivery) are still said here, with the way to them.
   const openHere = verse ? openFor(verse).filter((p) => !isTalk(p)) : [];
   const talkHere = verse ? talkOf(verse) : undefined;
-  const talkTally = talkHere ? talkTallyOf(talkHere) : null;
+  const talkTally = talkHere && verse ? tallyTalk({ talk: talkHere, currentGroups: linksOf(verse), decisions, levels: teamLevels, now: new Date(now + clockAheadMs) }) : null;
+  const projected = talkHere && verse && talkHere.baseHash !== hashOf(verse) ? projection(talkHere, verse) : null;
+  const visibleOptions = (talkTally?.options ?? []).flatMap(o => {
+    if (!projected) return [o];
+    const projectedGroups = projected.active.get(o.choice);
+    return projectedGroups ? [{...o,groups:projectedGroups}] : [];
+  });
+  const retired = talkTally?.options?.filter(o=>projected?.outdated.has(o.choice)) ?? [];
+  const expired = !talkHere && verse && data && shared && !proposing && !objecting && !fixOf(verse)
+    ? proposals.proposals.filter(p => isTalk(p) && p.kind === "proposal" && p.chapter === data.chapter && p.verse === verse.verse)
+      .sort((a,b) => b.createdAt.localeCompare(a.createdAt))[0] : undefined;
+  const archive = expired && proposals.results.some(r => r.id === expired.id && r.outcome === "caducada") ? expired : null;
+  const discussionMessages = talkHere ? talkMessages(talkHere, decisions) : [];
+  const comparing = talkHere?.kind === "proposal" && !!talkTally?.options?.length;
+  // Previous rounds still use the two original answers, even in the new comparison view.
+  const classicPair = !comparing && talkHere?.via === "talk" && talkHere.kind === "proposal" && talkHere.proposed?.length && talkTally && verse && !talkStale(talkHere, verse)
+    ? [{ choice: "current", by: "", groups: current, supporters: [], holds: [] },
+       { choice: "theirs", by: talkHere.by, groups: projected?.active.get("theirs") ?? talkHere.proposed, note:talkHere.note, at:talkHere.createdAt, supporters: [], holds: [] }]
+    : undefined;
+  const reopened = talkHere?.kind === "objection" && !!talkTally && !proposing && !objecting;
+  const showingComparison = (comparing || !!classicPair || reopened) && !proposing;
+  const canDiscuss = shared && !stepDone && !closingRound && (!seated || seated.includes(me) || coordinates(me));
   const sameLogin = (a: string) => a.trim().toLowerCase() === me;
   const talkRole = talkHere ? (sameLogin(talkHere.by) ? "proposer" : (talkHere.aligners ?? []).some(sameLogin) ? "aligner" : "other") : "other";
   const talkMine = talkTally ? (talkTally.withTheirs.some(sameLogin) ? "theirs" : talkTally.withCurrent.some(sameLogin) ? "current" : undefined) : undefined;
-  /** Another verse whose conversation waits on this person: said in one line, never over what they are doing. */
-  const talkElsewhere = data && verse && shared && !stepDone ? data.verses.findIndex((v) => v.verse !== verse.verse && talkWaits(v, me)) : -1;
   /** What was said after an answer in a conversation, or after opening one. */
   const talkDoneSaid = (f: { verse: number; kind: string; talk?: string }): string => {
     const at = data?.verses.find((v) => v.verse === f.verse);
@@ -2255,7 +2389,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
    * is not aligning it (Taller gives the verse to whoever its correction asks, ready or not), or coordinates it past
    * its time; and of anybody who opens it with «Verla».
    */
-  const askingFix = Boolean(
+  const pair = verse ? pendingPair(talkHere, verse) : null;
+  const askingFix = pair ? !proposing && !fixing && (pairTab ? pairTab === "draft" : !mineFix && !!fixHere && asksMe(fixHere, decisions, me)) : Boolean(
     fixHere &&
       fixLive &&
       !mineFix &&
@@ -2285,12 +2420,14 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   // The original by its name in the language of the screen (#253): the sources package names it in Spanish.
   const origName = t(data?.originalRtl ? "alg.origHbo" : "alg.origGrc");
   const origLabel = data ? `${origName.charAt(0).toLocaleUpperCase(language)}${origName.slice(1)}${/\(.*\)\s*$/.exec(data.originalLabel)?.[0] ? ` ${/\(.*\)\s*$/.exec(data.originalLabel)![0].trim()}` : ""}` : "";
-  const question = verse && data ? t("al.questionArrived").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(verse)}`).replace("{orig}", origName) : "";
+  const chapterTitle = data ? bookLabel(data.book, language) + " " + data.chapter : "";
+  const verseTitle = verse ? chapterTitle + ":" + spanLabel(verse) : "";
+  const question = verse && data ? t("al.questionArrived").replace("{ref}", verseTitle).replace("{orig}", origName) : "";
   const myFixAnswer = fixHere && fixVersion ? correctionAnswers(decisions, fixHere).find((d) => d.reviewer.trim().toLowerCase() === me) : undefined;
   const myFixStance =
     myFixAnswer && fixVersion && (myFixAnswer.status === "rejected" || myFixAnswer.textHash === correctionVersionHash(fixVersion.newText)) ? (myFixAnswer.status as "approved" | "rejected" | "revise") : undefined;
   /** The words the correction added, which the bank marks as new. */
-  const freshWords = fixLive && fixVersion ? newWordIndices(fixVersion.oldText, fixVersion.newText) : null;
+  const freshWords = !pair && fixLive && fixVersion ? newWordIndices(fixVersion.oldText, fixVersion.newText) : null;
   /** E1: every word of the draft is placed and a box of the original is still empty; something may be missing. */
   const emptyBox = boxes.find((box) => box.alignedSourceWords.length === 0);
   const missingSignal = mode === "alinear" && editable && !proposing && Boolean(verse?.draft.length) && pendingWords === 0 && emptyBox ? t("de.signal").replace("{word}", emptyBox.targetTokens.map((token) => token.surface).join(" ")) : "";
@@ -2328,13 +2465,6 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             return p && isVerseCorrection(p) && p.by.trim().toLowerCase() === me ? [{ r, p }] : [];
           })[0]
       : undefined;
-  /**
-   * E8: the corrections of the chapter that wait for this person, in other verses, said once above the verse. Nobody
-   * is dealt a correction: whoever enters sees that there is one, and «Verla» opens it as a question (E5).
-   */
-  const fixesElsewhere = data
-    ? data.verses.filter((v) => v.verse !== verse?.verse && fixShown(v) && asksMe(fixOf(v)!, decisions, me))
-    : [];
   const seeFixIn = (v: AlignmentVerse) => {
     if (!data) return;
     seeFixOn.current = v.verse;
@@ -2345,39 +2475,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     const said = correctionSummary(version.oldText, version.newText);
     return t(`de.${said.kind}` as MessageKey).replace("{from}", said.from ?? "").replace("{to}", said.to ?? "");
   };
-  const fixesTop =
-    data && fixesElsewhere.length && !proposing && !objecting ? (
-      <p className="af-hint de-top" role="status">
-        {fixesElsewhere.length === 1 ? (
-          <>
-            {t("de.topOne")
-              .replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(fixesElsewhere[0]!)}`)
-              .replace("{who}", nameOf(currentVersion(fixOf(fixesElsewhere[0]!)!).by))
-              .replace("{change}", summaryOf(fixOf(fixesElsewhere[0]!)!))}{" "}
-            <button type="button" className="af-link" onClick={() => seeFixIn(fixesElsewhere[0]!)}>
-              {t("de.seeIt")}
-            </button>
-          </>
-        ) : (
-          <>
-            {t("de.topMany").replace("{n}", String(fixesElsewhere.length)).replace("{chapter}", `${data.book} ${data.chapter}`)}{" "}
-            {fixesElsewhere.map((v, i) => (
-              <span key={v.verse}>
-                {i ? ", " : ""}
-                <button type="button" className="af-link" onClick={() => seeFixIn(v)}>
-                  {`${data.chapter}:${spanLabel(v)}`}
-                </button>
-              </span>
-            ))}
-          </>
-        )}
-      </p>
-    ) : null;
-  const fixLine = (() => {
-    if (!fixVersion) return "";
-    const said = correctionSummary(fixVersion.oldText, fixVersion.newText);
-    return t(`de.${said.kind}` as MessageKey).replace("{from}", said.from ?? "").replace("{to}", said.to ?? "");
-  })();
+  const draftChange = fixVersion && correctionSummary(fixVersion.oldText,fixVersion.newText);
+  const pendingWording = draftChange && fixVersion && t(`alignCompare.${draftChange.kind}`)
+    .replace("{who}",nameOf(fixVersion.by)).replace("{from}",draftChange.from ?? "").replace("{to}",draftChange.to ?? "");
+  const fixLine = fixHere ? summaryOf(fixHere) : "";
 
   /**
    * A correction accepted here changed the text of a verse: whoever aligned it before is told, in the subtarea where
@@ -2497,6 +2598,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       if (talkTried.current.get(p.id) === -1) return [];
       const v = data.verses.find((x) => x.verse === p.verse);
       const tally = talkTallyOf(p);
+      if (v && !talkStale(p, v) && pendingPair(p, v)?.affected.has(tally.winner ?? (tally.decided === "theirs" ? "theirs" : ""))) return [];
       const stale = Boolean(v) && !tally.decided && talkStale(p, v!);
       return tally.decided || stale ? [{ p, tally, stale }] : [];
     });
@@ -2519,15 +2621,16 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           }
           changed = true;
           if (out.outcome === "ya-cerrada") continue;
-          tellOthers({ type: "taller:talk", item: talkItemId(p.chapter, p.verse) });
+          tellOthers({ type: "taller:talk", item: talkAnswerId(p) });
           const v = data.verses.find((x) => x.verse === p.verse);
           const said = out.outcome === "aceptada" ? "al.talkSaidApplied" : out.outcome === "realinear" ? "al.talkSaidRealign" : out.outcome === "caducada" ? "al.talkSaidExpired" : "al.talkSaidKept";
           if (!v) continue;
           // Those who took part are told how it ended; whoever seated it now leaves the verse to review, apart (#280).
           const told = toldOnClose({ talk: p, tally, outcome: out.outcome, seated: seated ?? [], decisions });
           // In this order: how it ended, then whose turn it is now.
-          const review = told.review.length ? t(out.outcome === "aceptada" ? "al.talkSaidAppliedReview" : "al.talkSaidKeptReview").replace("{who}", nameOf(p.by)) : "";
-          void sayInStep(v, t(said).replace("{who}", nameOf(p.by)), told.took).then(() => (review ? sayInStep(v, review, told.review) : undefined));
+          const author = tally.options?.find(opt => opt.choice === tally.winner)?.by || p.by;
+          const review = told.review.length ? t(out.outcome === "aceptada" ? "al.talkSaidAppliedReview" : "al.talkSaidKeptReview").replace("{who}", nameOf(author)) : "";
+          void sayInStep(v, t(said).replace("{who}", nameOf(author)), told.took).then(() => (review ? sayInStep(v, review, told.review) : undefined));
         } catch (err) {
           // Tried again when something changes here (an answer, a reload), three times at most. Two people closing
           // it at the same moment is not an error to show: the other one's close is read next.
@@ -2796,11 +2899,11 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
    * 1:4», «Le toca revisar lo que alineó Ana»). `short`: as the list of verses says it.
    */
   function turnOf(v: AlignmentVerse, short = false): { id: string; text: string } {
-    const ref = data ? `${data.book} ${data.chapter}:${spanLabel(v)}` : "";
+    const ref = data ? `${bookLabel(data.book, language)} ${data.chapter}:${spanLabel(v)}` : "";
     const say = (id: string, key: MessageKey, values: Record<string, string> = {}) => ({ id, text: Object.entries({ ref, ...values }).reduce((s, [k, val]) => s.split(`{${k}}`).join(val), t(key)) });
     const authors = authorsOf(v).filter((a) => a.trim().toLowerCase() !== me);
-    if (data && agreedIds.has(itemId(data.chapter, v.verse))) return say("agreed", short ? "al.listAgreed" : "al.turnAgreed");
     if (openFor(v).length) return say("talk", short ? "al.listTalk" : "al.turnTalk");
+    if (data && agreedIds.has(itemId(data.chapter, v.verse))) return say("agreed", short ? "al.listAgreed" : "al.turnAgreed");
     if (ready(v)) {
       if (authoredByMe(v)) return say("own", short ? "al.listOwn" : thresholds.minAgree - 1 === 1 ? "al.turnOwnOne" : "al.turnOwn", { n: String(thresholds.minAgree - 1) });
       // Came aligned: nobody's to review, everybody's to check.
@@ -2849,25 +2952,194 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     mode === "alinear" && realignHere.length
       ? // What the team asked for, over the boxes it is about: it was told under them, behind the bar.
         `${t("al.teamAsked")} ${realignHere.map((r) => proposals.proposals.find((p) => p.id === r.id)?.note || t("al.objectionHeld")).join(" · ")}`
-      : nextWord
-        ? t(current.length ? "al.guideGoOn" : "al.guideNext").replace("{word}", nextWord)
         : missingSignal
           ? missingSignal
           : allAligned && !shared
             ? t(stepDone ? "al.stepFinished" : "al.guideAllDone")
             : "";
 
+  const draft = useAlignmentDraft({
+    user: me, ctx, data, verse: baseVerse, groups, dirty, opened,
+    correctionId: baseVerse && fixShown(baseVerse) ? fixOf(baseVerse)?.id : undefined,
+    enabled: editable && !busy && !proposing && !objecting && !stepDone,
+  });
+  const pendingCopy = draft.available || draft.stale;
+  const reading = !objecting && (readingMode ?? (mode === "revisar" && !proposing));
+  const switchingLocked = saving || dealing || readingBusy || Boolean(proposing || objecting || clash);
+  async function returnToSummary() {
+    if (switchingLocked) return;
+    if (mode === "alinear" && verse && dirty[verse.verse] && !(await saveVerse())) return;
+    setEnded(null);
+    setCompareOpen(false);
+    setPairTab(undefined);
+    setListOpen(true);
+  }
+  async function chooseVerse(index: number) {
+    if (switchingLocked || !data || !data.verses[index]) return;
+    const target = data.verses[index]!;
+    const correction = fixShown(target) && fixOf(target);
+    if (correction && asksMe(correction, decisions, me)) {
+      if (index === position) setSeeingFix(true);
+      else seeFixOn.current = target.verse;
+    }
+    setJumpOpen(false);
+    setListOpen(false);
+    setEnded(null);
+    setFinished(null);
+    await goTo(index);
+  }
+  const picker = {
+    title: t("al.listTitle").replace("{ref}", data ? bookLabel(data.book, language) + " " + data.chapter : ""),
+    rows: data?.verses.map(v => {
+      const correction = fixShown(v) && fixOf(v);
+      if (correction) {
+        const related = pendingPair(talkOf(v), v);
+        const version = currentVersion(correction);
+        const pending = asksMe(correction, decisions, me);
+        return {
+          ref: data.chapter + ":" + spanLabel(v), text: version.oldText,
+          needsAction: !stepDone && (pending || (!!related && !related.blocked && talkWaits(v, me))),
+          state: "fix", label: t(pending ? "av.reviewDraft" : "av.pendingDraft"),
+          detail: [t("av.draftBy").replace("{who}", nameOf(version.by)), summaryOf(correction), related && t(related.blocked ? "av.sharedWords" : related.affected.size ? "alignCompare.partial" : "av.separate"), dirty[v.verse] && t("al.unsavedSuffix").trim()].filter(Boolean).join(" · "),
+        };
+      }
+      const turn = shared ? turnOf(v, true) : null;
+      const discussion = talkOf(v);
+      const state = turn ? { id: turn.id, label: turn.text } : verseState(v);
+      const reply = !!discussion && talkWaits(v, me);
+      const needsAction = !stepDone && (discussion ? reply : turn
+        ? ["mine", "check", "review"].includes(turn.id)
+        : mode === "alinear" ? ["pending", "complete", "adjust", "changed"].includes(state.id) : state.id === "complete");
+      const links = groups[v.verse] ?? [];
+      const count = listOpen || jumpOpen ? computeAlignedSourceIndices(v.draft, deriveAlignmentBoxes(v.original, links, v.draft)).filter(Boolean).length : 0;
+      return {
+        needsAction,
+        ref: data.chapter + ":" + spanLabel(v), text: v.text,
+        alternatives: discussion ? (discussion.baseHash === hashOf(v) ? undefined : projection(discussion,v)?.active.size) ?? talkTallyOf(discussion).options?.length : undefined,
+        ...(reply
+          ? { state: "reply", label: t("al.hubReply") }
+          : { state: turn?.id ?? state.id, label: turn?.id === "mine" ? t("al.hubResume") : turn?.text ?? state.label }),
+        detail: dirty[v.verse] ? t("al.unsavedSuffix").trim() : t("al.progressWords").replace("{n}", String(count)).replace("{total}", String(v.draft.length)),
+      };
+    }) ?? [],
+    current: position, onChoose: chooseVerse, onClose: () => setJumpOpen(false), busy: switchingLocked,
+  };
+  const pendingCount = picker.rows.filter(row => row.needsAction).length;
+  const summaryLink = <>
+    {t("al.seeSummary")}
+    {pendingCount > 0 && <span className="al-pending-count" aria-hidden="true">{pendingCount}</span>}
+  </>;
+  const summaryHint = pendingCount ? t("ah.myPending") + " (" + pendingCount + ")" : undefined;
+  function showBoxes(index?: number) {
+    setReadingBusy(false);
+    setReadingMode(false);
+    setFocusBox(index ?? null);
+  }
+  useEffect(() => {
+    if (focusBox == null || reading) return;
+    const at = boxes.findIndex(box => box.targetTokenIndices.includes(focusBox));
+    if (at >= 0) document.querySelectorAll(".af.al .al-grid .al-box")[at]?.scrollIntoView({block: "nearest"});
+    setFocusBox(null);
+  }, [focusBox, reading, boxes]);
+  function inspectOriginal(refIndex: number, side?:CompareSide) {
+    const box = boxes.find(b => b.targetTokenIndices.includes(refIndex));
+    if (box) setSheet({boxId: box.id, refIndex, alternative:side?.id === "current" ? undefined : side});
+  }
+  const aligning = !askingFix && (mode === "alinear" || !!proposing) && editable && !watching && !(shared && ended) && !pendingCopy && !showingComparison && pane === "align" && !fixing && !clash && !objecting;
+  const availableForReview = !proposing && !objecting && !pendingCopy && !watching && !askingFix && !clash && !(shared && ended);
+  const reviewing = availableForReview && mode === "revisar" && readyToReview && reviewingHere && !stepDone && !talkHere && (!shared || asking);
+  const comparingTeam = availableForReview && showingComparison;
+  const draftReview = askingFix && !watching && !(shared && ended);
+  const agreedPage = availableForReview && shared && data && verse && !talkHere && !fixHere && !openHere.length
+    && agreedIds.has(itemId(data.chapter, verse.verse));
+  const unclaimedPage = availableForReview && shared && mode === "alinear" && verse && !editable && !stepDone &&
+    !readyToReview && !ownerOf(verse) && !talkHere && !fixHere && !openHere.length && !finished && !agreedPage;
+  const teamPage = comparingTeam || draftReview || agreedPage || unclaimedPage;
+  const answeredPage = availableForReview && shared && verse && readyToReview && !reviewing && !teamPage &&
+    !talkHere && !fixHere && !editable && !openHere.length && !stepDone && (mine || authoredByMe(verse));
+  const reviewingQuestion = objecting;
+  const reviewPage = reviewing || teamPage || reviewingQuestion || !!answeredPage;
+  const proposalCount = (classicPair ?? visibleOptions).filter(o=>o.choice !== "current").length;
+  const inComparison = compareOpen && comparingTeam && !!(comparing || classicPair);
+  const workspace = ctx ? workspaceOfOrg(tallerConfig, ctx.pmOrg) : undefined;
+  const study = session && data && verse ? {session, data, verse, groups, pkg, ctx, workspace, onClose:()=>setSheet(null)} : undefined;
+  const pairNotice = pair && (
+    <aside className="av-related">
+      <p>{t(pair.blocked ? "av.sharedWords" : pair.affected.size ? "alignCompare.partial" : "av.separate")}</p>
+      <button type="button" className="af-link" onClick={() => {setPairTab(draftReview ? "links" : "draft");setCompareOpen(draftReview);}}>
+        {t(draftReview ? "alignCompare.title" : "av.viewDraft")}
+      </button>
+    </aside>
+  );
+  const resource = data?.resource === "tps" ? "TPS" : "TPL";
+  const teamTitle = t("av.teamTitle").replace("{res}", resource);
+  const reviewers = verse ? authorsOf(verse).map(nameOf).join(", ") : "";
+  const reviewLabel = [t("al.modeReview") + " " + resource, reviewers && t("al.optionAuthor").replace("{who}", reviewers)].filter(Boolean).join(" · ");
+  const reviewActions = reviewing && (
+    <div className="av-actions">
+      <button type="button" data-guide="al-comment" onClick={() => setNoSheet(true)} disabled={saving}><MessageSquare size={18} aria-hidden />{t("rv.notQuite")}</button>
+      <button type="button" data-guide="al-yes" disabled={saving || readingBusy} onClick={() => void answer("approved")}><Check size={18} aria-hidden />{t("rv.approved")}</button>
+    </div>
+  );
+  const showMeeting = (reviewPage || aligning) && !!summary?.meeting.length && !summary.complete && !stepDone;
+  const chapterStatus = stepDone || (closesHere && (summary?.complete || (summary?.allAgreed && !!summary.closesAt)));
+  const roundPanel = summary && data ? (
+        <div data-guide="al-round">
+        <RoundPanel
+          summary={summary}
+          labelOf={(id) => `${data.book} ${id.replace(/^al:/, "")}`}
+          onJump={(id) => {
+            const at = data.verses.findIndex((v) => itemId(data.chapter, v.verse) === id);
+            if (at >= 0) { setRoundOpen(false); void goTo(at); }
+          }}
+          closesHere={closesHere}
+          stepDone={stepDone}
+          busy={closingRound || pendingCopy || !!proposing || objecting || hasUnsaved || saving}
+          onClose={() => void closeRound()}
+          delivered={delivered}
+          onLeave={onClose}
+          canClose={canClose}
+        />
+        </div>
+  ) : null;
+  const inHand = !!(selectedWords.length || selectedBoxes.length);
+  const historyTools = aligning && !readingBusy && !inHand ? (
+    <div className="al-history" data-guide="al-tools">
+      <button type="button" disabled={!canUndo} onClick={undo}><Undo2 size={19} aria-hidden />{t("al.undo")}</button>
+      <button type="button" disabled={!canRedo} onClick={redo}><Redo2 size={19} aria-hidden />{t("al.redo")}</button>
+    </div>
+  ) : null;
+  const countLabel = (i: number, total: number) => t("al.position").replace("{i}", String(i)).replace("{total}", String(total));
+  const readingPanel = verse && data ? (
+    <AlignmentReading
+      key={verse.verse} verse={verse} groups={current} editable={editable && !saving}
+      review={reviewing} reviewActions={reviewActions}
+      originalLabel={data.originalLabel} draftLabel={data.resource === "tps" ? "TPS" : "TPL"}
+      onChange={change} onBoxes={showBoxes} onBusy={setReadingBusy}
+      onInspect={inspectOriginal}
+    />
+  ) : null;
+  const viewBar = verse && data ? (
+            <div className="al-viewbar">
+              <strong>{origLabel.split(" (")[0]}</strong>
+              <button type="button" disabled={!verse.draft.length || !verse.original.length || readingBusy || objecting || !!selectedWords.length || !!selectedBoxes.length} onClick={() => setReadingMode(true)}>
+                <BookOpen size={16} aria-hidden />{t("al.viewReading")}
+              </button>
+              {!!verse.draft.length && <span>{countLabel(verse.draft.length - pendingWords, verse.draft.length)}</span>}
+            </div>
+  ) : null;
   const dnd = verse && data ? (
           <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
-            <div className="al-layout">
-              <Bank
+            <div className={editable ? "al-layout" : "al-preview"} aria-busy={saving}>
+              {editable && <>
+              <Bank verseKey={verse.verse}
                 editable={editable}
                 foot={
                   mode === "alinear" && !proposing ? (
                     <button
                       type="button"
                       className="af-link al-bank__fix"
-                      data-guide="al-fix"
+                      data-guide={aligning ? undefined : "al-fix"}
                       // With links not saved yet the button was off, and said why only where a mouse rests: on a
                       // phone it was a button that did nothing. The links are saved first, and then it opens.
                       onClick={openFix}
@@ -2877,7 +3149,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                   ) : null
                 }
               >
-                <div className="al-bank__bar">
+                {aligning && !bankOptions && <div className="al-bank-title"><strong>{t("al.wordBank")}</strong><span>{t(pendingWords === 1 ? "al.leftOne" : "al.leftMany").replace("{n}", String(pendingWords))}</span></div>}
+                <div className="al-bank__bar" hidden={aligning && !bankOptions}>
                   <div className="af-ref__texts" role="tablist" aria-label={t("al.bankTexts")}>
                     <button type="button" role="tab" aria-selected={bankText === "draft"} onClick={() => setBankText("draft")}>
                       {t("al.bankDraft")}
@@ -2894,13 +3167,14 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                   <p className="af-lbl">{pendingWords ? (pendingWords === 1 ? t("al.toPlaceOne") : t("al.toPlaceMany").replace("{n}", String(pendingWords))) : t("al.allPlacedShort")}</p>
                 </div>
                 {bankText === "orig" ? (
-                  <p className="al-bank__text af-orig" lang="grc" dir={data.originalRtl ? "rtl" : undefined}>
-                    {verse.original.map((token) => token.surface).join(" ")}
+                  <p className="al-bank__text af-orig" lang={data.originalRtl ? "hbo" : "grc"} dir={data.originalRtl ? "rtl" : "ltr"}>
+                    <OriginalWords words={verse.original} onInspect={inspectOriginal} />
                   </p>
                 ) : bankText === "ref" ? (
                   <div className="al-bank__text">{readReference()}</div>
                 ) : null}
-                <div className="al-bank__words" ref={bankWords} hidden={bankText !== "draft"}>
+                <div className="al-bank__words" hidden={bankText !== "draft"}>
+                  {!verse.draft.length && <p role="status">{t("al.emptyDraft")}</p>}
                   {verse.draft.map((token, i) => (
                     <BankWord
                       key={`${i}-${token.surface}`}
@@ -2916,6 +3190,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                     />
                   ))}
                 </div>
+                {aligning && bankText === "draft" && <div className="al-verse-preview">{verse.draft.map((w,i) => <span key={i}>{i > 0 ? " " : ""}<span data-selected={selectedWords.includes(i) || undefined}>{w.surface}</span></span>)}</div>}
+                {bankText === "draft" && historyTools}
               </Bank>
 
               {/* What is next; what is in hand is said in the bar. It keeps its room while it says something: with each
@@ -2924,8 +3200,11 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               <div className="al-guide" role="status" data-guide="al-hint" data-empty={guideLine ? undefined : "true"}>
                 <p className="af-hint">{guideLine}</p>
               </div>
+              </>}
               <section className="al-main" aria-label={`${origLabel}, ${data.book} ${data.chapter}:${verse.verse}`}>
+                {editable && <>{viewBar}<div className="al-progress"><div style={{width: ((verse.draft.length - pendingWords) * 100 / Math.max(1, verse.draft.length)) + "%"}} /></div></>}
                 <div className="al-grid" data-guide="al-grid" dir={data.originalRtl ? "rtl" : undefined}>
+                  {!verse.original.length && <p role="status">{t("al.emptySource")}</p>}
                   {boxes.map((box) => (
                     <Box
                       key={box.id}
@@ -2938,10 +3217,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                       hinted={hinted.has(box.id)}
                       editable={editable}
                       placing={selectedWords.length > 0}
-                      held={heldFrom === box.id && selectedWords.length === 1 ? selectedWords[0]! : null}
                       onTap={tapBox}
                       onWord={(boxId, refIndex) => setSheet({ boxId, refIndex })}
-                      onPickWord={pickWord}
+                      selectedWords={selectedWords}
+                      onTapWord={tapWord}
                     />
                   ))}
                 </div>
@@ -2951,7 +3230,6 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           </DndContext>
   ) : null;
 
-  const workspace = ctx ? workspaceOfOrg(tallerConfig, ctx.pmOrg) : undefined;
   // The entries of the verse in view are asked for as it opens, so a tap on a word answers at once.
   // They are kept too: a word of the draft, once chosen, is looked for among their glosses.
   const verseKey = verse ? `${data?.book} ${data?.chapter}:${verse.verse}` : "";
@@ -2973,14 +3251,34 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, verseKey, workspace]);
   const sheetBox = sheet ? boxes.find((b) => b.id === sheet.boxId) : undefined;
-  const sheetToken = sheet && verse ? verse.original[sheet.refIndex] : undefined;
 
+  const chapterActions = [
+    { id: "chapter", label: t("al.readChapter"), hint: t("mm.chapterHint"), pressed: pane === "chapter", onSelect: () => setPane(pane === "chapter" ? "align" : "chapter") },
+    // Beside the chapter, as in the tuning tool (a tab there): it was a fold over the work.
+    { id: "intro", label: t("af.paneIntro"), hint: t("mm.introHint"), onSelect: () => setIntroOpen(true) },
+    // «Fuera por unos días»: only whoever may close the round, so nobody marks a colleague away.
+    ...(shared && canClose ? [{ id: "away", label: t("al.awayMenu"), hint: t("al.awayMenuHint"), onSelect: () => void openAway() }] : []),
+  ];
+  const atSummary = listOpen && !!data && !!verse && !busy && !ended && !proposing && !clash;
   return (
-    <div className="af al">
+    <>
+    <AlignmentHub {...picker} chapterTitle={chapterTitle} onContext={() => setPane("chapter")}
+      error={error} open={atSummary} completion={chapterStatus ? roundPanel : null}
+      header={<ToolHeader title={chapterTitle} meta={shared ? teamTitle : taskLabel || teamTitle}
+        onBack={() => { if (!switchingLocked) void leave(); }} more={chapterActions}
+        info={said.purpose ? { label: t("af.aboutTask"), onOpen: () => setAboutOpen(true) } : undefined} />}
+    />
+    <div style={atSummary ? { display: "contents" } : undefined} className="af al" data-aligning={aligning || reviewPage ? "true" : undefined} data-review-page={teamPage ? "team" : reviewPage ? "review" : undefined}>
       {data && verse ? (
         <DraftErrorSheet
           open={fixing}
-          refLabel={`${data.book} ${data.chapter}:${spanLabel(verse)}`}
+          review={!fixHere && !proposing && !objecting && (showingComparison || (mode === "revisar" && !talkHere)) ? {
+            editOnly: showingComparison,
+            label: verseTitle + " · " + data.resource.toUpperCase(),
+            back: () => { setFixing(false); if (!showingComparison) setNoSheet(true); },
+            quote: message => void sendDecision("objection", message),
+          } : undefined}
+          refLabel={verseTitle}
           verseText={data.forms[verse.verse]?.lines ?? verse.text}
           start={fixVersion && (fixLive || mineFix) ? { text: fixVersion.newText, reasons: (fixVersion.reasons ?? []) as CorrectionReason[], note: fixVersion.note ?? "" } : undefined}
           shape={data.forms[verse.verse]?.shape}
@@ -2991,6 +3289,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               id: "orig",
               label: origLabel,
               words: verse.original.map((token) => token.surface),
+              onInspect: inspectOriginal,
               // The boxes left without a word, where something may be missing.
               marked: new Set(boxes.filter((box) => box.alignedSourceWords.length === 0).flatMap((box) => box.targetTokenIndices)),
               lang: data.originalRtl ? "hbo" : "grc",
@@ -3001,7 +3300,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           ]}
           hints={hintsFor(verse.reference)}
           hintSource={verse.reference ? { name: data.referenceLabel, text: verse.reference } : undefined}
-          rule={fixHere ? t("de.ruleAdjust") : t("de.ruleFirst").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(verse)}`).replace("{n}", String(thresholds.minAgree))}
+          rule={fixHere ? t("de.ruleAdjust") : t("de.ruleFirst").replace("{ref}", verseTitle).replace("{n}", String(thresholds.minAgree))}
           busy={saving}
           error={fixError}
           onSave={(text, reasons, why) => void saveFix(text, reasons, why)}
@@ -3015,7 +3314,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           open={hereOpen && herePeople.length > 0}
           onOpenChange={setHereOpen}
           title={t("al.liveSheetTitle").replace("{ref}", `${data.book} ${data.chapter}`)}
-          rows={hereRows}
+          rows={readingBusy ? hereRows.map(row => ({ ...row, watch: undefined })) : hereRows}
           backLabel={backLabel}
           onlyLook={myRef ? t("al.liveOnlyLook").replace("{ref}", myRef) : t("al.liveOnlyLookNone")}
           onWatch={(login, n) => void startWatching(login, n)}
@@ -3032,40 +3331,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           onSend={sendSay}
         />
       ) : null}
-      {shared && data ? (
-        // Choosing a verse is still there for whoever needs it, one touch away, never the way (Abel, 3 December).
-        <Dialog open={listOpen} onOpenChange={setListOpen}>
-          <DialogContent className="fix-sheet hint-sheet al-list-sheet" aria-describedby={undefined}>
-            <header className="fx-head">
-              <DialogTitle className="fx-title">{t("al.listTitle").replace("{ref}", `${data.book} ${data.chapter}`)}</DialogTitle>
-            </header>
-            <ul className="al-list">
-              {data.verses.map((v, i) => {
-                const turn = turnOf(v, true);
-                return (
-                  <li key={v.verse}>
-                    <button
-                      type="button"
-                      className="al-list__row"
-                      data-turn={turn.id}
-                      aria-current={i === position && !ended ? "true" : undefined}
-                      onClick={() => {
-                        setListOpen(false);
-                        setEnded(null);
-                        setFinished(null);
-                        void goTo(i);
-                      }}
-                    >
-                      <span className="al-list__ref">{`${data.chapter}:${spanLabel(v)}`}</span>
-                      <span className="al-list__state">{turn.text}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </DialogContent>
-        </Dialog>
-      ) : null}
+      <AlignmentJump {...picker} open={jumpOpen} />
       {closedShown && data && !arrival ? (
         <CorrectionClosed
           key={closedShown.p.id}
@@ -3081,9 +3347,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       ) : null}
       {/* «No del todo…» keeps nothing: it opens the two ways to say why, and the way back to the question. */}
       <Dialog open={noSheet} onOpenChange={setNoSheet}>
-        <DialogContent className="fix-sheet hint-sheet af-no-sheet" aria-describedby={undefined}>
+        <DialogContent className="fix-sheet hint-sheet af-no-sheet av-menu" aria-describedby={undefined}>
           <header className="fx-head">
-            <DialogTitle className="fx-title">{t("af.noSheetTitle")}</DialogTitle>
+            <DialogTitle className="fx-title">{reviewing ? t("av.reviewRef").replace("{ref}", verseTitle) : t("af.noSheetTitle")}</DialogTitle>
           </header>
           <div className="fx-body af-no-sheet__body">
             <button
@@ -3091,11 +3357,24 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               className="af-opt"
               onClick={() => {
                 setNoSheet(false);
-                startProposal(true);
+                startObjection();
               }}
             >
-              <b>{t("al.notQuiteMove")}</b>
-              <span>{t("al.notQuiteMoveHint")}</span>
+              <MessageSquare size={20} aria-hidden />
+              <b>{t("av.issue")}</b>
+              <span>{t("av.issueHint")}</span>
+            </button>
+            <button
+              type="button"
+              className="af-opt"
+              onClick={() => {
+                setNoSheet(false);
+                startProposal(shared);
+              }}
+            >
+              <Link2 size={20} aria-hidden />
+              <b>{t("av.proposeLinks")}</b>
+              <span>{t("av.linkHint")}</span>
             </button>
             {/* What is wrong may be the text, not the boxes: the same door as aligning (design, decision 4). */}
             <button
@@ -3106,22 +3385,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 openFix();
               }}
             >
-              <b>{t("de.door")}</b>
-              <span>{t("de.doorHint").replace("{n}", String(thresholds.minAgree))}</span>
-            </button>
-            <button
-              type="button"
-              className="af-opt"
-              onClick={() => {
-                setNoSheet(false);
-                startObjection();
-              }}
-            >
-              <b>{t("al.notQuiteAsk")}</b>
-              <span>{t("al.notQuiteAskHint")}</span>
-            </button>
-            <button type="button" className="af-back" onClick={() => setNoSheet(false)}>
-              <ChevronLeft size={16} aria-hidden /> {t("af.backToQuestion")}
+              <BookOpen size={20} aria-hidden />
+              <b>{t("av.draftIssue")}</b>
+              <span>{t(reviewing && !fixHere ? "av.draftHint" : "de.doorHint").replace("{n}", String(thresholds.minAgree))}</span>
             </button>
           </div>
         </DialogContent>
@@ -3177,7 +3443,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             <div className="fx-body al-why-sheet__body">
               <label className="af-field">
                 <span>{t(proposing.whyOptional ? "al.whyLabel" : "al.whatChange")}</span>
-                <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} />
+                <textarea disabled={saving} value={note} onChange={(e) => setNote(e.target.value)} rows={3} />
               </label>
               {/* Sending failed: said here, where the person is, not behind the sheet. */}
               {error ? (
@@ -3232,23 +3498,25 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         onNo={() => void proposeMine()}
         onDismiss={() => setClash(null)}
       />
-      <WordSheet
-        word={sheetToken && sheet && verse ? { surface: sheetToken.surface, lemma: sheetToken.lemma, strong: sheetToken.strong, morph: sheetToken.morph, occurrence: verse.original.slice(0, sheet.refIndex).filter((token) => referentKey(token.surface) === referentKey(sheetToken.surface)).length } : null}
-        at={{ book: data?.book ?? "", chapter: data?.chapter ?? 0, verse: verse?.verse ?? 0 }}
-        session={session ?? null}
-        workspace={workspace}
-        literal={data?.resource === "tpl"}
-        onClose={() => setSheet(null)}
-        onSeparate={sheet && editable && sheetBox && sheetBox.targetTokens.length > 1 && sheetBox.groupIndex !== null ? () => separateWord(sheet.boxId, sheet.refIndex) : undefined}
-      />
-      <ToolHeader
-        title={toolHeading(ctx, language, title).title}
+      {session && data && verse && (sheet || pane === "chapter") && (
+        <AlignmentStudy fromSummary={atSummary} session={session} data={data} verse={verse} groups={groups} pkg={pkg} ctx={ctx}
+          workspace={workspace} wordIndex={sheet?.refIndex} alternative={sheet?.alternative}
+          onClose={() => { setSheet(null); setPane("align"); }}
+          onSeparate={sheet && !sheet.alternative && !fixing && !askingFix && editable && !saving && !pendingCopy && sheetBox && sheetBox.targetTokens.length > 1 && sheetBox.groupIndex !== null ? () => separateWord(sheet.boxId, sheet.refIndex) : undefined}
+        />
+      )}
+      {!atSummary && <>
+      {inComparison ? <header className="ac-header">
+        <div><h1>{t("alignCompare.title")}</h1><p>{verseTitle} · {resource}</p></div>
+        <div ref={setCompareHeader}/>
+      </header> : <ToolHeader
+        title={teamPage ? chapterTitle : aligning || reviewPage ? verseTitle : toolHeading(ctx, language, title).title}
         // With the chapter open over the tool, back closes the chapter: it left the tool, and what was being
         // aligned with it.
-        onBack={() => (pane === "chapter" ? setPane("align") : void leave())}
+        onBack={() => (pane === "chapter" ? setPane("align") : data && verse && !error && !stepDone ? void returnToSummary() : void leave())}
         // The passage, and under it the task with how far along: the line said the step and the task, «Alinear ·
         // Alinear TPS», the same twice.
-        meta={[
+        meta={proposing && data ? t("al.proposingTitle") + " · " + data.resource.toUpperCase() : teamPage ? teamTitle : reviewingQuestion || answeredPage || reviewing ? reviewLabel : aligning ? [taskLabel || toolHeading(ctx, language, title).where, ctx?.phaseName && localizeName(ctx.phaseName, language)].filter(Boolean).join(" · ") : [
           taskLabel || toolHeading(ctx, language, title).where,
           // The shared step mixes aligning and reviewing: «terminados» counted the verses that came aligned (#275).
           data ? (mode === "alinear" && !shared ? t("al.metaDone").replace("{a}", String(doneCount)) : t("al.metaAgreed").replace("{a}", String(summary?.agreed ?? 0))).replace("{b}", String(data.verses.length)) : "",
@@ -3259,18 +3527,24 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         more={
           data && verse && session
             ? [
-                { id: "chapter", label: t("al.readChapter"), hint: t("mm.chapterHint"), pressed: pane === "chapter", onSelect: () => setPane(pane === "chapter" ? "align" : "chapter") },
-                // Beside the chapter, as in the tuning tool (a tab there): it was a fold over the work.
-                { id: "intro", label: t("af.paneIntro"), hint: t("mm.introHint"), onSelect: () => setIntroOpen(true) },
-                // «Fuera por unos días»: only whoever may close the round, so nobody marks a colleague away.
-                ...(shared && canClose ? [{ id: "away", label: t("al.awayMenu"), hint: t("al.awayMenuHint"), onSelect: () => void openAway() }] : []),
+                ...(showMeeting ? [{ id: "round", label: t("round.aria"), onSelect: () => setRoundOpen(true) }] : []),
+                ...(reviewPage ? [{ id: "back", label: t("ah.leave"), onSelect: () => void leave() }] : []),
+                ...(!dirty[verse.verse] && proposing && !proposing.fromClash ? [{ id: "fix", label: t("de.door"), onSelect: () => { cancelProposal(); openFix(); } }] : []),
+                ...(aligning && !proposing ? [
+                  { id: "leave", label: t("ah.leave"), onSelect: () => void leave() },
+                  { id: "fix", label: t("de.door"), onSelect: () => void openFix() },
+                  ...(!reading ? [{ id: "bank", label: t("al.bankTexts"), pressed: bankOptions, onSelect: () => { setBankOptions(!bankOptions); setBankText("draft"); } }] : []),
+                  ...(dirty[verse.verse] ? [{id: "save", label: t("al.saveShort"), onSelect: () => void saveVerse()}] : []),
+                ] : []),
+                ...chapterActions,
                 // Emptying every box was an eraser icon in the bar, one touch away and without a word (problem 8).
-                ...(editable && current.length ? [{ id: "restart", label: t("al.restart"), hint: t("al.restartHint"), onSelect: () => setRestartOpen(true) }] : []),
+                ...(editable && !watching && !saving && !pendingCopy && current.length ? [{ id: "restart", label: t("al.restart"), hint: t("al.restartHint"), onSelect: () => setRestartOpen(true) }] : []),
               ]
             : []
         }
         info={said.purpose ? { label: t("af.aboutTask"), onOpen: () => setAboutOpen(true) } : undefined}
-      />
+      />}
+      </>}
       <div className="step-ask-bar">
         {/* What the step is for, how it is done and the team's rules: a welcome the first time, then «ⓘ» in the header.
             Folded over the work, it scrolled inside its own height and pushed the verse down. */}
@@ -3281,7 +3555,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           label={said.purpose ? t("af.aboutTask") : undefined}
           open={said.purpose ? aboutOpen : undefined}
           onOpenChange={said.purpose ? setAboutOpen : undefined}
-          trigger={!said.purpose}
+          trigger={!atSummary && !said.purpose}
         />
       </div>
       {ctx ? (
@@ -3297,7 +3571,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       {/* «Alinear» has an index of animated guides; «Revisar», a walk through the first verse (see `tuningGuides.tsx`). */}
       {data && verse ? (
         <AligningGuide
-          ready={!busy && pane === "align" && !fixing}
+          ready={!busy && !sheet && !proposing && !current.length && pane === "align" && !fixing && !listOpen && !jumpOpen && !noSheet && !teamPage}
           state={{
             mode,
             res: data.resource === "tps" ? "TPS" : "TPL",
@@ -3312,43 +3586,35 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             objecting,
             minAgree: thresholds.minAgree,
             twoAnswers: shared,
+            reviewPage: reviewing,
           }}
         />
       ) : null}
+      {!atSummary && <>
       {data && said.purpose ? (
         // The first time this person opens this step: what it is for, as the first step of its guide.
         <GuidePurpose id={`${ctx?.taskId ?? ""}:${ctx?.stepId ?? ""}`} purpose={said.purpose} title={t("af.welcomeTitle")} legacyKey={`taller-af-welcome:${ctx?.taskId ?? ""}:${ctx?.stepId ?? ""}`} />
       ) : null}
 
-      {data && verse && session && pane === "chapter" ? (
-        <ChapterReader draftResource={data.resource} session={session} book={data.book} pkg={pkg} draft={data.draft} draftLabel={t("af.draftLabel").replace("{res}", data.resource === "tps" ? "TPS" : "TPL")} chapter={data.chapter} from={verse.verse} />
-      ) : null}
-
-      {error ? (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
+      {error && !atSummary ? (
+        <Alert variant="destructive" className="al-load-alert">
+          <AlertDescription><span>{error}</span>{!data && ctx && session?.token && !busy && (
+            <Button type="button" variant="outline" onClick={() => void load()}>{t("se.retry")}</Button>
+          )}</AlertDescription>
         </Alert>
       ) : null}
-      {busy ? <LoadingState shape="tool" label={t("al.loading")} /> : null}
+      {busy ? <LoadingState shape={listOpen ? "list" : "tool"} label={t("al.loading")} /> : null}
 
-      {(shared || mode === "revisar") && summary && data ? (
-        <div data-guide="al-round">
-        <RoundPanel
-          summary={summary}
-          labelOf={(id) => `${data.book} ${id.replace(/^al:/, "")}`}
-          onJump={(id) => {
-            const at = data.verses.findIndex((v) => itemId(data.chapter, v.verse) === id);
-            if (at >= 0) void goTo(at);
-          }}
-          closesHere={closesHere}
-          stepDone={stepDone}
-          busy={closingRound}
-          onClose={() => void closeRound()}
-          delivered={delivered}
-          onLeave={onClose}
-          canClose={canClose}
-        />
-        </div>
+      {(shared || mode === "revisar") && summary && data && !atSummary ? (
+        showMeeting ? (
+          <Dialog open={roundOpen} onOpenChange={setRoundOpen}>
+            <DialogContent className="fix-sheet hint-sheet" aria-describedby={undefined}>
+              <DialogTitle className="fx-title">{t("round.aria")}</DialogTitle>
+              {roundPanel}
+              <Button variant="outline" onClick={() => setRoundOpen(false)}>{t("tv.close")}</Button>
+            </DialogContent>
+          </Dialog>
+        ) : !chapterStatus ? roundPanel : null
       ) : null}
 
       {data?.titleLeftOut && pane === "align" ? <p className="af-hint al-joined">{t("al.titleLeftOut")}</p> : null}
@@ -3379,8 +3645,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             <Button type="button" size="lg" onClick={() => void askNext()} disabled={dealing}>
               {t(arrival.kind === "talk" ? "al.liveGoTalk" : (arrival.kind === "review" || arrival.kind === "fix") ? (arrivedHere(arrival.v) ? "al.liveGoCheck" : "al.liveGoReview") : "al.liveGoAlign").replace("{ref}", refOf(arrival.v.verse))}
             </Button>
-            <button type="button" className="af-link" onClick={onClose}>
-              {t("al.endLeave")}
+            <button type="button" className="af-link" disabled={switchingLocked} onClick={() => void returnToSummary()}>
+              {t("al.seeSummary")}
             </button>
           </div>
         </section>
@@ -3415,7 +3681,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 {dealing ? t("al.dealing") : t("al.askAgain")}
               </Button>
             ) : null}
-            <button type="button" className="af-link" onClick={() => setListOpen(true)}>
+            <button type="button" className="af-link" disabled={switchingLocked} onClick={() => void returnToSummary()}>
               {t("al.seeVerses")}
             </button>
           </div>
@@ -3447,16 +3713,29 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           }}
         />
       ) : null}
-      {data && verse && pane === "align" && !(shared && ended) && !watching ? (
+      {data && verse && !(shared && ended) && !watching ? (
         <>
           {shared ? <PeopleLine people={herePeople} refLabel={`${data.book} ${data.chapter}`} onOpen={() => setHereOpen(true)} /> : null}
-          {fixesTop}
-          {shared ? (
+          <div className="al-worknav" data-guide={aligning ? "al-fix" : undefined}>
+            {!proposing && <button type="button" onClick={() => inComparison ? setCompareOpen(false) : void returnToSummary()} disabled={switchingLocked} aria-description={inComparison ? undefined : summaryHint}><ChevronLeft size={18} aria-hidden />{inComparison ? t("alignCompare.back") : summaryLink}</button>}
+            <button type="button" onClick={() => setPane("chapter")} disabled={readingBusy}><BookOpen size={19} aria-hidden />{t("al.seeContext")}</button>
+            {proposing ? <button type="button" onClick={cancelProposal} disabled={saving}><X size={18} aria-hidden />{t("al.cancelProposal")}</button> : null}
+          </div>
+          {archive && !watching && !ended && (
+            <details className="av-archive">
+              <summary>{t("av.outdated")}</summary>
+              <TeamMessages label={t("av.teamAnswers")} messages={talkMessages(archive, decisions).map((m,i) => ({
+                key: String(i), who: nameOf(m.by), at: m.at, note: m.note,
+              }))} />
+              {canDiscuss && <button type="button" className="af-link" disabled={saving || readingBusy} onClick={() => startProposal(true)}>{t("av.updateLinks")}</button>}
+            </details>
+          )}
+          {aligning || reviewPage ? null : shared ? (
             // Where the verse is, and what there is to do in it: one line each. The sixteen tabs invited to choose, and
             // choosing is not the way here (it still is, from the list, for whoever needs it).
             <div className="al-where" data-guide="al-verses" data-asking={asking ? "true" : undefined}>
-              <button type="button" className="al-where__list" onClick={() => setListOpen(true)} aria-haspopup="dialog">
-                {t("al.verseOf").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(verse)}`).replace("{i}", String(position + 1)).replace("{total}", String(data.verses.length))}
+              <button type="button" className="al-where__list" disabled={switchingLocked} onClick={() => setJumpOpen(true)} aria-haspopup="dialog">
+                {t("al.verseOf").replace("{ref}", `${bookLabel(data.book, language)} ${data.chapter}:${spanLabel(verse)}`).replace("{i}", String(position + 1)).replace("{total}", String(data.verses.length))}
               </button>
               <p className="al-turn" data-turn={turnOf(verse).id} role="status" hidden={proposing?.whyOptional ? true : undefined}>
                 {turnOf(verse).text}
@@ -3475,6 +3754,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                   data-state={state.id}
                   data-dirty={dirty[v.verse] ? "true" : undefined}
                   data-open-point={openAhead.verses.has(v.verse) ? "true" : undefined}
+                  disabled={switchingLocked}
                   onClick={() => void goTo(i)}
                   aria-label={`${t("al.verseTab").replace("{n}", spanLabel(v)).replace("{state}", state.label)}${openAhead.verses.has(v.verse) ? t("al.openPointSuffix") : ""}${dirty[v.verse] ? t("al.unsavedSuffix") : ""}`}
                   aria-current={i === position ? "true" : undefined}
@@ -3489,7 +3769,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           </nav>
           )}
 
-          {asking ? (
+          {asking && !reviewPage && !aligning ? (
             // One question, as the title (boceto v2, screens 3 and 7): whatever the verse, it is asked the same way.
             <>
             {/* E6: the correction was answered first; now its alignment, the second of two questions. */}
@@ -3501,7 +3781,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             </>
           ) : null}
 
-          {mode === "alinear" && textChanged(verse) ? (
+          {mode === "alinear" && !fixLive && !archive && !projected && textChanged(verse) ? (
             <p className="af-stale" role="status">
               {t("al.textChanged")}
             </p>
@@ -3524,45 +3804,90 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             </div>
           ))}
 
-          {talkElsewhere >= 0 && data.verses[talkElsewhere] ? (
-            // Boceto v2, screen 16: one line over what the person is doing, no window over it and no sound.
-            (() => {
-              const v = data.verses[talkElsewhere]!;
-              const p = talkOf(v)!;
-              return (
-                <p className="af-hint al-tv-notice" role="status">
-                  {t(p.kind === "proposal" ? "al.talkNotice" : "al.talkNoticeDoubt").replace("{who}", nameOf(p.by)).replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(v)}`)}{" "}
-                  <button type="button" className="af-link" onClick={() => void goTo(talkElsewhere)}>
-                    {t("al.talkNoticeSee")}
-                  </button>
-                </p>
-              );
-            })()
-          ) : null}
-
-          {talkHere && talkTally ? (
+          {!draftReview && talkHere && talkTally && !proposing ? (
+            <div className={comparingTeam ? "av-discussion" : undefined} key={talkHere.id + String(inComparison)} data-comparing={inComparison || undefined}>
+            {comparingTeam && !inComparison && (
+              <header className="av-intro">
+                <h2>{verseTitle}</h2>
+                <span>{t(talkTally.decided ? "al.listAgreed" : "av.talking")}</span>
+                {visibleOptions.filter(o => o.holds.length).map(o => (
+                  <p key={o.choice}><MessageSquare size={18} aria-hidden />
+                    {t(o.holds.length === 1 ? "al.optionHoldOne" : "al.optionHoldMany").replace("{who}", o.holds.map(nameOf).join(", "))}
+                    {" "}{o.choice === "current" ? t("av.onCurrent") : t("av.onProposal").replace("{who}", nameOf(o.by))}
+                  </p>
+                ))}
+              </header>
+            )}
+            {!inComparison && !!retired.length && <p className="ac-retired" role="status">
+              {t("alignCompare.retired").replace("{who}", new Intl.ListFormat(language).format(retired.map(o => nameOf(o.by)))).replace("{res}", resource)}
+            </p>}
+            {!inComparison && (comparing || classicPair) && <div className="ac-launch">
+              <button type="button" data-proposal="links" onClick={()=>setCompareOpen(true)}>
+                {t(proposalCount === 1 ? "alignCompare.one" : "alignCompare.count").replace("{n}",String(proposalCount))}<ChevronRight size={18}/>
+              </button>
+              {pair && <button type="button" onClick={()=>setPairTab("draft")}>{t("av.viewDraft")} · {resource}<ChevronRight size={18}/></button>}
+            </div>}
+            {!inComparison && (comparing || classicPair) && <AlignmentPreview verse={verse} groups={current} rtl={data.originalRtl}
+              author={t("al.optionCurrent") + " · " + resource} originalLabel={data.originalLabel} onInspect={inspectOriginal}>
+              {!fixHere && canDiscuss && !talkTally.decided && <button className="ac-new" type="button" onClick={openFix} disabled={saving}>{t("ao.changeDraft")}</button>}
+            </AlignmentPreview>}
+            {reopened && <AlignmentPreview verse={verse} groups={current} rtl={data.originalRtl}
+              author={reviewers ? t("al.optionAuthor").replace("{who}", reviewers) : resource}
+              originalLabel={data.originalLabel} onInspect={inspectOriginal} />}
+            {inComparison && study && (
+              <AlignmentOptions study={study} resource={resource} header={compareHeader} affected={pair?.affected} fixLine={pendingWording} approved={projected?.change} verseLabel={verseTitle} initial={compared} onPair={setCompared}
+                onFix={()=>setPairTab("draft")} onComment={(choice,text)=>answerTalk("revise",text,undefined,choice)} originalLabel={data.originalLabel} onInspect={inspectOriginal} comparisonOnly={!!classicPair} options={classicPair ?? visibleOptions.map(option => ({
+                  ...option,
+                  at: option.choice === "theirs" ? talkHere.createdAt : discussionMessages.find(m=>m.alignmentVote?.groups && m.alignmentVote.choice===option.choice)?.at,
+                  note: option.choice === "theirs" ? talkHere.note : discussionMessages.find(m => m.alignmentVote?.groups && m.alignmentVote.choice === option.choice)?.note,
+                  comments: discussionMessages.filter(m=>m.alignmentCommentOn===option.choice).map(m=>({
+                    who:nameOf(m.by), at:m.at, key:m.at+"-"+m.by, note:m.note,
+                  })),
+                  requests: discussionMessages.filter(m => m.alignmentVote?.hold && m.alignmentVote.choice === option.choice).reverse(),
+                }))} verse={verse} rtl={data.originalRtl} nameOf={nameOf} me={me}
+                busy={saving || !canDiscuss || readingBusy || !!talkTally.decided || talkStale(talkHere, verse)}
+                onVote={(choice, hold, why) => answerTalk("revise", why, {choice, hold})}
+                onPropose={() => startProposal(true, talkHere.id)}
+              />
+            )}
             <TalkInVerse
+              blockVotes={pair?.blocked} discussionOnly={comparing} commentDisabled={readingBusy || talkStale(talkHere, verse)}
               key={talkHere.id}
-              refLabel={`${data.book} ${data.chapter}:${spanLabel(verse)}`}
+              refLabel={verseTitle}
               kind={talkHere.kind}
               who={nameOf(talkHere.by)}
               aligner={(talkHere.aligners ?? []).map(nameOf).join(", ")}
               role={talkRole}
               waitsOnMe={!stepDone && waitsOn(talkTally, talkHere, me, { coordinates })}
-              changes={talkHere.kind === "proposal" ? alignmentChanges(linksOf(verse), talkHere.proposed ?? [], draftOf(verse)) : []}
-              messages={talkMessages(talkHere, decisions).map((m) => {
-                const side = m.stance ? t(m.stance === "theirs" ? "al.talkStanceTheirs" : "al.talkStanceCurrent").replace("{who}", nameOf(talkHere.by)) : "";
-                return { who: nameOf(m.by), initials: initialsOf(nameOf(m.by), language), note: [side, m.note].filter(Boolean).join(" "), key: `${m.by}-${m.at}` };
+              changes={!classicPair && talkHere.kind === "proposal" ? alignmentChanges(linksOf(verse), talkHere.proposed ?? [], draftOf(verse)) : []}
+              messages={discussionMessages.filter(m => {
+                if (!inComparison) return !comparing || !!m.note;
+                if (!m.note && comparing) return false;
+                const explanation = m.alignmentVote?.groups ? m.alignmentVote.choice
+                  : m.by === talkHere.by && m.at === talkHere.createdAt && m.note === talkHere.note.trim() ? "theirs" : undefined;
+                const choice = m.alignmentCommentOn ?? explanation;
+                return !choice || !(classicPair ?? visibleOptions).some(o => o.choice === choice);
+              }).map((m) => {
+                const target = talkTally.options?.find(o => o.choice === m.alignmentCommentOn);
+                const stance = target && (target.choice === "current" ? t("al.optionCurrent") : t("al.optionBy").replace("{who}", nameOf(target.by)));
+                const side = m.alignmentVote?.hold ? t("al.requested") : m.stance ? t(m.stance === "theirs" ? "al.talkStanceTheirs" : "al.talkStanceCurrent").replace("{who}", nameOf(talkHere.by)) : "";
+                return { who: nameOf(m.by), at: m.at, stance, note: [side, m.note].filter(Boolean).join(" "), key: `${m.by}-${m.at}` };
               })}
               firstName={talkTally.alignersSpoke ? undefined : talkTally.aligners.map(nameOf).join(", ")}
               late={talkTally.late}
               mine={talkMine}
-              busy={saving}
+              busy={saving || !canDiscuss || !!talkTally.decided}
               error={talkError}
               onAnswer={(status, text) => answerTalk(status, text)}
             />
+            </div>
           ) : null}
 
+          {!agreedPage && canDiscuss && !talkHere && !proposing && !objecting && agreedIds.has(itemId(data.chapter, verse.verse)) && (
+            <Button type="button" variant="outline" disabled={saving || readingBusy} onClick={startObjection}>
+              {t("al.reopenVerse")}
+            </Button>
+          )}
           {openHere.length ? (
             <section className="al-talk" role="status" aria-label={t("al.talkTitle")}>
               <p className="al-talk__title">{t("al.talkTitle")}</p>
@@ -3583,7 +3908,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             </section>
           ) : null}
 
-          {fixHere && fixVersion && !askingFix ? (
+          {fixHere && fixVersion && !askingFix && !pair ? (
             <p className={fixLive ? "af-hint de-line" : "af-stale de-line"} role="status">
               {fixLive ? (mineFix ? t("de.mine").replace("{change}", fixLine) : t("de.theirs").replace("{who}", nameOf(fixVersion.by)).replace("{change}", fixLine)) : t(mineFix ? "de.stale" : "de.staleTheirs")}{" "}
               {mineFix ? (
@@ -3610,18 +3935,86 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             </ul>
           ) : null}
 
-          {askingFix && fixHere && fixVersion ? (
-            <section className="af-card de-card">
+          {reviewingQuestion && study ? (
+            <section className="av-discussion" data-comparing="true">
+              <AlignmentCompare key={"ask-" + verse.verse} verse={verse} rtl={data.originalRtl} originalLabel={data.originalLabel}
+                study={study} resource={resource} onInspect={inspectOriginal}
+                sides={[{id:"current", name:t("ao.current"), groups:current}]}
+                marking={{
+                  busy:saving,
+                  selected: indices => indices.some(i => objectWords.includes(originalKey(verse, i))),
+                  toggle: indices => {
+                    const words = indices.map(i => originalKey(verse, i));
+                    setObjectWords(prev => words.every(w => prev.includes(w))
+                      ? prev.filter(w => !words.includes(w)) : [...new Set([...prev, ...words])]);
+                  },
+                }} />
+            </section>
+          ) : answeredPage && study ? (
+            <section className="av-discussion" data-comparing="true">
+              <header className="av-intro"><h2>{mine ? t("al.listAnswered") : t("al.listOwn")}</h2></header>
+              <AlignmentCompare key={verse.verse} verse={verse} rtl={data.originalRtl} originalLabel={data.originalLabel}
+                study={study} resource={resource} onInspect={inspectOriginal}
+                sides={[{id:"current", name:t("ao.current"), groups:current}]}/>
+              {mine && tally && <TeamMessages label={t("av.teamAnswers")} messages={tally.answers.map(answer => ({
+                key:answer.reviewer, who:nameOf(answer.reviewer), at:answer.timestamp,
+                stance:stanceLabel(answer.status), note:answer.note?.trim() ?? "",
+              }))}/>}
+              {decisionNotes}
+            </section>
+          ) : unclaimedPage ? (
+            <section className="av-discussion av-unclaimed" key={verse.verse}>
+              <header className="av-intro">
+                <h2>{verseTitle}</h2>
+                <span>{t(current.length ? "al.hubResume" : "al.listFree")}</span>
+              </header>
+              <AlignmentPreview verse={verse} groups={current} rtl={data.originalRtl} originalLabel={data.originalLabel}
+                onInspect={inspectOriginal} author={resource}>
+                <div className="av-take">
+                  <p>{t(current.length ? (complete ? "al.takeHintAligned" : "al.resumeHint") : "al.takeHint")}</p>
+                  <Button type="button" size="lg" onClick={() => void takeVerse()} disabled={saving} data-guide="al-take">
+                    {saving ? t("al.saving") : t("al.alignThis")}
+                  </Button>
+                </div>
+              </AlignmentPreview>
+              {decisionNotes}
+            </section>
+          ) : agreedPage ? (
+            <section className="av-discussion" key={verse.verse}>
+              <header className="av-intro av-agreed">
+                <h2>{verseTitle}</h2>
+                <span>{t("al.listAgreed")}</span>
+                {canDiscuss && <button type="button" disabled={saving || readingBusy} onClick={startObjection}>
+                  <Redo2 size={17} aria-hidden />{t("al.reopenVerse")}
+                </button>}
+              </header>
+              <AlignmentPreview verse={verse} groups={current} rtl={data.originalRtl} author={reviewers ? t("al.optionAuthor").replace("{who}", reviewers) : ""}
+                originalLabel={data.originalLabel} onInspect={inspectOriginal} />
+              {decisionNotes}
+              {!!tally?.answers.length && <details className="av-agreed-details">
+                <summary>
+                  <MessageSquare size={18} aria-hidden />{t("av.teamAnswers")} ({tally.answers.length})
+                  <ChevronDown size={18} aria-hidden />
+                </summary>
+                <TeamMessages label={t("av.teamAnswers")} messages={tally.answers.map(answer => ({
+                  key: answer.reviewer, who: nameOf(answer.reviewer), at: answer.timestamp,
+                  stance: stanceLabel(answer.status), note: answer.note?.trim() ?? "",
+                }))} />
+              </details>}
+            </section>
+          ) : askingFix && fixHere && fixVersion ? (
+            <section className="av-discussion av-received" key={fixHere.id}>
               <CorrectionQuestion
+                related={pairNotice} readOnly={mineFix || stepDone}
                 key={`${fixHere.id}:${correctionVersionHash(fixVersion.newText)}`}
                 who={nameOf(fixVersion.by)}
-                refLabel={`${data.book} ${data.chapter}:${spanLabel(verse)}`}
+                refLabel={verseTitle + " · " + t("alignCompare.draft").replace("{res}",resource)}
                 adjusted={(fixHere.versions?.length ?? 0) > 0}
                 before={fixVersion.oldText}
                 now={fixVersion.newText}
                 reasons={(fixVersion.reasons ?? []) as CorrectionReason[]}
                 note={fixVersion.note ?? ""}
-                original={{ label: origLabel, text: verse.original.map((token) => token.surface).join(" "), lang: data.originalRtl ? "hbo" : "grc", rtl: data.originalRtl }}
+                original={{ label: origLabel, words: verse.original, onInspect: inspectOriginal, lang: data.originalRtl ? "hbo" : "grc", rtl: data.originalRtl }}
                 agreed={(fixTally?.agree ?? [fixVersion.by]).map(nameOf)}
                 needed={thresholds.minAgree}
                 mine={myFixStance}
@@ -3635,7 +4028,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 onDoubt={(doubt) => void answerFix("revise", doubt)}
                 cite={{ session, ctx, chapter: data.chapter, verse: verse.verse }}
               />
-              {seeingFix ? (
+              {!pair && seeingFix && !asksMe(fixHere, decisions, me) ? (
                 <button type="button" className="af-link de-back" onClick={() => setSeeingFix(false)}>
                   {backWord(t)}
                 </button>
@@ -3643,7 +4036,26 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             </section>
           ) : (
           <>
-          {editable ? (
+          {draft.available || draft.stale || draft.failed ? (
+            <section className="al-local" role="status">
+              <p>{t(draft.failed ? "al.localFailed" : draft.stale ? "al.localStale" : "al.localDraft")}</p>
+              {draft.stale && <Button type="button" variant="outline" onClick={() => draft.download()}>{t("al.downloadCopy")}</Button>}
+              {draft.available && <Button type="button" onClick={() => change(draft.recover())}>{t("al.localRecover")}</Button>}
+              {!draft.failed && <Button type="button" variant="ghost" onClick={() => { if (window.confirm(t("al.confirmDiscard"))) draft.discard(); }}>{t("al.localDiscard")}</Button>}
+            </section>
+          ) : null}
+          {!showingComparison && !pendingCopy && !reading && !objecting && !editable && (readyToReview || current.length) ? (
+            reviewing ? null : viewBar
+          ) : null}
+          {reviewing && study ? (
+            <div className="av-discussion" data-comparing="true">
+              <AlignmentCompare key={verse.verse} verse={verse} rtl={data.originalRtl} originalLabel={data.originalLabel}
+                study={study} resource={resource} onInspect={inspectOriginal} reviewActions={reviewActions}
+                sides={[{id:"current", name:t("ao.current"), groups:current}]}/>
+            </div>
+          ) : showingComparison || pendingCopy ? null : reading && (editable || readyToReview || current.length) ? (
+            aligning ? <div className="al-workspace">{readingPanel}{historyTools}</div> : readingPanel
+          ) : editable || (!objecting && (readyToReview || current.length > 0)) ? (
             dnd
           ) : mode === "alinear" && !current.length && !readyToReview ? (
             // A verse nobody has aligned, before it is taken: there is no alignment to show yet, so it is simply read
@@ -3658,7 +4070,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               <div>
                 <p className="af-lbl">{origLabel}</p>
                 <p className="af-orig" lang={data.originalRtl ? "hbo" : "grc"} dir={data.originalRtl ? "rtl" : "ltr"}>
-                  {verse.original.map((token) => token.surface).join(" ")}
+                  <OriginalWords words={verse.original} onInspect={inspectOriginal} />
                 </p>
               </div>
               {verse.reference ? (
@@ -3672,7 +4084,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               </p>
             </section>
           ) : (
-            <ConversationReference key={talkHere?.id ?? "reading"} folded={Boolean(talkHere) && !objecting}>
+            <ConversationReference key={talkHere?.id ?? "reading"} folded={Boolean(talkHere)}>
             <section className="al-main" aria-label={`${origLabel}, ${data.book} ${data.chapter}:${verse.verse}`} data-guide={talkHere && !objecting ? undefined : "al-read"}>
               <p className="af-lbl">
                 {origLabel} · {data.book} {data.chapter}:{spanLabel(verse)}
@@ -3682,25 +4094,16 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 original={verse.original}
                 // No English gloss (Abel, 4-12): the word of the original is touched for its meaning.
                 gloss={[]}
-                onWord={objecting ? undefined : (boxId, refIndex) => setSheet({ boxId, refIndex })}
+                onWord={(boxId, refIndex) => setSheet({ boxId, refIndex })}
                 draft={verse.draft}
                 groups={current}
                 rtl={data.originalRtl}
-                picked={objecting ? objectedBoxKeys(boxes, objectWords) : undefined}
-                onPick={
-                  objecting
-                    ? (box) => {
-                        const words = box.targetTokens.map((t) => `${t.surface}#${t.occurrence}`);
-                        setObjectWords((prev) => (words.every((w) => prev.includes(w)) ? prev.filter((w) => !words.includes(w)) : [...new Set([...prev, ...words])]));
-                      }
-                    : undefined
-                }
               />
             </section>
             </ConversationReference>
           )}
 
-          {editable && !hasTools ? null : editable ? (
+          {showingComparison || (editable && !hasTools) ? null : editable ? (
             <section className="af-card al-tools" aria-label={t("al.toolsAria")}>
               {decisionNotes}
             </section>
@@ -3726,8 +4129,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                     )}
                   </>
                 ) : (
-                  <p className="af-stale" role="status" data-guide={mode !== "alinear" ? "al-not-marked" : undefined}>
-                    {mode !== "alinear" ? t("al.notMarked") : ownerOf(verse) ? t("al.takenHint").replace("{who}", nameOf(ownerOf(verse))) : t(alignedAlready(current) ? "al.takeHintAligned" : "al.takeHint")}
+                  <p className="af-hint" role="status" data-guide={mode !== "alinear" ? "al-not-marked" : undefined}>
+                    {mode !== "alinear" ? t("al.notMarked") : ownerOf(verse) ? t("al.takenHint").replace("{who}", nameOf(ownerOf(verse))) : t(complete ? "al.takeHintAligned" : "al.resumeHint")}
                   </p>
                 )
               ) : !complete ? (
@@ -3740,7 +4143,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                   {t("al.authoredByMe")}
                 </p>
               ) : null}
-              {readyToReview && !shared ? (
+              {readyToReview && !shared && !reviewing ? (
                 <p className="af-question" data-guide="al-question">
                   {t("al.question")}
                 </p>
@@ -3768,8 +4171,18 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             </section>
           )}
 
-          <div className="al-actionbar" role="region" aria-label={t("al.actionsAria")} data-guide="al-actionbar" data-hand={editable && (selectedWords.length || selectedBoxes.length) ? "true" : undefined}>
-            {editable && (selectedWords.length || selectedBoxes.length) ? (
+          </>
+          )}
+          <div className="al-actionbar" hidden={inComparison || pendingCopy || (reading && readingBusy)} role="region" aria-label={t("al.actionsAria")} data-guide="al-actionbar" data-hand={editable && (selectedWords.length || selectedBoxes.length) ? "true" : undefined}>
+            {reviewing || teamPage ? (
+              <nav className="al-travel" data-guide="al-verses" aria-label={t("al.versesNav")}>
+                <button type="button" disabled={switchingLocked || !position} onClick={() => void chooseVerse(position - 1)}><ChevronLeft size={19} aria-hidden />{t("af.prev")}</button>
+                <button type="button" disabled={switchingLocked} onClick={() => setJumpOpen(true)} aria-haspopup="dialog">{countLabel(position + 1, data.verses.length)}{teamPage && <ChevronDown size={16} aria-hidden />}</button>
+                <button type="button" disabled={switchingLocked} onClick={() => position + 1 < data.verses.length ? void chooseVerse(position + 1) : void returnToSummary()}>
+                  {t(position + 1 < data.verses.length ? "al.next" : "av.summary")}<ChevronRight size={19} aria-hidden />
+                </button>
+              </nav>
+            ) : editable && (selectedWords.length || selectedBoxes.length) ? (
               // The word in hand (boceto, «la palabra en la mano»): what it is, where it goes, and the way to put it
               // down. Said here and not over the boxes, where it scrolled out of sight with the box it was going to.
               <div className="al-hand" role="status" aria-live="polite">
@@ -3777,19 +4190,19 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                   {selectedWords.length ? (
                     <>
                       <b className="al-hand__words">«{selectedWords.map((i) => verse.draft[i]?.surface ?? "").join(" ")}»</b>{" "}
-                      {heldFrom
-                        ? t("al.handFromBox")
+                      {selectedWords.some(index => aligned[index])
+                        ? t(selectedWords.length === 1 ? "al.handFromBox" : "al.handFromBoxes")
                         : selectedWords.length === 1
                           ? `${t("al.handOne")}${hintedWords.length ? ` ${t("al.guideHint").replace("{words}", hintedWords.join(", "))}` : ""}`
                           : t("al.handMany").replace("{n}", String(selectedWords.length))}
                     </>
                   ) : (
-                    t("al.boxChosen")
+                    selectedBoxes.length === 1 ? t("al.boxChosen") : t("al.boxesChosen").replace("{n}", String(selectedBoxes.length))
                   )}
                 </p>
                 <div className="al-actionbar__row al-hand__ways">
                   {selectedBoxes.length >= 2 ? (
-                    <Button type="button" variant="outline" onClick={join} data-guide="al-join">
+                    <Button type="button" onClick={join} data-guide="al-join">
                       {t("al.mergeBoxes")}
                     </Button>
                   ) : null}
@@ -3798,18 +4211,18 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                       {t("al.separate")}
                     </Button>
                   ) : null}
-                  {selectedBoxes.length ? (
+                  {canEmpty ? (
                     <Button type="button" variant="outline" onClick={emptyBoxes}>
-                      {t("al.emptyBox")}
+                      {t(selectedBoxes.length === 1 ? "al.emptyBox" : "al.emptyBoxes")}
                     </Button>
                   ) : null}
-                  {heldFrom ? (
-                    <Button type="button" variant="outline" onClick={giveBack}>
+                  {selectedWords.some(index => aligned[index]) ? (
+                    <Button type="button" variant="outline" onClick={() => returnWords(selectedWords)}>
                       {t("al.giveBack")}
                     </Button>
                   ) : null}
                   <Button type="button" variant="ghost" onClick={clearSelection}>
-                    {t("al.putDown")}
+                    {t(aligning ? "al.cancelSelection" : "al.putDown")}
                   </Button>
                 </div>
               </div>
@@ -3818,16 +4231,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               <div className="al-actionbar__note">
                 {proposing.fromClash ? <p className="af-hint">{t("al.clashProposeHint")}</p> : null}
                 <div className="al-actionbar__row al-actionbar__row--one">
-                  <Button type="button" variant="ghost" className="al-tool" disabled={!canUndo} onClick={undo}>
-                    <Undo2 size={18} aria-hidden /> <span className="al-tool__label">{t("al.undo")}</span>
-                  </Button>
-                  <Button type="button" variant="ghost" className="al-tool" disabled={!canRedo} onClick={redo}>
-                    <Redo2 size={18} aria-hidden /> <span className="al-tool__label">{t("al.redo")}</span>
-                  </Button>
                   <Button
                     type="button"
                     className="al-actionbar__main"
-                    disabled={saving || (!dirty[verse.verse] && !(baseVerse && proposing && !sameText(proposing.text, baseVerse.text)))}
+                    disabled={saving || (!!proposing.alternativeFor && !complete) || (!dirty[verse.verse] && !(baseVerse && proposing && !sameText(proposing.text, baseVerse.text)))}
                     aria-describedby={!dirty[verse.verse] && !(baseVerse && !sameText(proposing.text, baseVerse.text)) ? "al-send-why" : undefined}
                     onClick={() => {
                       // The sheet speaks only of this send: an older message stays out of it.
@@ -3838,28 +4245,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                     {t("al.sendShort")}
                   </Button>
                 </div>
+                {proposing.alternativeFor && !complete ? <p className="af-hint">{t("al.finishLinks")}</p> : null}
                 {!dirty[verse.verse] && !(baseVerse && !sameText(proposing.text, baseVerse.text)) ? (
                   <p className="af-hint al-cancel-why" id="al-send-why">
                     {t("al.changeToSend")}
-                  </p>
-                ) : null}
-                <button type="button" className="af-link al-cancel" onClick={cancelProposal}>
-                  {t("al.cancelProposal")}
-                </button>
-                {/* Moving the boxes cannot change the text: whoever came to change a word is shown the way to. */}
-                {!dirty[verse.verse] && !proposing.fromClash ? (
-                  <p className="ws-meta al-text-door">
-                    {t("de.textInstead")}{" "}
-                    <button
-                      type="button"
-                      className="af-link"
-                      onClick={() => {
-                        cancelProposal();
-                        openFix();
-                      }}
-                    >
-                      {t("de.door")}
-                    </button>
                   </p>
                 ) : null}
               </div>
@@ -3869,7 +4258,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               <div className="al-actionbar__note al-done" role="status">
                 <p className="al-done__said">
                   {finished.kind === "aligned"
-                    ? t(thresholds.minAgree - 1 === 1 ? "al.doneAlignedOne" : "al.doneAligned").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(verse)}`).replace("{n}", String(thresholds.minAgree - 1))
+                    ? t(thresholds.minAgree - 1 === 1 ? "al.doneAlignedOne" : "al.doneAligned").replace("{ref}", verseTitle).replace("{n}", String(thresholds.minAgree - 1))
                     : finished.kind === "answered"
                       ? shared && mine?.status === "approved"
                         ? (() => {
@@ -3878,7 +4267,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                             // «Ready» only when agreed: enough «Sí» with a «No del todo…» open is not.
                             if (left === 0 && !agreedIds.has(itemId(data.chapter, verse.verse))) return t("al.doneAnswered");
                             return left === 0
-                              ? t("al.doneCheckedLast").replace("{ref}", `${data.book} ${data.chapter}:${spanLabel(verse)}`)
+                              ? t("al.doneCheckedLast").replace("{ref}", verseTitle)
                               : t(left === 1 ? "al.doneCheckedOne" : "al.doneChecked").replace("{n}", String(left));
                           })()
                         : t("al.doneAnswered")
@@ -3934,6 +4323,20 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                   {t("al.continue")}
                 </Button>
               </div>
+            ) : aligning ? (
+              <nav className="al-travel" data-guide="al-verses" aria-label={t("al.versesNav")}>
+                <button type="button" disabled={switchingLocked || !position} onClick={() => void goTo(position - 1)}><ChevronLeft size={19} aria-hidden />{t("af.prev")}</button>
+                <button type="button" disabled={switchingLocked} onClick={() => setJumpOpen(true)} aria-haspopup="dialog">{countLabel(position + 1, data.verses.length)}<ChevronDown size={16} aria-hidden /></button>
+                {complete && !readyToReview ? (
+                  <button type="button" className="al-conclude" onClick={() => void markDone()} disabled={saving} data-guide="al-done">{t("al.markDoneShort")}</button>
+                ) : allAligned && !dirty[verse.verse] && !shared && taskStep ? (
+                  <button type="button" className="al-conclude" onClick={stepDone ? onClose : () => void finishAligning()} disabled={saving} data-guide="al-finish">{stepDone ? backWord(t) : t("al.finishStep")}</button>
+                ) : position < data.verses.length - 1 ? (
+                  <button type="button" disabled={switchingLocked} onClick={() => void goTo(position + 1)}>{saving ? t("al.saving") : t("al.next")}<ChevronRight size={19} aria-hidden /></button>
+                ) : (
+                  <button type="button" disabled={switchingLocked} onClick={() => void returnToSummary()}>{saving ? t("al.saving") : t("al.seeSummary")}</button>
+                )}
+              </nav>
             ) : mode === "alinear" ? (
               <>
                 <div className="al-actionbar__row al-actionbar__row--one" data-guide="al-tools">
@@ -3985,17 +4388,16 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 </div>
               </>
             ) : objecting ? (
-              <div className="al-actionbar__note">
-                <p className="af-hint">{t("al.objectHint")}</p>
+              <div className="al-actionbar__note al-question-form">
                 <label className="af-field">
                   <span>{t("al.whatObjection")}</span>
-                  <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
+                  <textarea disabled={saving} value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
                 </label>
                 <div className="al-actionbar__row">
                   <Button type="button" disabled={saving || !note.trim()} onClick={() => void sendDecision("objection")}>
                     {saving ? t("al.sending") : t("al.sendObjection")}
                   </Button>
-                  <Button type="button" variant="ghost" onClick={cancelObjection}>
+                  <Button type="button" variant="ghost" disabled={saving} onClick={cancelObjection}>
                     {t("al.cancel")}
                   </Button>
                 </div>
@@ -4056,10 +4458,10 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               </>
             )}
           </div>
-          </>
-          )}
         </>
       ) : null}
+      </>}
     </div>
+    </>
   );
 }

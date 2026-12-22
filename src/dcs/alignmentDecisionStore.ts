@@ -277,7 +277,7 @@ export async function openAlignmentDecision(params: OpenDecisionParams): Promise
 }
 
 /** Every proposal and result saved for a book, to know what is open and what was decided. */
-export async function loadProposalFiles(session: GtSession, target: RepoTarget, book: string): Promise<{ proposals: ProposalFile[]; results: ResultFile[] }> {
+export async function loadProposalFiles(session: GtSession, target: RepoTarget, book: string, strictVerse?: { chapter: number; verse: number }): Promise<{ proposals: ProposalFile[]; results: ResultFile[] }> {
   const code = book.trim().toUpperCase();
   let names: { name: string; path: string }[] = [];
   try {
@@ -293,11 +293,13 @@ export async function loadProposalFiles(session: GtSession, target: RepoTarget, 
     names.map(async (entry) => {
       const parts = parseProposalFilename(entry.name);
       if (!parts || parts.book !== code) return;
+      if (strictVerse && (parts.chapter !== strictVerse.chapter || parts.verse !== strictVerse.verse)) return;
       try {
         const raw = JSON.parse(await getRawContent(dcsConfig(session.host), target.owner, target.repo, entry.path, { ref: target.branch, token: session.token })) as unknown;
         if (parts.part === "proposal") proposals.push(raw as ProposalFile);
         else results.push(raw as ResultFile);
-      } catch {
+      } catch (err) {
+        if (strictVerse) throw err;
         /* an unreadable file is skipped: it cannot settle or block anything */
       }
     }),

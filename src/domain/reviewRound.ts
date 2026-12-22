@@ -1,4 +1,4 @@
-import type { CheckingDecision, CheckingDecisionsFile } from "@usfm-tools/types";
+import type { AlignmentGroup, CheckingDecision, CheckingDecisionsFile } from "@usfm-tools/types";
 import { countsForMinimum, type PersonLevel } from "./levels";
 import { latestOf, openUntilOf, type OpenWindow } from "./openWindow";
 
@@ -24,6 +24,10 @@ export type ReviewDecision = CheckingDecision & {
   textHash?: string;
   /** The proposal or objection this answer was made with (see alignmentDecision.ts). */
   proposalId?: string;
+  /** Optional conversation target. A comment never casts or withdraws a vote. */
+  alignmentCommentOn?: string;
+  /** In a verse conversation, only the first vote for a new alternative supplies its links. */
+  alignmentVote?: { choice: string; groups?: AlignmentGroup[]; hold?: boolean };
   /** Brought from a translationCore project: a check done there, not an answer given here. */
   source?: "translationCore";
   /** Who did that check in translationCore; the answer is written under whoever brought it over. */

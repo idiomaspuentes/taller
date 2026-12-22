@@ -130,6 +130,14 @@ export function alignmentOfDraft(usfm: string, book: string, source: AlignmentSo
   return extractAlignmentDocumentFromUsfm(usfm, { id: book.toUpperCase() }, { id: source.id });
 }
 
+/** Only splice the edited verse. Rewriting the whole book can normalize unrelated marks. */
+export function alignedVerseUsfm(text: string, doc: AlignmentDocument, key: string, chapter: number, verse: number, groups: AlignmentGroup[]): string {
+  const whole = mergeAlignmentIntoUsfm(text, withVerse(doc, key, withoutPunctuation(groups)));
+  const edited = editedVersesInto(text, whole, chapter, [spanOfVerse(text, chapter, verse)]);
+  if (edited == null) throw new Error("No se pudo aislar el versículo para guardar la alineación.");
+  return edited;
+}
+
 export async function saveVerseAlignment(params: {
   session: GtSession;
   target: RepoTarget;
@@ -146,6 +154,8 @@ export async function saveVerseAlignment(params: {
    * one without a word. Left out, the verse is saved over whatever is there, as before.
    */
   opened?: string;
+  /** Recheck the decision against the exact draft covered by each SHA. */
+  validateDraft?: (text: string) => void;
 }): Promise<{ usfm: string; stored: AlignmentGroup[] }> {
   const { session, target, filepath, book, source } = params;
   let key = verseKey(book, params.chapter, params.verse);
@@ -156,7 +166,7 @@ export async function saveVerseAlignment(params: {
     const current = await readRepoFile(session, target, filepath);
     if (!current) throw new Error("No se encontró el borrador grupal de este libro.");
     // A verse written as one with others (`\v 4-5`) is aligned as the whole it is, under the name the draft gives it.
-    const span = spanOfVerse(current.text, params.chapter, params.verse);
+    params.validateDraft?.(current.text);
     key = draftVerseKey(current.text, book, params.chapter, params.verse);
     const now = alignmentOfDraft(current.text, book, source);
     if (params.opened !== undefined) {
@@ -167,15 +177,7 @@ export async function saveVerseAlignment(params: {
         throw new AlignmentClash(theirs, await lastAlignerOf(session, target, key));
       }
     }
-    const doc = withVerse(now, key, groups);
-    // marks off first, so only the verses of the document are woven back in
-    const whole = mergeAlignmentIntoUsfm(current.text, doc);
-    // Of the book written again, only the verse that was aligned is taken; the rest stays as the file has it,
-    // byte for byte. Aligning one verse wrote every verse of the book, and the writer does not give each one back
-    // as another tool wrote it (where a mark stands on its line, two neighbours of one original word as two
-    // groups, spaces at the ends of lines): in a book made with translationCore, 73 lines of 1317 changed under
-    // whoever aligned a single verse.
-    usfm = editedVersesInto(current.text, whole, params.chapter, [span]) ?? whole;
+    usfm = alignedVerseUsfm(current.text, now, key, params.chapter, params.verse, groups);
     try {
       await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, filepath, {
         content: usfm,
@@ -194,20 +196,20 @@ export async function saveVerseAlignment(params: {
   // with the same original word come back as one box with its neighbours. The layer keeps that same form, and the
   // caller gets it too, so the screen and any «Terminé» mark describe what a reload will show.
   const stored = alignmentOfDraft(usfm, book, source).verses[key] ?? [];
-  await saveLayerVerse({ ...params, key, groups: stored });
+  await saveLayerVerse({ ...params, key });
   return { usfm, stored };
 }
 
 /** Same verse in `alignments/{source}/{BOOK}.alignment.json`, merged with whatever is there now. */
-async function saveLayerVerse(params: {
+export async function saveLayerVerse(params: {
   session: GtSession;
   target: RepoTarget;
   book: string;
   chapter: number;
   verse: number;
+  filepath: string;
   /** The name the draft gives the verse (`JUD 1:4-5` for verses written as one). */
   key: string;
-  groups: AlignmentGroup[];
   source: AlignmentSourceRef;
 }): Promise<void> {
   const { session, target, book, source, key } = params;
@@ -220,7 +222,11 @@ async function saveLayerVerse(params: {
     } catch {
       doc = createAlignmentDocument({ id: book.toUpperCase() }, { id: source.id });
     }
-    const next = withVerse(doc, key, params.groups);
+    // A newer draft write may have reached the layer first. Read after its SHA on every retry.
+    const draft = await readRepoFile(session, target, params.filepath);
+    if (!draft) throw new Error("No se encontró el borrador grupal de este libro.");
+    const groups = alignmentOfDraft(draft.text, book, source).verses[key] ?? [];
+    const next = withVerse(doc, key, groups);
     try {
       await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, path, {
         content: serializeAlignmentJson(next),

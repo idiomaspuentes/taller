@@ -188,6 +188,8 @@ export async function saveCorrection(params: {
    */
   lines?: boolean;
   leads?: string[];
+  /** Reconcile links against this attempt's draft, in the same commit as the text. */
+  align?: (before: string, edited: string) => string;
 }): Promise<CorrectionResult> {
   const { session, target, filepath } = params;
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -201,11 +203,12 @@ export async function saveCorrection(params: {
     const kept = applyVerseEditsKeepingAlignment(current.text, params.chapter, [
       span.to > span.from ? { from: span.from, to: span.to, text: params.text, ...shape } : { verse: params.verse, text: params.text, ...shape },
     ]);
-    if (kept.usfm === current.text) return { clearedVerses: [], reducedVerses: [], usfm: current.text };
+    const usfm = params.align ? params.align(current.text, kept.usfm) : kept.usfm;
+    if (usfm === current.text) return { clearedVerses: [], reducedVerses: [], usfm: current.text };
     const why = params.reason.trim();
     try {
       await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, filepath, {
-        content: kept.usfm,
+        content: usfm,
         message: `TAS: corrección ${params.book.toUpperCase()} ${params.chapter}:${params.verse}${why ? ` · ${why}` : ""}`,
         sha: current.sha,
         branch: target.branch,
@@ -217,7 +220,7 @@ export async function saveCorrection(params: {
           appendMyCorrection(session, target, params.book, { chapter: params.chapter, verse: params.verse, before: params.before ?? "", after: params.text, reasons: params.reasons ?? [], note: params.note ?? (params.reasons ? "" : why), from: params.from }),
         )
         .catch(() => undefined);
-      return { clearedVerses: kept.clearedVerses, reducedVerses: kept.reducedVerses, usfm: kept.usfm };
+      return { clearedVerses: kept.clearedVerses, reducedVerses: kept.reducedVerses, usfm };
     } catch (err) {
       if (!isWriteRace(err) || attempt === 3) throw err;
       await raceDelay(attempt);
