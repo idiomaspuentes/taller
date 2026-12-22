@@ -80,6 +80,8 @@
 .als-page [data-current=false] .als-num span { display: none; }
 .als-columns { display: grid; gap: 20px; padding: 8px 18px 0; width: 100vw; }
 .als-columns article { min-width: 0; overflow-wrap: anywhere; }
+/* The page already reserves the sheet's height after the last verse. */
+.als-columns .sp-with-sheet::after { display: none; }
 .als-label { font-size: .875rem; margin-bottom: 6px; }
 .als-label strong { margin-right: 5px; font-weight: 850; }
 .als-columns > article > .sp-verse { margin: 0; padding: 0; }
@@ -96,6 +98,8 @@
 .als-inspect svg { flex: none; }
 .als-inspect:hover { text-decoration: underline; }
 .als-choices button:hover { background: var(--accent-100); }
+.als-choices button:has(mark) { background: #ffedb8; color: #122035; box-shadow: inset 0 -2px var(--accent-600); }
+.als-choices mark { background: transparent; color: inherit; font: inherit; }
 .als-word {
   overflow: auto;
   overscroll-behavior: contain;

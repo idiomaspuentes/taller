@@ -1,4 +1,4 @@
-import { createOrUpdateContents, listCommits } from "@ip-lms/dcs-client";
+import { createOrUpdateContents } from "@ip-lms/dcs-client";
 import {
   createAlignmentDocument,
   extractAlignmentDocumentFromUsfm,
@@ -11,9 +11,12 @@ import type { GtSession } from "./auth";
 import { dcsConfig } from "./config";
 import { readRepoFile, isWriteRace, raceDelay, type RepoTarget } from "./afinacionStore";
 import { withoutPunctuation } from "../domain/alignmentKeep";
-import { alignmentHash } from "../domain/alignmentHash";
+import { linksFingerprint } from "../domain/alignmentHistory";
+import { lastAlignmentSave, recordAlignmentEdit } from "./alignmentHistory";
 import { spanOfVerse } from "../domain/joinedVerses";
 import { editedVersesInto } from "../domain/usfmEdit";
+
+export { linksFingerprint };
 
 /**
  * Saving the alignment of one verse. The group draft carries the marks
@@ -47,16 +50,6 @@ function withVerse(doc: AlignmentDocument, key: string, groups: AlignmentGroup[]
   if (groups.length) verses[key] = groups;
   else delete verses[key];
   return { ...doc, updated: new Date().toISOString(), verses };
-}
-
-/**
- * The links of a verse alone, without its words: what tells whether somebody else aligned it since it was opened.
- * A correction of its text is not a clash of alignments, and is caught where the text is compared.
- */
-export function linksFingerprint(groups: AlignmentGroup[]): string {
-  // In any order: the same links read back from the draft may come in another order than they were made here.
-  const links = groups.map((group) => alignmentHash([], [group])).sort();
-  return links.join(",");
 }
 
 /** The links a verse has in the draft now, as a reload would show them. */
@@ -117,9 +110,7 @@ export class AlignmentClash extends Error {
 /** Who wrote the last alignment of this verse on the branch: the commits of a save are named after the verse. */
 export async function lastAlignerOf(session: GtSession, target: RepoTarget, key: string): Promise<string> {
   try {
-    const commits = await listCommits(dcsConfig(session.host), target.owner, target.repo, { sha: target.branch, limit: 30, token: session.token });
-    const hit = commits.find((c) => c.commit.message.trim() === `TAS: alineación ${key}`) as { author?: { login?: string } | null } | undefined;
-    return hit?.author?.login ?? "";
+    return (await lastAlignmentSave(session, target, key))?.by ?? "";
   } catch {
     return "";
   }
@@ -154,6 +145,8 @@ export async function saveVerseAlignment(params: {
    * one without a word. Left out, the verse is saved over whatever is there, as before.
    */
   opened?: string;
+  proposedBy?: string;
+  linkAuthors?: Record<string, string>;
   /** Recheck the decision against the exact draft covered by each SHA. */
   validateDraft?: (text: string) => void;
 }): Promise<{ usfm: string; stored: AlignmentGroup[] }> {
@@ -162,6 +155,8 @@ export async function saveVerseAlignment(params: {
   // A linked word is the word alone: "Hacalías." is saved as "Hacalías", or the period would be written twice.
   const groups = withoutPunctuation(params.groups);
   let usfm = "";
+  let before: AlignmentGroup[] = [];
+  let commit = "";
   for (let attempt = 1; attempt <= 3; attempt++) {
     const current = await readRepoFile(session, target, filepath);
     if (!current) throw new Error("No se encontró el borrador grupal de este libro.");
@@ -169,8 +164,9 @@ export async function saveVerseAlignment(params: {
     params.validateDraft?.(current.text);
     key = draftVerseKey(current.text, book, params.chapter, params.verse);
     const now = alignmentOfDraft(current.text, book, source);
+    before = now.verses[key] ?? [];
     if (params.opened !== undefined) {
-      const theirs = now.verses[key] ?? [];
+      const theirs = before;
       const nowPrint = linksFingerprint(theirs);
       // Somebody else got to the same links: nothing to choose between.
       if (nowPrint !== params.opened && nowPrint !== linksFingerprint(groups)) {
@@ -179,13 +175,14 @@ export async function saveVerseAlignment(params: {
     }
     usfm = alignedVerseUsfm(current.text, now, key, params.chapter, params.verse, groups);
     try {
-      await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, filepath, {
+      const saved = await createOrUpdateContents(dcsConfig(session.host), target.owner, target.repo, filepath, {
         content: usfm,
         message: `TAS: alineación ${key}`,
         sha: current.sha,
         branch: target.branch,
         token: session.token,
       });
+      commit = saved.commit?.sha;
       break;
     } catch (err) {
       if (!isWriteRace(err) || attempt === 3) throw err;
@@ -196,6 +193,9 @@ export async function saveVerseAlignment(params: {
   // with the same original word come back as one box with its neighbours. The layer keeps that same form, and the
   // caller gets it too, so the screen and any «Terminé» mark describe what a reload will show.
   const stored = alignmentOfDraft(usfm, book, source).verses[key] ?? [];
+  // Serialize writes to the branch. A log outage must not replay the draft write.
+  await recordAlignmentEdit({ session, target, key, commit, before, after: stored,
+    proposedBy: params.proposedBy, linkAuthors: params.linkAuthors });
   await saveLayerVerse({ ...params, key });
   return { usfm, stored };
 }

@@ -339,6 +339,7 @@ export async function closeVerseTalk(params: {
       try {
         const saved = await saveVerseAlignment({
           session, target, filepath: draftFilepath, book, chapter, verse, groups, source,
+          proposedBy: winner?.by ?? talk.by,
           validateDraft(text) {
             if (currentVerseHash(text, book, chapter, verse, source) !== hashNow) throw new DraftMoved();
           },

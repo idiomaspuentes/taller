@@ -49,6 +49,8 @@ export type ProposalFile = {
   newText?: string;
   /** Proposals only: the alignment the proposer wants (over the new text, if it changes). */
   proposed?: AlignmentGroup[];
+  /** Links edited while a correction is pending, keyed by the exact proposed group. */
+  linkAuthors?: Record<string, string>;
   /** Objections only: the words of the original it is about, as «word#occurrence». */
   words?: string[];
   /**

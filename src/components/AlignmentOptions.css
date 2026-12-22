@@ -193,7 +193,7 @@
 .av-agreed button {margin-inline-start:auto;font-size:14px}
 .af.al .al-options.ao-agreed {padding:14px;border:1px solid #d5e2f7;border-radius:16px;background:white;margin:0 0 14px}
 .ao-agreed .ao-verse {border:0;padding:12px 0 4px}
-.ao-agreed .ao-pair button {font:inherit;color:inherit;padding:0 4px;min-height:40px}
+.ao-agreed .ao-pair button {font:inherit;color:inherit;padding:0 4px;min-width:44px;min-height:44px}
 .ao-agreed .ao-pair button:hover {background:#edf3fc}
 .av-agreed-details summary {
   display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none;

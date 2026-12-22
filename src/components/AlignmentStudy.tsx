@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { BoxHistory, type VerseHistory } from "./AlignmentHistory";
 import { ArrowLeft, BookOpen, Check, ChevronLeft, ChevronRight, Columns2, LocateFixed, Rows2 } from "lucide-react";
 import { getRawContent } from "@ip-lms/dcs-client";
 import type { AlignmentGroup, AlignmentMap } from "@usfm-tools/types";
@@ -30,6 +31,8 @@ import { bookUsfmName } from "../prep/discover";
 import "./AlignmentStudy.css";
 
 export type AlignmentStudyProps = {
+  history?: VerseHistory;
+  boxWords?: AlignmentVerse["original"];
   alternative?: {name:string; groups: AlignmentGroup[]};
   fromSummary?: boolean;
   session: GtSession;
@@ -336,6 +339,10 @@ function WordPanel({ solver, versions, selection, onPick, onBack, status }: {
         ))}
         {status ?? (!rows.length && <p>{t("al.studyNoLink")}</p>)}
     </ConsultBlock>
+    {solver.history && wordIndex !== undefined && fallback && (
+      <BoxHistory history={solver.history} resource={data.resource} rtl={data.originalRtl}
+        words={solver.boxWords ?? [fallback]} />
+    )}
     {wordIndex !== undefined && onSeparate && <div className="als-actions"><button type="button" onClick={onSeparate}>{t("lx.separate")}</button></div>}
   </>;
   return <div className="als-lookup">
@@ -397,9 +404,13 @@ function readingSource(version: Version, book: string, chapter: number, verse: n
   };
 }
 
-function StudyCell({ version, versions, book, chapter, verse, resource, lang, inspect }: {
+type WordFocus = { version: Version["id"]; verse: number; index: number };
+
+function StudyCell({ version, versions, book, chapter, verse, resource, lang, inspect, marked, onWord }: {
   version: Version; versions: Version[]; book: string; chapter: number; verse: number;
   resource: AlineacionData["resource"]; lang: string; inspect?: (index: number) => void;
+  marked?: number[];
+  onWord: (index: number | undefined) => void;
 }) {
   const t = useT();
   const [requested, request] = useState(false);
@@ -413,7 +424,8 @@ function StudyCell({ version, versions, book, chapter, verse, resource, lang, in
   // Use the same reading card as ScriptureVerse. A wordPart replaces its default glossary slot.
   return <StudyReading source={source} other={other} book={book} range={{ chapter, from: verse, to: verse }}
     notes={notes} keywords={keywords} questions={[]} asWritten
-    display={{ lang, showHebrew: true, onActivate: () => request(true) }}
+    onOpenChange={open => onWord(open?.kind === "word" ? open.index : undefined)}
+    display={{ lang, showHebrew: true, marked, onActivate: () => request(true) }}
     wordPart={({ index, word }) => {
       const group = groupOfWordAt({ source, ...at, index });
       if (!inspect && !group) return null;
@@ -437,6 +449,7 @@ function Reader(props: AlignmentStudyProps) {
   const [stack, setStack] = useState(() => !window.matchMedia?.("(min-width: 740px)").matches);
   const [menu, setMenu] = useState(false);
   const [picked, setPicked] = useState<Selection>();
+  const [wordFocus, setWordFocus] = useState<WordFocus>();
   const [anchor, setAnchor] = useState({ verse: verse.verse });
   const page = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
@@ -445,6 +458,20 @@ function Reader(props: AlignmentStudyProps) {
     const visible = versions.filter(v => shown.includes(v.id));
     return visible.length ? visible : versions.slice(0, 1);
   }, [versions, shown]);
+  // Resolve the exact occurrence against live links. A joined translation can map
+  // to words in more than one original verse, each with its own local indices.
+  const marked = useMemo(() => {
+    if (!wordFocus) return;
+    const version = active.find(v => v.id === wordFocus.version);
+    if (!version) return;
+    const { key, from, to } = span(version, chapter, wordFocus.verse);
+    const words = wordsIn(originals, chapter, from, to);
+    const groups = matches(version, key, words).filter(m => m.targets.some(t => t.pos === wordFocus.index));
+    return {
+      original: groups.flatMap(m => m.indices.map(i => words[i]!)),
+      translation: groups.flatMap(m => m.targets.filter(t => t.pos >= 0).map(t => t.pos)),
+    };
+  }, [wordFocus, active, chapter, originals]);
   const chapters = useMemo(() => chaptersOf(versions), [versions]);
   const rows = useMemo(() => chapterRows(active, chapter), [active, chapter]);
   const pos = chapters.indexOf(chapter);
@@ -460,6 +487,23 @@ function Reader(props: AlignmentStudyProps) {
     if (target) root.scrollTop = target.offsetTop;
   }, [anchor, chapter, stack, shown, versions, wordIndex]);
 
+  // In a stack the original follows the translation. Reveal the match above
+  // the mobile sheet only when the touched word can stay in view.
+  useLayoutEffect(() => {
+    const root = page.current;
+    if (!root || !stack || !marked?.original.length) return;
+    const cell = root.querySelector("[data-focused]");
+    const sheet = cell?.querySelector(".sp-sheet")?.getBoundingClientRect();
+    const word = cell?.querySelector(".sp-w--touched")?.getBoundingClientRect();
+    const matches = root.querySelectorAll(".als-choices button:has(mark)");
+    const last = matches[matches.length - 1]?.getBoundingClientRect();
+    if (!sheet || !word || !last) return;
+    const shift = last.bottom + 10 - sheet.top;
+    if (shift > 0 && word.top - shift >= root.getBoundingClientRect().top + 8) {
+      root.scrollTop += shift;
+    }
+  }, [stack, marked]);
+
   function keepPlace() {
     scrolled.current = false;
     const root = page.current;
@@ -471,6 +515,7 @@ function Reader(props: AlignmentStudyProps) {
   function go(c: number, n = 1) {
     document.dispatchEvent(new Event("reading-sheet-open"));
     scrolled.current = false;
+    if (c !== chapter) setWordFocus(undefined);
     setChapter(c);
     setAnchor({ verse: n });
     if (page.current) page.current.scrollTo(0, 0);
@@ -536,16 +581,24 @@ function Reader(props: AlignmentStudyProps) {
             {active.map((version, i) => {
               const cell = cells[i]!;
               const tokens = originals[chapter + ":" + n];
+              const focused = wordFocus?.version === version.id && wordFocus.verse === n;
               const lang = data.originalRtl ? "hbo" : "grc";
-              return <article key={version.id}>
+              return <article key={version.id} data-focused={focused || undefined}>
                 <div className="als-label"><strong>{version.label}</strong> {caption(version.id)} {cell.kind === "text" && cell.to && n + "–" + cell.to}</div>
                 {cell.kind === "joined" ? t("cr.joinedWith").replace("{n}", String(cell.from)) :
                   cell.kind === "missing" ? t("cr.missing") :
                   version.id === "orig" ? <div className="als-choices" lang={lang} dir={data.originalRtl ? "rtl" : "ltr"}>
-                    {tokens?.length ? tokens.map((w, j) => <button type="button" key={j} onClick={() => consult(version, n, j)}>{w.surface}</button>) : cell.text}
+                    {tokens?.length ? tokens.map((w, j) => <button type="button" key={j} onClick={() => consult(version, n, j)}>
+                      {marked?.original.some(place => place.verse === n && place.index === j) ? <mark>{w.surface}</mark> : w.surface}
+                    </button>) : cell.text}
                   </div> : <StudyCell key={cell.text} version={version} versions={versions} book={data.book}
                     chapter={chapter} verse={n} resource={data.resource}
                     lang={version.id === "ult" || version.id === "ust" ? sourcePackageLang(pkg) : props.ctx?.lang ?? ""}
+                    marked={focused ? marked?.translation : undefined}
+                    onWord={index => {
+                      if (index !== undefined) setWordFocus({ version: version.id, verse: n, index });
+                      else if (focused) setWordFocus(prev => prev === wordFocus ? undefined : prev);
+                    }}
                     inspect={tokens?.length ? index => consult(version, n, index) : undefined} />}
               </article>;
             })}
@@ -557,6 +610,7 @@ function Reader(props: AlignmentStudyProps) {
         {versions.map(v => <button type="button" key={v.id} aria-pressed={shown.includes(v.id)}
           disabled={active.length === 1 && active.includes(v)} onClick={() => {
             keepPlace();
+            if (v.id === wordFocus?.version) setWordFocus(undefined);
             setShown(toggleShown(active.map(row => row.id), v.id, versions.map(row => row.id), versions.length));
           }}>
           <strong>{v.label}</strong> {caption(v.id)} {shown.includes(v.id) && <Check />}
