@@ -5513,6 +5513,7 @@
   "ahist.last": "Último cambio de {who}",
   "ahist.save": "Último guardado de {who}",
   "ahist.saved": "Alineación guardada · {res}",
+  "ahist.reconstructed": "Reconstruido desde Door43",
   "ahist.proposal": "Propuesta aprobada de {who}",
   "ahist.correction": "Corrección aprobada de {who}",
   "ahist.applied": "Cambio aplicado por {who}",
