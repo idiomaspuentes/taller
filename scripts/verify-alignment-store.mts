@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import type { GtSession } from "../src/dcs/auth";
 import { loadAlignmentHistory } from "../src/dcs/alignmentHistory";
-import { boxHistory, changedBoxes, insertEdit, linksFingerprint } from "../src/domain/alignmentHistory";
+import { boxHistory, changedBoxes, insertEdit, linksFingerprint, readAlignmentEdits } from "../src/domain/alignmentHistory";
 import { alignmentLayerPath, saveVerseAlignment } from "../src/dcs/alignmentStore";
 import type { OriginalWordToken, WordToken } from "@usfm-tools/editor-core";
 import { addSourcesToBox } from "@usfm-ast/alignment-box-model";
@@ -108,6 +108,16 @@ await test("el historial distingue una propuesta aceptada de quien la aplicó y 
   assert.deepEqual(boxHistory(await read(), [s1[0]!]).map(row => row.kind), ["removed", "split", "joined", "aligned"]);
   assert.deepEqual(boxHistory(await read(), [s1[1]!]).map(row => row.kind), ["split", "joined", "aligned"]);
   assert.equal((await loadAlignmentHistory(session("ana"), repo, "TIT 1:2")).length, 0);
+});
+
+await test("reimportar el historial conserva la procedencia sin duplicar cambios ni marcar los guardados nuevos", async () => {
+  const first = { ...changedBoxes([], groups1)!, commit: "a", by: "ana", at: "2026-12-01T00:00:00Z" };
+  const second = { ...changedBoxes(groups1, groups1.slice(1))!, commit: "b", by: "bea", at: "2026-12-02T00:00:00Z" };
+  const saved = readAlignmentEdits(JSON.stringify({ schema: 1, edits: [{ ...first, reconstructedFrom: "door43" }] }));
+  insertEdit(saved, second);
+  insertEdit(saved, first);
+  const edits = readAlignmentEdits(JSON.stringify({ schema: 1, edits: saved }));
+  assert.deepEqual(edits.map(e => [e.commit, e.reconstructedFrom]), [["b", undefined], ["a", "door43"]]);
 });
 
 await test("el historial de una palabra repetida sigue su aparición, aunque cambie de lugar la caja", async () => {

@@ -57,6 +57,7 @@ export function LastAlignmentChange({ history }: { history: VerseHistory }) {
     {Number.isFinite(at.getTime()) && <time dateTime={change.at} title={at.toLocaleString(language)}>
       {formatRelativeEs(at, new Date(), language)}
     </time>}
+    {last?.reconstructedFrom === "door43" && <span>{t("ahist.reconstructed")}</span>}
   </div>;
 }
 
@@ -87,6 +88,7 @@ export function BoxHistory({ history, words, resource, rtl }: {
           return <section className="al-log-entry" key={edit.commit}>
             <header><strong>{t(label).replace("{who}", who)}</strong>
               <time dateTime={edit.at}>{new Date(edit.at).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" })}</time>
+              {edit.reconstructedFrom === "door43" && <small>{t("ahist.reconstructed")}</small>}
             </header>
             {!!before.length && <div className="al-log-before"><span>{t("ahist.before")}</span>{boxes(before)}</div>}
             {!!after.length && <div>{!!before.length && <span>{t("ahist.after")}</span>}{boxes(after)}</div>}

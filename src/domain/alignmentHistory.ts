@@ -12,6 +12,7 @@ export type AlignmentEdit = {
   commit: string;
   at: string;
   by: string;
+  reconstructedFrom?: "door43";
   proposedBy?: string;
   correction?: boolean;
   previous: string;
@@ -64,6 +65,7 @@ export function readAlignmentEdits(text: string): AlignmentEdit[] {
   if (data?.schema !== 1 || !Array.isArray(data.edits) || !data.edits.every((e: AlignmentEdit) =>
     typeof e?.commit === "string" && typeof e.by === "string" && typeof e.previous === "string" && typeof e.result === "string" &&
     (e.proposedBy === undefined || typeof e.proposedBy === "string") &&
+    (e.reconstructedFrom === undefined || e.reconstructedFrom === "door43") &&
     typeof e.at === "string" && Number.isFinite(Date.parse(e.at)) && boxes(e.added) && boxes(e.removed))) {
     throw new Error("Invalid alignment history");
   }
