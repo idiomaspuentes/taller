@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Check } from "lucide-react";
+import { CommentHeader } from "./NoteReviewThread";
+import { Check, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useT } from "../i18n/messages";
 import type { LinkChange } from "../domain/alignmentTalk";
@@ -14,12 +15,31 @@ export type TalkRole = "aligner" | "proposer" | "other";
 /** How many changes are listed before the rest is folded: a whole verse moved listed every word twice. */
 const FOLD_AFTER = 5;
 
+type TeamMessage = { who: string; at: string; note: string; key: string; label?: string; stance?: string };
+
+export function TeamMessages({ messages, label }: { messages: TeamMessage[]; label: string }) {
+  return (
+    <ul className="al-tv__said rv-comments" aria-label={label}>
+      {messages.map((m) => (
+        <li key={m.key} className="al-tv__msg rv-comment review-card">
+          <CommentHeader author={m.who} at={m.at}>{m.label && <span className="review-label">{m.label}</span>}</CommentHeader>
+          {m.stance && m.note && <p className="rv-comment__lead">{m.stance}</p>}
+          <p className="rv-comment__text">{m.note || m.stance}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function TalkInVerse({
   refLabel,
   kind,
   who,
   aligner,
   role,
+  discussionOnly,
+  commentDisabled,
+  blockVotes,
   waitsOnMe,
   changes,
   messages,
@@ -39,9 +59,12 @@ export function TalkInVerse({
   aligner: string;
   role: TalkRole;
   /** It waits on this person now: their answers are shown. */
+  discussionOnly?: boolean;
+  commentDisabled?: boolean;
+  blockVotes?: boolean;
   waitsOnMe: boolean;
   changes: LinkChange[];
-  messages: { who: string; initials: string; note: string; key: string }[];
+  messages: TeamMessage[];
   /** Whoever aligned it has not answered yet: they decide first. */
   firstName?: string;
   late: boolean;
@@ -59,6 +82,10 @@ export function TalkInVerse({
   const [allChanges, setAllChanges] = useState(false);
   const titleId = useId();
   const writeGo = useRef<HTMLButtonElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (writing) composer.current?.closest(".al-tv__write")?.scrollIntoView({ block: "nearest" });
+  }, [writing]);
   const wasWriting = useRef(false);
   // Back from writing (sent or cancelled), the focus returns to where it was, not to the top of the page.
   // Waits for the save to end too: a disabled button does not take the focus.
@@ -98,11 +125,18 @@ export function TalkInVerse({
 
   return (
     <section className="al-tv" aria-labelledby={titleId}>
-      <h2 id={titleId} className="al-ask al-tv__title">
-        {title}
-      </h2>
+      <div className="al-tv__head">
+        <h2 id={titleId} className="al-ask al-tv__title">
+          {discussionOnly ? t("av.conversation") : title}
+        </h2>
+        {discussionOnly && !writing && (
+          <button type="button" className="ao-comment" ref={writeGo} disabled={busy || commentDisabled} onClick={() => setWriting(true)}>
+            <MessageSquare size={18} aria-hidden />{t("ao.comment")}
+          </button>
+        )}
+      </div>
 
-      {!doubt && changes.length ? (
+      {!discussionOnly && !doubt && changes.length ? (
         <div className="al-tv__compare">
           <div className="al-tv__row">
             <p className="al-tv__lbl">{t("al.talkNow")}</p>
@@ -129,21 +163,10 @@ export function TalkInVerse({
       ) : null}
 
       {messages.length ? (
-        <ul className="al-tv__said" aria-label={t("al.talkSaid")}>
-          {messages.map((m) => (
-            <li key={m.key} className="al-tv__msg">
-              <span className="al-tv__av" aria-hidden>
-                {m.initials}
-              </span>
-              <p>
-                <b>{m.who}</b> {m.note}
-              </p>
-            </li>
-          ))}
-        </ul>
+        <TeamMessages messages={messages} label={t("al.talkSaid")} />
       ) : null}
 
-      <p className="al-tv__state" role="status">
+      <p hidden={discussionOnly} className="al-tv__state" role="status">
         {[side, <strong key="turn">{turn}</strong>, late ? t("al.talkLate") : ""].filter(Boolean).flatMap((part, i) => (i ? [" ", part] : [part]))}
       </p>
 
@@ -151,7 +174,7 @@ export function TalkInVerse({
         <div className="al-tv__write">
           <label className="af-field">
             <span>{t("al.talkWriteLabel")}</span>
-            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} autoFocus />
+            <textarea disabled={busy} ref={composer} value={text} onChange={(e) => setText(e.target.value)} rows={3} autoFocus />
           </label>
           <Button
             type="button"
@@ -167,24 +190,24 @@ export function TalkInVerse({
           >
             {busy ? t("af.saving") : t("al.talkSend")}
           </Button>
-          <button type="button" className="af-link al-tv__back" onClick={() => setWriting(false)}>
+          <button type="button" className="af-link al-tv__back" disabled={busy} onClick={() => setWriting(false)}>
             {t("al.cancel")}
           </button>
         </div>
-      ) : (
+      ) : discussionOnly ? null : (
         <div className="al-tv__answers">
           {waitsOnMe ? (
             <>
-              <Button type="button" size="lg" data-kind="save" disabled={busy} onClick={() => void onAnswer("approved")}>
+              <Button type="button" size="lg" data-kind="save" disabled={busy || blockVotes} onClick={() => void onAnswer("approved")}>
                 {role === "aligner" && !doubt ? <Check size={16} aria-hidden /> : null} {yes}
               </Button>
-              <Button type="button" size="lg" variant="outline" disabled={busy} onClick={() => void onAnswer("rejected")}>
+              <Button type="button" size="lg" variant="outline" disabled={busy || blockVotes} onClick={() => void onAnswer("rejected")}>
                 {keep}
               </Button>
             </>
           ) : role === "proposer" && mine !== "current" ? (
             // Whoever suggested it may take it back: it stays as it is.
-            <Button type="button" size="lg" variant="outline" disabled={busy} onClick={() => void onAnswer("rejected")}>
+            <Button type="button" size="lg" variant="outline" disabled={busy || blockVotes} onClick={() => void onAnswer("rejected")}>
               {t("al.talkKeep")}
             </Button>
           ) : null}

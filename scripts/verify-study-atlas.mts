@@ -6,11 +6,12 @@ import terrain from "../src/components/studyAtlas/terrain.json";
 
 const atlas: Atlas = JSON.parse(readFileSync(new URL("../src/components/studyAtlas/entities.json", import.meta.url), "utf8"));
 
-function lookup(book: string, chapter: number, verse: number, name: string, strong: string, index = 3) {
+function lookup(book: string, chapter: number, verse: number, name: string, strong: string, index = 3, alignedNames?: string[]) {
   const words = ["the", "men", "of", name];
   return atlasMatch(atlas, {
     at: { book, chapter, verse },
     index,
+    alignedNames,
     word: words[index],
     source: {
       short: "ULT",
@@ -27,6 +28,10 @@ function lookup(book: string, chapter: number, verse: number, name: string, stro
   });
 }
 
+assert.equal(lookup("EZR", 1, 3, "לִירוּשָׁלִַם", "l:H3389", 3, ["Jerusalem"]), "lug:jerusalem");
+assert.equal(lookup("EZR", 1, 3, "לִירוּשָׁלִַם", "l:H3389"), undefined);
+assert.equal(lookup("EZR", 1, 3, "לִירוּשָׁלִַם", "", 3, ["Jerusalem"]), undefined);
+assert.equal(lookup("EZR", 1, 3, "יהוה", "H3068", 3, ["Yahweh"]), undefined);
 assert.equal(lookup("NEH", 3, 2, "Jericho", "H3405"), "lug:jericho");
 assert.equal(lookup("LUK", 19, 1, "Jericho", "G24100"), "lug:jericho");
 assert.equal(lookup("JOS", 6, 1, "Jericó,", "b:H3405"), "lug:jericho");

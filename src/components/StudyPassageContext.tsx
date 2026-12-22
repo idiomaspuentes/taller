@@ -163,7 +163,7 @@ function Entry({ part, at, showHebrew }: Pick<Props, "at" | "showHebrew"> & { pa
   </div>;
 }
 
-export function WordGrammar({ at, source, index, word, showHebrew }: Props) {
+export function WordGrammar({ at, source, index, word, showHebrew, originalText }: Props & { originalText?: boolean }) {
   const t = useT();
   const group = groupOfWordAt({ ...at, source, index });
   if (!group?.sources.length) return null;
@@ -180,8 +180,9 @@ export function WordGrammar({ at, source, index, word, showHebrew }: Props) {
           return { title: names.slice(0, split).join(" "), traits: names.slice(split).join(", ") };
         });
         return <section key={i}>
-          <small>{t("grammar.form").replace("{source}", source.short)}</small>
-          <h3>«{phrase}» {(greek || showHebrew) && <bdi lang={greek ? "grc" : "hbo"}>{original.content}</bdi>}</h3>
+          {!originalText && <small>{t("grammar.form").replace("{source}", source.short)}</small>}
+          <h3>{!originalText && <>«{phrase}» </>}{(originalText || greek || showHebrew) && <bdi lang={greek ? "grc" : "hbo"}>{original.content}</bdi>}</h3>
+          {originalText && !parts.length && !strongParts(original.strong).length && <p>{t("grammar.unavailable")}</p>}
           {parts.length === 1 && <p className="sp-form-line">{[parts[0]!.title, parts[0]!.traits].filter(Boolean).join(", ")}</p>}
           {parts.length > 1 && <ol className="sp-form-parts">
             {parts.map(({ title, traits }, n) => (

@@ -3,7 +3,8 @@ import type { AlignmentGroup } from "@usfm-tools/types";
 import type { GtSession } from "./auth";
 import { dcsConfig } from "./config";
 import { appendMyDecision, isWriteRace, raceDelay, readRepoFile, saveCorrection, type RepoTarget } from "./afinacionStore";
-import { AlignmentClash, alignmentOfDraft, draftVerseKey, linksFingerprint, saveVerseAlignment, type AlignmentSourceRef } from "./alignmentStore";
+import { mergeCorrectionLinks } from "../domain/alignmentConflict";
+import { alignedVerseUsfm, saveLayerVerse, AlignmentClash, alignmentOfDraft, draftVerseKey, linksFingerprint, saveVerseAlignment, type AlignmentSourceRef } from "./alignmentStore";
 import { currentVerseHash, loadProposalFiles } from "./alignmentDecisionStore";
 import { dropLateNotice } from "./alignmentTalkStore";
 import {
@@ -147,6 +148,7 @@ export async function saveVerseCorrection(params: SaveVerseCorrectionParams): Pr
       const from = rebased ? oldText : before.newText;
       return {
         ...file,
+        ...(rebased ? { baseGroups: base, baseHash: currentVerseHash(draft.text, book, params.chapter, params.verse, params.source) } : {}),
         newText,
         reasons: params.reasons,
         note: params.note.trim(),
@@ -168,6 +170,7 @@ export async function saveVerseCorrection(params: SaveVerseCorrectionParams): Pr
     book,
     chapter: params.chapter,
     verse: params.verse,
+    baseGroups: before,
     by: session.username,
     createdAt: now.toISOString(),
     baseHash: currentVerseHash(draft.text, book, params.chapter, params.verse, params.source),
@@ -192,6 +195,7 @@ export async function saveCorrectionLinks(params: { session: GtSession; target: 
   const { session, target, correction } = params;
   const next = await rewriteCorrection(session, target, correction, `TAS: alineación ${correction.book} ${correction.chapter}:${correction.verse} · corrección ${correction.id}`, (file) => {
     const theirs = file.proposed ?? [];
+    if (currentVersion(file).newText !== currentVersion(correction).newText) throw new AlignmentClash(theirs, "");
     if (params.opened !== undefined && linksFingerprint(theirs) !== params.opened) throw new AlignmentClash(theirs, "");
     return { ...file, proposed: params.groups };
   });
@@ -323,9 +327,9 @@ function atVersion(file: ProposalFile, version: string | undefined, wording?: Re
   if (!version) return file;
   if (correctionVersionHash(currentVersion(file).newText) === version) return file;
   if (wording && correctionVersionHash(wording.newText) === version)
-    return { ...file, by: wording.by, createdAt: wording.at, newText: wording.newText, oldText: wording.oldText, reasons: wording.reasons, note: wording.note ?? "", versions: [], proposed: [] };
+    return { ...file, by: wording.by, createdAt: wording.at, newText: wording.newText, oldText: wording.oldText, reasons: wording.reasons, note: wording.note ?? "", versions: [], proposed: undefined };
   const versions = file.versions ?? [];
-  for (let i = versions.length - 2; i >= 0; i--) if (correctionVersionHash(versions[i]!.newText) === version) return { ...file, versions: versions.slice(0, i + 1), proposed: [] };
+  for (let i = versions.length - 2; i >= 0; i--) if (correctionVersionHash(versions[i]!.newText) === version) return { ...file, versions: versions.slice(0, i + 1), proposed: undefined };
   // The first wording is not kept once adjusted (`newText` repeats the one in force): it cannot be applied.
   return undefined;
 }
@@ -375,35 +379,69 @@ async function applyAccepted(params: Parameters<typeof closeVerseCorrection>[0],
   }
   const version = currentVersion(file);
 
+  class ChangedVerse extends Error {}
   let usfm = draft.text;
   if (standing === "vigente") {
-    // Between this look and the write below is the one gap the lease does not cover: a close stalled more than ten
-    // minutes right here could write over a later edit. The text is the agreed one, and the gap is a few requests.
     if (!(await held())) return undefined;
-    const written = await saveCorrection({
-      session,
-      target,
-      filepath: params.draftFilepath,
-      book,
-      chapter: p.chapter,
-      verse: p.verse,
-      text: version.newText,
-      lines: file.lines !== false,
-      leads: file.leads,
-      reason: `corrección de @${version.by} aceptada por el equipo`,
-      before: version.oldText,
-      reasons: (version.reasons ?? []) as CorrectionReason[],
-      note: version.note ?? "",
-    });
-    usfm = written.usfm;
+    try {
+      const written = await saveCorrection({
+        session,
+        target,
+        filepath: params.draftFilepath,
+        book,
+        chapter: p.chapter,
+        verse: p.verse,
+        text: version.newText,
+        lines: file.lines !== false,
+        leads: file.leads,
+        reason: `corrección de @${version.by} aceptada por el equipo`,
+        before: version.oldText,
+        reasons: (version.reasons ?? []) as CorrectionReason[],
+        note: version.note ?? "",
+        align(before, edited) {
+          const state = correctionStanding(file, draftVerseLines(before, p.chapter, p.verse));
+          if (state === "aplicada") return before;
+          if (state !== "vigente") throw new ChangedVerse();
+          if (!file.proposed) return edited;
+          const key = draftVerseKey(before, book, p.chapter, p.verse);
+          const latest = alignmentOfDraft(before, book, params.source).verses[key] ?? [];
+          // Older files have no snapshot. Only the exact original hash proves their links still apply.
+          const groups = currentVerseHash(before, book, p.chapter, p.verse, params.source) === file.baseHash
+            ? file.proposed
+            : file.baseGroups && mergeCorrectionLinks(file, file.baseGroups, latest);
+          if (!groups) throw new ChangedVerse();
+          const doc = alignmentOfDraft(edited, book, params.source);
+          if (linksFingerprint(doc.verses[key] ?? []) === linksFingerprint(groups)) return edited;
+          return alignedVerseUsfm(edited, doc, key, p.chapter, p.verse, groups);
+        },
+      });
+      usfm = written.usfm;
+    } catch (err) {
+      if (!(err instanceof ChangedVerse)) throw err;
+      await settle((result) => ({ ...done(result), outcome: "caducada", note: "El texto o la alineación cambió antes de aplicar la corrección." }), `TAS: corrección sin aplicar ${book} ${p.chapter}:${p.verse} · ${p.id}`);
+      return undefined;
+    }
   }
-  const proposed = file.proposed ?? [];
+  // Older clients could write just the text. Finish that step only on an unchanged projection
+  // of the original links. A takeover of our own atomic write must never replay the proposal.
+  if (standing === "aplicada" && mine.tries === 1 && file.baseGroups && file.proposed) {
+    const projected = groupsAfterTextEdit(file.baseGroups, flatText(version.oldText), flatText(version.newText));
+    const key = draftVerseKey(usfm, book, p.chapter, p.verse);
+    const latest = alignmentOfDraft(usfm, book, params.source).verses[key] ?? [];
+    if (linksFingerprint(projected) === linksFingerprint(latest) && linksFingerprint(latest) !== linksFingerprint(file.proposed)) {
+      if (!(await held())) return undefined;
+      usfm = (await saveVerseAlignment({
+        session, target, filepath: params.draftFilepath, book, chapter: p.chapter, verse: p.verse,
+        groups: file.proposed, source: params.source, opened: linksFingerprint(latest),
+        validateDraft(text) {
+          if (correctionStanding(file, draftVerseLines(text, p.chapter, p.verse)) !== "aplicada") throw new ChangedVerse();
+        },
+      })).usfm;
+    }
+  }
+  // A resumed close must never replay the proposal over links approved after the text was written.
   const key = draftVerseKey(usfm, book, p.chapter, p.verse);
-  const linked = alignmentOfDraft(usfm, book, params.source).verses[key] ?? [];
-  if (proposed.length && linksFingerprint(linked) !== linksFingerprint(proposed)) {
-    if (!(await held())) return undefined;
-    usfm = (await saveVerseAlignment({ session, target, filepath: params.draftFilepath, book, chapter: p.chapter, verse: p.verse, groups: proposed, source: params.source })).usfm;
-  }
+  await saveLayerVerse({ session, target, filepath: params.draftFilepath, book, chapter: p.chapter, verse: p.verse, key, source: params.source });
   const newHash = currentVerseHash(usfm, book, p.chapter, p.verse, params.source);
   if (params.redo) {
     if (!(await held())) return undefined;
@@ -472,9 +510,15 @@ export async function withdrawVerseCorrection(params: { session: GtSession; targ
     const now = alignmentOfDraft(fresh.text, book, params.source).verses[key] ?? [];
     // What the draft had stays (a word the correction changed keeps its link there); what was aligned on the
     // correction is added where it touches nothing of that.
-    const back = linksAdded(now, withoutPunctuation(groupsAfterTextEdit(file.proposed, flatText(version.newText), flatText(version.oldText))));
+    // Never restore a base link deliberately removed by a later alignment.
+    const carried = withoutPunctuation(groupsAfterTextEdit(file.proposed, flatText(version.newText), flatText(version.oldText)));
+    const original = new Set(file.baseGroups?.map((group) => linksFingerprint([group])));
+    const back = linksAdded(now, carried.filter((group) => !original.has(linksFingerprint([group]))));
     if (linksFingerprint(back) !== linksFingerprint(now)) {
-      await saveVerseAlignment({ session, target, filepath: params.draftFilepath, book, chapter: p.chapter, verse: p.verse, groups: back, source: params.source });
+      await saveVerseAlignment({ session, target, filepath: params.draftFilepath, book, chapter: p.chapter, verse: p.verse, groups: back, source: params.source,
+        validateDraft(text) {
+          if (currentVerseHash(text, book, p.chapter, p.verse, params.source) !== currentVerseHash(fresh.text, book, p.chapter, p.verse, params.source)) throw new AlignmentClash([], "");
+        } });
     }
   }
   return "retirada";

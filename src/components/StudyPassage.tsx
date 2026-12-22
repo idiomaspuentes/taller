@@ -247,7 +247,7 @@ export function StudyReading<T extends StudyHelp>({ source, other, book, range, 
   );
 }
 
-type CardContext = { asWritten?: boolean; showHebrew?: boolean; emphasizeHebrew?: boolean; embedded: boolean; lang?: string; source: StudySource; other: StudySource | null; book: string; chapter: number; at: number };
+type CardContext = { originalText?: boolean; alignedNames?: string[]; asWritten?: boolean; showHebrew?: boolean; emphasizeHebrew?: boolean; embedded: boolean; lang?: string; source: StudySource; other: StudySource | null; book: string; chapter: number; at: number };
 
 function Verse<T extends StudyHelp>({
   onDismiss,
@@ -427,7 +427,7 @@ function pageOf<T extends StudyHelp>(verse: VerseStudy<T>, open: StudyOpen): { k
 /** A word as the help names it: without the punctuation around it. */
 export const bareWord = (text: string) => text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 
-function Card<T extends StudyHelp>({
+export function Card<T extends StudyHelp>({
   onDismiss,
   id,
   verse,
@@ -459,7 +459,7 @@ function Card<T extends StudyHelp>({
   const language = useUiLanguage();
   const [hasRefs, setRefs] = useState(false);
   const selected = open.kind === "word" ? open.index : -1;
-  const word = bareWord(verse.words[selected]?.text ?? "");
+  const word = context.originalText ? verse.words[selected]?.text ?? "" : bareWord(verse.words[selected]?.text ?? "");
   const articles = readingArticles(verse);
   const articlePage = Math.min(open.page, articles.length - 1);
   const article = open.kind === "words" ? articles[articlePage] : undefined;
@@ -512,10 +512,10 @@ function Card<T extends StudyHelp>({
         </div>
   );
   return (
-    <ReadingPanel id={id} label={label} onLeave={leave} dismiss={onDismiss} inline={open.kind === "extra"}
+    <ReadingPanel contained={context.originalText} id={id} label={label} onLeave={leave} dismiss={onDismiss} inline={open.kind === "extra"}
       title={<p className="sp-card__word">
           <strong className="sp-card__w" lang={word ? context.lang ?? "en" : undefined}>{label}</strong>
-          {original && (greek || context.showHebrew) && (
+          {original && !context.originalText && (greek || context.showHebrew) && (
             <bdi className={context.emphasizeHebrew ? "sp-heb" : "sp-heb sp-small"} lang={greek ? "grc" : "hbo"} dir="auto">{original}</bdi>
           )}
         </p>}
@@ -526,7 +526,7 @@ function Card<T extends StudyHelp>({
         <Comparison pair={pair} written={context.asWritten} />
       </ConsultBlock> : implied && context.other ?
         <p>{t("fa.implied").replace("{text}", context.source.short).replace("{other}", context.other.short)}</p> : null}
-      {word && group && <StudyAtlas {...details} />}
+      {word && group && <StudyAtlas {...details} alignedNames={context.alignedNames} />}
       {added?.part}
       {word && !wordPart && group && <ReadingGlossary {...details} />}
       {group && original && <ConsultBlock title={t("reader.participants")} icon={Users} hidden={!hasRefs}>
@@ -563,7 +563,7 @@ function Card<T extends StudyHelp>({
         <p className="sp-none">{t("fa.wordNoData")}</p>
       )}
       {word && !shown && jot(`«${word}» (${where}): `)}
-      {word && group && <WordGrammar {...details} />}
+      {word && group && <WordGrammar {...details} originalText={context.originalText} />}
       {open.kind !== "extra" && <PassageContext {...details} />}
     </ReadingPanel>
   );

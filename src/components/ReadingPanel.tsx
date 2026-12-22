@@ -5,10 +5,10 @@ import { useT } from "../i18n/messages";
 
 type Panel = {
   id: string; label: string; title: ReactNode; action: ReactNode; children: ReactNode;
-  onLeave: () => void; dismiss: () => void; inline: boolean;
+  onLeave: () => void; dismiss: () => void; inline: boolean; contained?: boolean;
 };
 
-export function ReadingPanel({ id, label, title, action, children, onLeave, dismiss, inline }: Panel) {
+export function ReadingPanel({ id, label, title, action, children, onLeave, dismiss, inline, contained }: Panel) {
   const t = useT();
   const panel = useRef<HTMLDivElement>(null);
   const [large, enlarge] = useState(false);
@@ -53,7 +53,7 @@ export function ReadingPanel({ id, label, title, action, children, onLeave, dism
       document.dispatchEvent(new Event("reading-sheet-open"));
       node.classList.add("sp-sheet");
       node.parentElement?.classList.add("sp-with-sheet");
-      if (node.showPopover && node.isConnected) {
+      if (!contained && node.showPopover && node.isConnected) {
         node.setAttribute("popover", "manual");
         node.showPopover();
       }
@@ -69,7 +69,7 @@ export function ReadingPanel({ id, label, title, action, children, onLeave, dism
     update();
     media.addEventListener("change", update);
     return () => { reset(); media.removeEventListener("change", update); };
-  }, [inline]);
+  }, [inline, contained]);
 
   useLayoutEffect(() => {
     const node = panel.current;

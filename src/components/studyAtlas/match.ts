@@ -10,6 +10,7 @@ export type AtlasProps = {
   source: StudySource;
   index: number;
   word: string;
+  alignedNames?: string[];
 };
 
 export type Relation = "parents" | "children" | "siblings" | "partners";
@@ -32,7 +33,7 @@ export type Atlas = {
 const clean = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
   .replace(/['’]s\b/g, "").replace(/[^\p{L}]/gu, "");
 
-export function atlasMatch(atlas: Atlas, { at, source, index, word }: AtlasProps, refs?: ReferentFile | null) {
+export function atlasMatch(atlas: Atlas, { at, source, index, word, alignedNames }: AtlasProps, refs?: ReferentFile | null) {
   const book = at.book.trim().toUpperCase();
   const verses = atlas.byBook[book];
   const group = groupOfWordAt({ source, ...at, index });
@@ -59,6 +60,15 @@ export function atlasMatch(atlas: Atlas, { at, source, index, word }: AtlasProps
         n.split(/[\s-]+/).some(part => /^\p{Lu}/u.test(part) && clean(part) === name && name.length >= 3));
     });
     return candidates.length === 1 ? candidates[0] : undefined;
+  }
+  // Verify names against both the source key and names in the same verse.
+  // Strong numbers alone can also match a different place's compound name.
+  if (alignedNames && group.sources.length === 1 && clean(group.sources[0]!.content) === form) {
+    const key = strongKey(group.sources[0]!.strong);
+    if (!key) return;
+    const ids = new Set(alignedNames.map(clean).filter(Boolean)
+      .map(name => unique(at.chapter, at.verse, [key], name)).filter(Boolean));
+    if (ids.size === 1) return [...ids][0];
   }
   const direct = unique(at.chapter, at.verse, group.sources.map(s => strongKey(s.strong)), form);
   if (direct || !refs || !selectedPronoun(word)) return direct;

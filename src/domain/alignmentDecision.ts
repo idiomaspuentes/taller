@@ -39,6 +39,8 @@ export type ProposalFile = {
   createdAt: string;
   /** Hash of the alignment this was made on; if the alignment changes, the proposal no longer applies. */
   baseHash: string;
+  /** Original links on the draft, before either the proposal or the text edit. */
+  baseGroups?: AlignmentGroup[];
   note: string;
   /** The subtarea where the team decides (its issue number). */
   issue?: number;
@@ -54,7 +56,8 @@ export type ProposalFile = {
    * (`verseCorrection.ts`). Whoever enters the tool answers it there; the answers are kept in each person's
    * decisions file.
    */
-  via?: "verse" | "talk";
+  // Older clients only close "talk". Keep alternative ballots out of their binary conversation queue.
+  via?: "verse" | "talk" | "talk-v2";
   /**
    * A conversation in the verse (`via: "talk"`, `alignmentTalk.ts`): who aligned the version it was made on. They
    * decide first; none, nobody does.

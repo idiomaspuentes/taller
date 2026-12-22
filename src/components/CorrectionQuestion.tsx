@@ -1,38 +1,18 @@
-import { useState } from "react";
+import { OriginalSummary, OriginalWords } from "./OriginalSummary";
+import { useId, useState } from "react";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import type { CorrectionReason } from "../domain/correctionLog";
-import { wordDiffInLines, type DiffPiece } from "../domain/verseEditView";
+import { diffWords } from "../domain/reviewItems";
+import { Check, CircleHelp, MessageSquare, Pencil, Text } from "lucide-react";
 import { useT } from "../i18n/messages";
 import { reasonLine } from "./CorrectionReasons";
 import { ReasonField } from "./ReasonField";
 import type { GtSession } from "../dcs/auth";
 import type { SolverLaunchContext } from "../domain/solverLaunch";
 
-/**
- * The first question of a review when the draft of the verse was corrected (screen E5 of the design approved on
- * 4 December 2026): before, now and why, and one answer. «No del todo…» (E7) offers three: correct it another way
- * (the same sheet, from this correction), keep the text as it was saying why, or say a doubt. Both of the last are
- * answers with their text that the team reads under the correction (Abel, 8 December), not a conversation apart.
- */
-/** One side of the comparison, a line of the verse on each line. */
-function Lines({ lines }: { lines: DiffPiece[][] }) {
-  return (
-    <p className="de-compare__text">
-      {lines.map((pieces, l) => (
-        <span key={l} className="de-compare__line">
-          {pieces.map((piece, i) => (
-            <span key={i}>
-              {i ? " " : ""}
-              {piece.kind === "del" ? <del>{piece.text}</del> : piece.kind === "ins" ? <ins>{piece.text}</ins> : piece.text}
-            </span>
-          ))}
-        </span>
-      ))}
-    </p>
-  );
-}
-
 export function CorrectionQuestion({
+  related, readOnly,
   who,
   refLabel,
   adjusted,
@@ -55,6 +35,8 @@ export function CorrectionQuestion({
   cite,
 }: {
   /** Who corrected it, as the team calls them. */
+  related?: React.ReactNode;
+  readOnly?: boolean;
   who: string;
   refLabel: string;
   /** Someone changed it after it was first saved. */
@@ -64,7 +46,7 @@ export function CorrectionQuestion({
   reasons: CorrectionReason[];
   note: string;
   /** The verse in the original, a touch away. */
-  original?: { label: string; text: string; lang?: string; rtl?: boolean };
+  original?: { label: string; words: readonly { surface: string }[]; onInspect: (index: number) => void; lang?: string; rtl?: boolean };
   /** Who agrees with it as it is now, by name. */
   agreed: string[];
   needed: number;
@@ -83,94 +65,109 @@ export function CorrectionQuestion({
   cite?: { session: GtSession | null | undefined; ctx: SolverLaunchContext | null | undefined; chapter: number; verse: number };
 }) {
   const t = useT();
-  const [choosing, setChoosing] = useState<"no" | "prefer" | "doubt" | null>(null);
-  const [why, setWhy] = useState("");
-  // In their lines: a correction may only move where a line of a poem breaks, and that is what is agreed to.
-  const diff = wordDiffInLines(before, now);
+  const dialogTitle = useId();
+  const [choosing, setChoosing] = useState<"menu" | "prefer" | "doubt" | null>(null);
+  const [drafts, setDrafts] = useState({ prefer: "", doubt: "" });
+  const writing = choosing === "prefer" || choosing === "doubt" ? choosing : null;
   const because = reasonLine(reasons, note, t);
-  const ask = t(adjusted ? "de.askAdjusted" : "de.ask").replace("{who}", who).replace("{ref}", refLabel);
+  const title = t(adjusted ? "av.draftAdjusted" : "av.draftBy").replace("{who}", who);
+  // A line break can be the entire proposal. Preserve both layouts in that case.
+  const lines = now.split(/\r?\n/);
+  const previous = before.split(/\r?\n/);
+  const moved = lines.length !== previous.length || (lines.length > 1 && before.replace(/\s+/g, " ") === now.replace(/\s+/g, " "));
 
   return (
-    <section className="de-question" aria-label={ask}>
-      {step ? <p className="af-lbl de-step">{step}</p> : null}
-      <p className="de-ask">{ask}</p>
-      {late ? <p className="ws-meta de-late">{late}</p> : null}
-
-      <div className="de-compare">
-        <div className="de-compare__row">
-          <p className="af-lbl">{t("de.before")}</p>
-          <Lines lines={diff.before} />
+    <section className="de-question" aria-label={title}>
+      <header className="av-intro">
+        <h2>{refLabel}</h2>
+        <span>{t("av.pendingDraft")}</span>
+        {step && <small>{step}</small>}
+      </header>
+      {late && <p className="ws-meta de-late">{late}</p>}
+      {related}
+      <div className="av-change">
+        <h3>{title}</h3>
+        <div className="original-pair">
+          <div>
+            {moved ? <>
+              <strong>{t("av.draftOriginal")}</strong><p className="de-compare__text">{before}</p>
+              <strong>{t("av.draftProposed")}</strong><p className="de-compare__text">{now}</p>
+            </> : <div className="de-compare__text">
+              {lines.map((line, i) => <p key={i}>{diffWords(previous[i]!, line).map((part, j) =>
+                part.kind === "same" ? part.text : part.kind === "added" ? <ins key={j}>{part.text}</ins> : <del key={j}>{part.text}</del>
+              )}</p>)}
+            </div>}
+          </div>
+          {original ? (
+            <details className="de-original">
+              <OriginalSummary language={original.label.toLocaleLowerCase()} />
+              <p className="af-orig de-compare__text" lang={original.lang} dir={original.rtl ? "rtl" : undefined}>
+                <OriginalWords words={original.words} onInspect={original.onInspect} />
+              </p>
+            </details>
+          ) : null}
         </div>
-        <div className="de-compare__row">
-          <p className="af-lbl">{t("de.now")}</p>
-          <Lines lines={diff.now} />
-        </div>
-        {original ? (
-          <details className="de-original">
-            <summary>{original.label}</summary>
-            <p className="af-orig de-compare__text" lang={original.lang} dir={original.rtl ? "rtl" : undefined}>
-              {original.text}
-            </p>
-          </details>
-        ) : null}
         {because ? (
           <p className="de-because">
-            <span className="af-lbl">{t("de.why")}</span> {because}
+            <strong>{t("av.draftExplanation")}</strong>{because}
           </p>
         ) : null}
-      </div>
+        <div className="av-support">
+          <strong>{t("av.draftSupport").replace("{count}", String(agreed.length)).replace("{needed}", String(needed))}</strong>
+          {agreed.length > 0 && <span>{t("av.draftSupporters").replace("{names}", agreed.join(", "))}</span>}
+          <span>{t("av.draftPending")}</span>
+        </div>
 
-      {choosing === null ? (
-        <div className="de-answers">
+        {!readOnly && <div className="av-vote">
+          <Button type="button" variant="outline" size="lg" disabled={busy} aria-haspopup="dialog" onClick={() => setChoosing("menu")}>
+            <MessageSquare size={17} aria-hidden />{t("av.draftReply")}
+          </Button>
           <Button type="button" size="lg" disabled={busy} aria-pressed={mine === "approved"} onClick={onAgree}>
-            {t("de.agree")}
+            <Check size={17} aria-hidden />{t("av.draftYes")}
           </Button>
-          <Button type="button" variant="outline" size="lg" disabled={busy} aria-pressed={mine === "rejected" || mine === "revise"} onClick={() => setChoosing("no")}>
-            {t("de.notQuite")}
-          </Button>
-        </div>
-      ) : choosing === "no" ? (
-        <div className="de-answers" role="group" aria-label={t("de.whatSay")}>
-          <p className="af-lbl">{t("de.whatSay")}</p>
-          <button type="button" className="de-choice" disabled={busy} onClick={onOtherWay}>
-            <span className="de-choice__name">{t("de.otherWay")}</span>
-            <span className="ws-meta">{t("de.otherWayHint")}</span>
-          </button>
-          <button type="button" className="de-choice" disabled={busy} onClick={() => setChoosing("prefer")}>
-            <span className="de-choice__name">{t("de.prefer")}</span>
-            <span className="ws-meta">{t("de.preferHint")}</span>
-          </button>
-          <button type="button" className="de-choice" disabled={busy} onClick={() => setChoosing("doubt")}>
-            <span className="de-choice__name">{t("de.doubt")}</span>
-            <span className="ws-meta">{t("de.doubtHint")}</span>
-          </button>
-          <button type="button" className="af-link de-back" disabled={busy} onClick={() => setChoosing(null)}>
-            {t("de.backToQuestion")}
-          </button>
-        </div>
-      ) : (
-        <div className="de-answers">
-          <label className="af-lbl" htmlFor="de-prefer-why">
-            {t(choosing === "doubt" ? "de.doubtLabel" : "de.preferLabel")}
-          </label>
-          <ReasonField id="de-prefer-why" rows={3} value={why} onChange={setWhy} session={cite?.session} ctx={cite?.ctx} chapter={cite?.chapter ?? 0} verse={cite?.verse ?? 0} autoFocus />
-          <Button type="button" size="lg" disabled={busy || !why.trim()} onClick={() => (choosing === "doubt" ? onDoubt : onPrefer)(why.trim())}>
-            {busy ? t("af.saving") : t("de.preferSend")}
-          </Button>
-          <button type="button" className="af-link de-back" disabled={busy} onClick={() => setChoosing("no")}>
-            {t("de.backToQuestion")}
-          </button>
-        </div>
-      )}
-
-      {error ? (
-        <p className="ws-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <p className="ws-meta de-sofar">
-        {t("de.soFar").replace("{n}", String(needed)).replace("{names}", agreed.join(", ") || "—")}
-      </p>
+        </div>}
+        {!choosing && error && <p className="ws-error" role="alert">{error}</p>}
+      </div>
+      <Dialog open={!!choosing} onOpenChange={open => { if (!open && !busy) setChoosing(null); }}>
+        <DialogContent className="fix-sheet av-menu av-reply" aria-labelledby={dialogTitle}
+          onCancel={event => { if (busy) event.preventDefault(); }}>
+          <header className="fx-head">
+            <DialogTitle id={dialogTitle} className="fx-title">
+              {t(writing === "prefer" ? "de.prefer" : writing === "doubt" ? "de.doubt" : "av.replyTitle")}
+            </DialogTitle>
+            <p className="ws-meta">{refLabel} · {title}</p>
+          </header>
+          {writing ? (
+            <div className="fx-body">
+              <label className="af-lbl" htmlFor="de-prefer-why">
+                {t(writing === "doubt" ? "de.doubtLabel" : "de.preferLabel")}
+              </label>
+              <ReasonField id="de-prefer-why" rows={3} value={drafts[writing]} onChange={value => setDrafts(prev => ({ ...prev, [writing]: value }))}
+                session={cite?.session} ctx={cite?.ctx} chapter={cite?.chapter ?? 0} verse={cite?.verse ?? 0} autoFocus />
+              {error && <p className="ws-error" role="alert">{error}</p>}
+              <div className="av-vote">
+                <button type="button" className="af-link" disabled={busy} onClick={() => setChoosing("menu")}>{t("af.back")}</button>
+                <Button type="button" size="lg" disabled={busy || !drafts[writing].trim()}
+                  onClick={() => (writing === "doubt" ? onDoubt : onPrefer)(drafts[writing].trim())}>
+                  {busy ? t("af.saving") : t("de.preferSend")}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="fx-body af-no-sheet__body">
+              <button type="button" className="af-opt" disabled={busy} onClick={() => { setChoosing(null); onOtherWay(); }}>
+                <Pencil size={20} aria-hidden /><b>{t("de.otherWay")}</b><span>{t("de.otherWayHint")}</span>
+              </button>
+              <button type="button" className="af-opt" disabled={busy} onClick={() => setChoosing("prefer")}>
+                <Text size={20} aria-hidden /><b>{t("de.prefer")}</b><span>{t("de.preferHint")}</span>
+              </button>
+              <button type="button" className="af-opt" disabled={busy} onClick={() => setChoosing("doubt")}>
+                <CircleHelp size={20} aria-hidden /><b>{t("de.doubt")}</b><span>{t("de.doubtHint")}</span>
+              </button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

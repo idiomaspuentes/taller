@@ -1,10 +1,14 @@
 /**
  * La conversación en el versículo (alinear, entrega 4): who decides first, when two people on one side settle it, who
- * it waits on, the coordination past its time, and what a suggestion changes, said in words. Pure; no Door43.
+ * it waits on, the coordination past its time, and persistence against an in-memory Door43.
  */
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
+import { answerVerseTalk, closeVerseTalk, openVerseTalk } from "../src/dcs/alignmentTalkStore";
+import { currentVerseHash } from "../src/dcs/alignmentDecisionStore";
+import type { GtSession } from "../src/dcs/auth";
 import type { AlignmentGroup } from "@usfm-tools/types";
-import { LATE_RETAKE_MS, agreementsOf, alignmentChanges, dealsTo, firstOpenTalk, isTalk, lateNoticeLeft, noticeLateOnce, openTalks, tallyTalk, talkItemId, talkLatePath, talkMessages, talkOutcome, toldOnClose, waitingOf, waitsOn, type LateNoticeFile } from "../src/domain/alignmentTalk";
+import { LATE_RETAKE_MS, agreementsOf, alignmentChanges, dealsTo, firstOpenTalk, isTalk, lateNoticeLeft, noticeLateOnce, openTalks, tallyTalk, talkAnswerId, talkItemId, talkLatePath, talkMessages, talkOutcome, toldOnClose, usesAlignmentVotes, waitingOf, waitsOn, type LateNoticeFile } from "../src/domain/alignmentTalk";
 import { PROPOSAL_SCHEMA, RESULT_SCHEMA, parseProposalFilename, type ProposalFile, type ResultFile } from "../src/domain/alignmentDecision";
 import { isVerseCorrection, openCorrections } from "../src/domain/verseCorrection";
 import type { ReviewDecision } from "../src/domain/reviewRound";
@@ -439,6 +443,200 @@ test("el archivo del aviso de plazo no se lee como una propuesta ni como un resu
   const name = talkLatePath("tit", 1, 2, "bea-1").split("/").pop()!;
   assert.equal(name, "TIT.1-2.bea-1.late.json");
   assert.equal(parseProposalFilename(name), null);
+});
+
+// ---------------------------------------------------------------- alternatives
+
+const v2 = (over: Partial<ProposalFile> = {}) => talk({ via: "talk-v2", ...over });
+const tallyV2 = (decisions: ReviewDecision[], over: Partial<ProposalFile> = {}) => tally(decisions, v2(over));
+const message = (by: string, hour: number, note: string) => ({ ...say(by, "revise", hour, note), itemId: talkAnswerId(v2()) });
+const links = [g(["πίστιν"], ["fe"])];
+const vote = (by: string, hour: number, choice: string, groups?: AlignmentGroup[]): ReviewDecision =>
+  ({ ...say(by, "revise", hour), itemId: talkAnswerId(v2()), alignmentVote: { choice, ...(groups ? { groups } : {}) } });
+const hold = (by: string, hour: number, choice: string): ReviewDecision =>
+  ({ ...say(by, "revise", hour, "Cambie la unión."), itemId: talkAnswerId(v2()), alignmentVote: { choice, hold: true } });
+
+test("la cola de producción solo reconoce talk; la nueva conserva ambas rutas y excluye otras decisiones", () => {
+  const legacy = talk();
+  const modern = v2({ id: "new" });
+  const proposals = [legacy, modern, talk({ via: "verse" }), talk({ via: undefined })];
+  assert.deepEqual(proposals.filter((p) => p.via === "talk"), [legacy]);
+  assert.deepEqual(openTalks(proposals, []), [legacy, modern]);
+  assert.equal(talkAnswerId(legacy), "al-talk:1:1");
+  assert.equal(talkAnswerId(modern), "al-talk-v2:1:1");
+  assert.equal(usesAlignmentVotes(talk()), false);
+  assert.equal(usesAlignmentVotes(modern), true);
+});
+
+test("ni votos ni mensajes cruzan de protocolo aunque coincidan versículo e identificador", () => {
+  const oldYes = say("ana", "approved", 1);
+  const oldWithdrawal = say("bea", "rejected", 2);
+  const wrongStatus = { ...oldYes, itemId: talkAnswerId(v2()) };
+  const modernYes = vote("ana", 3, "theirs");
+  const wrongItem = { ...modernYes, itemId: talkAnswerId(talk()) };
+  const mixed = [oldYes, oldWithdrawal, wrongStatus, wrongItem, message("ana", 4, "Nueva"), say("ana", "revise", 5, "Anterior")];
+  assert.equal(tallyV2(mixed).decided, undefined);
+  assert.equal(tallyV2(mixed).withdrawn, false);
+  assert.deepEqual(talkMessages(v2(), mixed).slice(1).map((m) => m.note), ["Nueva"]);
+  assert.equal(tally([...mixed, modernYes]).options, undefined);
+  assert.deepEqual(tally([...mixed, modernYes]), tally([oldYes, oldWithdrawal, say("ana", "revise", 5, "Anterior")]));
+  assert.equal(tally([modernYes, wrongItem]).decided, undefined);
+  assert.equal(tallyV2([...mixed, modernYes]).winner, "theirs");
+});
+
+test("la actual conserva sus grupos y la propuesta su apoyo inicial; una tercera opción cuenta como respuesta", () => {
+  const decisions = [vote("ana", 1, "a", links)];
+  const t = tallyTalk({ talk: v2(), decisions, levels, now: new Date(T0), currentGroups: links });
+  assert.deepEqual(t.options, [
+    { choice: "current", by: "ana", groups: links, supporters: [], holds: [] },
+    { choice: "theirs", by: "bea", groups: [], supporters: ["bea"], holds: [] },
+    { choice: "a", by: "ana", groups: links, supporters: ["ana"], holds: [] },
+  ]);
+  assert.deepEqual(waitingOf(t, v2(), ["ana", "bea", "carla"]), ["carla"]);
+  assert.equal(talkMessages(v2(), decisions)[1]?.alignmentVote?.choice, "a");
+});
+
+test("cada persona apoya una sola alternativa, aunque cambie de mayúsculas o deje un mensaje", () => {
+  const decisions = [vote("ana", 1, "a", links), vote("carla", 2, "b", []), vote("ANA", 3, "current"), message("ana", 4, "Sigo aquí")];
+  const t = tallyV2(decisions);
+  assert.deepEqual(t.options?.find((o) => o.choice === "a")?.supporters, []);
+  assert.deepEqual(t.withCurrent, ["ANA"]);
+  assert.equal(t.winner, undefined);
+  assert.equal(tallyV2([...decisions, vote("bea", 5, "b")]).winner, "b");
+  assert.equal(tallyV2([vote("bea", 1, "current")]).decided, undefined);
+  assert.equal(tallyV2([vote("bea", 1, "current"), vote("ana", 2, "current")]).winner, "current");
+});
+
+test("pedir cambios retira el apoyo, bloquea solo esa opción y no se borra con un comentario", () => {
+  const decisions = [vote("ana", 1, "a", links), hold("ana", 2, "theirs"), vote("carla", 3, "theirs"), message("ana", 4, "¿Se entiende?")];
+  const t = tallyV2(decisions);
+  assert.equal(t.winner, undefined);
+  assert.deepEqual(t.options?.find((o) => o.choice === "a")?.supporters, []);
+  assert.deepEqual(t.options?.find((o) => o.choice === "theirs")?.holds, ["ana"]);
+  assert.equal(tallyV2([...decisions, vote("ana", 5, "current")]).winner, "theirs");
+  const other = tallyV2([...decisions, vote("carla", 5, "a"), vote("dora", 6, "a")]);
+  assert.equal(other.winner, "a");
+  assert.equal(other.decided, "theirs");
+  assert.deepEqual(other.agreed, ["carla", "dora", "bea"]);
+  assert.deepEqual(toldOnClose({ talk: v2(), tally: other, outcome: "aceptada", seated: [...seated, "dora"], decisions }).review, []);
+});
+
+test("dos pedidos de cambios se retiran por separado y el primer acuerdo queda firme", () => {
+  const decisions = [hold("ana", 1, "theirs"), hold("dora", 2, "theirs"), vote("carla", 3, "theirs"), vote("ana", 4, "theirs")];
+  assert.equal(tallyV2(decisions).winner, undefined);
+  const settled = tallyV2([...decisions, vote("dora", 5, "theirs"), hold("carla", 6, "theirs")]);
+  assert.equal(settled.winner, "theirs");
+  assert.deepEqual(settled.options?.find((option) => option.choice === "theirs")?.holds, []);
+});
+
+test("pedir cambios a la actual impide cerrarla incluso si quien propuso responde desde la versión anterior", () => {
+  const decisions = [hold("ana", 1, "current"), say("bea", "rejected", 2), vote("carla", 3, "current"), vote("dora", 3.5, "current")];
+  assert.equal(tallyV2(decisions).decided, undefined);
+  assert.equal(tallyV2(decisions).withdrawn, false);
+  const settled = tallyV2([...decisions, vote("ana", 4, "a", links)]);
+  assert.equal(settled.winner, "current");
+  assert.equal(settled.decided, "current");
+});
+
+test("no cuentan apoyos sin nivel, alternativas desconocidas, pedidos sin nota ni redefiniciones", () => {
+  const t = tallyV2([vote("ana", 1, "a", links), vote("eva", 2, "a"), vote("carla", 3, "a", []), vote("ana", 4, "unknown"),
+    { ...hold("ana", 5, "a"), note: " " }]);
+  assert.equal(t.winner, undefined);
+  assert.deepEqual(t.options?.find((o) => o.choice === "a"), { choice: "a", by: "ana", groups: links, supporters: ["ana", "eva"], holds: [] });
+  assert.equal(t.options?.length, 3);
+  const doubt = tally([vote("ana", 1, "theirs")], { kind: "objection" });
+  assert.equal(doubt.options, undefined);
+  assert.equal(doubt.decided, undefined);
+});
+
+test("el almacén exige motivo para pedir cambios y solo admite alternativas en revise de una propuesta", async () => {
+  const params = { session: {} as GtSession, target: { owner: "org", repo: "test", branch: "main" }, sessionId: "s", talk: v2(), status: "revise" as const };
+  await assert.rejects(answerVerseTalk({ ...params, alignmentVote: { choice: "current", hold: true }, note: " " }), /cambios/);
+  await assert.rejects(answerVerseTalk({ ...params, alignmentVote: { choice: "current", groups: links } }), /nueva/);
+  await assert.rejects(answerVerseTalk({ ...params, alignmentVote: { choice: "theirs" }, status: "approved" }), /alternativas/);
+  await assert.rejects(answerVerseTalk({ ...params, alignmentVote: { choice: "theirs" }, talk: talk({ kind: "objection" }) }), /alternativas/);
+  await assert.rejects(answerVerseTalk({ ...params, alignmentVote: { choice: "theirs" }, talk: talk() }), /alternativas/);
+  await assert.rejects(answerVerseTalk({ ...params, status: "rejected" }), /binarios/);
+  await assert.rejects(answerVerseTalk(params), /mensaje/);
+});
+
+test("al recargar los votos se aplica la alternativa ganadora al USFM una sola vez", async () => {
+  const source = { id: "test/grc", layerDir: "grc" };
+  const draftFilepath = "57-TIT.usfm";
+  const draft = "\\id TIT\n\\c 1\n\\p\n\\v 1 La fe\n";
+  const files = new Map([[draftFilepath, draft]]);
+  const original = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const path = decodeURIComponent(new URL(String(input)).pathname.split("/contents/")[1]!);
+    if (!init?.method || init.method === "GET") {
+      const text = files.get(path);
+      return text === undefined ? Response.json({}, { status: 404 }) :
+        Response.json({ path, type: "file", sha: "sha", encoding: "base64", content: Buffer.from(text).toString("base64") });
+    }
+    files.set(path, Buffer.from(JSON.parse(String(init.body)).content, "base64").toString());
+    return Response.json({ content: { sha: "sha" }, commit: { sha: "commit" } });
+  };
+  try {
+    const session = (username: string) => ({ username, host: "http://fake.local", token: "test" }) as GtSession;
+    const p = v2({ baseHash: currentVerseHash(draft, "TIT", 1, 1, source) });
+    const target = { owner: "org", repo: "test", branch: "main" };
+    const params = { target, talk: p, status: "revise" as const, sessionId: "s" };
+    await answerVerseTalk({ ...params, session: session("ana"), alignmentVote: { choice: "a", groups: links }, now: new Date(at(1)) });
+    await answerVerseTalk({ ...params, session: session("carla"), alignmentVote: { choice: "a", hold: true }, note: " Cambie esto ", now: new Date(at(2)) });
+    await answerVerseTalk({ ...params, session: session("carla"), alignmentVote: { choice: "a" }, now: new Date(at(3)) });
+    const decisions = [...files].filter(([path]) => path.endsWith(".decisions.json")).flatMap(([, text]) => JSON.parse(text).decisions as ReviewDecision[]);
+    assert.equal(decisions.length, 3);
+    assert.equal(decisions[1]?.note, "Cambie esto");
+    assert.equal(decisions[1]?.alignmentVote?.hold, true);
+    assert.equal(files.get(draftFilepath), draft);
+    const reply = await answerVerseTalk({ ...params, session: session("carla"), alignmentCommentOn:"a", note:" Por separado ", now:new Date(at(4)) });
+    const message = talkMessages(p,[...decisions,reply]).at(-1);
+    assert.equal(message?.alignmentCommentOn,"a");
+    assert.equal(message?.note,"Por separado");
+    assert.equal(reply.alignmentVote,undefined);
+    assert.equal(tallyV2([decisions[0]!,reply],p).winner,undefined);
+    await assert.rejects(answerVerseTalk({...params,session:session("carla"),alignmentCommentOn:"a",note:"No",alignmentVote:{choice:"a"}}),/comentario/);
+    const close = { session: session("ana"), target, talk: p, source, draftFilepath, tally: tallyV2(decisions, p) };
+    assert.equal(close.tally.winner, "a");
+    await assert.rejects(closeVerseTalk({ ...close, tally: tally([say("ana", "approved", 1)]) }), /recuento/);
+    await assert.rejects(closeVerseTalk({ ...close, talk: talk() }), /recuento/);
+    assert.equal(files.get(draftFilepath), draft);
+    const result = await closeVerseTalk(close);
+    assert.equal(result.outcome, "aceptada");
+    assert.equal(result.result?.proposer, "ana", "la autoría corresponde a la alternativa ganadora");
+    assert.equal(result.result?.proposer, "ana");
+    assert.match(files.get(draftFilepath)!, /πίστιν/);
+    assert.equal(result.result?.newHash, currentVerseHash(files.get(draftFilepath)!, "TIT", 1, 1, source));
+    assert.equal((await closeVerseTalk(close)).outcome, "ya-cerrada");
+    const saved = files.get(draftFilepath);
+    const resumed = await closeVerseTalk({ ...close, talk: { ...p, id: "resumed" } });
+    assert.equal(resumed.outcome, "aceptada", "si ya se aplicó la ganadora, se recupera el cierre interrumpido");
+    files.set(draftFilepath, draft.replace("La fe", "La esperanza"));
+    const changed = await closeVerseTalk({ ...close, talk: { ...p, id: "changed" } });
+    assert.equal(changed.outcome, "caducada");
+    assert.equal(files.get(draftFilepath), draft.replace("La fe", "La esperanza"));
+    files.set(draftFilepath, saved!);
+    const keep = tallyV2([vote("ana", 1, "current"), vote("carla", 2, "current")]);
+    const kept = await closeVerseTalk({ ...close, talk: { ...p, id: "keep", baseHash: result.result!.newHash! }, tally: keep });
+    assert.equal(kept.outcome, "mantenida");
+    assert.equal(files.get(draftFilepath), saved);
+    const open = { session: session("bea"), target, book: "TIT", chapter: 1, verse: 1, sessionId: "s", aligners: ["ana"], baseHash: p.baseHash, note: "¿Así?", now: new Date(at(6)) };
+    const created = await openVerseTalk({ ...open, kind: "proposal", proposed: links });
+    assert.equal(created.talk.via, "talk-v2");
+    assert.equal(created.answer.itemId, "al:1:1");
+    assert.ok([...files.values()].some((text) => text.includes('"via": "talk-v2"')));
+    const reused = await openVerseTalk({ ...open, kind: "proposal", proposed: links, reuse: talk() });
+    assert.equal(reused.talk.via, "talk");
+    const objection = await openVerseTalk({ ...open, kind: "objection", now: new Date(at(7)) });
+    assert.equal(objection.talk.via, "talk");
+    for (const old of [reused.talk, objection.talk]) {
+      const answer = await answerVerseTalk({ ...params, session: session("ana"), talk: old, status: "approved" });
+      assert.equal(answer.itemId, "al-talk:1:1");
+      assert.equal(tally([answer], old).decided, "theirs");
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
 });
 
 await Promise.all(pending);
