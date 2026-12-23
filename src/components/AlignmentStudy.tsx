@@ -21,6 +21,7 @@ import { bookLabel } from "../domain/books";
 import { alignmentGroupsForVerse, buildGatewayTokenOccurrences, mapTargetToTokenIndex, tokenizeVersePlainText } from "../domain/helpQuoteMatch";
 import { groupOfWordAt, studyVerse, type StudySource } from "../domain/passageHelps";
 import { chapterRows, chaptersOf, toggleShown } from "../domain/parallelChapter";
+import { scopeKey } from "../domain/scope";
 import { referentKey } from "../domain/referents";
 import { resolveScriptureTarget } from "../domain/scriptureTarget";
 import type { SolverLaunchContext } from "../domain/solverLaunch";
@@ -450,6 +451,17 @@ function StudyCell({ version, versions, book, chapter, verse, resource, lang, in
     }} />;
 }
 
+// Keep the full selection even while some versions are loading or temporarily unavailable.
+const contextVersions: Version["id"][] = ["draft", "other", "ult", "ust", "orig"];
+function readContextVersions(key: string, resource: string): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+    const ids = contextVersions.filter(id => Array.isArray(saved) && saved.includes(id));
+    if (ids.length) return ids;
+  } catch { /* Storage may be disabled. */ }
+  return ["draft", resource === "tpl" ? "ult" : "ust"];
+}
+
 function Reader(props: AlignmentStudyProps) {
   const t = useT();
   const language = useUiLanguage();
@@ -457,7 +469,10 @@ function Reader(props: AlignmentStudyProps) {
   const { versions, pending, partial, retry } = useVersions(props);
   const originals = versions.find(v => v.id === "orig")!.originals!;
   const [chapter, setChapter] = useState(data.chapter);
-  const [shown, setShown] = useState(["draft", data.resource === "tpl" ? "ult" : "ust"]);
+  const versionsKey = scopeKey() + "alignment-context:v1:" + JSON.stringify([
+    props.session.host, props.session.username.toLowerCase(), props.ctx?.pmOrg, data.resource,
+  ]);
+  const [shown, setShown] = useState(() => readContextVersions(versionsKey, data.resource));
   const [stack, setStack] = useState(() => !window.matchMedia?.("(min-width: 740px)").matches);
   const [menu, setMenu] = useState(false);
   const [picked, setPicked] = useState<Selection>();
@@ -619,13 +634,16 @@ function Reader(props: AlignmentStudyProps) {
       </div>
       {menu && <Dialog open onOpenChange={setMenu}><DialogContent className="als-menu">
         <DialogTitle>{t("al.studyVersions")}</DialogTitle>
-        {versions.map(v => <button type="button" key={v.id} aria-pressed={shown.includes(v.id)}
+        {versions.map(v => <button type="button" key={v.id} aria-pressed={active.includes(v)}
           disabled={active.length === 1 && active.includes(v)} onClick={() => {
             keepPlace();
             if (v.id === wordFocus?.version) setWordFocus(undefined);
-            setShown(toggleShown(active.map(row => row.id), v.id, versions.map(row => row.id), versions.length));
+            const next = toggleShown(active.map(row => row.id), v.id, versions.map(row => row.id), versions.length);
+            setShown(next);
+            try { localStorage.setItem(versionsKey, JSON.stringify(next)); }
+            catch { /* Keep reading with the current selection even without storage. */ }
           }}>
-          <strong>{v.label}</strong> {caption(v.id)} {shown.includes(v.id) && <Check />}
+          <strong>{v.label}</strong> {caption(v.id)} {active.includes(v) && <Check />}
         </button>)}
         <button className="als-primary" type="button" onClick={() => setMenu(false)}>{t("al.studyDone")}</button>
       </DialogContent></Dialog>}

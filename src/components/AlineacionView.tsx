@@ -569,7 +569,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const [modeChosen] = useState<AlineacionMode>(initialMode);
   const t = useT();
   /**
-   * The clock reservations are read with, taken when Door43 is read (on arrival, on «Siguiente»): a reservation does
+   * The clock reservations are read with, taken when Door43 is read (on arrival or requesting work): a reservation does
    * not lapse in the middle of the work because the screen stayed open.
    */
   const [now, setNow] = useState(() => Date.now());
@@ -598,7 +598,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       return new Set();
     }
   });
-  /** «Siguiente» asked: dealt on the next paint, with what was just read (`skip`: verses lost to somebody else). */
+  /** Work requested: deal on the next paint with fresh data (`skip`: verses lost to somebody else). */
   const [dealAsk, setDealAsk] = useState<{ skip: number[] } | null>(null);
   const dealingNow = useRef(false);
   const [dealing, setDealing] = useState(false);
@@ -963,8 +963,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
   // ---------------------------------------------------------------- Presence: the notice at once (entrega 4)
   // Whoever else is in this step of this chapter hears, in seconds, that something was said or answered, and reads
-  // the answers again. Without the relay server nothing is heard, and everything is read as before: on opening and
-  // with «Siguiente».
+  // the answers again. Without the relay server the answers are read on opening or requesting work.
   const room = shared && data && session && ctx ? presenceRoom({ host: session.host, owner: data.draft.owner, repo: data.draft.repo, key: `al:${ctx.stepId ?? ""}:${data.book}.${data.chapter}` }) : null;
   // Where this person is (alinear entrega 6): aligning a verse they have, checking or reviewing one (also while moving
   // words to suggest another alignment: nobody watches that, and it is not aligning), watching somebody, or waiting.
@@ -1302,7 +1301,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       setNow(at);
       const owner = verseOwner(after, id, at);
       if (owner && owner !== me) return { got: "lost", owner };
-      // The others hear it is taken at once, not at their next «Siguiente».
+      // The others hear it is taken at once.
       tellOthers({ type: "taller:answered", item: id });
       return { got: "ok" };
     } catch (err) {
@@ -1352,7 +1351,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       setChanging(false);
       setPosition(dealt.index);
     } finally {
-      // A verse lost by seconds is tried again at once: «Siguiente» stays busy until that try ends.
+      // Keep the request busy while retrying a verse lost by seconds.
       if (!again) {
         dealingNow.current = false;
         setDealing(false);
@@ -1368,14 +1367,14 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dealAsk]);
 
-  /** «Siguiente»: what was edited is saved, Door43 is read again (somebody may have just taken a verse), and Taller deals. */
+  /** Explicit work requests refresh reservations and deal a verse. Chapter navigation must never claim work. */
   async function askNext() {
     // A second tap while the first is saving or reading would deal twice from the same reading. Only those seated
     // on the step are dealt verses: whoever opened it from elsewhere looks, as before.
     if (!session || !data || dealingNow.current) return;
     if (!iAmSeated) {
       // Whoever coordinates without a seat is still given the corrections past their time (Abel, 8 December): their
-      // card sends them here for those. Nothing else is dealt to them: «Siguiente» only shows the next verse.
+      // card sends them here for those. Nothing else is dealt to them.
       const late = coordinates(me) ? data.verses.find((v) => v.verse !== verse?.verse && fixLateFor(v, me)) : undefined;
       if (late) seeFixIn(late);
       else void goTo(Math.min(position + 1, data.verses.length - 1));
@@ -1388,8 +1387,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       setDealing(false);
       return;
     }
-    // The conversations too: one opened where no presence server reaches is dealt first on this tap, as its mention
-    // says. A conversation that changed the draft since reloads the verses before dealing.
+    // A conversation that changed the draft since reloads the verses before dealing.
     const [files, fresh] = await Promise.all([loadDecisionFiles(session, repoOf(data), data.book).catch(() => null), loadProposalFiles(session, repoOf(data), data.book).catch(() => null)]);
     await takeFresh(files, fresh, true);
     // And the links others saved since: a verse just finished elsewhere is ready to review here only over its links.
@@ -2747,7 +2745,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
   // A correction of the draft past its time without enough agreeing: whoever coordinates is told once, in the
   // subtarea, by the one app that takes the notice (the same file as a conversation's, `claimLateNotice`). Their card
-  // says it too (`fix` in the turns), and «Siguiente» gives it to them first. They count as one more; never alone.
+  // says it too (`fix` in the turns). They count as one more; never alone.
   const fixLateTold = useRef(new Set<string>());
   useEffect(() => {
     if (!session || !data || !ctx?.issueNumber || busy || !coordinators.length) return;
@@ -2918,7 +2916,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
   /**
    * Boceto v2, screen 15: waiting for a verse, something is there now (Ana just finished hers): the screen says what,
-   * by itself, and the button asks for it as «Siguiente» does. It never jumps there on its own.
+   * by itself, and the button asks for it. It never jumps there on its own.
    */
   const arrival = (() => {
     if (!data || !shared || ended !== "nothing" || dealing) return null;
@@ -3040,6 +3038,17 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     setFinished(null);
     await goTo(index);
   }
+  const hasNextVerse = position + 1 < (data?.verses.length ?? 0);
+  const nextVerseLabel = t(hasNextVerse ? "al.next" : "av.summary");
+  function advanceVerse() {
+    if (hasNextVerse) void chooseVerse(position + 1);
+    else void returnToSummary();
+  }
+  const nextVerseButton = (
+    <Button type="button" variant="secondary" className="al-actionbar__main" onClick={advanceVerse} disabled={switchingLocked}>
+      {nextVerseLabel}
+    </Button>
+  );
   const picker = {
     title: t("al.listTitle").replace("{ref}", data ? bookLabel(data.book, language) + " " + data.chapter : ""),
     rows: data?.verses.map(v => {
@@ -4270,8 +4279,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               <nav className="al-travel" data-guide="al-verses" aria-label={t("al.versesNav")}>
                 <button type="button" disabled={switchingLocked || !position} onClick={() => void chooseVerse(position - 1)}><ChevronLeft size={19} aria-hidden />{t("af.prev")}</button>
                 <button type="button" disabled={switchingLocked} onClick={() => setJumpOpen(true)} aria-haspopup="dialog">{countLabel(position + 1, data.verses.length)}{teamPage && <ChevronDown size={16} aria-hidden />}</button>
-                <button type="button" disabled={switchingLocked} onClick={() => position + 1 < data.verses.length ? void chooseVerse(position + 1) : void returnToSummary()}>
-                  {t(position + 1 < data.verses.length ? "al.next" : "av.summary")}<ChevronRight size={19} aria-hidden />
+                <button type="button" disabled={switchingLocked} onClick={advanceVerse}>
+                  {nextVerseLabel}<ChevronRight size={19} aria-hidden />
                 </button>
               </nav>
             ) : editable && (selectedWords.length || selectedBoxes.length) ? (
@@ -4365,17 +4374,15 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                         : t("al.doneAnswered")
                       : talkDoneSaid(finished)}
                 </p>
-                <Button type="button" size="lg" variant="secondary" className="al-actionbar__main" onClick={() => void askNext()} disabled={dealing} data-guide="al-next">
-                  {dealing ? t("al.dealing") : t("al.next")}
+                <Button type="button" size="lg" variant="secondary" className="al-actionbar__main" onClick={advanceVerse} disabled={switchingLocked} data-guide="al-next">
+                  {nextVerseLabel}
                 </Button>
               </div>
             ) : shared && talkHere ? (
               // Talked over in the verse: its answers are there; the bar only offers the way on.
               <div className="al-actionbar__row">
                 <div className="al-next-stack">
-                  <Button type="button" variant="secondary" className="al-actionbar__main" onClick={() => void askNext()} disabled={dealing}>
-                    {dealing ? t("al.dealing") : t("al.next")}
-                  </Button>
+                  {nextVerseButton}
                 </div>
               </div>
             ) : shared && mode === "alinear" && !mineToAlign(verse) ? (
@@ -4390,9 +4397,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                     {saving ? t("al.saving") : t("al.alignThis")}
                   </Button>
                 )}
-                <Button type="button" variant="secondary" className="al-actionbar__main" onClick={() => void askNext()} disabled={dealing}>
-                  {dealing ? t("al.dealing") : t("al.next")}
-                </Button>
+                {nextVerseButton}
               </div>
             ) : mode === "alinear" && !mineToAlign(verse) ? (
               <div className="al-actionbar__row">
@@ -4507,9 +4512,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               <div className="al-actionbar__row">
                 {shared ? (
                   <div className="al-next-stack">
-                    <Button type="button" variant="secondary" className="al-actionbar__main" onClick={() => void askNext()} disabled={dealing}>
-                      {dealing ? t("al.dealing") : t("al.next")}
-                    </Button>
+                    {nextVerseButton}
                     {mine && readyToReview && !authoredByMe(verse) ? (
                       <button type="button" className="af-link al-change" onClick={() => setChanging(true)}>
                         {t("al.changeAnswer")}
