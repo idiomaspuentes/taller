@@ -2,7 +2,7 @@ import { loadAlignmentHistory } from "../src/dcs/alignmentHistory";
 import assert from "node:assert/strict";
 import type { GtSession } from "../src/dcs/auth";
 import { closeVerseTalk } from "../src/dcs/alignmentTalkStore";
-import { alignmentOfDraft } from "../src/dcs/alignmentStore";
+import { alignmentOfDraft, saveVerseAlignment } from "../src/dcs/alignmentStore";
 import { closeVerseCorrection, saveCorrectionLinks, saveVerseCorrection } from "../src/dcs/verseCorrectionStore";
 import type { TalkTally } from "../src/domain/alignmentTalk";
 
@@ -30,6 +30,28 @@ const group = (content: string, word: string) => ({
   sources: [{ strong: "G1234", lemma: content, morph: "Gr,N", content, occurrence: 1, occurrences: 1 }],
   targets: [{ word, occurrence: 1, occurrences: 1 }],
 });
+for (const resource of ["tpl", "tps"] as const) {
+  for (const partial of [false, true]) {
+    files.clear();
+    files.set(draftFilepath, "\\id TIT\n\\c 1\n\\p\n\\v 1 La fe crece\n");
+    const verse = { book: "TIT", chapter: 1, verse: 1 };
+    const save = (groups: ReturnType<typeof group>[]) =>
+      saveVerseAlignment({ session, target, filepath: draftFilepath, source, ...verse, groups });
+    if (partial) await save([group("α", "fe"), group("β", "crece")]);
+    const before = files.get(draftFilepath)!;
+    const correction = await saveVerseCorrection({ ...params, ...verse, resource, newText: "La fe aumenta", reasons: [], note: "" });
+    assert.equal(files.get(draftFilepath), before);
+    assert.equal(correction.baseGroups?.length, partial ? 2 : 0);
+    const result = await closeVerseCorrection({ ...params, correction, how: "consenso", agreed: ["ana", "bea", "carla"] });
+    assert.equal(result.outcome, "aceptada");
+    const saved = alignmentOfDraft(files.get(draftFilepath)!, "TIT", source).verses["TIT 1:1"] ?? [];
+    assert.deepEqual(saved.flatMap(g => g.targets.map(t => t.word)), partial ? ["fe"] : []);
+    const resumed = await save([...saved, group("β", "aumenta")]);
+    assert.equal(resumed.stored.length, partial ? 2 : 1);
+    console.log("ok", resource, partial ? "continúa con las palabras conservadas" : "propone antes de alinear y empieza al aprobarse");
+  }
+}
+
 for (const order of ["talk", "correction", "overlap", "concurrent"]) {
   files.clear();
   files.set(draftFilepath, "\\id TIT\n\\c 1\n\\p\n\\v 1 La fe crece\n");

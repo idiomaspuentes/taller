@@ -1,4 +1,6 @@
-import { OriginalSummary, OriginalWords } from "./OriginalSummary";
+import { useComparisonReferences, type AlignmentStudyProps } from "./AlignmentStudy";
+import { CommentHeader } from "./NoteReviewThread";
+import { ReviewSourceSwitch } from "./ReviewSource";
 import { useId, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -11,9 +13,64 @@ import { ReasonField } from "./ReasonField";
 import type { GtSession } from "../dcs/auth";
 import type { SolverLaunchContext } from "../domain/solverLaunch";
 
+type ReferenceProps = {
+  study: AlignmentStudyProps;
+  label: string;
+  onInspect: (index: number) => void;
+};
+
+function DraftReferences({ study, label, onInspect }: ReferenceProps) {
+  const t = useT();
+  const [active, setActive] = useState("orig");
+  const [requested, setRequested] = useState(false);
+  const [hit, setHit] = useState<number[]>([]);
+  const [choices, setChoices] = useState<number[]>([]);
+  const refs = useComparisonReferences(study, requested, true);
+  const sources = [{ id: "orig", name: label.replace(/\s*\(.*\)$/, "") }, ...refs.labels];
+  const { verse, data } = study;
+  const direction = data.originalRtl ? "rtl" : "ltr";
+  const language = data.originalRtl ? "hbo" : "grc";
+  const orig = active === "orig";
+  const tokens = orig ? verse.original.map((w, i) => ({ word: w.surface, indices: [i] }))
+    : refs.list.find(v => v.id === active)?.tokens;
+  return <section className="av-refs">
+    <div className="av-refs__toolbar rv-source__bar">
+      <ReviewSourceSwitch label={t("alignCompare.version")}
+        options={sources.map(({ id, name }) => ({
+          id, name, description: id === "orig" ? label : undefined, selected: active === id,
+          onSelect: () => {
+            setHit([]);
+            if (id !== "orig") setRequested(true);
+            setActive(id);
+          },
+        }))} />
+    </div>
+    <div className="av-refs__source" key={active}>
+      {tokens ? <p className="de-compare__text" dir={orig ? direction : "auto"} lang={orig ? language : undefined}
+        onMouseLeave={() => setHit([])}>
+        {tokens.map(({word,indices},i) => <span key={i}>{i ? " " : ""}{indices.length ?
+          <button type="button" className="original-word" data-hit={indices.some(j => hit.includes(j))}
+            onMouseEnter={() => setHit(indices)} onFocus={() => setHit(indices)} onBlur={() => setHit([])}
+            onClick={() => indices.length === 1 ? onInspect(indices[0]!) : setChoices(indices)}>{word}</button>
+          : word}</span>)}
+      </p> : <div role="status">{refs.pending ? t("alignCompare.loading") : t("alignCompare.noRef")}
+        {!refs.pending && <button type="button" className="af-link" onClick={refs.retry}>{t("alignCompare.retry")}</button>}
+      </div>}
+    </div>
+    <Dialog open={choices.length > 0} onOpenChange={open => {if (!open) setChoices([]);}}>
+      <DialogContent className="ac-dialog" aria-describedby={undefined}>
+        <DialogTitle>{t("alignCompare.word")}</DialogTitle>
+        <div className="ac-choices" dir={direction} lang={language}>
+          {choices.map(i => <button type="button" key={i} onClick={() => {setChoices([]);onInspect(i);}}>{verse.original[i]?.surface}</button>)}
+        </div>
+      </DialogContent>
+    </Dialog>
+  </section>;
+}
+
 export function CorrectionQuestion({
-  related, readOnly,
-  who,
+  related, readOnly, paused, onEdit, canWithdraw,
+  who, at,
   refLabel,
   adjusted,
   before,
@@ -37,7 +94,11 @@ export function CorrectionQuestion({
   /** Who corrected it, as the team calls them. */
   related?: React.ReactNode;
   readOnly?: boolean;
+  paused?: boolean;
+  onEdit?: () => void;
+  canWithdraw?: boolean;
   who: string;
+  at: string;
   refLabel: string;
   /** Someone changed it after it was first saved. */
   adjusted: boolean;
@@ -46,7 +107,7 @@ export function CorrectionQuestion({
   reasons: CorrectionReason[];
   note: string;
   /** The verse in the original, a touch away. */
-  original?: { label: string; words: readonly { surface: string }[]; onInspect: (index: number) => void; lang?: string; rtl?: boolean };
+  original?: ReferenceProps;
   /** Who agrees with it as it is now, by name. */
   agreed: string[];
   needed: number;
@@ -60,8 +121,8 @@ export function CorrectionQuestion({
   late?: string;
   onAgree: () => void;
   onOtherWay: () => void;
-  onPrefer: (why: string) => void;
-  onDoubt: (doubt: string) => void;
+  onPrefer: (why: string) => Promise<boolean>;
+  onDoubt: (doubt: string) => Promise<boolean>;
   cite?: { session: GtSession | null | undefined; ctx: SolverLaunchContext | null | undefined; chapter: number; verse: number };
 }) {
   const t = useT();
@@ -86,47 +147,49 @@ export function CorrectionQuestion({
       {late && <p className="ws-meta de-late">{late}</p>}
       {related}
       <div className="av-change">
-        <h3>{title}</h3>
-        <div className="original-pair">
-          <div>
-            {moved ? <>
-              <strong>{t("av.draftOriginal")}</strong><p className="de-compare__text">{before}</p>
-              <strong>{t("av.draftProposed")}</strong><p className="de-compare__text">{now}</p>
-            </> : <div className="de-compare__text">
-              {lines.map((line, i) => <p key={i}>{diffWords(previous[i]!, line).map((part, j) =>
-                part.kind === "same" ? part.text : part.kind === "added" ? <ins key={j}>{part.text}</ins> : <del key={j}>{part.text}</del>
-              )}</p>)}
-            </div>}
+        <div className="original-pair av-draft-pair">
+          <div className="rv-comments">
+            <div className="review-card">
+              <CommentHeader author={who} at={at}>
+                <span className="review-label">{t(adjusted ? "av.updatedWording" : "av.proposedWording")}</span>
+              </CommentHeader>
+              {moved ? <>
+                <strong>{t("av.draftOriginal")}</strong><p className="de-compare__text">{before}</p>
+                <strong>{t("av.draftProposed")}</strong><p className="de-compare__text">{now}</p>
+              </> : <div className="de-compare__text">
+                {lines.map((line, i) => <p key={i}>{diffWords(previous[i]!, line).map((part, j) =>
+                  part.kind === "same" ? part.text : part.kind === "added" ? <ins key={j}>{part.text}</ins> : <del key={j}>{part.text}</del>
+                )}</p>)}
+              </div>}
+              {because && <div className="de-because">
+                <strong className="rv-comment__lead">{t("av.draftExplanation")}</strong>
+                <p className="rv-comment__text">{because}</p>
+              </div>}
+            </div>
           </div>
-          {original ? (
-            <details className="de-original">
-              <OriginalSummary language={original.label.toLocaleLowerCase()} />
-              <p className="af-orig de-compare__text" lang={original.lang} dir={original.rtl ? "rtl" : undefined}>
-                <OriginalWords words={original.words} onInspect={original.onInspect} />
-              </p>
-            </details>
-          ) : null}
-        </div>
-        {because ? (
-          <p className="de-because">
-            <strong>{t("av.draftExplanation")}</strong>{because}
-          </p>
-        ) : null}
-        <div className="av-support">
-          <strong>{t("av.draftSupport").replace("{count}", String(agreed.length)).replace("{needed}", String(needed))}</strong>
-          {agreed.length > 0 && <span>{t("av.draftSupporters").replace("{names}", agreed.join(", "))}</span>}
-          <span>{t("av.draftPending")}</span>
-        </div>
+          {original && <DraftReferences {...original} />}
+          <div className="av-draft-decision">
+            <div className="av-support">
+              <strong>{t("av.draftSupport").replace("{count}", String(agreed.length)).replace("{needed}", String(needed))}</strong>
+              {agreed.length > 0 && <span>{t("av.draftSupporters").replace("{names}", agreed.join(", "))}</span>}
+              {mine && <b role="status">{t("al.myAnswer").replace("{stance}", t(mine === "approved" ? "av.draftYes" : mine === "rejected" ? "de.prefer" : "de.doubt"))}</b>}
+              <span>{t(paused ? "av.draftPaused" : "av.draftPending")}</span>
+            </div>
 
-        {!readOnly && <div className="av-vote">
-          <Button type="button" variant="outline" size="lg" disabled={busy} aria-haspopup="dialog" onClick={() => setChoosing("menu")}>
-            <MessageSquare size={17} aria-hidden />{t("av.draftReply")}
-          </Button>
-          <Button type="button" size="lg" disabled={busy} aria-pressed={mine === "approved"} onClick={onAgree}>
-            <Check size={17} aria-hidden />{t("av.draftYes")}
-          </Button>
-        </div>}
-        {!choosing && error && <p className="ws-error" role="alert">{error}</p>}
+            {onEdit && <div className="av-vote">
+              <Button type="button" variant="outline" disabled={busy} onClick={onEdit}>{t(canWithdraw ? "av.editDraftProposal" : "de.seeOrChange")}</Button>
+            </div>}
+            {!readOnly && <div className="av-vote">
+              <Button type="button" variant="outline" size="lg" disabled={busy} aria-haspopup="dialog" onClick={() => setChoosing("menu")}>
+                <MessageSquare size={17} aria-hidden />{t("av.draftReply")}
+              </Button>
+              <Button type="button" size="lg" disabled={busy || mine === "approved"} aria-pressed={mine === "approved"} onClick={onAgree}>
+                <Check size={17} aria-hidden />{t("av.draftYes")}
+              </Button>
+            </div>}
+            {!choosing && error && <p className="ws-error" role="alert">{error}</p>}
+          </div>
+        </div>
       </div>
       <Dialog open={!!choosing} onOpenChange={open => { if (!open && !busy) setChoosing(null); }}>
         <DialogContent className="fix-sheet av-menu av-reply" aria-labelledby={dialogTitle}
@@ -148,7 +211,13 @@ export function CorrectionQuestion({
               <div className="av-vote">
                 <button type="button" className="af-link" disabled={busy} onClick={() => setChoosing("menu")}>{t("af.back")}</button>
                 <Button type="button" size="lg" disabled={busy || !drafts[writing].trim()}
-                  onClick={() => (writing === "doubt" ? onDoubt : onPrefer)(drafts[writing].trim())}>
+                  onClick={async () => {
+                    const sent = await (writing === "doubt" ? onDoubt : onPrefer)(drafts[writing].trim());
+                    if (sent) {
+                      setDrafts(prev => ({ ...prev, [writing]: "" }));
+                      setChoosing(null);
+                    }
+                  }}>
                   {busy ? t("af.saving") : t("de.preferSend")}
                 </Button>
               </div>

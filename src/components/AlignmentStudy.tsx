@@ -215,18 +215,30 @@ function matches(version: Version, key: string, words: OriginalWord[]): Match[] 
   return [...merged.values()];
 }
 
-export function useComparisonReferences(study: AlignmentStudyProps, enabled: boolean) {
+export function useComparisonReferences(study: AlignmentStudyProps, enabled: boolean, includeCompanion = false) {
   const { versions, pending, retry } = useVersions(study, enabled);
   const { pkg, data, verse } = study;
-  const labels = (["ult", "ust"] as const).map(id => ({id, name:pkg[id].replace(/^.*_/, "").toUpperCase()}));
+  const labels: {id:string; name:string}[] = (["ult", "ust"] as const).map(id => ({id, name:pkg[id].replace(/^.*_/, "").toUpperCase()}));
+  if (includeCompanion && study.ctx) labels.push({id:"other", name:data.resource === "tpl" ? "TPS" : "TPL"});
   const list = versions.flatMap(v => {
-    if (!enabled || (v.id !== "ult" && v.id !== "ust")) return [];
-    const {key,from,to} = span(v,data.chapter,verse.verse);
-    if (from !== to || !v.book[key]) return [];
-    const links = matches(v,key,verse.original);
-    const tokens = tokenizeVersePlainText(v.book[key]!).map((word,pos) => ({
-      word, indices: [...new Set(links.filter(m=>m.targets.some(t=>t.pos===pos)).flatMap(m=>m.indices))],
-    }));
+    if (!enabled || !labels.some(label => label.id === v.id)) return [];
+    const tokens: {word:string; indices:number[]}[] = [];
+    const originals = versions.find(row => row.id === "orig")?.originals ?? {};
+    const end = verse.to ?? verse.verse;
+    for (let n = verse.verse; n <= end;) {
+      const {key,from,to} = span(v,data.chapter,n);
+      if (from < verse.verse || to > end || !v.book[key]) return [];
+      // Occurrences belong to the reference's span, not necessarily the draft's.
+      // Show the text even if the individual original verses could not be loaded.
+      const whole = from === verse.verse && to === end;
+      const prior = from === verse.verse ? [] : wordsIn(originals,data.chapter,verse.verse,from-1);
+      const words = whole ? verse.original : wordsIn(originals,data.chapter,from,to);
+      const links = from !== verse.verse && !prior.length ? [] : matches(v,key,words);
+      tokens.push(...tokenizeVersePlainText(v.book[key]!).map((word,pos) => ({
+        word, indices: [...new Set(links.filter(m=>m.targets.some(t=>t.pos===pos)).flatMap(m=>m.indices.map(i=>i+prior.length)))],
+      })));
+      n = to + 1;
+    }
     return [{id:v.id,name:v.label,tokens}];
   });
   return {list,labels,pending,retry};

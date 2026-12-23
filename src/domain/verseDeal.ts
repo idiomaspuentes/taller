@@ -108,7 +108,7 @@ export function dealNext(input: { verses: DealVerse[]; me: string; away?: boolea
   if (talk >= 0) return { index: talk, kind: "talk" };
   const fix = verses.findIndex((v, i) => open(i) && v.fix?.(me));
   if (fix >= 0) return { index: fix, kind: "fix" };
-  const resume = verses.findIndex((v, i) => open(i) && !v.done && same(v.owner, me));
+  const resume = verses.findIndex((v, i) => open(i) && !v.done && !v.inTalk && same(v.owner, me));
   if (resume >= 0) return { index: resume, kind: "resume" };
   const before = verses.findIndex((v, i) => open(i) && isFree(v) && same(v.lastTaker, me));
   if (before >= 0) return { index: before, kind: "align" };
@@ -116,7 +116,7 @@ export function dealNext(input: { verses: DealVerse[]; me: string; away?: boolea
   if (review >= 0) return { index: review, kind: "review" };
   const free = verses.findIndex((v, i) => open(i) && isFree(v));
   if (free >= 0) return { index: free, kind: "align" };
-  return { reason: verses.length && verses.every((v) => v.agreed) ? "chapterDone" : "nothing" };
+  return { reason: verses.length && verses.every((v) => v.agreed && !v.inTalk) ? "chapterDone" : "nothing" };
 }
 
 /** What each person seated in the step has to do, for their card: verses to review, and their own half aligned. */
@@ -135,7 +135,7 @@ export function turnsOf(verses: DealVerse[], logins: string[], coordinators: str
     const talk = verses.filter((v) => v.talk?.(login)).length;
     turns[login] = {
       review: toReview.length - check,
-      own: verses.filter((v) => !v.done && same(v.owner, login)).length,
+      own: verses.filter((v) => !v.done && !v.inTalk && same(v.owner, login)).length,
       // Verses that came aligned, to check: said apart on the card («ya vienen alineados»).
       ...(check ? { check } : {}),
       // Conversations that wait on them: said first on the card.

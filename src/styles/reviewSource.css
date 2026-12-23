@@ -8,7 +8,7 @@
   background: transparent;
 }
 
-:is(.rv-screen, .work-reader) .rv-source__bar {
+:is(.rv-screen, .work-reader, .av-refs) .rv-source__bar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -20,14 +20,14 @@
   overflow-wrap: anywhere;
 }
 
-:is(.rv-screen, .work-reader) .rv-source__switch {
+:is(.rv-screen, .work-reader, .av-refs) .rv-source__switch {
   display: flex;
   padding: 3px;
   border-radius: var(--radius-md);
   background: var(--surface-muted);
 }
 
-:is(.rv-screen, .work-reader) .rv-source__switch button {
+:is(.rv-screen, .work-reader, .av-refs) .rv-source__switch button {
   min-width: 3.5rem;
   min-height: 44px;
   padding: 0.25rem 0.625rem;
@@ -40,14 +40,14 @@
   cursor: pointer;
 }
 
-:is(.rv-screen, .work-reader) .rv-source__switch button[aria-pressed="true"] {
+:is(.rv-screen, .work-reader, .av-refs) .rv-source__switch button[aria-pressed="true"] {
   color: var(--primary);
   background: var(--surface);
   font-weight: 800;
   box-shadow: 0 1px 4px rgb(0 0 0 / 14%);
 }
 
-:is(.rv-screen, .work-reader) .rv-source__switch button:focus-visible {
+:is(.rv-screen, .work-reader, .av-refs) .rv-source__switch button:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 1px;
 }
