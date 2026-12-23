@@ -70,7 +70,9 @@ export function alignmentVoteError(talk: ProposalFile, answer: Pick<ReviewDecisi
   if (!usesAlignmentVotes(talk)) return answer.alignmentVote ? "Esta respuesta no admite alternativas." : undefined;
   if (answer.status !== "revise") return "Esta respuesta no admite votos binarios. Elija una de las alternativas.";
   if (!answer.alignmentVote) return;
-  const { choice, hold, groups } = answer.alignmentVote;
+  const { choice, hold, groups, replaces } = answer.alignmentVote;
+  if (replaces !== undefined && (typeof replaces !== "string" || !replaces.trim() || replaces === "current" ||
+      replaces === choice || !groups?.length)) return "La actualización debe indicar la propuesta anterior.";
   if (typeof choice !== "string" || !choice.trim() || choice !== choice.trim()) return "Elija una alternativa.";
   if (hold && !answer.note?.trim()) return "Explique qué cambios pide.";
   if (groups !== undefined && (hold || choice === "current" || choice === "theirs" || !Array.isArray(groups))) {
@@ -93,7 +95,16 @@ export function talkMessages(talk: ProposalFile, decisions: ReviewDecision[]): T
   return out;
 }
 
-export type TalkOption = { choice: string; by: string; groups: AlignmentGroup[]; supporters: string[]; holds: string[] };
+export type TalkVersion = { choice: string; by: string; groups: AlignmentGroup[]; supporters: string[]; holds: string[] };
+export type TalkOption = TalkVersion & { history?: TalkVersion[] };
+
+/** People who responded to this specific version, including requests later withdrawn. */
+export function reactedTo(talk: ProposalFile, decisions: ReviewDecision[], choice: string): string[] {
+  return [...new Set(answersTo(decisions, talk).filter(d =>
+    d.alignmentCommentOn === choice || (d.alignmentVote?.choice === choice && !d.alignmentVote.groups) ||
+    (!d.alignmentVote && !d.alignmentCommentOn && d.note?.trim() && choice === "theirs")
+  ).map(d => key(d.reviewer)))];
+}
 
 export type TalkTally = {
   /** Proposals only. An accepted alternative still reports "theirs" to two-sided callers. */
@@ -146,13 +157,14 @@ export function tallyTalk(params: {
   const aligners = (talk.aligners ?? []).filter((a) => key(a) !== proposer);
   const counts = (login: string) => countsForMinimum(params.levels[key(login)]);
   const options = new Map<string, TalkOption>();
+  const retired = new Set<string>();
   function add(choice: string, by: string, groups: AlignmentGroup[]) {
     const option: TalkOption = { choice, by, groups, supporters: [], holds: [] };
     options.set(choice, option);
     return option;
   }
   const current = add("current", aligners[0] ?? "", params.currentGroups ?? []);
-  const theirs = add("theirs", talk.by, talk.proposed ?? []);
+  let theirs = add("theirs", talk.by, talk.proposed ?? []);
   theirs.supporters.push(talk.by);
   let winner: string | undefined;
   let agreedAt: string[] = [];
@@ -167,8 +179,18 @@ export function tallyTalk(params: {
     let option = options.get(choice);
     if (vote.groups) {
       // An id names immutable links, even if the same creation is replayed.
-      if (option) continue;
+      if (option || retired.has(choice)) continue;
+      const prior = vote.replaces ? options.get(vote.replaces) : undefined;
+      if (vote.replaces && (!prior || key(prior.by) !== who)) continue;
       option = add(choice, d.reviewer, vote.groups);
+      if (prior) {
+        // Old votes and late responses keep their original id. Never transfer consent to new links.
+        const { history = [], ...snapshot } = prior;
+        option.history = [snapshot, ...history];
+        retired.add(prior.choice);
+        options.delete(prior.choice);
+        if (prior === theirs) theirs = option;
+      }
     }
     if (!option) continue;
     spoke.add(who);
@@ -271,8 +293,10 @@ function tallyBinaryTalk(params: { talk: ProposalFile; decisions: ReviewDecision
  */
 export function waitsOn(tally: TalkTally, talk: Pick<ProposalFile, "by">, login: string, _opts: { coordinates?: (login: string) => boolean } = {}): boolean {
   const me = key(login);
-  if (!me || tally.decided || me === key(talk.by)) return false;
+  if (!me || tally.decided) return false;
   if (participants(tally).some((p) => key(p) === me)) return false;
+  if (tally.options?.some(o => o.history?.some(v => [...v.supporters, ...v.holds].some(p => key(p) === me)))) return true;
+  if (me === key(talk.by)) return false;
   if (tally.late) return true;
   if (!tally.alignersSpoke) return tally.aligners.some((a) => key(a) === me);
   return true;

@@ -104,7 +104,7 @@ import { AlignmentPreview, AlignmentOptions } from "./AlignmentOptions";
 import { bookLabel } from "../domain/books";
 import { TalkInVerse, TeamMessages } from "./TalkInVerse";
 import { NoteReviewThread } from "./NoteReviewThread";
-import { dealsTo, agreementsOf, alignmentChanges, firstOpenTalk, isTalk, noticeLateOnce, openTalks, tallyTalk, talkAnswerId, talkLateId, talkMessages, toldOnClose, waitingOf, waitsOn, type TalkTally } from "../domain/alignmentTalk";
+import { dealsTo, agreementsOf, alignmentChanges, firstOpenTalk, isTalk, noticeLateOnce, openTalks, tallyTalk, talkAnswerId, talkLateId, talkMessages, reactedTo, toldOnClose, waitingOf, waitsOn, type TalkTally } from "../domain/alignmentTalk";
 import { answerVerseTalk, claimLateNotice, closeVerseTalk, holdsLateNotice, markLateNoticeTold, openVerseTalk } from "../dcs/alignmentTalkStore";
 import { clockAheadMs } from "../useNow";
 import { usePresence } from "./usePresence";
@@ -672,7 +672,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const decisions = useMemo(() => carriedOver(decisionsRead, proposals), [decisionsRead, proposals]);
   /** A proposal being written: the alignment as it was, to put back if it is cancelled or sent. */
   /** `fromClash`: proposed after somebody else saved another alignment of the verse while this one was being done. */
-  const [proposing, setProposing] = useState<{ base: AlignmentGroup[]; text: string; tokens: WordToken[] | null; fromClash?: boolean; clashWho?: string; whyOptional?: boolean; alternativeFor?: string; inReview?: boolean; editOwn?: boolean } | null>(null);
+  const [proposing, setProposing] = useState<{ base: AlignmentGroup[]; text: string; tokens: WordToken[] | null; fromClash?: boolean; clashWho?: string; whyOptional?: boolean; alternativeFor?: string; replaces?: string; inReview?: boolean; editOwn?: boolean } | null>(null);
   /** «No del todo…» over a verse that came aligned: the two ways to say why, and the way back to the question. */
   const [roundOpen, setRoundOpen] = useState(false);
   const [noSheet, setNoSheet] = useState(false);
@@ -2084,9 +2084,20 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     setSentIssue(null);
   }
 
+  function editProposal(choice: string) {
+    const option = visibleOptions.find(o => o.choice === choice);
+    if (!verse || !talkHere || !option || choice === "current" || !sameLogin(option.by) || !canDiscuss || talkTally?.decided) return;
+    startProposal(true, talkHere.id);
+    setProposing(prev => prev && {...prev, replaces: choice});
+    setNote(proposalMessage(choice).note);
+    setGroups(prev => ({...prev, [verse.verse]: option.groups}));
+    setHistory(prev => ({...prev, [verse.verse]: {past: [], future: []}}));
+    setError("");
+  }
+
   function cancelProposal() {
     if (!verse || !proposing) return;
-    if (proposing.editOwn) setError("");
+    if (proposing.editOwn || proposing.replaces) setError("");
     setGroups((prev) => ({ ...prev, [verse.verse]: proposing.base }));
     setDirty((prev) => ({ ...prev, [verse.verse]: false }));
     setHistory((prev) => ({ ...prev, [verse.verse]: { past: [], future: [] } }));
@@ -2136,7 +2147,15 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         setError(t("al.sameOption"));
         return;
       }
-      if (await answerTalk("revise", note, { choice: crypto.randomUUID(), groups: current })) cancelProposal();
+      const choice = crypto.randomUUID();
+      const replaces = proposing.replaces;
+      if (await answerTalk("revise", note, { choice, groups: current, ...(replaces ? {replaces} : {}) })) {
+        if (replaces) {
+          const other = compared?.find(id => id !== replaces && visibleOptions.some(o => o.choice === id));
+          setCompared([choice, other ?? "current"]);
+        }
+        cancelProposal();
+      }
       return;
     }
     if (shared) return sendTalk(kind, base, was, draftQuote);
@@ -2272,15 +2291,38 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     setTalkError("");
     try {
       const before = talkTallyOf(p);
+      const replaces = alignmentVote?.replaces;
+      let known = decisions;
+      if (replaces) {
+        const [files, fresh] = await Promise.all([
+          loadDecisionFiles(session, repoOf(data), data.book, {strict: true}),
+          loadProposalFiles(session, repoOf(data), data.book, {chapter: data.chapter, verse: verse.verse}),
+        ]);
+        known = mergeDecisionFiles(files);
+        const live = tallyTalk({talk:p, decisions:known, levels:teamLevels, now:new Date()});
+        if (!canDiscuss || live.decided || !live.options?.some(o => o.choice === replaces && sameLogin(o.by)) ||
+            !openTalks(fresh.proposals, fresh.results).some(o => o.id === p.id)) {
+          setError(t("al.revisionStale"));
+          return false;
+        }
+      }
       const decision = await answerVerseTalk({ session, target: repoOf(data), talk: p, status, alignmentVote, alignmentCommentOn, note: text, sessionId: String(ctx.issueNumber || ctx.taskId) });
-      const after = tallyTalk({ talk: p, decisions: [...decisions, decision], levels: teamLevels, now: new Date(Date.now() + clockAheadMs) });
+      const after = tallyTalk({ talk: p, decisions: [...known, decision], levels: teamLevels, now: new Date(Date.now() + clockAheadMs) });
       setDecisions((prev) => [...prev, decision]);
       setNow(Date.now());
       tellOthers({ type: "taller:talk", item: talkAnswerId(p) });
       const proposer = p.by;
       if (alignmentVote) {
-        announce(t("al.voteSaved"));
-        if (!after.decided) void sayInStep(verse, t("al.talkSaidNext"), waitingOf(after, p, seated ?? [], { coordinates }));
+        announce(t(replaces ? "al.revisionSaved" : "al.voteSaved"));
+        if (!after.decided) {
+          const next = waitingOf(after, p, seated ?? [], { coordinates });
+          if (replaces) {
+            const recipients = new Set([...next, ...reactedTo(p, known, replaces)]);
+            void sayInStep(verse, t("al.revisionNotice"), [...recipients]).then(sent => {
+              if (!sent) setTalkError(t("al.revisionNotSent"));
+            });
+          } else void sayInStep(verse, t("al.talkSaidNext"), next);
+        }
         return true;
       }
       if (status === "revise") {
@@ -2377,6 +2419,11 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       .sort((a,b) => b.createdAt.localeCompare(a.createdAt))[0] : undefined;
   const archive = expired && proposals.results.some(r => r.id === expired.id && r.outcome === "caducada") ? expired : null;
   const discussionMessages = talkHere ? talkMessages(talkHere, decisions) : [];
+  function proposalMessage(choice: string) {
+    const row = discussionMessages.find(m => m.alignmentVote?.groups && m.alignmentVote.choice === choice);
+    return choice === "theirs" ? {note:talkHere?.note ?? "", at:talkHere?.createdAt} : {note:row?.note ?? "", at:row?.at};
+  }
+  const superseded = new Set(visibleOptions.flatMap(o => o.history?.map(v => v.choice) ?? []));
   const comparing = talkHere?.kind === "proposal" && !!talkTally?.options?.length;
   // Previous rounds still use the two original answers, even in the new comparison view.
   const classicPair = !comparing && talkHere?.via === "talk" && talkHere.kind === "proposal" && talkHere.proposed?.length && talkTally && verse && !talkStale(talkHere, verse)
@@ -3158,6 +3205,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const authorList = proposalCount > 2
     ? t("tc.morePeople").replace("{list}", proposalAuthors.slice(0,2).join(", ")).replace("{n}", String(proposalCount - 2))
     : new Intl.ListFormat(language).format(proposalAuthors);
+  const ownOptions = visibleOptions.filter(o => o.choice !== "current" && sameLogin(o.by));
   const inComparison = compareOpen && comparingTeam && proposalCount > 0;
   const workspace = ctx ? workspaceOfOrg(tallerConfig, ctx.pmOrg) : undefined;
   const savedHistory = { ...historyState, nameOf };
@@ -3567,13 +3615,14 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         <Dialog open={whyOpen} onOpenChange={setWhyOpen}>
           <DialogContent className="fix-sheet hint-sheet al-why-sheet" aria-describedby={undefined}>
             <header className="fx-head">
-              <DialogTitle className="fx-title">{t(proposing.whyOptional ? "al.whySheetTitle" : "al.whatChange")}</DialogTitle>
+              <DialogTitle className="fx-title">{t(proposing.replaces ? "al.updateProposal" : proposing.whyOptional ? "al.whySheetTitle" : "al.whatChange")}</DialogTitle>
             </header>
             <div className="fx-body al-why-sheet__body">
               <label className="af-field">
                 <span>{t(proposing.whyOptional ? "al.whyLabel" : "al.whatChange")}</span>
                 <textarea disabled={saving} value={note} onChange={(e) => setNote(e.target.value)} rows={3} />
               </label>
+              {proposing.replaces && <p className="af-hint">{t("al.revisionHint")}</p>}
               {/* Sending failed: said here, where the person is, not behind the sheet. */}
               {error ? (
                 <p className="ws-error" role="alert">
@@ -3581,7 +3630,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 </p>
               ) : null}
               <Button type="button" size="lg" disabled={saving || (!note.trim() && !proposing.whyOptional)} onClick={() => void sendDecision("proposal")}>
-                {saving ? t("al.sending") : t("al.sendProposal")}
+                {saving ? t("al.sending") : t(proposing.replaces ? "al.updateProposal" : "al.sendProposal")}
               </Button>
               <button type="button" className="af-back" onClick={() => setWhyOpen(false)}>
                 <ChevronLeft size={16} aria-hidden /> {t("al.backToBoxes")}
@@ -3645,7 +3694,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         onBack={() => (pane === "chapter" ? setPane("align") : data && verse && !error && !stepDone ? void returnToSummary() : void leave())}
         // The passage, and under it the task with how far along: the line said the step and the task, «Alinear ·
         // Alinear TPS», the same twice.
-        meta={proposing && data ? t(proposing.editOwn ? "al.editMine" : "al.proposingTitle") + " · " + data.resource.toUpperCase() : teamPage ? teamTitle : reviewingQuestion || answeredPage || reviewing ? reviewLabel : aligning ? [taskLabel || toolHeading(ctx, language, title).where, ctx?.phaseName && localizeName(ctx.phaseName, language)].filter(Boolean).join(" · ") : [
+        meta={proposing && data ? t(proposing.editOwn ? "al.editMine" : proposing.replaces ? "al.editProposal" : "al.proposingTitle") + " · " + data.resource.toUpperCase() : teamPage ? teamTitle : reviewingQuestion || answeredPage || reviewing ? reviewLabel : aligning ? [taskLabel || toolHeading(ctx, language, title).where, ctx?.phaseName && localizeName(ctx.phaseName, language)].filter(Boolean).join(" · ") : [
           taskLabel || toolHeading(ctx, language, title).where,
           // The shared step mixes aligning and reviewing: «terminados» counted the verses that came aligned (#275).
           data ? (mode === "alinear" && !shared ? t("al.metaDone").replace("{a}", String(doneCount)) : t("al.metaAgreed").replace("{a}", String(summary?.agreed ?? 0))).replace("{b}", String(data.verses.length)) : "",
@@ -3963,6 +4012,12 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                     <Columns2 size={18} aria-hidden/>{t("alignCompare.compare")}
                   </button>
                 </div>}
+                {visibleOptions.filter(o => o.history?.length && !sameLogin(o.by)).map(o =>
+                  <p className="af-hint" key={o.choice}>{t("al.revisionBy").replace("{who}",nameOf(o.by))}</p>)}
+                {ownOptions.length === 1 && canDiscuss && !talkTally.decided && !talkStale(talkHere, verse) &&
+                  <button type="button" className="ac-draft-link" disabled={saving || readingBusy} onClick={() => editProposal(ownOptions[0]!.choice)}>
+                    {t("al.editProposal")}<ChevronRight size={18} aria-hidden/>
+                  </button>}
                 {pair && <button type="button" className="ac-draft-link" onClick={()=>setPairTab("draft")}>
                   {t("av.viewDraft")} · {resource}<ChevronRight size={18} aria-hidden/>
                 </button>}
@@ -3980,8 +4035,12 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               <AlignmentOptions study={study} resource={resource} header={compareHeader} affected={pair?.affected} fixLine={pendingWording} approved={projected?.change} verseLabel={verseTitle} initial={compared} onPair={setCompared}
                 onFix={()=>setPairTab("draft")} onComment={(choice,text)=>answerTalk("revise",text,undefined,choice)} originalLabel={data.originalLabel} onInspect={inspectOriginal} comparisonOnly={!!classicPair} options={classicPair ?? visibleOptions.map(option => ({
                   ...option,
-                  at: option.choice === "theirs" ? talkHere.createdAt : discussionMessages.find(m=>m.alignmentVote?.groups && m.alignmentVote.choice===option.choice)?.at,
-                  note: option.choice === "theirs" ? talkHere.note : discussionMessages.find(m => m.alignmentVote?.groups && m.alignmentVote.choice === option.choice)?.note,
+                  ...proposalMessage(option.choice),
+                  history: option.history?.map(v => ({
+                    ...v, ...proposalMessage(v.choice),
+                    comments: discussionMessages.filter(m => m.alignmentCommentOn === v.choice || (m.alignmentVote?.choice === v.choice && m.alignmentVote.hold))
+                      .map(m => ({who:nameOf(m.by), at:m.at, key:m.at+"-"+m.by, note:m.note})),
+                  })),
                   comments: discussionMessages.filter(m=>m.alignmentCommentOn===option.choice).map(m=>({
                     who:nameOf(m.by), at:m.at, key:m.at+"-"+m.by, note:m.note,
                   })),
@@ -3989,6 +4048,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                 }))} verse={verse} rtl={data.originalRtl} nameOf={nameOf} me={me}
                 busy={saving || !canDiscuss || readingBusy || !!talkTally.decided || talkStale(talkHere, verse)}
                 onVote={(choice, hold, why) => answerTalk("revise", why, {choice, hold})}
+                historicalVerse={projected ? {...verse, draft:tokensFromText(flatText(projected.change.oldText), "")} : undefined}
+                onEdit={editProposal}
                 onPropose={() => startProposal(true, talkHere.id)}
                 draftAction={!talkTally.decided && draftAction}
               />
@@ -4004,10 +4065,12 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               waitsOnMe={!stepDone && waitsOn(talkTally, talkHere, me, { coordinates })}
               changes={!classicPair && talkHere.kind === "proposal" ? alignmentChanges(linksOf(verse), talkHere.proposed ?? [], draftOf(verse)) : []}
               messages={discussionMessages.filter(m => {
+                const original = m.by === talkHere.by && m.at === talkHere.createdAt && m.note === talkHere.note.trim();
+                if (superseded.has(m.alignmentCommentOn ?? m.alignmentVote?.choice ?? (original ? "theirs" : ""))) return false;
                 if (!inComparison) return !comparing || !!m.note;
                 if (!m.note && comparing) return false;
                 const explanation = m.alignmentVote?.groups ? m.alignmentVote.choice
-                  : m.by === talkHere.by && m.at === talkHere.createdAt && m.note === talkHere.note.trim() ? "theirs" : undefined;
+                  : original ? "theirs" : undefined;
                 const choice = m.alignmentCommentOn ?? explanation;
                 return !choice || !(classicPair ?? visibleOptions).some(o => o.choice === choice);
               }).map((m) => {
