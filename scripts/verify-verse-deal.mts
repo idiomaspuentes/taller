@@ -107,6 +107,19 @@ test("un versículo que se conversa en equipo no se da para alinear", () => {
   assert.deepEqual(dealNext({ verses: [verse({ inTalk: true }), verse()], me: "ana" }), { index: 1, kind: "align" });
 });
 
+test("la corrección pendiente pausa incluso una reserva, permite responder y luego reanudar", () => {
+  const paused = verse({ owner: "ana", inTalk: true, asks: login => login === "bea" });
+  const verses = [paused, verse()];
+  const turns = turnsOf(verses, ["ana", "bea"]);
+  assert.equal(turns.turns.ana!.own, 0);
+  assert.equal(turns.turns.bea!.review, 1);
+  assert.equal(turns.free, 1);
+  assert.deepEqual(dealNext({ verses: [verse({ done: true, agreed: true, inTalk: true })], me: "ana" }), { reason: "nothing" });
+  assert.deepEqual(dealNext({ verses, me: "ana" }), { index: 1, kind: "align" });
+  assert.deepEqual(dealNext({ verses, me: "bea" }), { index: 0, kind: "review" });
+  assert.deepEqual(dealNext({ verses: [verse({ owner: "ana" }), verse()], me: "ana" }), { index: 0, kind: "resume" });
+});
+
 test("entre los libres, primero el que la persona tenía antes (su reserva caducó)", () => {
   const verses = [verse(), verse({ lastTaker: "ana" })];
   assert.deepEqual(dealNext({ verses, me: "ana" }), { index: 1, kind: "align" });

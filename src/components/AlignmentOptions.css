@@ -208,8 +208,17 @@
 
 .av-unclaimed .av-take {display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:12px;padding-top:14px;margin:4px 0 10px;border-top:1px solid #dbe4f4}
 .av-take p {flex:1 1 350px;font-size:15px;line-height:1.5;margin:0}
-.av-unclaimed .av-take button {background:#164fc6;color:white;border-radius:24px;padding-inline:16px}
-.av-unclaimed .av-take button:hover:enabled {background:#123e9a}
+.av-unclaimed .av-take [data-guide="al-take"] {background:#164fc6;color:white;border-radius:24px;padding-inline:16px}
+.av-unclaimed .av-take [data-guide="al-take"]:hover:enabled {background:#123e9a}
+.av-unclaimed .av-take .ac-suggest {margin-inline-end:auto}
+@media(max-width:600px){
+  .av-unclaimed .av-take {justify-content:center;gap:6px}
+  .av-unclaimed .av-take .ac-suggest {margin:0}
+  .av-take p {order:1;margin-top:8px}
+}
+.ac-propose {display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px 24px;margin:16px auto}
+.ac-propose .ac-new {margin:0}
+.af.al .ac-suggest {display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;color:#164ec9;font-size:15px;font-weight:600}
 
 .ao-draft {background:white;border:1px solid #dbe4f4;border-radius:16px;padding:16px 16px 4px}
 .ao-draft .ao-verse {border:none;padding:8px 0 0}

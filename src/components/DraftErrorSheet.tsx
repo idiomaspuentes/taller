@@ -49,7 +49,7 @@ export function DraftErrorSheet({
   cite,
 }: {
   open: boolean;
-  review?: { editOnly?: boolean; label: string; back: () => void; quote: (message: string) => void };
+  review?: { editOnly?: boolean; warning?: string; label: string; back: () => void; quote: (message: string) => void };
   /** «Tito 1:1» */
   refLabel: string;
   /** The verse as the draft has it, in its lines. */
@@ -142,6 +142,7 @@ export function DraftErrorSheet({
             {!pieces.some(p => p.kind !== "same") && <p style={{whiteSpace:"pre-wrap"}}>{text}</p>}
             {note.trim() && <p>{note}</p>}
             <p className="ws-meta">{rule}</p>
+            {review.warning && <p role="status"><strong>{review.warning}</strong></p>}
           </> : <>
             {!review.editOnly && <div className="av-switch">
               <button type="button" aria-pressed={quoting} disabled={busy} onClick={() => setStep("quote")}>{t("av.cite")}</button>

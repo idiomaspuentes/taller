@@ -21,6 +21,7 @@ import { bookLabel } from "../domain/books";
 import { alignmentGroupsForVerse, buildGatewayTokenOccurrences, mapTargetToTokenIndex, tokenizeVersePlainText } from "../domain/helpQuoteMatch";
 import { groupOfWordAt, studyVerse, type StudySource } from "../domain/passageHelps";
 import { chapterRows, chaptersOf, toggleShown } from "../domain/parallelChapter";
+import { scopeKey } from "../domain/scope";
 import { referentKey } from "../domain/referents";
 import { resolveScriptureTarget } from "../domain/scriptureTarget";
 import type { SolverLaunchContext } from "../domain/solverLaunch";
@@ -215,18 +216,30 @@ function matches(version: Version, key: string, words: OriginalWord[]): Match[] 
   return [...merged.values()];
 }
 
-export function useComparisonReferences(study: AlignmentStudyProps, enabled: boolean) {
+export function useComparisonReferences(study: AlignmentStudyProps, enabled: boolean, includeCompanion = false) {
   const { versions, pending, retry } = useVersions(study, enabled);
   const { pkg, data, verse } = study;
-  const labels = (["ult", "ust"] as const).map(id => ({id, name:pkg[id].replace(/^.*_/, "").toUpperCase()}));
+  const labels: {id:string; name:string}[] = (["ult", "ust"] as const).map(id => ({id, name:pkg[id].replace(/^.*_/, "").toUpperCase()}));
+  if (includeCompanion && study.ctx) labels.push({id:"other", name:data.resource === "tpl" ? "TPS" : "TPL"});
   const list = versions.flatMap(v => {
-    if (!enabled || (v.id !== "ult" && v.id !== "ust")) return [];
-    const {key,from,to} = span(v,data.chapter,verse.verse);
-    if (from !== to || !v.book[key]) return [];
-    const links = matches(v,key,verse.original);
-    const tokens = tokenizeVersePlainText(v.book[key]!).map((word,pos) => ({
-      word, indices: [...new Set(links.filter(m=>m.targets.some(t=>t.pos===pos)).flatMap(m=>m.indices))],
-    }));
+    if (!enabled || !labels.some(label => label.id === v.id)) return [];
+    const tokens: {word:string; indices:number[]}[] = [];
+    const originals = versions.find(row => row.id === "orig")?.originals ?? {};
+    const end = verse.to ?? verse.verse;
+    for (let n = verse.verse; n <= end;) {
+      const {key,from,to} = span(v,data.chapter,n);
+      if (from < verse.verse || to > end || !v.book[key]) return [];
+      // Occurrences belong to the reference's span, not necessarily the draft's.
+      // Show the text even if the individual original verses could not be loaded.
+      const whole = from === verse.verse && to === end;
+      const prior = from === verse.verse ? [] : wordsIn(originals,data.chapter,verse.verse,from-1);
+      const words = whole ? verse.original : wordsIn(originals,data.chapter,from,to);
+      const links = from !== verse.verse && !prior.length ? [] : matches(v,key,words);
+      tokens.push(...tokenizeVersePlainText(v.book[key]!).map((word,pos) => ({
+        word, indices: [...new Set(links.filter(m=>m.targets.some(t=>t.pos===pos)).flatMap(m=>m.indices.map(i=>i+prior.length)))],
+      })));
+      n = to + 1;
+    }
     return [{id:v.id,name:v.label,tokens}];
   });
   return {list,labels,pending,retry};
@@ -438,6 +451,17 @@ function StudyCell({ version, versions, book, chapter, verse, resource, lang, in
     }} />;
 }
 
+// Keep the full selection even while some versions are loading or temporarily unavailable.
+const contextVersions: Version["id"][] = ["draft", "other", "ult", "ust", "orig"];
+function readContextVersions(key: string, resource: string): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+    const ids = contextVersions.filter(id => Array.isArray(saved) && saved.includes(id));
+    if (ids.length) return ids;
+  } catch { /* Storage may be disabled. */ }
+  return ["draft", resource === "tpl" ? "ult" : "ust"];
+}
+
 function Reader(props: AlignmentStudyProps) {
   const t = useT();
   const language = useUiLanguage();
@@ -445,7 +469,10 @@ function Reader(props: AlignmentStudyProps) {
   const { versions, pending, partial, retry } = useVersions(props);
   const originals = versions.find(v => v.id === "orig")!.originals!;
   const [chapter, setChapter] = useState(data.chapter);
-  const [shown, setShown] = useState(["draft", data.resource === "tpl" ? "ult" : "ust"]);
+  const versionsKey = scopeKey() + "alignment-context:v1:" + JSON.stringify([
+    props.session.host, props.session.username.toLowerCase(), props.ctx?.pmOrg, data.resource,
+  ]);
+  const [shown, setShown] = useState(() => readContextVersions(versionsKey, data.resource));
   const [stack, setStack] = useState(() => !window.matchMedia?.("(min-width: 740px)").matches);
   const [menu, setMenu] = useState(false);
   const [picked, setPicked] = useState<Selection>();
@@ -607,13 +634,16 @@ function Reader(props: AlignmentStudyProps) {
       </div>
       {menu && <Dialog open onOpenChange={setMenu}><DialogContent className="als-menu">
         <DialogTitle>{t("al.studyVersions")}</DialogTitle>
-        {versions.map(v => <button type="button" key={v.id} aria-pressed={shown.includes(v.id)}
+        {versions.map(v => <button type="button" key={v.id} aria-pressed={active.includes(v)}
           disabled={active.length === 1 && active.includes(v)} onClick={() => {
             keepPlace();
             if (v.id === wordFocus?.version) setWordFocus(undefined);
-            setShown(toggleShown(active.map(row => row.id), v.id, versions.map(row => row.id), versions.length));
+            const next = toggleShown(active.map(row => row.id), v.id, versions.map(row => row.id), versions.length);
+            setShown(next);
+            try { localStorage.setItem(versionsKey, JSON.stringify(next)); }
+            catch { /* Keep reading with the current selection even without storage. */ }
           }}>
-          <strong>{v.label}</strong> {caption(v.id)} {shown.includes(v.id) && <Check />}
+          <strong>{v.label}</strong> {caption(v.id)} {active.includes(v) && <Check />}
         </button>)}
         <button className="als-primary" type="button" onClick={() => setMenu(false)}>{t("al.studyDone")}</button>
       </DialogContent></Dialog>}

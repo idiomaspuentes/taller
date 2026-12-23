@@ -48,6 +48,7 @@ type Props = {
   busy: boolean;
   onVote: (choice: string, hold: boolean, note?: string) => Promise<boolean>;
   onPropose: () => void;
+  draftAction?: ReactNode;
 };
 
 function phrase(tokens: { surface: string }[], indices: number[]) {
@@ -137,7 +138,7 @@ export function AlignmentOptions(props: Props) {
   return <Comparison key={JSON.stringify([verse.verse, verse.text, me])} {...props} />;
 }
 
-function Comparison({ options, comparisonOnly, verse, rtl, originalLabel, onInspect, nameOf, me, busy, onVote, onPropose, study, resource, header, fixLine, approved, verseLabel, affected, onFix, onComment, initial, onPair }: Props) {
+function Comparison({ options, comparisonOnly, verse, rtl, originalLabel, onInspect, nameOf, me, busy, onVote, onPropose, draftAction, study, resource, header, fixLine, approved, verseLabel, affected, onFix, onComment, initial, onPair }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const titleId = useId();
@@ -332,9 +333,12 @@ function Comparison({ options, comparisonOnly, verse, rtl, originalLabel, onInsp
     <>
       <AlignmentCompare {...{verse,rtl,originalLabel,study,resource,onInspect,header,initial,onPair}} sides={options.map(side)}/>
       {same && <p className="ao-same">{t("al.optionSame")}</p>}
-      {!comparisonOnly && <button type="button" className="ac-new" disabled={locked} onClick={onPropose}>
-        <Plus size={19} aria-hidden />{t("al.optionPropose")}
-      </button>}
+      {(!comparisonOnly || draftAction) && <div className="ac-propose">
+        {!comparisonOnly && <button type="button" className="ac-new" disabled={locked} onClick={onPropose}>
+          <Plus size={19} aria-hidden />{t("al.optionPropose")}
+        </button>}
+        {draftAction}
+      </div>}
       {dialog()}
       {approved && historyOpen && <Dialog open onOpenChange={showHistory}>
         <DialogContent className="ac-dialog" showCloseButton={false}>
