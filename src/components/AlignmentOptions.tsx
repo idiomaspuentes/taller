@@ -4,7 +4,7 @@ import { AlignmentCompare, type CompareSide } from "./AlignmentCompare";
 import type { AlignmentStudyProps } from "./AlignmentStudy";
 import { OriginalSummary, OriginalWords } from "./OriginalSummary";
 import { type ReactNode, useId, useRef, useState } from "react";
-import { Check, MessageSquare, Plus, X } from "lucide-react";
+import { Check, History, MessageSquare, Pencil, Plus, X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { deriveAlignmentBoxes, orderedAlignedTransIndices } from "@usfm-ast/alignment-box-model";
 import type { AlignmentGroup } from "@usfm-tools/types";
@@ -22,6 +22,7 @@ type Option = {
   note?: string;
   at?: string;
   comments?: {who:string;at:string;note:string;key:string}[];
+  history?: Option[];
   requests?: { by: string; note: string }[];
 };
 
@@ -48,6 +49,8 @@ type Props = {
   busy: boolean;
   onVote: (choice: string, hold: boolean, note?: string) => Promise<boolean>;
   onPropose: () => void;
+  onEdit: (choice: string) => void;
+  historicalVerse?: AlignmentVerse;
   draftAction?: ReactNode;
 };
 
@@ -138,12 +141,13 @@ export function AlignmentOptions(props: Props) {
   return <Comparison key={JSON.stringify([verse.verse, verse.text, me])} {...props} />;
 }
 
-function Comparison({ options, comparisonOnly, verse, rtl, originalLabel, onInspect, nameOf, me, busy, onVote, onPropose, draftAction, study, resource, header, fixLine, approved, verseLabel, affected, onFix, onComment, initial, onPair }: Props) {
+function Comparison({ options, comparisonOnly, verse, rtl, originalLabel, onInspect, nameOf, me, busy, onVote, onPropose, onEdit, historicalVerse, draftAction, study, resource, header, fixLine, approved, verseLabel, affected, onFix, onComment, initial, onPair }: Props) {
   const t = useT();
   const language = useUiLanguage();
   const titleId = useId();
+  const [showAllLinks, setShowAllLinks] = useState(false);
   const [historyOpen,showHistory] = useState(false);
-  const [panel, setPanel] = useState<{ choice: string; mode: "comment" | "details" | "request" | "support" } | null>(null);
+  const [panel, setPanel] = useState<{ choice: string; mode: "history" | "comment" | "details" | "request" | "support" } | null>(null);
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -218,6 +222,9 @@ function Comparison({ options, comparisonOnly, verse, rtl, originalLabel, onInsp
     return {
       id: choice, name:name(option), groups:option.groups, note:option.note, pending,
       footer: <>
+        {option.history?.length ? <button type="button" className="ac-history" onClick={()=>{setShowAllLinks(false);setPanel({choice, mode:"history"});}}>
+          <History size={17} aria-hidden />{t("al.revisionLink")}
+        </button> : null}
         {messages(option)}
         {approved && choice !== "current" && <button type="button" className="ac-history" onClick={()=>showHistory(true)}>{t("alignCompare.viewHistory").replace("{res}",resource)}</button>}
         {pending && <div className="ac-impact">
@@ -235,11 +242,13 @@ function Comparison({ options, comparisonOnly, verse, rtl, originalLabel, onInsp
           </div>
           <div className="ac-votes">
             <button type="button" disabled={locked} onClick={()=>setPanel({choice,mode:"comment"})}><MessageSquare size={17}/>{t("ao.comment")}</button>
+            {choice !== "current" && mine(option.by) && chosen ?
+            <button type="button" disabled={locked} onClick={()=>onEdit(choice)}><Pencil size={16} aria-hidden />{t("al.editProposal")}</button> :
             <button type="button" className="ac-primary" disabled={chosen || locked || pending}
               onClick={()=>setPanel({choice,mode:"support"})}>
               {chosen && <Check size={18}/>}
               {t(chosen ? "al.optionMine" : choice === "current" ? "al.optionKeep" : "al.optionVote")}
-            </button>
+            </button>}
           </div>
         </>}
       </>,
@@ -254,7 +263,10 @@ function Comparison({ options, comparisonOnly, verse, rtl, originalLabel, onInsp
     const chosen = option.supporters.some(mine);
     const ownRequest = holds.some(mine);
     const { mode } = panel;
-    const title = mode === "comment" ? t("ao.comment") : mode === "request" ? t("al.optionRequest") : mode === "support" ? t("ao.confirmSupport")
+    const versions = mode === "history" ? [option, ...(option.history ?? [])] : [];
+    const differences = versions.length && !historicalVerse ? compare(verse,versions) : [];
+    const canFilter = differences.some(row => row.changes.length > 0 && row.changes.length < row.pairs.length);
+    const title = mode === "history" ? t("al.revisionHistory") : mode === "comment" ? t("ao.comment") : mode === "request" ? t("al.optionRequest") : mode === "support" ? t("ao.confirmSupport")
       : current ? t("al.optionCurrent") : by ? t("al.optionBy").replace("{who}", name(option)) : name(option);
     const back = <button type="button" disabled={sending} onClick={cancel}>{t("al.cancel")}</button>;
     return (
@@ -265,7 +277,23 @@ function Comparison({ options, comparisonOnly, verse, rtl, originalLabel, onInsp
             <DialogTitle id={titleId}>{title}</DialogTitle>
             <button type="button" disabled={sending} onClick={cancel}><X size={19} aria-hidden />{t("tv.close")}</button>
           </div>
-          {mode === "details" ? (
+          {mode === "history" ? <>
+            <strong>{name(option)} · {verseLabel} · {resource}</strong>
+            {canFilter && <div className="ao-filter">
+              <span>{t(showAllLinks ? "al.revisionAll" : "al.optionDiff")}</span>
+              <button type="button" onClick={()=>setShowAllLinks(!showAllLinks)}>{t(showAllLinks ? "al.optionDiff" : "al.optionFull")}</button>
+            </div>}
+            {versions.map((version, index, all) => {
+              const row = differences[index] ?? compare(index ? historicalVerse ?? verse : verse, [version])[0]!;
+              return <section className="ao-revision" key={version.choice}>
+                <h3>{index ? t("al.revisionNumber").replace("{n}", String(all.length-index)) : t("al.revisionNow")}</h3>
+                {version.at && <time dateTime={version.at}>{new Date(version.at).toLocaleString(language, {dateStyle:"medium",timeStyle:"short"})}</time>}
+                {groupBoxes(version,canFilter && !showAllLinks && row.changes.length ? row.changes : row.pairs)}
+                {!!version.supporters.length && <small>{t(version.supporters.length === 1 ? "al.optionOne" : "al.optionMany").replace("{who}",names(version.supporters))}</small>}
+                {messages(version)}
+              </section>;
+            })}
+          </> : mode === "details" ? (
             <>
               {current && by && <p>{t("al.optionAuthor").replace("{who}", displayName(by))}</p>}
               {messages(option)}
@@ -280,6 +308,7 @@ function Comparison({ options, comparisonOnly, verse, rtl, originalLabel, onInsp
                 );
               })}
               <div className="ao-detail-actions">
+                {!current && mine(by) && !chosen && <button type="button" disabled={locked} onClick={()=>onEdit(choice)}>{t("al.editProposal")}</button>}
                 {!chosen && (
                   <button type="button" disabled={locked || (ownRequest && affected?.has(choice))} onClick={() => setPanel({ choice, mode: ownRequest ? "support" : "request" })}>
                     {ownRequest ? t("ao.withdrawSupport") : t("al.optionRequest")}

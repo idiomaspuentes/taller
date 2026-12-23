@@ -142,6 +142,17 @@
 .ao-dialog-title { margin-bottom: 14px; }
 .ao-dialog-title .dialog-title { font: 700 19px/1.4 var(--font-sans); color: inherit; margin: 0; }
 .ao-dialog p { margin: 1em 0; line-height: 1.6; }
+.ao-dialog-title button,.ao-filter {display:flex;align-items:center;gap:6px}
+.ao-filter {justify-content:space-between;margin-top:8px;font-size:15px}
+.ao-filter button,.ao-dialog-title button {min-height:44px;color:var(--accent-700);font-weight:600}
+.ao-filter + .ao-revision {margin-top:4px}
+.ao-revision {margin-top:20px;border-top:1px solid #dce5f4;padding-top:16px;display:grid;gap:10px}
+.ao-dialog-title:has(~ .ao-revision) {flex-wrap:nowrap}
+@media (max-width: 440px) {
+  .ao-dialog-title:has(~ .ao-revision) button {font-size:0;gap:0;min-width:44px;justify-content:center}
+}
+.ao-revision h3 {margin:0;font-size:1rem}
+.ao-revision time,.ao-revision small {color:var(--muted);font-size:.9rem}
 .ao-dialog .ao-note { white-space: pre-wrap; }
 .ao-hold { padding: 14px; background: #f1f5fc; margin-top: 12px; border-radius: 12px; }
 .ao-hold .ao-note { margin: 6px 0 0; }

@@ -27,7 +27,7 @@ export type ReviewDecision = CheckingDecision & {
   /** Optional conversation target. A comment never casts or withdraws a vote. */
   alignmentCommentOn?: string;
   /** In a verse conversation, only the first vote for a new alternative supplies its links. */
-  alignmentVote?: { choice: string; groups?: AlignmentGroup[]; hold?: boolean };
+  alignmentVote?: { choice: string; groups?: AlignmentGroup[]; hold?: boolean; replaces?: string };
   /** Brought from a translationCore project: a check done there, not an answer given here. */
   source?: "translationCore";
   /** Who did that check in translationCore; the answer is written under whoever brought it over. */

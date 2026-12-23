@@ -8,7 +8,7 @@ import { answerVerseTalk, closeVerseTalk, openVerseTalk } from "../src/dcs/align
 import { currentVerseHash } from "../src/dcs/alignmentDecisionStore";
 import type { GtSession } from "../src/dcs/auth";
 import type { AlignmentGroup } from "@usfm-tools/types";
-import { LATE_RETAKE_MS, agreementsOf, alignmentChanges, dealsTo, firstOpenTalk, isTalk, lateNoticeLeft, noticeLateOnce, openTalks, tallyTalk, talkAnswerId, talkItemId, talkLatePath, talkMessages, talkOutcome, toldOnClose, usesAlignmentVotes, waitingOf, waitsOn, type LateNoticeFile } from "../src/domain/alignmentTalk";
+import { LATE_RETAKE_MS, agreementsOf, alignmentChanges, dealsTo, firstOpenTalk, isTalk, lateNoticeLeft, noticeLateOnce, openTalks, tallyTalk, talkAnswerId, talkItemId, talkLatePath, talkMessages, reactedTo, talkOutcome, toldOnClose, usesAlignmentVotes, waitingOf, waitsOn, type LateNoticeFile } from "../src/domain/alignmentTalk";
 import { PROPOSAL_SCHEMA, RESULT_SCHEMA, parseProposalFilename, type ProposalFile, type ResultFile } from "../src/domain/alignmentDecision";
 import { isVerseCorrection, openCorrections } from "../src/domain/verseCorrection";
 import type { ReviewDecision } from "../src/domain/reviewRound";
@@ -494,6 +494,39 @@ test("la actual conserva sus grupos y la propuesta su apoyo inicial; una tercera
   ]);
   assert.deepEqual(waitingOf(t, v2(), ["ana", "bea", "carla"]), ["carla"]);
   assert.equal(talkMessages(v2(), decisions)[1]?.alignmentVote?.choice, "a");
+});
+
+const revise = (by: string, hour: number, replaces: string, choice: string): ReviewDecision =>
+  ({ ...vote(by, hour, choice, links), alignmentVote: { choice, groups: links, replaces } });
+
+test("el autor actualiza su propuesta sin crear otra opción ni heredar reacciones", () => {
+  const d = [
+    hold("ana", 1, "theirs"), vote("carla", 2, "theirs"),
+    {...message("Dora", 3, "Revisar esto"), alignmentCommentOn:"theirs"}, revise("Bea", 4, "theirs", "v2"),
+    vote("dora", 5, "theirs"),
+  ];
+  const t = tallyV2(d);
+  assert.deepEqual(t.options?.map(o => o.choice), ["current", "v2"]);
+  assert.deepEqual(t.withTheirs, ["Bea"]);
+  assert.equal(t.decided, undefined);
+  const current = t.options![1]!;
+  assert.deepEqual(current.holds, []);
+  assert.deepEqual(current.history?.[0]?.supporters, ["bea", "carla"]);
+  assert.deepEqual(current.history?.[0]?.holds, ["ana"]);
+  assert.deepEqual(reactedTo(v2(), d, "theirs"), ["ana","carla","dora"]);
+  assert.ok(waitsOn(t, v2(), "carla"));
+  assert.equal(tallyV2([...d, vote("ana", 6, "v2")]).winner, "v2");
+});
+
+test("las revisiones solo reemplazan la versión activa del autor y respetan los acuerdos", () => {
+  const d = [vote("ana", 1, "a", links), revise("ana", 2, "a", "b"), revise("ana", 3, "b", "c")];
+  const t = tallyV2(d);
+  assert.deepEqual(t.options?.at(-1)?.history?.map(o=>o.choice), ["b","a"]);
+  for (const stale of [revise("ana", 4, "a", "d"), revise("bea", 4, "c", "d"), revise("ana", 4, "c", "a"),
+      revise("ana", 4, "current", "d"), revise("ana", 4, "theirs", "d")]) {
+    assert.deepEqual(tallyV2([...d,stale]).options, t.options);
+  }
+  assert.equal(tallyV2([vote("ana", 1, "theirs"), revise("bea", 2, "theirs", "after")]).winner, "theirs");
 });
 
 test("cada persona apoya una sola alternativa, aunque cambie de mayúsculas o deje un mensaje", () => {
