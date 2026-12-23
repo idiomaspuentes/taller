@@ -1,4 +1,5 @@
 import type { AlignmentGroup } from "@usfm-tools/types";
+import type { ReviewDecision } from "./reviewRound";
 import { countsForMinimum, type PersonLevel } from "./levels";
 
 /**
@@ -20,6 +21,25 @@ export const RESULT_SCHEMA = "gateway-alignment-result-1";
 
 /** Days the team has to decide before whoever coordinates may close it. */
 export const DECISION_DAYS = 3;
+
+/** Only the sole author of a submitted version may replace it before review. Use the
+ * signed records, not the tally, which also counts the author's own finish as a vote. */
+export function canEditOwnAlignment(
+  chapter: number, verse: number, hash: string, login: string,
+  decisions: ReviewDecision[], files: { proposals: ProposalFile[]; results: ResultFile[] },
+): boolean {
+  const me = login.trim().toLowerCase();
+  const ref = chapter + ":" + verse;
+  const here = (row: { chapter: number; verse: number }) => row.chapter === chapter && row.verse === verse;
+  const done = decisions.filter(d => d.itemId === "al-done:" + ref && d.textHash === hash);
+  if (!me || !done.length || done.some(d => d.reviewer.trim().toLowerCase() !== me || d.status !== "approved")) return false;
+  if (decisions.some(d => (d.itemId === "al:" + ref || d.itemId === "al-ask:" + ref) &&
+      (!d.textHash || d.textHash === hash) && d.reviewer.trim().toLowerCase() !== me)) return false;
+  const results = files.results.filter(here);
+  if (files.proposals.some(p => here(p) && !results.some(r => r.id === p.id))) return false;
+  return !results.some(r => (r.outcome === "aceptada" && r.newHash === hash) ||
+    (r.baseHash === hash && r.how !== "retirada" && r.outcome !== "caducada"));
+}
 
 /**
  * How many people other than whoever proposed it, and whoever aligned the verse, are enough to accept a proposal

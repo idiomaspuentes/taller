@@ -7,6 +7,7 @@ import type { AlignmentGroup } from "@usfm-tools/types";
 import type { PersonLevel } from "../src/domain/levels";
 import { alignmentHash, groupsToLines } from "../src/domain/alignmentHash";
 import {
+  canEditOwnAlignment,
   deadlineFrom,
   decisionLevels,
   latestVotes,
@@ -23,10 +24,32 @@ import {
   tallyDecision,
   waitingOn,
   type DecisionVote,
+  type ProposalFile,
   type ResultFile,
 } from "../src/domain/alignmentDecision";
+import type { ReviewDecision } from "../src/domain/reviewRound";
 
 let passed = 0;
+test("solo quien terminó la alineación puede editarla directamente antes de la primera revisión", () => {
+  const done = { itemId: "al-done:1:2", textHash: "current", reviewer: "Ana", status: "approved" } as ReviewDecision;
+  const response = { ...done, itemId: "al:1:2", reviewer: "bea" };
+  const allowed = (records: ReviewDecision[], proposals: ProposalFile[] = [], results: ResultFile[] = []) =>
+    canEditOwnAlignment(1, 2, "current", "ana", records, { proposals, results });
+  assert.ok(allowed([done]));
+  assert.ok(allowed([done, { ...response, textHash: "previous" }]));
+  assert.ok(allowed([done, { ...response, itemId: "al:1:3" }]));
+  assert.ok(!allowed([]));
+  assert.ok(!allowed([{ ...done, textHash: "previous" }]));
+  assert.ok(!allowed([{ ...done, reviewer: "bea" }]));
+  assert.ok(!allowed([done, { ...done, reviewer: "bea" }]));
+  assert.ok(!allowed([done, response]));
+  assert.ok(!allowed([done, { ...response, status: "revise" }]));
+  assert.ok(!allowed([done, { ...response, itemId: "al-ask:1:2" }]));
+  const proposal = { id: "p", chapter: 1, verse: 2, baseHash: "current" } as ProposalFile;
+  assert.ok(!allowed([done], [proposal]));
+  assert.ok(!allowed([done], [], [{ ...proposal, outcome: "aceptada", newHash: "current" } as ResultFile]));
+});
+
 function test(name: string, fn: () => void) {
   fn();
   passed++;
