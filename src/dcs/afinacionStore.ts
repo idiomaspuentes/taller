@@ -79,6 +79,7 @@ export async function loadDecisionFiles(
   session: GtSession,
   target: RepoTarget,
   book: string,
+  options?: { strict: boolean },
 ): Promise<CheckingDecisionsFile[]> {
   const code = book.trim().toUpperCase();
   let entries: ContentsResponse[] = [];
@@ -87,6 +88,7 @@ export async function loadDecisionFiles(
       ref: target.branch,
       token: session.token,
     });
+    if (options?.strict && !Array.isArray(listing)) throw new Error("Invalid decisions listing");
     entries = Array.isArray(listing) ? listing : [];
   } catch (err) {
     if (isNotFound(err)) return [];
@@ -100,8 +102,11 @@ export async function loadDecisionFiles(
           ref: target.branch,
           token: session.token,
         });
-        return parseDecisionsFile(text, code);
-      } catch {
+        const parsed = parseDecisionsFile(text, code);
+        if (options?.strict && !parsed) throw new Error("Invalid decisions file");
+        return parsed;
+      } catch (error) {
+        if (options?.strict) throw error;
         return null;
       }
     }),

@@ -148,7 +148,7 @@ export async function saveVerseAlignment(params: {
   proposedBy?: string;
   linkAuthors?: Record<string, string>;
   /** Recheck the decision against the exact draft covered by each SHA. */
-  validateDraft?: (text: string) => void;
+  validateDraft?: (text: string) => void | Promise<void>;
 }): Promise<{ usfm: string; stored: AlignmentGroup[] }> {
   const { session, target, filepath, book, source } = params;
   let key = verseKey(book, params.chapter, params.verse);
@@ -161,7 +161,7 @@ export async function saveVerseAlignment(params: {
     const current = await readRepoFile(session, target, filepath);
     if (!current) throw new Error("No se encontró el borrador grupal de este libro.");
     // A verse written as one with others (`\v 4-5`) is aligned as the whole it is, under the name the draft gives it.
-    params.validateDraft?.(current.text);
+    await params.validateDraft?.(current.text);
     key = draftVerseKey(current.text, book, params.chapter, params.verse);
     const now = alignmentOfDraft(current.text, book, source);
     before = now.verses[key] ?? [];

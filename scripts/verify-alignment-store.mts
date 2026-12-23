@@ -87,6 +87,21 @@ const groups2 = addSourcesToBox(s2, t2, [], "u0", [0]);
 const layer = () => JSON.parse(files.get(key("tit/tpl", alignmentLayerPath(source, "TIT")))!.text);
 const draftNow = () => files.get(key("tit/tpl", draftPath))!.text;
 
+await test("si llega una revisión durante un reintento, no se sustituye la alineación", async () => {
+  const repo = { ...target, branch: "tit/author-edit" };
+  put(repo.branch, draftPath, draft);
+  const params = { session: session("ana"), target: repo, filepath: draftPath, book: "TIT", chapter: 1, verse: 1, source };
+  const first = await saveVerseAlignment({ ...params, groups: groups1 });
+  let checks = 0;
+  beforeNextWrite = () => put(repo.branch, draftPath, first.usfm);
+  await assert.rejects(saveVerseAlignment({ ...params, groups: [], async validateDraft() {
+    await Promise.resolve();
+    if (++checks > 1) throw new Error("Already reviewed");
+  }}), /Already reviewed/);
+  assert.equal(checks, 2);
+  assert.equal(files.get(key(repo.branch, draftPath))!.text, first.usfm);
+});
+
 await test("el historial distingue una propuesta aceptada de quien la aplicó y conserva las cajas al unir y separar", async () => {
   const repo = { ...target, branch: "tit/historial" };
   const params = { target: repo, filepath: draftPath, book: "TIT", chapter: 1, verse: 1, source };

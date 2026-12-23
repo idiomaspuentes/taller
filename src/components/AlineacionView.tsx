@@ -62,7 +62,7 @@ import { RELEASED, lastTaker, takeNote, verseOwner, verseTake } from "../domain/
 import { AWAY_DAYS, BACK, arrivedAligned, awayId, awayNote, awayUntil, dealNext, turnsOf, type DealVerse, type NotDealt } from "../domain/verseDeal";
 import { currentVerseHash, loadProposalFiles, openAlignmentDecision } from "../dcs/alignmentDecisionStore";
 import { alignerToTell } from "../domain/alignerNotice";
-import { settledProposalIds, type ProposalFile, type ResultFile } from "../domain/alignmentDecision";
+import { canEditOwnAlignment, settledProposalIds, type ProposalFile, type ResultFile } from "../domain/alignmentDecision";
 import { alignmentHash } from "../domain/alignmentHash";
 import { loadAssignmentsFromDcs } from "../dcs/persist";
 import {
@@ -672,7 +672,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   const decisions = useMemo(() => carriedOver(decisionsRead, proposals), [decisionsRead, proposals]);
   /** A proposal being written: the alignment as it was, to put back if it is cancelled or sent. */
   /** `fromClash`: proposed after somebody else saved another alignment of the verse while this one was being done. */
-  const [proposing, setProposing] = useState<{ base: AlignmentGroup[]; text: string; tokens: WordToken[] | null; fromClash?: boolean; clashWho?: string; whyOptional?: boolean; alternativeFor?: string; inReview?: boolean } | null>(null);
+  const [proposing, setProposing] = useState<{ base: AlignmentGroup[]; text: string; tokens: WordToken[] | null; fromClash?: boolean; clashWho?: string; whyOptional?: boolean; alternativeFor?: string; inReview?: boolean; editOwn?: boolean } | null>(null);
   /** «No del todo…» over a verse that came aligned: the two ways to say why, and the way back to the question. */
   const [roundOpen, setRoundOpen] = useState(false);
   const [noSheet, setNoSheet] = useState(false);
@@ -1156,7 +1156,14 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
       ? tallyItem({ itemId: itemId(data.chapter, verse.verse), decisions: counted, currentHash: hashOf(verse), levels: teamLevels, authors: authorsOf(verse), thresholds, tcCloses: stepDone, open })
       : null;
   const mine = tally?.answers.find((a) => a.reviewer.trim().toLowerCase() === me);
-  const others = (tally?.answers ?? []).filter((a) => a.reviewer.trim().toLowerCase() !== me);
+  // The tally also contains synthetic votes for finishing and settling a conversation.
+  // Only actual review decisions belong in the thread.
+  const reviewAnswers = (tally?.answers ?? []).filter(answer => effective.includes(answer));
+  const others = reviewAnswers.filter(a => a.reviewer.trim().toLowerCase() !== me);
+  const reviewMessages = reviewAnswers.map(answer => ({
+    key: answer.reviewer, who: nameOf(answer.reviewer), at: answer.timestamp,
+    stance: stanceLabel(answer.status), note: answer.note?.trim() ?? "",
+  }));
   const summary = useMemo(
     () =>
       data
@@ -1631,7 +1638,8 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     try {
       const repo = { owner: data.draft.owner, repo: data.draft.repo, branch: data.draft.branch };
       const fix = !shared && fixShown(target) ? fixOf(target) : undefined;
-      if (shared && ctx && !decisions.some((d) => d.itemId === workId(data.chapter, target.verse) && d.reviewer.trim().toLowerCase() === me)) {
+      const editOwn = proposing?.editOwn && target.verse === baseVerse?.verse;
+      if (!editOwn && shared && ctx && !decisions.some((d) => d.itemId === workId(data.chapter, target.verse) && d.reviewer.trim().toLowerCase() === me)) {
         // Saving here once makes the verse this person's aligning work, never one that came aligned (#268). Written
         // before the links: if it cannot be written, nothing is saved, so the verse never passes for an arrival.
         const work: ReviewDecision = {
@@ -1661,6 +1669,22 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               groups: groups[target.verse] ?? [],
               source: data.source,
               opened: opened[target.verse],
+              validateDraft: editOwn ? async text => {
+                const hash = hashOf(target);
+                if (currentVerseHash(text, data.book, data.chapter, target.verse, data.source) !== hash) {
+                  staleDraft.current = true;
+                  throw new Error(t("al.editMoved"));
+                }
+                // Another reviewer can answer while the author is editing. Check on every write attempt.
+                const [files, fresh] = await Promise.all([
+                  loadDecisionFiles(session, repo, data.book, { strict: true }),
+                  loadProposalFiles(session, repo, data.book, { chapter: data.chapter, verse: target.verse }),
+                ]).catch(() => { throw new Error(t("al.editCheckFailed")); });
+                if (!canEditOwnAlignment(data.chapter, target.verse, hash, me, mergeDecisionFiles(files), fresh)) {
+                  staleDraft.current = true;
+                  throw new Error(t("al.editMoved"));
+                }
+              } : undefined,
             })
           ).stored;
       if (fix) setProposals((prev) => ({ ...prev, proposals: prev.proposals.map((p) => (p.id === fix.id ? { ...p, proposed: stored } : p)) }));
@@ -1942,12 +1966,14 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
   async function markDone() {
     if (!session || !data || !verse || !ctx || (shared && fixShown(verse))) return;
+    if (proposing?.editOwn && (!canEditMine || !complete || !dirty[verse.verse])) return;
     // The mark carries the hash of the verse as it is stored, not as it was in memory before saving.
     let stored = groups[verse.verse] ?? [];
     if (dirty[verse.verse]) {
       const saved = await saveVerse();
       if (!saved) return;
       stored = saved;
+      if (proposing?.editOwn) setProposing(null);
     } else if (fixShown(verse)) {
       // Over an open correction the links live in the correction: somebody may have aligned it there meanwhile.
       const fix = fixOf(verse)!;
@@ -2044,12 +2070,15 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
   }
 
   /** `whyOptional`: «Creo que va de otra manera» over a verse that came aligned; the words first, why only if wanted. */
-  function startProposal(whyOptional = false, alternativeFor?: string) {
+  function startProposal(whyOptional = false, alternativeFor?: string, editOwn = false) {
     if (!verse || !baseVerse) return;
     setReadingMode(false);
     setFinished(null);
-    requestAnimationFrame(() => document.querySelector(".af.al .al-viewbar")?.scrollIntoView({block:"start"}));
-    setProposing({ base: current, text: baseVerse.text, tokens: null, inReview: true, alternativeFor, ...(whyOptional ? { whyOptional } : {}) });
+    requestAnimationFrame(() => {
+      if (editOwn) document.querySelector(".af.al")?.scrollTo(0, 0);
+      else document.querySelector(".af.al .al-viewbar")?.scrollIntoView({block:"start"});
+    });
+    setProposing({ base: current, text: baseVerse.text, tokens: null, inReview: true, alternativeFor, editOwn, ...(whyOptional ? { whyOptional } : {}) });
     setObjecting(false);
     setNote("");
     setSentIssue(null);
@@ -2057,6 +2086,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
 
   function cancelProposal() {
     if (!verse || !proposing) return;
+    if (proposing.editOwn) setError("");
     setGroups((prev) => ({ ...prev, [verse.verse]: proposing.base }));
     setDirty((prev) => ({ ...prev, [verse.verse]: false }));
     setHistory((prev) => ({ ...prev, [verse.verse]: { past: [], future: [] } }));
@@ -3120,6 +3150,9 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
     !talkHere && !fixHere && !editable && !openHere.length && !stepDone && (mine || authoredByMe(verse));
   const reviewingQuestion = objecting;
   const reviewPage = reviewing || teamPage || reviewingQuestion || !!answeredPage;
+  const canEditMine = Boolean(shared && canDiscuss && data && verse && !staleDraft.current &&
+    !agreedIds.has(itemId(data.chapter, verse.verse)) && !fixHere && !talkHere &&
+    canEditOwnAlignment(data.chapter, verse.verse, hashOf(verse), me, decisions, proposals));
   const proposalAuthors = (classicPair ?? visibleOptions).filter(o => o.choice !== "current").map(o => nameOf(o.by));
   const proposalCount = proposalAuthors.length;
   const authorList = proposalCount > 2
@@ -3358,7 +3391,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           open={fixing}
           review={!fixHere ? {
             editOnly: !allowQuote,
-            warning: replacingUnsent ? t("av.replaceUnsent") : undefined,
+            warning: replacingUnsent ? t(proposing?.editOwn ? "al.discardEdit" : "av.replaceUnsent") : undefined,
             label: verseTitle + " · " + data.resource.toUpperCase(),
             back: () => { setFixing(false); if (allowQuote || reopen) setNoSheet(true); },
             quote: message => void sendDecision("objection", message),
@@ -3437,7 +3470,17 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
             <DialogTitle className="fx-title">{reopen ? t("al.reopenVerse") + " · " + verseTitle : reviewing ? t("av.reviewRef").replace("{ref}", verseTitle) : t("af.noSheetTitle")}</DialogTitle>
           </header>
           <div className="fx-body af-no-sheet__body">
-            {reopen && <p>{t("al.reopenHint")}</p>}
+            {reopen && !canEditMine && <p>{t("al.reopenHint")}</p>}
+            {canEditMine && (
+              <button type="button" className="af-opt" onClick={() => {
+                setNoSheet(false);
+                startProposal(true, undefined, true);
+              }}>
+                <Link2 size={20} aria-hidden />
+                <b>{t("al.editMine")}</b>
+                <span>{t("al.editMineHint")}</span>
+              </button>
+            )}
             <button
               type="button"
               className="af-opt"
@@ -3450,7 +3493,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               <b>{t("av.issue")}</b>
               <span>{t("av.issueHint")}</span>
             </button>
-            <button
+            {!canEditMine && <button
               type="button"
               className="af-opt"
               onClick={() => {
@@ -3461,7 +3504,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               <Link2 size={20} aria-hidden />
               <b>{t("av.proposeLinks")}</b>
               <span>{t("av.linkHint")}</span>
-            </button>
+            </button>}
             {/* What is wrong may be the text, not the boxes: the same door as aligning (design, decision 4). */}
             <button
               type="button"
@@ -3602,7 +3645,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
         onBack={() => (pane === "chapter" ? setPane("align") : data && verse && !error && !stepDone ? void returnToSummary() : void leave())}
         // The passage, and under it the task with how far along: the line said the step and the task, «Alinear ·
         // Alinear TPS», the same twice.
-        meta={proposing && data ? t("al.proposingTitle") + " · " + data.resource.toUpperCase() : teamPage ? teamTitle : reviewingQuestion || answeredPage || reviewing ? reviewLabel : aligning ? [taskLabel || toolHeading(ctx, language, title).where, ctx?.phaseName && localizeName(ctx.phaseName, language)].filter(Boolean).join(" · ") : [
+        meta={proposing && data ? t(proposing.editOwn ? "al.editMine" : "al.proposingTitle") + " · " + data.resource.toUpperCase() : teamPage ? teamTitle : reviewingQuestion || answeredPage || reviewing ? reviewLabel : aligning ? [taskLabel || toolHeading(ctx, language, title).where, ctx?.phaseName && localizeName(ctx.phaseName, language)].filter(Boolean).join(" · ") : [
           taskLabel || toolHeading(ctx, language, title).where,
           // The shared step mixes aligning and reviewing: «terminados» counted the verses that came aligned (#275).
           data ? (mode === "alinear" && !shared ? t("al.metaDone").replace("{a}", String(doneCount)) : t("al.metaAgreed").replace("{a}", String(summary?.agreed ?? 0))).replace("{b}", String(data.verses.length)) : "",
@@ -3804,7 +3847,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
           <div className="al-worknav">
             {!proposing && <button type="button" onClick={() => inComparison ? setCompareOpen(false) : void returnToSummary()} disabled={switchingLocked} aria-description={inComparison ? undefined : summaryHint}><ChevronLeft size={18} aria-hidden />{inComparison ? t("alignCompare.back") : summaryLink}</button>}
             <button type="button" onClick={() => setPane("chapter")} disabled={readingBusy}><BookOpen size={19} aria-hidden />{t("al.seeContext")}</button>
-            {proposing ? <button type="button" onClick={cancelProposal} disabled={saving}><X size={18} aria-hidden />{t("al.cancelProposal")}</button> : null}
+            {proposing ? <button type="button" onClick={cancelProposal} disabled={saving}><X size={18} aria-hidden />{t(proposing.editOwn ? "al.cancel" : "al.cancelProposal")}</button> : null}
           </div>
           {archive && !watching && !ended && (
             <details className="av-archive">
@@ -4051,10 +4094,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               <AlignmentCompare key={verse.verse} verse={verse} rtl={data.originalRtl} originalLabel={data.originalLabel}
                 study={study} resource={resource} onInspect={inspectOriginal}
                 sides={[{id:"current", name:t("ao.current"), groups:current}]}/>
-              {mine && tally && <TeamMessages label={t("av.teamAnswers")} messages={tally.answers.map(answer => ({
-                key:answer.reviewer, who:nameOf(answer.reviewer), at:answer.timestamp,
-                stance:stanceLabel(answer.status), note:answer.note?.trim() ?? "",
-              }))}/>}
+              {mine && reviewMessages.length > 0 && <TeamMessages label={t("av.teamAnswers")} messages={reviewMessages} />}
               {decisionNotes}
             </section>
           ) : unclaimedPage ? (
@@ -4085,15 +4125,12 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
               <AlignmentPreview verse={verse} groups={current} rtl={data.originalRtl} lastChange={<LastAlignmentChange history={savedHistory} />} author={reviewers ? t("al.optionAuthor").replace("{who}", reviewers) : ""}
                 originalLabel={data.originalLabel} onInspect={inspectOriginal} />
               {decisionNotes}
-              {!!tally?.answers.length && <details className="av-agreed-details">
+              {reviewMessages.length > 0 && <details className="av-agreed-details">
                 <summary>
-                  <MessageSquare size={18} aria-hidden />{t("av.teamAnswers")} ({tally.answers.length})
+                  <MessageSquare size={18} aria-hidden />{t("av.teamAnswers")} ({reviewMessages.length})
                   <ChevronDown size={18} aria-hidden />
                 </summary>
-                <TeamMessages label={t("av.teamAnswers")} messages={tally.answers.map(answer => ({
-                  key: answer.reviewer, who: nameOf(answer.reviewer), at: answer.timestamp,
-                  stance: stanceLabel(answer.status), note: answer.note?.trim() ?? "",
-                }))} />
+                <TeamMessages label={t("av.teamAnswers")} messages={reviewMessages} />
               </details>}
             </section>
           ) : askingFix && fixHere && fixVersion ? (
@@ -4249,7 +4286,7 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                   {t("al.question")}
                 </p>
               ) : null}
-              {mine ? (
+              {mine && reviewAnswers.includes(mine) ? (
                 <p className="af-mine">
                   {t("al.myAnswer").replace("{stance}", stanceLabel(mine.status))}
                   {mine.note ? ` · ${mine.note}` : ""}
@@ -4324,6 +4361,17 @@ export function AlineacionView({ ctxEncoded, mode: initialMode, shared: sharedBy
                   ) : null}
                   <Button type="button" variant="ghost" onClick={clearSelection}>
                     {t(aligning ? "al.cancelSelection" : "al.putDown")}
+                  </Button>
+                </div>
+              </div>
+            ) : proposing?.editOwn ? (
+              <div className="al-actionbar__note">
+                {!canEditMine && !error && <p className="af-hint" role="status">{t("al.editMoved")}</p>}
+                {canEditMine && !complete && <p className="af-hint">{t("al.editIncomplete")}</p>}
+                <div className="al-actionbar__row">
+                  <Button type="button" className="al-actionbar__main" disabled={saving || !canEditMine || !complete ||
+                    alignmentFingerprint(verse.draft, current) === hashOf(verse)} onClick={() => void markDone()}>
+                    {t(saving ? "al.saving" : "al.saveShort")}
                   </Button>
                 </div>
               </div>
